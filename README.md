@@ -2,7 +2,7 @@
 
 **Open-source AI Agent System of Record and Governance Gateway (Apache 2.0).**
 
-Jennah gives engineering teams a single self-hostable control plane for autonomous AI agents: unified memory (execution logs, exact scoped vectors, lexical search, and bi-temporal knowledge graphs), user-defined datasets, cryptographic human approvals, scoped RBAC, and an Envoy v3 `ext_authz` governance gateway built for [agentgateway](https://agentgateway.dev).
+Jennah gives engineering teams a single self-hostable control plane for autonomous AI agents: unified memory (execution logs, exact scoped vectors, lexical search, and bi-temporal knowledge graphs), user-defined datasets, cryptographic human approvals, scoped RBAC, and an Envoy v3 `ext_authz` governance gateway built for [agentgateway](https://github.com/agentgateway/agentgateway).
 
 Everything runs on one transactional **PostgreSQL 16+** database (`pgvector`, `tsvector`, and SQL CTE graph queries under `REPEATABLE READ` snapshots), with **Google Cloud Spanner** supported as a first-class option verified by the same conformance test suite.
 
