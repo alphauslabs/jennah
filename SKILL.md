@@ -2,9 +2,9 @@
 
 Use this guide when installing, configuring, verifying, or integrating Jennah (AI Agent System of Record and Governance Gateway).
 
-## 1. Local Quickstart (PostgreSQL 16 + `agentgateway`)
+## 1. Local Quickstart (PostgreSQL 16+ and `agentgateway`)
 
-Start the full local stack (PostgreSQL 16 with `pgvector`, schema migration, `jennah` gRPC on `:8080` and Envoy v3 `ext_authz` on `:8085`, `jennah-proxy` HTTP/JSON and `/mcp` on `:8090`, and `agentgateway` on `:3000`):
+Start the full local stack (PostgreSQL 16+ with `pgvector`, schema migration, `jennah` gRPC on `:8080` and Envoy v3 `ext_authz` on `:8085`, `jennah-proxy` HTTP/JSON and `/mcp` on `:8090`, and `agentgateway` on `:3000`):
 
 ```bash
 cd deploy/postgres

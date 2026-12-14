@@ -30,7 +30,7 @@ Everything runs on one transactional **PostgreSQL 16+** database (`pgvector`, `t
 
 ## Quickstart (PostgreSQL + `agentgateway`)
 
-Start PostgreSQL 16 (`pgvector`), run migrations, and bring up `jennah` (`:8080` gRPC, `:8085` `ext_authz`), `jennah-proxy` (`:8090` HTTP/JSON and `/mcp`), and `agentgateway` (`:3000`):
+Start PostgreSQL 16+ (`pgvector`), run migrations, and bring up `jennah` (`:8080` gRPC, `:8085` `ext_authz`), `jennah-proxy` (`:8090` HTTP/JSON and `/mcp`), and `agentgateway` (`:3000`):
 
 ```bash
 cd deploy/postgres
@@ -70,7 +70,7 @@ External callers should use the canonical public API and semver-stable client SD
 
 ## Building and testing from source
 
-Prerequisites: Go 1.27+, Docker (for PostgreSQL 16 and Spanner emulator tests), and Node.js 22+ (for the web console).
+Prerequisites: Go 1.27+, Docker (for PostgreSQL 16+ and Spanner emulator tests), and Node.js 22+ (for the web console).
 
 ```bash
 # Build all Go binaries into bin/ (CGO_ENABLED=0 by default)
@@ -79,7 +79,7 @@ make
 # Run unit and static guard tests
 go test ./...
 
-# Run PostgreSQL 16 + pgvector conformance and E2E tests
+# Run PostgreSQL 16+ and pgvector conformance and E2E tests
 TEST_POSTGRES_DSN=\
 "postgres://jennah:jennah@127.0.0.1:5432/jennah_test?sslmode=disable" \
   ./scripts/postgres-test.sh
@@ -92,7 +92,7 @@ cd app && npm ci && npm test
 npx next typegen && npx tsc --noEmit
 ```
 
-For multi-node AWS EC2 ASG or EKS deployments using `hedge-cb` and AWS ClockBound 3.0, build with `CGO_ENABLED=1` and `libclockbound` installed.
+Multi-node cluster orchestration (`pkg/cluster`) supports [hedge](https://github.com/flowerinthenight/hedge) for GCP and Cloud Spanner (pure Go, `CGO_ENABLED=0`), [hedge-cb](https://github.com/flowerinthenight/hedge-cb) for AWS EC2 ASG and EKS with PostgreSQL or Aurora DSQL, and standalone (`none`) mode for single-node deployments. To build with `hedge-cb` and [AWS ClockBound](https://github.com/aws/clock-bound) 3.0 (via [clockbound-ffi-go](https://github.com/flowerinthenight/clockbound-ffi-go)), pass `CGO_ENABLED=1` with `libclockbound` installed.
 
 ## Documentation and agent discovery
 

@@ -28,8 +28,10 @@ make
 # Run unit, boundary, and tenancy guard tests
 CGO_ENABLED=0 go test -count=1 ./...
 
-# Run PostgreSQL 16 + pgvector conformance suite
-TEST_POSTGRES_DSN="postgres://jennah:jennah@127.0.0.1:5432/jennah_test?sslmode=disable" ./scripts/postgres-test.sh
+# Run PostgreSQL 16+ and pgvector conformance suite
+TEST_POSTGRES_DSN=\
+"postgres://jennah:jennah@127.0.0.1:5432/jennah_test?sslmode=disable" \
+  ./scripts/postgres-test.sh
 
 # Run Cloud Spanner emulator conformance suite
 ./scripts/spanner-emulator.sh
