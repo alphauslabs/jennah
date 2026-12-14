@@ -1,4 +1,4 @@
-# Jennah
+## Jennah
 
 **Open-source AI Agent System of Record and Governance Gateway (Apache 2.0).**
 
@@ -57,7 +57,7 @@ docker compose --profile mail up -d --build
 | `docs/` | MkDocs documentation source. |
 | `benchmarks/` | LongMemEval benchmark results and evaluation harness inputs. |
 
-## Client SDKs and API Contract
+## Client SDKs and API contract
 
 External callers should use the canonical public API and semver-stable client SDKs:
 
@@ -68,7 +68,7 @@ External callers should use the canonical public API and semver-stable client SD
 
 > **Stability note for `pkg/`:** Packages under `pkg/` exist for server composition and enterprise extensions and carry **no Go semantic versioning guarantee**. External Go applications should depend on `jennah-sdk-go`.
 
-## Building and Testing from Source
+## Building and testing from source
 
 Prerequisites: Go 1.27+, Docker (for PostgreSQL 16 and Spanner emulator tests), and Node.js 22+ (for the web console).
 
@@ -94,12 +94,12 @@ npx next typegen && npx tsc --noEmit
 
 For multi-node AWS EC2 ASG or EKS deployments using `hedge-cb` and AWS ClockBound 3.0, build with `CGO_ENABLED=1` and `libclockbound` installed.
 
-## Documentation and Agent Discovery
+## Documentation and agent discovery
 
 - **Docs:** [getjennah.alphaus.cloud/docs/](https://getjennah.alphaus.cloud/docs/) (source in `docs/`)
 - **Coding agents:** See [SKILL.md](SKILL.md) for agent-ready installation, verification, and integration steps.
 
-## Security and Contributing
+## Security and contributing
 
 - **Security disclosures:** See [SECURITY.md](SECURITY.md).
 - **Contributions:** See [CONTRIBUTING.md](CONTRIBUTING.md).
