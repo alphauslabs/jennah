@@ -1,0 +1,115 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*', 'jnh-v*']
+  pull_request:
+    branches: [main]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version: "1.27"
+
+      - name: Build all Go binaries
+        run: make
+
+  test-postgres:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: jennah
+          POSTGRES_PASSWORD: jennah
+          POSTGRES_DB: jennah_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U jennah -d jennah_test"
+          --health-interval 3s
+          --health-timeout 3s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version: "1.27"
+
+      - name: Run unit, guard, and PostgreSQL conformance tests
+        env:
+          CGO_ENABLED: "0"
+          TEST_POSTGRES_DSN: postgres://jennah:jennah@127.0.0.1:5432/jennah_test?sslmode=disable
+        run: go test -p 1 -count=1 ./...
+
+  test-spanner:
+    runs-on: ubuntu-latest
+    services:
+      spanner-emulator:
+        image: gcr.io/cloud-spanner-emulator/emulator:latest
+        ports:
+          - 9010:9010
+          - 9020:9020
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version: "1.27"
+
+      - name: Provision Spanner emulator instance and database
+        run: |
+          for _ in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:9020/v1/projects/test-project/instances >/dev/null 2>&1; then
+              break
+            fi
+            sleep 0.5
+          done
+          curl -sf -X POST http://127.0.0.1:9020/v1/projects/test-project/instances \
+            -H "Content-Type: application/json" \
+            -d '{"instanceId":"test-instance","instance":{"config":"projects/test-project/instanceConfigs/emulator-config","displayName":"jennah emulator","nodeCount":1}}' \
+            >/dev/null
+          curl -sf -X POST http://127.0.0.1:9020/v1/projects/test-project/instances/test-instance/databases \
+            -H "Content-Type: application/json" \
+            -d '{"createStatement":"CREATE DATABASE testdb"}' \
+            >/dev/null
+
+      - name: Run unit, guard, and Spanner emulator conformance tests
+        env:
+          CGO_ENABLED: "0"
+          SPANNER_EMULATOR_HOST: localhost:9010
+          TEST_SPANNER_DB: projects/test-project/instances/test-instance/databases/testdb
+        run: go test -p 1 -count=1 ./...
+
+  test-app:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run console unit tests
+        run: npm test
+
+      - name: Run Next.js typegen and TypeScript check
+        run: npx next typegen && npx tsc --noEmit
+
+      - name: Build production Next.js bundle
+        run: npm run build

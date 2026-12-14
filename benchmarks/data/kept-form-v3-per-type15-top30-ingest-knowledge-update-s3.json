@@ -1,0 +1,140 @@
+{
+  "dataset": "/home/f14t/longmemeval_s_cleaned.json",
+  "region": "ap-northeast-1",
+  "enterprise": "00000000-0000-4000-8000-000000000001",
+  "top_k": 30,
+  "ingest": "form",
+  "context_mode": "ranked",
+  "judge_repeats": 1,
+  "rerank": false,
+  "total_chunks_ingested": 440,
+  "form": {
+    "sessions": 155,
+    "sessions_that_wrote": 119,
+    "sessions_that_wrote_nothing": 36,
+    "candidates": 628,
+    "candidates_rejected": 0,
+    "supersessions": 3
+  },
+  "retrieval_mode": "vector",
+  "types": [
+    {
+      "question_type": "knowledge-update",
+      "n": 3,
+      "full_covers": 3,
+      "cover_at_k": 1,
+      "session_recall": 1,
+      "any_hits": 3,
+      "any_at_k": 1,
+      "abstentions": 0,
+      "skipped": 0,
+      "judged": 0,
+      "correct": 0,
+      "draws": 0,
+      "correct_draws": 0,
+      "answer_accuracy": 0,
+      "chunks_ingested": 440,
+      "chunks_per_question": 146.66666666666666,
+      "vector_only_evidence": 6,
+      "lexical_only_evidence": 0,
+      "both_evidence": 0
+    }
+  ],
+  "questions": [
+    {
+      "question_id": "71315a70",
+      "question_type": "knowledge-update",
+      "agent_id": "2b94e4a5-97de-46ab-8455-4c2ce50ce2ea",
+      "ingest": "form",
+      "chunks_ingested": 157,
+      "evidence": {
+        "answer_c44b9df4_1": [
+          "fct_0bc081d41f2be2d2ff655f45afc85dd8",
+          "fct_4e39f89cc1ae612954e97c4af45ed9ff",
+          "fct_9fbe9f58cf56227b509db0f8535008fb",
+          "fct_b165a312cc6a52e45881505b6f341a74",
+          "fct_f68c0f69238bae68d5db5c0972e1a187"
+        ],
+        "answer_c44b9df4_2": [
+          "fct_15fadb2d356a40b6b1c4e66bc69d38b1",
+          "fct_51a1bae2706fda6493b5dd4bd9dfdfdc",
+          "fct_943cba98a2c903a6cf7b2cb7be08ef83"
+        ]
+      },
+      "abstention": false,
+      "scored": true,
+      "answer_sessions": 2,
+      "covered_sessions": 2,
+      "any_hit": true,
+      "judge_draws": 0,
+      "judge_correct": 0,
+      "context_mode": "ranked"
+    },
+    {
+      "question_id": "89941a93",
+      "question_type": "knowledge-update",
+      "agent_id": "f20485ea-0d28-408d-8199-3ee29243bfbf",
+      "ingest": "form",
+      "chunks_ingested": 139,
+      "evidence": {
+        "answer_e1403127_1": [
+          "fct_1a61f8fc751971fd922bc7794e234bfa",
+          "fct_621c9ba4fa2058c147bbf62e75932e42",
+          "fct_667da4f8b161bebf64e05c84056d7894",
+          "fct_6b3f9b784cca0b41c5c9c9542b0fe6f3",
+          "fct_af856ba48c1c4bdde78c9dcc1cfb0bad",
+          "fct_d17157e18f8db448d0d30aad14383e07"
+        ],
+        "answer_e1403127_2": [
+          "fct_05d35b23de07c57196a9f1337f3ac954",
+          "fct_107b5705321144a46c83e91386fc3a0b",
+          "fct_3592211a28578cfcba40f4b2212ad585",
+          "fct_57d4fce5bbb944f80fbd553e3776f859",
+          "fct_7d107af58446a99af680b6eb85207376",
+          "fct_82ece0c279ccb96600329bcb39a2ee8a",
+          "fct_cb9121b792c525f389e4e79635f3f391",
+          "fct_e0eed03c2e613377d323b70c37f5a4ed",
+          "fct_e509bf069eaa55fcc7d2c4ffdb6c1007"
+        ]
+      },
+      "abstention": false,
+      "scored": true,
+      "answer_sessions": 2,
+      "covered_sessions": 2,
+      "any_hit": true,
+      "judge_draws": 0,
+      "judge_correct": 0,
+      "context_mode": "ranked"
+    },
+    {
+      "question_id": "ce6d2d27",
+      "question_type": "knowledge-update",
+      "agent_id": "d965b3fe-f5b1-489f-8f2d-5be84f6dbd39",
+      "ingest": "form",
+      "chunks_ingested": 144,
+      "evidence": {
+        "answer_73540165_1": [
+          "fct_1623e9d9591b02ed9750ea6bbf4dd3ce",
+          "fct_927df69e7ff18378031df00a487997e2",
+          "fct_fe8a3b54da859ba35b83aaf8a7577599"
+        ],
+        "answer_73540165_2": [
+          "fct_0ced1d24f509af6b43a97fd8baa3ef9e",
+          "fct_50a65115762ed0e2cbedbb128890140f",
+          "fct_556e38dad2b41c506db3c4ba66208bdc",
+          "fct_ada985d4b44b9f1494862478f3b93fb6",
+          "fct_f781a15fb619082f34108979b515535b",
+          "fct_fdb362123ad020f32c7085052298087a"
+        ]
+      },
+      "abstention": false,
+      "scored": true,
+      "answer_sessions": 2,
+      "covered_sessions": 2,
+      "any_hit": true,
+      "judge_draws": 0,
+      "judge_correct": 0,
+      "context_mode": "ranked"
+    }
+  ]
+}

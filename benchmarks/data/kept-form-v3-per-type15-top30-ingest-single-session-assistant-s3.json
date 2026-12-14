@@ -1,0 +1,98 @@
+{
+  "dataset": "/home/f14t/longmemeval_s_cleaned.json",
+  "region": "ap-northeast-1",
+  "enterprise": "00000000-0000-4000-8000-000000000001",
+  "top_k": 30,
+  "ingest": "form",
+  "context_mode": "ranked",
+  "judge_repeats": 1,
+  "rerank": false,
+  "total_chunks_ingested": 400,
+  "form": {
+    "sessions": 159,
+    "sessions_that_wrote": 116,
+    "sessions_that_wrote_nothing": 43,
+    "candidates": 562,
+    "candidates_rejected": 0,
+    "supersessions": 0
+  },
+  "retrieval_mode": "vector",
+  "types": [
+    {
+      "question_type": "single-session-assistant",
+      "n": 1,
+      "full_covers": 1,
+      "cover_at_k": 1,
+      "session_recall": 1,
+      "any_hits": 1,
+      "any_at_k": 1,
+      "abstentions": 0,
+      "skipped": 2,
+      "judged": 0,
+      "correct": 0,
+      "draws": 0,
+      "correct_draws": 0,
+      "answer_accuracy": 0,
+      "chunks_ingested": 400,
+      "chunks_per_question": 133.33333333333334,
+      "vector_only_evidence": 1,
+      "lexical_only_evidence": 0,
+      "both_evidence": 0
+    }
+  ],
+  "questions": [
+    {
+      "question_id": "7e00a6cb",
+      "question_type": "single-session-assistant",
+      "agent_id": "ecfb5dd5-69f8-4a6e-bfaf-d391a489c0f5",
+      "ingest": "form",
+      "chunks_ingested": 128,
+      "evidence": {
+        "answer_ultrachat_370515": [
+          "fct_058724cd7799ee0ea6414ca98aa53a4b",
+          "fct_6b63c2a088182d5ea5d7bf88ee09fed2"
+        ]
+      },
+      "abstention": false,
+      "scored": true,
+      "answer_sessions": 1,
+      "covered_sessions": 1,
+      "any_hit": true,
+      "judge_draws": 0,
+      "judge_correct": 0,
+      "context_mode": "ranked"
+    },
+    {
+      "question_id": "1903aded",
+      "question_type": "single-session-assistant",
+      "agent_id": "0ba7f153-f739-4d45-abce-b5a2d31c7dfd",
+      "ingest": "form",
+      "chunks_ingested": 131,
+      "evidence": {},
+      "abstention": false,
+      "scored": false,
+      "answer_sessions": 0,
+      "covered_sessions": 0,
+      "any_hit": false,
+      "judge_draws": 0,
+      "judge_correct": 0,
+      "context_mode": "ranked"
+    },
+    {
+      "question_id": "ceb54acb",
+      "question_type": "single-session-assistant",
+      "agent_id": "2d73114d-279f-4f7b-8781-97417e483c87",
+      "ingest": "form",
+      "chunks_ingested": 141,
+      "evidence": {},
+      "abstention": false,
+      "scored": false,
+      "answer_sessions": 0,
+      "covered_sessions": 0,
+      "any_hit": false,
+      "judge_draws": 0,
+      "judge_correct": 0,
+      "context_mode": "ranked"
+    }
+  ]
+}

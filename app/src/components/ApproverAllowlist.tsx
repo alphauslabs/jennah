@@ -1,0 +1,140 @@
+"use client";
+
+import { useState } from "react";
+import type { ApproverAllowlistEntry } from "@/lib/backend";
+
+// ApproverAllowlist manages who this enterprise's agents may put approvals to
+// BESIDES its own members.
+//
+// The sentence at the top is the most important thing on the panel. Members are
+// always addressable and need no entry here; without saying so, an administrator
+// adds every colleague and widens the set of addressable NON-members for no
+// reason, and widening that set is the one thing this list controls.
+//
+// Editing is management-class, so an API key can never reach these routes. That is
+// the anti-abuse mechanism: an agent must not be able to widen the set of people
+// the platform will email on its behalf, or the platform becomes an unbranded
+// phishing channel.
+export default function ApproverAllowlist({
+  initial,
+  canManage,
+}: {
+  initial: ApproverAllowlistEntry[];
+  canManage: boolean;
+}) {
+  const [entries, setEntries] = useState(initial);
+  const [kind, setKind] = useState<"ALLOWLIST_KIND_EMAIL" | "ALLOWLIST_KIND_DOMAIN">(
+    "ALLOWLIST_KIND_EMAIL",
+  );
+  const [value, setValue] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function add(e: React.FormEvent) {
+    e.preventDefault();
+    if (busy || !value.trim()) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/approvers", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ kind, value: value.trim() }),
+      });
+      if (!res.ok) {
+        const j = (await res.json().catch(() => ({}))) as { message?: string };
+        setError(j.message || "Could not add that entry.");
+        return;
+      }
+      const j = (await res.json()) as { entry: ApproverAllowlistEntry };
+      setEntries((prev) =>
+        prev.some((x) => x.entryId === j.entry.entryId) ? prev : [...prev, j.entry],
+      );
+      setValue("");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function remove(entryId: string) {
+    setError(null);
+    const res = await fetch(`/api/approvers/${encodeURIComponent(entryId)}`, { method: "DELETE" });
+    if (!res.ok) {
+      setError("Could not remove that entry.");
+      return;
+    }
+    setEntries((prev) => prev.filter((x) => x.entryId !== entryId));
+  }
+
+  return (
+    <section className="card">
+      <h2>Approvers outside this enterprise</h2>
+      <p className="muted">
+        Your <strong>members are always addressable</strong> and need no entry here. This list is
+        only for people outside the enterprise. Add an address, or a whole domain, before an agent
+        can ask them to approve anything.
+      </p>
+
+      {entries.length === 0 ? (
+        <p className="muted">
+          No outside approvers. Requests can only be put to members of this enterprise.
+        </p>
+      ) : (
+        <div className="table">
+          <div className="table-head approver-cols">
+            <span>Allowed</span>
+            <span>Kind</span>
+            <span />
+          </div>
+          {entries.map((e) => (
+            <div key={e.entryId} className="table-row approver-cols">
+              <span>{e.value}</span>
+              <span>{e.kind === "ALLOWLIST_KIND_DOMAIN" ? "Whole domain" : "One address"}</span>
+              <div className="ap-actions">
+                {canManage && (
+                  <button className="btn danger small" type="button" onClick={() => remove(e.entryId)}>
+                    Remove
+                  </button>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {canManage && (
+        <form className="create-actions" onSubmit={add}>
+          <select
+            className="input"
+            value={kind}
+            onChange={(e) => setKind(e.target.value as typeof kind)}
+            aria-label="Entry kind"
+          >
+            <option value="ALLOWLIST_KIND_EMAIL">One address</option>
+            <option value="ALLOWLIST_KIND_DOMAIN">Whole domain</option>
+          </select>
+          <input
+            className="input"
+            value={value}
+            onChange={(e) => setValue(e.target.value)}
+            placeholder={
+              kind === "ALLOWLIST_KIND_DOMAIN" ? "partner.example" : "someone@partner.example"
+            }
+            aria-label="Address or domain"
+          />
+          <button className="btn primary" type="submit" disabled={busy || !value.trim()}>
+            {busy ? "Adding…" : "Allow"}
+          </button>
+        </form>
+      )}
+      {/* A domain entry admits addresses that do not exist yet, which is a bigger
+          grant than it looks. Said here rather than in a tooltip nobody opens. */}
+      {canManage && kind === "ALLOWLIST_KIND_DOMAIN" && (
+        <p className="muted">
+          A domain allows every address at that domain, including ones created later.
+        </p>
+      )}
+      {error && <p className="ds-form-error">{error}</p>}
+    </section>
+  );
+}

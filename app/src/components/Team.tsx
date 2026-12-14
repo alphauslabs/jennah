@@ -1,0 +1,438 @@
+"use client";
+
+import { useState } from "react";
+import type {
+  Member,
+  Invitation,
+  Role,
+  RoleAssignment,
+  CustomRole,
+  Permission,
+} from "@/lib/backend";
+import type { Capabilities } from "@/lib/perms";
+import { roleLabel } from "@/lib/format";
+import LocalTime from "@/components/LocalTime";
+import Roles from "@/components/Roles";
+import SecretDialog from "@/components/SecretDialog";
+
+// Team manages the enterprise's members, invitations, and (for a root/admin
+// caller) custom roles, entirely through the BFF's own /api/members,
+// /api/invitations and /api/roles routes (the browser never touches the jennah
+// backend directly). It owns the custom-role list so the member role dropdown
+// and the roles editor stay in sync: a role created in the editor below is
+// immediately assignable in the members table above.
+export default function Team({
+  initialMembers,
+  initialInvitations,
+  initialRoles,
+  permissions,
+  membersError,
+  invitesError,
+  rolesError,
+  caps,
+  selfUserId,
+}: {
+  initialMembers: Member[];
+  initialInvitations: Invitation[];
+  initialRoles: CustomRole[];
+  permissions: Permission[];
+  membersError: boolean;
+  invitesError: boolean;
+  rolesError: boolean;
+  caps: Capabilities;
+  selfUserId: string;
+}) {
+  const [members, setMembers] = useState<Member[]>(initialMembers);
+  const [invites, setInvites] = useState<Invitation[]>(initialInvitations);
+  const [roles, setRoles] = useState<CustomRole[]>(initialRoles);
+  const [email, setEmail] = useState("");
+  const [inviteRole, setInviteRole] = useState<Role>("ROLE_MEMBER");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [newToken, setNewToken] = useState<string | null>(null);
+
+  async function invite(e: React.FormEvent) {
+    e.preventDefault();
+    if (busy) return;
+    setError(null);
+    setBusy(true);
+    try {
+      const res = await fetch("/api/invitations", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: email.trim(), role: inviteRole }),
+      });
+      if (res.status === 409) throw new Error("That person is already a member or already invited.");
+      if (!res.ok) throw new Error(`invite failed (${res.status})`);
+      const j = (await res.json()) as { token: string; invitation: Invitation };
+      setInvites((prev) => [j.invitation, ...prev]);
+      setNewToken(j.token);
+      setEmail("");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not create the invitation.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function revokeInvite(invitationId: string) {
+    if (busy) return;
+    if (!confirm("Revoke this invitation? Its link will stop working immediately.")) return;
+    setError(null);
+    setBusy(true);
+    try {
+      const res = await fetch(`/api/invitations/${encodeURIComponent(invitationId)}/revoke`, {
+        method: "POST",
+      });
+      if (!res.ok) throw new Error(`revoke failed (${res.status})`);
+      setInvites((prev) => prev.filter((i) => i.invitationId !== invitationId));
+    } catch {
+      setError("Could not revoke the invitation. Please try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  // changeRole assigns either a built-in role or a custom one. The <select>
+  // encodes its choice as "b:<ROLE_ENUM>" or "c:<roleId>" so the two spaces
+  // don't collide; we decode it here into the RoleAssignment the BFF expects.
+  async function changeRole(userId: string, encoded: string) {
+    if (busy) return;
+    const assignment: RoleAssignment = encoded.startsWith("c:")
+      ? { customRoleId: encoded.slice(2) }
+      : { role: encoded.slice(2) as Role };
+    setError(null);
+    setBusy(true);
+    try {
+      const res = await fetch(`/api/members/${encodeURIComponent(userId)}/role`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(assignment),
+      });
+      if (res.status === 403) {
+        throw new Error("You can only assign roles whose permissions you hold yourself.");
+      }
+      if (!res.ok) throw new Error(`role change failed (${res.status})`);
+      setMembers((prev) =>
+        prev.map((m) =>
+          m.userId === userId
+            ? "customRoleId" in assignment
+              ? { ...m, role: "ROLE_UNSPECIFIED", customRoleId: assignment.customRoleId }
+              : { ...m, role: assignment.role, customRoleId: "" }
+            : m,
+        ),
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not change the role. Please try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  // Only the current owner may transfer ownership; not an admin, whose
+  // permissions are otherwise identical. Derived from the members list rather than
+  // `caps`, because no permission expresses ownership: it is an identity, and the
+  // backend re-checks it against live state regardless of what this UI shows.
+  const selfIsRoot = members.some((m) => m.userId === selfUserId && m.role === "ROLE_ROOT");
+
+  async function transferOwnership(userId: string, label: string) {
+    if (busy) return;
+    if (
+      !confirm(
+        `Make ${label} the owner of this enterprise?\n\n` +
+          `You will become an admin. Only the owner can transfer ownership, so ` +
+          `${label} would have to hand it back.`,
+      )
+    )
+      return;
+    setError(null);
+    setBusy(true);
+    try {
+      const res = await fetch(`/api/members/${encodeURIComponent(userId)}/root`, { method: "POST" });
+      // Each refusal gets its own sentence: a bare status code sent us looking for
+      // a permissions bug when the real answer was "that row is stale".
+      switch (res.status) {
+        case 403:
+          throw new Error(
+            "Only the current owner can transfer ownership. If the owner changed while this page was open, reload and try again.",
+          );
+        case 404:
+          throw new Error(
+            `${label} is no longer a member of this enterprise, so ownership cannot be transferred to them. ` +
+              `Reload the page to see the current members.`,
+          );
+        case 400:
+          throw new Error(`${label} is already the owner of this enterprise.`);
+      }
+      if (!res.ok) throw new Error(`Could not transfer ownership (${res.status}).`);
+      // Move the badge locally: target becomes owner, the caller becomes admin.
+      setMembers((prev) =>
+        prev.map((m) => {
+          if (m.userId === userId) return { ...m, role: "ROLE_ROOT", customRoleId: "" };
+          if (m.userId === selfUserId) return { ...m, role: "ROLE_ADMIN", customRoleId: "" };
+          return m;
+        }),
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not transfer ownership. Please try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function remove(userId: string, label: string) {
+    if (busy) return;
+    if (!confirm(`Remove ${label} from this enterprise? They will lose access immediately.`)) return;
+    setError(null);
+    setBusy(true);
+    try {
+      const res = await fetch(`/api/members/${encodeURIComponent(userId)}`, { method: "DELETE" });
+      if (!res.ok) throw new Error(`remove failed (${res.status})`);
+      setMembers((prev) => prev.filter((m) => m.userId !== userId));
+    } catch {
+      setError("Could not remove the member. Please try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div>
+      {error && (
+        <div className="auth-error" style={{ marginBottom: 16 }}>
+          {error}
+        </div>
+      )}
+
+      {caps.inviteMembers && (
+        <section className="card">
+          <h2>Invite a teammate</h2>
+          <p className="muted" style={{ marginTop: 0 }}>
+            An invite is accepted by the recipient while signed in. The link is a
+            one-time token, shown once below. We don&apos;t email it for you; copy
+            and share it directly.
+          </p>
+
+          {newToken && (
+            <SecretDialog
+              title="Your invite link"
+              secret={inviteLink(newToken)}
+              onClose={() => setNewToken(null)}
+            />
+          )}
+
+          <form className="key-create" onSubmit={invite}>
+            <input
+              className="input"
+              type="email"
+              placeholder="teammate@company.com"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              maxLength={320}
+              required
+            />
+            <select
+              className="input"
+              value={inviteRole}
+              onChange={(e) => setInviteRole(e.target.value as Role)}
+              style={{ maxWidth: 140 }}
+            >
+              <option value="ROLE_MEMBER">Member</option>
+              <option value="ROLE_ADMIN">Admin</option>
+            </select>
+            <button className="btn primary" type="submit" disabled={busy}>
+              {busy ? "Working…" : "Create invite link"}
+            </button>
+          </form>
+
+          <h3 style={{ marginBottom: 8 }}>Pending invitations</h3>
+          {invitesError ? (
+            <p className="muted" style={{ marginBottom: 0 }}>
+              Couldn&apos;t load invitations. Try reloading the page.
+            </p>
+          ) : invites.length === 0 ? (
+            <p className="muted" style={{ marginBottom: 0 }}>
+              No pending invitations.
+            </p>
+          ) : (
+            <div className="table">
+              <div className="table-head invite-cols">
+                <span>Email</span>
+                <span>Role</span>
+                <span>Invited</span>
+                <span>Expires</span>
+                <span />
+              </div>
+              {invites.map((i) => (
+                <div className="table-row invite-cols" key={i.invitationId}>
+                  <span>{i.email}</span>
+                  <span>{roleLabel(i.role)}</span>
+                  <span className="muted">
+                    <LocalTime iso={i.createdAt} />
+                  </span>
+                  <span className="muted">
+                    <LocalTime iso={i.expiresAt} />
+                  </span>
+                  <span style={{ textAlign: "right" }}>
+                    <button
+                      className="btn danger small"
+                      type="button"
+                      onClick={() => revokeInvite(i.invitationId)}
+                      disabled={busy}
+                    >
+                      Revoke
+                    </button>
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+
+      <section className="card">
+        <h2>Members</h2>
+        {!caps.readMembers ? (
+          <p className="muted" style={{ marginBottom: 0 }}>
+            You don&apos;t have permission to view members.
+          </p>
+        ) : membersError ? (
+          <p className="muted" style={{ marginBottom: 0 }}>
+            Couldn&apos;t load members. Try reloading the page.
+          </p>
+        ) : members.length === 0 ? (
+          <p className="muted" style={{ marginBottom: 0 }}>
+            No members yet.
+          </p>
+        ) : (
+          <div className="table">
+            <div className="table-head member-cols">
+              <span>Email</span>
+              <span>Role</span>
+              <span>Joined</span>
+              <span />
+            </div>
+            {members.map((m) => {
+              const isRoot = m.role === "ROLE_ROOT";
+              const isSelf = m.userId === selfUserId;
+              // Owner and the caller's own row are not manageable here (the
+              // single owner is fixed; self-management avoids foot-guns).
+              const manageable = caps.manageMembers && !isRoot && !isSelf;
+              return (
+                <div className="table-row member-cols" key={m.userId}>
+                  <span title={m.userId}>
+                    {m.email || "-"}
+                    {isSelf && <span className="muted"> (you)</span>}
+                  </span>
+                  <span>
+                    {manageable ? (
+                      <select
+                        className="input"
+                        value={roleValue(m)}
+                        onChange={(e) => changeRole(m.userId, e.target.value)}
+                        disabled={busy}
+                        style={{ maxWidth: 180, padding: "4px 8px" }}
+                      >
+                        <optgroup label="Built-in">
+                          <option value="b:ROLE_MEMBER">Member</option>
+                          <option value="b:ROLE_ADMIN">Admin</option>
+                        </optgroup>
+                        {roles.length > 0 && (
+                          <optgroup label="Custom roles">
+                            {roles.map((r) => (
+                              <option key={r.roleId} value={`c:${r.roleId}`}>
+                                {r.name}
+                              </option>
+                            ))}
+                          </optgroup>
+                        )}
+                        {/* Keep the current custom role selectable even if it's
+                            missing from the list (e.g. it failed to load). */}
+                        {m.customRoleId &&
+                          !roles.some((r) => r.roleId === m.customRoleId) && (
+                            <option value={`c:${m.customRoleId}`}>
+                              {m.customRoleId}
+                            </option>
+                          )}
+                      </select>
+                    ) : (
+                      <span className={`status status-raw ${isRoot ? "status-active" : ""}`}>
+                        {memberRoleLabel(m, roles)}
+                      </span>
+                    )}
+                  </span>
+                  <span className="muted">
+                    <LocalTime iso={m.joinedAt} />
+                  </span>
+                  {/* Flex, not a plain span: `.table-row span` clips with
+                      text-overflow, which renders a stray "..." over the buttons
+                      once this cell holds more than one. Matches Roles.tsx. */}
+                  <span style={{ textAlign: "right", display: "flex", gap: 8, justifyContent: "flex-end" }}>
+                    {selfIsRoot && !isRoot && !isSelf && (
+                      <button
+                        className="btn small"
+                        type="button"
+                        onClick={() => transferOwnership(m.userId, m.email || "this member")}
+                        disabled={busy}
+                        title="Make this member the owner; you become an admin"
+                      >
+                        Make owner
+                      </button>
+                    )}
+                    {manageable && (
+                      <button
+                        className="btn danger small"
+                        type="button"
+                        onClick={() => remove(m.userId, m.email || "this member")}
+                        disabled={busy}
+                      >
+                        Remove
+                      </button>
+                    )}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      {caps.readRoles && (
+        <Roles
+          roles={roles}
+          onRolesChange={setRoles}
+          permissions={permissions}
+          rolesError={rolesError}
+          canManage={caps.manageRoles}
+          caps={caps}
+        />
+      )}
+    </div>
+  );
+}
+
+// roleValue encodes a member's current role for the <select>: "c:<roleId>" for a
+// custom role, otherwise "b:<ROLE_ENUM>" for a built-in one.
+function roleValue(m: Member): string {
+  return m.customRoleId ? `c:${m.customRoleId}` : `b:${m.role}`;
+}
+
+// memberRoleLabel is the read-only label for a non-manageable member's role: a
+// built-in role's display name, or a custom role's name (falling back to its id
+// when the role list didn't load).
+function memberRoleLabel(m: Member, roles: CustomRole[]): string {
+  if (m.customRoleId) {
+    return roles.find((r) => r.roleId === m.customRoleId)?.name ?? m.customRoleId;
+  }
+  return roleLabel(m.role);
+}
+
+// inviteLink builds the shareable accept URL for a one-time invite token,
+// pointing at the console's own accept page. Relative to the current origin so
+// it works across environments without a configured base URL.
+function inviteLink(token: string): string {
+  if (typeof window !== "undefined") {
+    return `${window.location.origin}/invite?token=${encodeURIComponent(token)}`;
+  }
+  return `/invite?token=${encodeURIComponent(token)}`;
+}

@@ -1,0 +1,148 @@
+package fleet
+
+import (
+	"encoding/json"
+	"fmt"
+
+	"github.com/alphauslabs/jennah/jennah/app"
+	"github.com/alphauslabs/jennah/pkg/cpcache"
+	cloudevents "github.com/cloudevents/sdk-go/v2"
+	"github.com/golang/glog"
+)
+
+var (
+	CtrlBroadcastLeaderLiveness = "CTRL_BROADCAST_LEADER_LIVENESS"
+
+	// CtrlBroadcastCacheDelta carries a batch of control-plane-cache row deltas
+	// from the leader to followers (add-controlplane-cache). Its cloudevent data
+	// is a JSON-encoded []cpcache.Delta.
+	CtrlBroadcastCacheDelta = "CTRL_BROADCAST_CPCACHE_DELTA"
+
+	// CtrlBroadcastCatalogInvalidate names one dataset whose schema catalog changed,
+	// so every node drops its cached view of it (add-catalog-cache). Its cloudevent
+	// data is a JSON-encoded catalogInvalidation — a KEY, never a schema.
+	//
+	// A SEPARATE TYPE FROM CtrlBroadcastCacheDelta, not a reuse of it. The payload is
+	// not a cpcache.Delta and the target is not the control-plane cache: the schema
+	// catalog is deliberately NOT one of that cache's replicated tables (see
+	// cpcache.TableDatasetDirectory), so routing it through the delta envelope would
+	// mean inventing a table name the delta cache must then learn to ignore.
+	//
+	// The cost is a rolling-deploy window: a node on older code has no entry for this
+	// type and BroadcastHandler answers "unsupported type", so the sender logs a
+	// per-peer failure until the fleet is uniform. That is noise, not damage — a node
+	// without this code has no catalog cache to invalidate — and the maximum entry age
+	// is what bounds correctness either way (see dsstore's catalogCache).
+	CtrlBroadcastCatalogInvalidate = "CTRL_BROADCAST_CATALOG_INVALIDATE"
+
+	fnBroadcast = map[string]func(*app.Data, *cloudevents.Event) ([]byte, error){
+		CtrlBroadcastLeaderLiveness:    doBroadcastLeaderLiveness,
+		CtrlBroadcastCacheDelta:        doBroadcastCacheDelta,
+		CtrlBroadcastCatalogInvalidate: doBroadcastCatalogInvalidate,
+	}
+)
+
+// catalogInvalidation is the wire form of "this dataset's catalog changed".
+//
+// It carries the TENANCY KEY ONLY. Shipping the new catalog instead would turn a small
+// fixed-size message into one proportional to a tenant's schema (hundreds of tables of
+// hundreds of columns at the top tier), and would make the receiver trust a schema it
+// did not read — where dropping the entry makes it re-read one, which is both smaller
+// and honest.
+//
+// NO GENERATION. An earlier draft carried the dataset's CreatedAt, and it was removed
+// rather than plumbed: the receiver's drop is generation-INDEPENDENT by necessity (a
+// node that lagged through a teardown and reclaim holds the former occupant's view and
+// has to lose that too), so the field could only ever be decorative — and no write path
+// holds the dataset's CreatedAt without an extra read to fetch it. A field that is
+// always zero and never consulted is worse than no field.
+type catalogInvalidation struct {
+	EnterpriseID string `json:"enterpriseId"`
+	DatasetID    string `json:"datasetId"`
+}
+
+func BroadcastHandler(d any, msg []byte) ([]byte, error) {
+	appdata := d.(*app.Data)
+	var e cloudevents.Event
+	err := json.Unmarshal(msg, &e)
+	if err != nil {
+		glog.Errorf("Unmarshal failed: (msg=%v): %v", string(msg), err)
+		return nil, err
+	}
+
+	if _, ok := fnBroadcast[e.Type()]; !ok {
+		return nil, fmt.Errorf("failed: unsupported type: %v", e.Type())
+	}
+
+	return fnBroadcast[e.Type()](appdata, &e)
+}
+
+func doBroadcastLeaderLiveness(appdata *app.Data, e *cloudevents.Event) ([]byte, error) {
+	glog.Infof("[hb] leader liveness received: %v", string(e.Data()))
+	appdata.LeaderActive.On()
+	return nil, nil
+}
+
+// doBroadcastCacheDelta is the follower side of the control-plane-cache fan-out:
+// it unmarshals a batch of row deltas and applies each to the local cache
+// (idempotent last-writer-wins). A nil cache (feature disabled on this node)
+// makes it a no-op. Apply errors are impossible (Apply cannot fail), so the
+// batch is applied wholesale.
+func doBroadcastCacheDelta(appdata *app.Data, e *cloudevents.Event) ([]byte, error) {
+	if appdata.CPCache == nil {
+		return nil, nil
+	}
+	var deltas []cpcache.Delta
+	if err := json.Unmarshal(e.Data(), &deltas); err != nil {
+		glog.Errorf("cpcache: unmarshal delta batch failed: %v", err)
+		return nil, err
+	}
+	for _, d := range deltas {
+		appdata.CPCache.Apply(d)
+	}
+	// Origin-neutral on purpose: this handler receives BOTH the leader's polled
+	// batches and single-row publishes from a write path (PublishRow). The wire
+	// format is identical for both — deliberately, so a rolling deploy cannot have
+	// an older node reject an unknown event type and drop the delta — so this side
+	// genuinely cannot tell them apart. Saying "from leader broadcast" was wrong
+	// once write-path publishes existed. To attribute one, correlate with the
+	// sender: the leader logs "leader broadcast N delta(s) (watermarks=...)" and a
+	// write path logs "published 1 delta from a write path (table=...)".
+	tables := make(map[string]int, len(deltas))
+	for _, d := range deltas {
+		tables[d.Table]++
+	}
+	glog.Infof("cpcache: applied %d delta(s) from a broadcast (tables=%v)", len(deltas), tables)
+	appdata.CPCache.Dump()
+	return nil, nil
+}
+
+// doBroadcastCatalogInvalidate is the follower side of a catalog invalidation: it
+// drops this node's cached view of the named dataset.
+//
+// IDEMPOTENT AND UNCONDITIONAL. Dropping an entry this node never held, or already
+// dropped, is a no-op rather than an error — the sender broadcasts to every peer
+// without knowing which of them cached anything, so "I had nothing" is the common case
+// and must not look like a failure.
+//
+// A node with the catalog cache disabled is likewise a no-op, which is what makes the
+// feature flag safe to roll per node.
+func doBroadcastCatalogInvalidate(appdata *app.Data, e *cloudevents.Event) ([]byte, error) {
+	if appdata.DatasetStore == nil {
+		return nil, nil
+	}
+	var inv catalogInvalidation
+	if err := json.Unmarshal(e.Data(), &inv); err != nil {
+		glog.Errorf("catalogcache: unmarshal invalidation failed: %v", err)
+		return nil, err
+	}
+	if inv.EnterpriseID == "" || inv.DatasetID == "" {
+		// Refused rather than applied: an invalidation missing a tenancy key names no
+		// dataset, and dropping "" would be a silent no-op that looks like success.
+		glog.Errorf("catalogcache: invalidation missing a tenancy key: %+v", inv)
+		return nil, fmt.Errorf("catalog invalidation missing a tenancy key")
+	}
+	appdata.DatasetStore.InvalidateCatalog(inv.EnterpriseID, inv.DatasetID)
+	glog.Infof("catalogcache: invalidated ent=%s ds=%s from a broadcast", inv.EnterpriseID, inv.DatasetID)
+	return nil, nil
+}

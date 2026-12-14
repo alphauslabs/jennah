@@ -1,0 +1,170 @@
+package token
+
+import (
+	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/x509"
+	"encoding/pem"
+	"testing"
+	"time"
+
+	"github.com/golang-jwt/jwt/v5"
+)
+
+const (
+	testIssuer   = "https://jennah.example.com"
+	testAudience = "jennah"
+)
+
+func newTestSigner(t *testing.T, ttl time.Duration) (*Signer, ed25519.PrivateKey) {
+	t.Helper()
+	_, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	der, err := x509.MarshalPKCS8PrivateKey(priv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pemKey := pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})
+	s, err := NewSigner(pemKey, testIssuer, testAudience, ttl)
+	if err != nil {
+		t.Fatalf("NewSigner: %v", err)
+	}
+	return s, priv
+}
+
+func TestMintVerifyRoundTrip(t *testing.T) {
+	s, _ := newTestSigner(t, time.Hour)
+	trialEnd := time.Now().Add(30 * 24 * time.Hour).Truncate(time.Second)
+	tok, err := s.Mint("user-123", "a@b.com", "google", "ent-1", "trial", trialEnd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	claims, err := s.Verify(tok)
+	if err != nil {
+		t.Fatalf("Verify: %v", err)
+	}
+	if claims.Subject != "user-123" || claims.Email != "a@b.com" || claims.Provider != "google" || claims.EnterpriseID != "ent-1" {
+		t.Fatalf("claims mismatch: %+v", claims)
+	}
+	if claims.Tier != "trial" {
+		t.Fatalf("tier claim = %q, want trial", claims.Tier)
+	}
+	if claims.TrialEndsAt == nil || !claims.TrialEndsAt.Time.Equal(trialEnd) {
+		t.Fatalf("trial_ends_at claim = %v, want %v", claims.TrialEndsAt, trialEnd)
+	}
+	if claims.ID == "" {
+		t.Fatal("jti (ID) not set")
+	}
+}
+
+func TestMintOmitsTrialWhenZero(t *testing.T) {
+	s, _ := newTestSigner(t, time.Hour)
+	tok, err := s.Mint("u", "e", "google", "ent-1", "trial", time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	claims, err := s.Verify(tok)
+	if err != nil {
+		t.Fatalf("Verify: %v", err)
+	}
+	if claims.TrialEndsAt != nil {
+		t.Fatalf("trial_ends_at should be nil for zero deadline, got %v", claims.TrialEndsAt)
+	}
+}
+
+func TestVerifyRejectsExpired(t *testing.T) {
+	s, _ := newTestSigner(t, time.Hour)
+	// Mint a token that expired an hour ago.
+	tok, err := s.mint("u", "e", "google", "ent-1", "trial", time.Time{}, time.Now().Add(-2*time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Verify(tok); err == nil {
+		t.Fatal("expected expired token to be rejected")
+	}
+}
+
+func TestVerifyRejectsTampered(t *testing.T) {
+	s, _ := newTestSigner(t, time.Hour)
+	tok, _ := s.Mint("u", "e", "google", "ent-1", "trial", time.Time{})
+	if _, err := s.Verify(tok + "x"); err == nil {
+		t.Fatal("expected tampered token to be rejected")
+	}
+}
+
+func TestVerifyRejectsWrongKey(t *testing.T) {
+	s1, _ := newTestSigner(t, time.Hour)
+	s2, _ := newTestSigner(t, time.Hour)
+	tok, _ := s1.Mint("u", "e", "google", "ent-1", "trial", time.Time{})
+	if _, err := s2.Verify(tok); err == nil {
+		t.Fatal("expected token signed by a different key to be rejected")
+	}
+}
+
+// TestVerifyRejectsAlgSubstitution is the security-critical case: a token that
+// carries valid-looking claims but a non-EdDSA alg must be refused, even the
+// "none" alg. This defends against alg-confusion attacks.
+func TestVerifyRejectsAlgSubstitution(t *testing.T) {
+	s, _ := newTestSigner(t, time.Hour)
+	claims := Claims{
+		Email:    "e",
+		Provider: "google",
+		RegisteredClaims: jwt.RegisteredClaims{
+			Subject:   "u",
+			Issuer:    testIssuer,
+			Audience:  jwt.ClaimStrings{testAudience},
+			ExpiresAt: jwt.NewNumericDate(time.Now().Add(time.Hour)),
+		},
+	}
+
+	// HS256 forgery.
+	hs, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString([]byte("attacker-secret"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Verify(hs); err == nil {
+		t.Fatal("expected HS256 token to be rejected by EdDSA-pinned verifier")
+	}
+
+	// "none" alg forgery.
+	none, err := jwt.NewWithClaims(jwt.SigningMethodNone, claims).SignedString(jwt.UnsafeAllowNoneSignatureType)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Verify(none); err == nil {
+		t.Fatal("expected alg=none token to be rejected")
+	}
+}
+
+func TestVerifyRejectsWrongAudience(t *testing.T) {
+	s, priv := newTestSigner(t, time.Hour)
+	// Hand-mint with a wrong audience using the same key.
+	claims := Claims{RegisteredClaims: jwt.RegisteredClaims{
+		Subject:   "u",
+		Issuer:    testIssuer,
+		Audience:  jwt.ClaimStrings{"someone-else"},
+		ExpiresAt: jwt.NewNumericDate(time.Now().Add(time.Hour)),
+	}}
+	tok, err := jwt.NewWithClaims(jwt.SigningMethodEdDSA, claims).SignedString(priv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Verify(tok); err == nil {
+		t.Fatal("expected wrong-audience token to be rejected")
+	}
+}
+
+func TestRefreshTokenHash(t *testing.T) {
+	raw, hash, err := NewRefreshToken()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if raw == "" || hash == "" || raw == hash {
+		t.Fatalf("bad refresh token: raw=%q hash=%q", raw, hash)
+	}
+	if HashRefreshToken(raw) != hash {
+		t.Fatal("HashRefreshToken not stable")
+	}
+}

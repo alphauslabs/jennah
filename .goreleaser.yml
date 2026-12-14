@@ -1,0 +1,122 @@
+# goreleaser config for the jnh CLI. Driven by CI from a jnh-v* tag; it builds
+# every client target, produces the archives + checksums that get uploaded to
+# the public GCS bucket, and pushes the Homebrew cask to the tap.
+#
+# Two things about the tag are load-bearing:
+#
+#   * goreleaser (OSS) enforces plain semver on the git tag and errors on a
+#     prefixed one like jnh-v0.3.0 (prefixed tags are a Pro-only "monorepo"
+#     feature). So CI passes GORELEASER_CURRENT_TAG=<stripped semver> and runs
+#     with --skip=validate; goreleaser's own .Tag/.Version therefore read
+#     "0.3.0", not the real tag.
+#   * Every artifact name and URL must still carry the FULL tag, because
+#     jnh/install.sh, jnh/install.ps1 and `jnh upgrade` (jnh/subcmds/update.go,
+#     assetBase) all resolve assets as <tag>-<os>-<arch>.{tar.gz,zip}, and
+#     normalizeSemver only knows how to strip a "jnh-" prefix.
+#
+# Hence: the real tag arrives as $CLI_TAG and every template below uses
+# {{ .Env.CLI_TAG }} rather than {{ .Tag }}. Run `goreleaser check` after edits.
+version: 2
+
+project_name: jnh
+
+builds:
+- id: jnh
+  main: ./jnh
+  binary: jnh
+  env:
+  - CGO_ENABLED=0
+  flags:
+  - -trimpath
+  # Injected into package main's `version` var (jnh/main.go). It must be the
+  # full tag: the CLI compares it against cli/stable.txt, which holds the tag.
+  ldflags:
+  - -s -w -X main.version={{ .Env.CLI_TAG }}
+  goos:
+  - darwin
+  - linux
+  - windows
+  goarch:
+  - amd64
+  - arm64
+
+archives:
+- id: jnh
+  ids:
+  - jnh
+  # <tag>-<os>-<arch>.tar.gz — exactly what install.sh:39 and update.go's
+  # assetBase() build. Windows ships a .zip (install.ps1:31).
+  name_template: '{{ .Env.CLI_TAG }}-{{ .Os }}-{{ .Arch }}'
+  formats:
+  - tar.gz
+  format_overrides:
+  - goos: windows
+    formats:
+    - zip
+  # The installers and `jnh upgrade` extract a bare "jnh" from the archive root,
+  # so no wrapping directory and no README/LICENSE tag-alongs ("none*" is
+  # goreleaser's idiom for an empty file list).
+  wrap_in_directory: false
+  files:
+  - none*
+
+checksum:
+  name_template: 'checksums.txt'
+
+# Only consulted by --snapshot runs (local `goreleaser release --snapshot`),
+# where there is no tag to derive a version from.
+snapshot:
+  version_template: '{{ .Env.CLI_TAG }}'
+
+changelog:
+  disable: true
+
+# No GitHub release for CLI tags. The bucket is the distribution channel, and
+# goreleaser's view of the tag is the stripped "v0.3.0" — which would collide
+# with the jennah server's own v* releases.
+release:
+  disable: true
+
+# `brews` (Homebrew formulae) is hard-deprecated as of goreleaser v2.16, so this
+# is a cask. Casks are no longer macOS-only: goreleaser emits on_linux stanzas
+# and modern Homebrew installs them on Linux too — verified on Homebrew 6.0.12,
+# which fetched the linux/amd64 archive and linked the binary. `brew install
+# flowerinthenight/tap/jnh` resolves the cask on both platforms with no --cask
+# flag.
+#
+# The one caveat is that Linux cask support is recent; anyone on an older
+# Homebrew build should fall back to jnh/install.sh, which covers the same
+# linux/{amd64,arm64} targets.
+homebrew_casks:
+- name: jnh
+  ids:
+  - jnh
+  binaries:
+  - jnh
+  repository:
+    owner: flowerinthenight
+    name: homebrew-tap
+    # This tap's default branch is master, not main.
+    branch: master
+    token: '{{ .Env.HOMEBREW_TAP_TOKEN }}'
+  directory: Casks
+  url:
+    # Formula downloads straight from the public bucket that the same CI step
+    # uploads to; the checksums goreleaser computes here are for these exact
+    # bytes, so the two must stay in one step.
+    template: 'https://storage.googleapis.com/jennah-cli-dist/cli/{{ .Env.CLI_TAG }}/{{ .ArtifactName }}'
+  homepage: "https://getjennah.alphaus.cloud/docs/"
+  description: "Command-line client for Jennah."
+  # The binaries are not signed or notarized, so Gatekeeper would quarantine
+  # them on first run, so strip the attribute after install. This is a
+  # custom_block rather than hooks.post.install because goreleaser renders the
+  # hook as a `postflight do` block, which Homebrew deprecated in favor of the
+  # declarative `postflight_steps` stanza; goreleaser has no field for that
+  # yet. {{staged_path}} is expanded by Homebrew, not goreleaser, hence the
+  # escaping.
+  custom_block: |
+    postflight_steps do
+      on_macos do
+        run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ "{{" }}staged_path{{ "}}" }}/jnh"]
+      end
+    end

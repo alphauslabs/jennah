@@ -1,0 +1,79 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: jennah
+      POSTGRES_PASSWORD: jennah
+      POSTGRES_DB: jennah
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U jennah -d jennah"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  jennah-migrate:
+    build:
+      context: ../..
+      dockerfile: deploy/postgres/Dockerfile
+      target: jennah
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - ./config.example.yaml:/etc/jennah/config.yaml:ro
+    command: ["migrate", "--config", "/etc/jennah/config.yaml", "--alsologtostderr"]
+    restart: "no"
+
+  jennah:
+    build:
+      context: ../..
+      dockerfile: deploy/postgres/Dockerfile
+      target: jennah
+    depends_on:
+      jennah-migrate:
+        condition: service_completed_successfully
+    volumes:
+      - ./config.example.yaml:/etc/jennah/config.yaml:ro
+    command: ["run", "--config", "/etc/jennah/config.yaml", "--alsologtostderr"]
+    ports:
+      - "${JENNAH_GRPC_PORT:-8080}:8080"
+      - "${JENNAH_EXT_AUTHZ_PORT:-8085}:8085"
+
+  jennah-proxy:
+    build:
+      context: ../..
+      dockerfile: deploy/postgres/Dockerfile
+      target: jennah-proxy
+    depends_on:
+      - jennah
+    command: ["-listen=:8090", "-grpc-endpoint=jennah:8080"]
+    ports:
+      - "${JENNAH_PROXY_PORT:-8090}:8090"
+
+  agentgateway:
+    image: cr.agentgateway.dev/agentgateway:v1.8.1
+    depends_on:
+      - jennah
+      - jennah-proxy
+    volumes:
+      - ./agentgateway.example.yaml:/config/config.yaml:ro
+    command: ["-f", "/config/config.yaml"]
+    environment:
+      AWS_REGION: "${AWS_REGION:-us-east-1}"
+      AWS_ACCESS_KEY_ID: "${AWS_ACCESS_KEY_ID:-}"
+      AWS_SECRET_ACCESS_KEY: "${AWS_SECRET_ACCESS_KEY:-}"
+      AWS_SESSION_TOKEN: "${AWS_SESSION_TOKEN:-}"
+    ports:
+      - "${AGENTGATEWAY_PORT:-3000}:3000"
+
+  # Optional local SMTP inbox for testing approval emails without an external
+  # provider. Start with: docker compose --profile mail up -d
+  # Then uncomment the mail: block in config.example.yaml and open http://localhost:8025.
+  mailpit:
+    image: axllent/mailpit:v1.24
+    profiles: ["mail"]
+    ports:
+      - "${MAILPIT_SMTP_PORT:-1025}:1025"
+      - "${MAILPIT_UI_PORT:-8025}:8025"

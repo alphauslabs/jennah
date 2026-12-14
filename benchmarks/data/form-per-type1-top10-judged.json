@@ -1,0 +1,100 @@
+{
+  "dataset": "./longmemeval_s_cleaned.json",
+  "region": "ap-northeast-1",
+  "top_k": 10,
+  "ingest": "form",
+  "form": {
+    "sessions": 283,
+    "sessions_that_wrote": 164,
+    "sessions_that_wrote_nothing": 119,
+    "candidates": 779,
+    "candidates_rejected": 1,
+    "supersessions": 2
+  },
+  "types": [
+    {
+      "question_type": "knowledge-update",
+      "n": 1,
+      "full_covers": 1,
+      "cover_at_k": 1,
+      "session_recall": 1,
+      "any_hits": 1,
+      "any_at_k": 1,
+      "abstentions": 0,
+      "skipped": 0,
+      "judged": 1,
+      "correct": 0,
+      "answer_accuracy": 0
+    },
+    {
+      "question_type": "multi-session",
+      "n": 1,
+      "full_covers": 1,
+      "cover_at_k": 1,
+      "session_recall": 1,
+      "any_hits": 1,
+      "any_at_k": 1,
+      "abstentions": 0,
+      "skipped": 0,
+      "judged": 1,
+      "correct": 0,
+      "answer_accuracy": 0
+    },
+    {
+      "question_type": "single-session-assistant",
+      "n": 1,
+      "full_covers": 1,
+      "cover_at_k": 1,
+      "session_recall": 1,
+      "any_hits": 1,
+      "any_at_k": 1,
+      "abstentions": 0,
+      "skipped": 0,
+      "judged": 1,
+      "correct": 0,
+      "answer_accuracy": 0
+    },
+    {
+      "question_type": "single-session-preference",
+      "n": 1,
+      "full_covers": 1,
+      "cover_at_k": 1,
+      "session_recall": 1,
+      "any_hits": 1,
+      "any_at_k": 1,
+      "abstentions": 0,
+      "skipped": 0,
+      "judged": 1,
+      "correct": 1,
+      "answer_accuracy": 1
+    },
+    {
+      "question_type": "single-session-user",
+      "n": 1,
+      "full_covers": 1,
+      "cover_at_k": 1,
+      "session_recall": 1,
+      "any_hits": 1,
+      "any_at_k": 1,
+      "abstentions": 0,
+      "skipped": 0,
+      "judged": 1,
+      "correct": 1,
+      "answer_accuracy": 1
+    },
+    {
+      "question_type": "temporal-reasoning",
+      "n": 1,
+      "full_covers": 1,
+      "cover_at_k": 1,
+      "session_recall": 1,
+      "any_hits": 1,
+      "any_at_k": 1,
+      "abstentions": 0,
+      "skipped": 0,
+      "judged": 1,
+      "correct": 1,
+      "answer_accuracy": 1
+    }
+  ]
+}

@@ -1,0 +1,61 @@
+{
+  "dataset": "/home/f14t/longmemeval_s_cleaned.json",
+  "region": "ap-northeast-1",
+  "top_k": 10,
+  "types": [
+    {
+      "question_type": "knowledge-update",
+      "n": 15,
+      "hits": 15,
+      "hit_at_k": 1,
+      "mrr": 1,
+      "abstentions": 0,
+      "skipped": 0
+    },
+    {
+      "question_type": "multi-session",
+      "n": 15,
+      "hits": 15,
+      "hit_at_k": 1,
+      "mrr": 0.9466666666666667,
+      "abstentions": 0,
+      "skipped": 0
+    },
+    {
+      "question_type": "single-session-assistant",
+      "n": 15,
+      "hits": 15,
+      "hit_at_k": 1,
+      "mrr": 1,
+      "abstentions": 0,
+      "skipped": 0
+    },
+    {
+      "question_type": "single-session-preference",
+      "n": 15,
+      "hits": 15,
+      "hit_at_k": 1,
+      "mrr": 0.9222222222222222,
+      "abstentions": 0,
+      "skipped": 0
+    },
+    {
+      "question_type": "single-session-user",
+      "n": 15,
+      "hits": 15,
+      "hit_at_k": 1,
+      "mrr": 0.9666666666666667,
+      "abstentions": 0,
+      "skipped": 0
+    },
+    {
+      "question_type": "temporal-reasoning",
+      "n": 15,
+      "hits": 15,
+      "hit_at_k": 1,
+      "mrr": 0.9333333333333333,
+      "abstentions": 0,
+      "skipped": 0
+    }
+  ]
+}

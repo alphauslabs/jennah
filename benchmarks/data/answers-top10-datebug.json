@@ -1,0 +1,91 @@
+{
+  "dataset": "/home/f14t/longmemeval_s_cleaned.json",
+  "region": "ap-northeast-1",
+  "top_k": 10,
+  "types": [
+    {
+      "question_type": "knowledge-update",
+      "n": 15,
+      "full_covers": 13,
+      "cover_at_k": 0.8666666666666667,
+      "session_recall": 0.9333333333333333,
+      "any_hits": 15,
+      "any_at_k": 1,
+      "abstentions": 0,
+      "skipped": 0,
+      "judged": 15,
+      "correct": 11,
+      "answer_accuracy": 0.7333333333333333
+    },
+    {
+      "question_type": "multi-session",
+      "n": 15,
+      "full_covers": 9,
+      "cover_at_k": 0.6,
+      "session_recall": 0.8555555555555556,
+      "any_hits": 15,
+      "any_at_k": 1,
+      "abstentions": 0,
+      "skipped": 0,
+      "judged": 15,
+      "correct": 7,
+      "answer_accuracy": 0.4666666666666667
+    },
+    {
+      "question_type": "single-session-assistant",
+      "n": 15,
+      "full_covers": 14,
+      "cover_at_k": 0.9333333333333333,
+      "session_recall": 0.9333333333333333,
+      "any_hits": 14,
+      "any_at_k": 0.9333333333333333,
+      "abstentions": 0,
+      "skipped": 0,
+      "judged": 15,
+      "correct": 15,
+      "answer_accuracy": 1
+    },
+    {
+      "question_type": "single-session-preference",
+      "n": 15,
+      "full_covers": 15,
+      "cover_at_k": 1,
+      "session_recall": 1,
+      "any_hits": 15,
+      "any_at_k": 1,
+      "abstentions": 0,
+      "skipped": 0,
+      "judged": 15,
+      "correct": 9,
+      "answer_accuracy": 0.6
+    },
+    {
+      "question_type": "single-session-user",
+      "n": 15,
+      "full_covers": 14,
+      "cover_at_k": 0.9333333333333333,
+      "session_recall": 0.9333333333333333,
+      "any_hits": 14,
+      "any_at_k": 0.9333333333333333,
+      "abstentions": 0,
+      "skipped": 0,
+      "judged": 15,
+      "correct": 13,
+      "answer_accuracy": 0.8666666666666667
+    },
+    {
+      "question_type": "temporal-reasoning",
+      "n": 15,
+      "full_covers": 13,
+      "cover_at_k": 0.8666666666666667,
+      "session_recall": 0.9444444444444444,
+      "any_hits": 15,
+      "any_at_k": 1,
+      "abstentions": 0,
+      "skipped": 0,
+      "judged": 15,
+      "correct": 0,
+      "answer_accuracy": 0
+    }
+  ]
+}

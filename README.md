@@ -1,0 +1,106 @@
+# Jennah
+
+**Open-source AI Agent System of Record and Governance Gateway (Apache 2.0).**
+
+Jennah gives engineering teams a single self-hostable control plane for autonomous AI agents: unified memory (execution logs, exact scoped vectors, lexical search, and bi-temporal knowledge graphs), user-defined datasets, cryptographic human approvals, scoped RBAC, and an Envoy v3 `ext_authz` governance gateway built for [agentgateway](https://agentgateway.dev).
+
+Everything runs on one transactional **PostgreSQL 16+** database (`pgvector`, `tsvector`, and SQL CTE graph queries under `REPEATABLE READ` snapshots), with **Google Cloud Spanner** supported as a first-class option verified by the same conformance test suite.
+
+## Architecture
+
+```text
+[Agents / IDEs / Apps]
+        |  OpenAI / Anthropic / MCP
+        v
++----------------------+    gRPC ext_authz (:8085)    +----------------------------+
+|     agentgateway     | --------------------------> |   Jennah Control Plane     |
+|  (Rust Data Plane)   |                             |  - RBAC & Scoped API Keys  |
+|  - LLM Routing       |                             |  - Unified Memory & Graph  |
+|  - MCP Federation    |                             |  - Datasets & Schemas      |
++----------+-----------+                             |  - Ed25519 Human Approvals |
+           |                                         |  - SMTP / SES Mailers      |
+           v                                         +-------------+--------------+
+  [AWS Bedrock / LLMs]                                             |
+  [jennah-proxy /mcp ]                                             v
+                                                     +----------------------------+
+                                                     | PostgreSQL 16+ (pgvector)  |
+                                                     |  or Google Cloud Spanner   |
+                                                     +----------------------------+
+```
+
+## Quickstart (PostgreSQL + `agentgateway`)
+
+Start PostgreSQL 16 (`pgvector`), run migrations, and bring up `jennah` (`:8080` gRPC, `:8085` `ext_authz`), `jennah-proxy` (`:8090` HTTP/JSON and `/mcp`), and `agentgateway` (`:3000`):
+
+```bash
+cd deploy/postgres
+docker compose up -d --build
+```
+
+To test outbound approval emails locally with [Mailpit](https://mailpit.axllent.org/) (web inbox on `http://localhost:8025`), uncomment the `mail:` SMTP block in `deploy/postgres/config.example.yaml` and run:
+
+```bash
+cd deploy/postgres
+docker compose --profile mail up -d --build
+```
+
+## Components
+
+| Directory | Purpose |
+| :--- | :--- |
+| `jennah/` | Main Go server (`run`, `migrate`, `testgrpc`, `beir`, `wire-smoke`, `approval-smoke`, `longmemeval`, and `locomo`). |
+| `jennah-proxy/` | HTTP/JSON grpc-gateway and Remote MCP bridge (`:8090`). |
+| `jnh/` | Command-line client (`jnh mcp`, memory, datasets, approvals, keys, roles, and OIDC/social login). |
+| `app/` | Next.js web console with thin extension slots (`app/src/extensions/`). |
+| `pkg/` | Exported server packages (stores, gateway `ext_authz`, cluster orchestration, cognition, RBAC, secrets, and mailers). |
+| `deploy/` | PostgreSQL + `agentgateway` Docker Compose stack and AWS BYO Bedrock IAM templates. |
+| `docs/` | MkDocs documentation source. |
+| `benchmarks/` | LongMemEval benchmark results and evaluation harness inputs. |
+
+## Client SDKs and API Contract
+
+External callers should use the canonical public API and semver-stable client SDKs:
+
+- **API definitions:** [github.com/alphauslabs/jennah-api](https://github.com/alphauslabs/jennah-api)
+- **Go SDK:** [github.com/alphauslabs/jennah-sdk-go](https://github.com/alphauslabs/jennah-sdk-go)
+- **Python SDK:** [github.com/alphauslabs/jennah-sdk-py](https://github.com/alphauslabs/jennah-sdk-py)
+- **TypeScript SDK:** [github.com/alphauslabs/jennah-sdk-ts](https://github.com/alphauslabs/jennah-sdk-ts)
+
+> **Stability note for `pkg/`:** Packages under `pkg/` exist for server composition and enterprise extensions and carry **no Go semantic versioning guarantee**. External Go applications should depend on `jennah-sdk-go`.
+
+## Building and Testing from Source
+
+Prerequisites: Go 1.27+, Docker (for PostgreSQL 16 and Spanner emulator tests), and Node.js 22+ (for the web console).
+
+```bash
+# Build all Go binaries into bin/ (CGO_ENABLED=0 by default)
+make
+
+# Run unit and static guard tests
+go test ./...
+
+# Run PostgreSQL 16 + pgvector conformance and E2E tests
+TEST_POSTGRES_DSN="postgres://jennah:jennah@127.0.0.1:5432/jennah_test?sslmode=disable" ./scripts/postgres-test.sh
+
+# Run Cloud Spanner emulator conformance tests
+./scripts/spanner-emulator.sh
+
+# Run Next.js web console tests and type checks
+cd app && npm ci && npm test && npx next typegen && npx tsc --noEmit
+```
+
+For multi-node AWS EC2 ASG or EKS deployments using `hedge-cb` and AWS ClockBound 3.0, build with `CGO_ENABLED=1` and `libclockbound` installed.
+
+## Documentation and Agent Discovery
+
+- **Docs:** [getjennah.alphaus.cloud/docs/](https://getjennah.alphaus.cloud/docs/) (source in `docs/`)
+- **Coding agents:** See [SKILL.md](SKILL.md) for agent-ready installation, verification, and integration steps.
+
+## Security and Contributing
+
+- **Security disclosures:** See [SECURITY.md](SECURITY.md).
+- **Contributions:** See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## License
+
+Apache License 2.0. See [LICENSE](LICENSE).

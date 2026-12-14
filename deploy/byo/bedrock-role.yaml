@@ -1,0 +1,71 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  Jennah formation model: an IAM role Jennah assumes, as your organization only,
+  to call one Amazon Bedrock model for memory formation. It trusts the Jennah
+  principal only with your organization's external ID, and may only invoke the
+  named model. Delete the stack to revoke access.
+
+Parameters:
+  ExternalId:
+    Type: String
+    Description: >-
+      Your organization's external ID, from `jnh formation-model prepare
+      --provider bedrock` or the console. Jennah presents it on every call.
+    MinLength: 2
+    MaxLength: 1224
+    AllowedPattern: "[\\w+=,.@:/-]+"
+  PrincipalArn:
+    Type: String
+    Description: The Jennah principal to trust, from the same prepare output.
+    AllowedPattern: "arn:aws[a-z-]*:iam::\\d{12}:role/[\\w+=,.@/-]+"
+  ModelId:
+    Type: String
+    Default: anthropic.claude-sonnet-5-5
+    Description: >-
+      The Bedrock model id, without a region or profile prefix. The role may call
+      it directly and through any inference profile for it (global., us., apac.,
+      and so on).
+    AllowedPattern: "[a-z0-9.:-]+"
+  RoleName:
+    Type: String
+    Default: jennah-formation
+    Description: Name of the role to create.
+    AllowedPattern: "[\\w+=,.@-]{1,64}"
+
+Resources:
+  FormationRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Ref RoleName
+      Description: Assumed by Jennah to run memory formation on your Bedrock model.
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              AWS: !Ref PrincipalArn
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                sts:ExternalId: !Ref ExternalId
+      Policies:
+        - PolicyName: invoke-formation-model
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              # A cross-region (global., us., apac.) inference profile may run the
+              # model in any region it routes to, so the model is granted in every
+              # region; the wildcard also matches the region-less ARN a global
+              # profile names.
+              - Sid: InvokeModel
+                Effect: Allow
+                Action: bedrock:InvokeModel
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:bedrock:*::foundation-model/${ModelId}"
+                  - !Sub "arn:${AWS::Partition}:bedrock:*:${AWS::AccountId}:inference-profile/*.${ModelId}"
+
+Outputs:
+  RoleArn:
+    Description: Set this as the role of your formation model.
+    Value: !GetAtt FormationRole.Arn

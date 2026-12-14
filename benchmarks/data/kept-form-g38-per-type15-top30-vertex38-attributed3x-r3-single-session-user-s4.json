@@ -1,0 +1,139 @@
+{
+  "dataset": "/home/f14t/longmemeval_s_cleaned.json",
+  "region": "ap-northeast-1",
+  "enterprise": "00000000-0000-4000-8000-000000000001",
+  "top_k": 30,
+  "ingest": "form",
+  "context_mode": "attributed",
+  "judge_repeats": 3,
+  "source_expand_depth": 10,
+  "source_clip_chars": 600,
+  "attribution_rule": "\"the assistant\", \"the agent\"; start-anchored, case-insensitive",
+  "stage_b_provider": "vertex",
+  "gen_model": "gemini-3.8-flash",
+  "judge_model": "gemini-3.8-flash",
+  "gen_temperature": 1,
+  "judge_temperature": 0,
+  "rerank": false,
+  "total_chunks_ingested": 461,
+  "form": {
+    "sessions": 144,
+    "sessions_that_wrote": 116,
+    "sessions_that_wrote_nothing": 28,
+    "candidates": 625,
+    "candidates_rejected": 0,
+    "supersessions": 2
+  },
+  "retrieval_mode": "vector",
+  "types": [
+    {
+      "question_type": "single-session-user",
+      "n": 3,
+      "full_covers": 3,
+      "cover_at_k": 1,
+      "session_recall": 1,
+      "any_hits": 3,
+      "any_at_k": 1,
+      "abstentions": 0,
+      "skipped": 0,
+      "judged": 3,
+      "correct": 9,
+      "draws": 9,
+      "correct_draws": 9,
+      "answer_accuracy": 1,
+      "chunks_ingested": 461,
+      "chunks_per_question": 153.66666666666666,
+      "vector_only_evidence": 3,
+      "lexical_only_evidence": 0,
+      "both_evidence": 0
+    }
+  ],
+  "questions": [
+    {
+      "question_id": "f8c5f88b",
+      "question_type": "single-session-user",
+      "agent_id": "861e08bf-6b2c-48a4-afb8-0a289fc14e71",
+      "ingest": "form",
+      "chunks_ingested": 148,
+      "evidence": {
+        "answer_c3567066": [
+          "fct_082f592143d1b0973692c969cdf5f7f8",
+          "fct_274dca3e2895cbe14b0aae8bb24e7b06",
+          "fct_66b63031d7fcd2f745dd20f1aee15ae8",
+          "fct_de23d434c65d48c796c76708ca8cdc11"
+        ]
+      },
+      "abstention": false,
+      "scored": true,
+      "answer_sessions": 1,
+      "covered_sessions": 1,
+      "any_hit": true,
+      "judge_draws": 3,
+      "judge_correct": 3,
+      "context_mode": "attributed",
+      "source_turns_rendered": 11,
+      "source_chars": 6219,
+      "agent_facts": 1,
+      "user_facts": 9,
+      "whole_turns": 1
+    },
+    {
+      "question_id": "5d3d2817",
+      "question_type": "single-session-user",
+      "agent_id": "ff28d806-f729-4fbb-99a5-c082b8456ad1",
+      "ingest": "form",
+      "chunks_ingested": 153,
+      "evidence": {
+        "answer_235eb6fb": [
+          "fct_03ec267ab78836616717d5c4436f000c",
+          "fct_139429c81b26b7df7f1bf253ac3c0626",
+          "fct_5578a5d4f3c9292c48d2bafb2bec42a0",
+          "fct_cff1f5f1778b68648aee6eb82c2cffd3",
+          "fct_e7ef0e0801d5205c45f50820aeafb64b"
+        ]
+      },
+      "abstention": false,
+      "scored": true,
+      "answer_sessions": 1,
+      "covered_sessions": 1,
+      "any_hit": true,
+      "judge_draws": 3,
+      "judge_correct": 3,
+      "context_mode": "attributed",
+      "source_turns_rendered": 13,
+      "source_chars": 4793,
+      "user_facts": 10
+    },
+    {
+      "question_id": "7527f7e2",
+      "question_type": "single-session-user",
+      "agent_id": "cbe739e3-8127-4201-a3e1-e4f6ad08eed4",
+      "ingest": "form",
+      "chunks_ingested": 160,
+      "evidence": {
+        "answer_7cb94507": [
+          "fct_15c0830e016f523ab7627b818d89ae73",
+          "fct_2ba670b508129fff12e826a271b71455",
+          "fct_56ae610d4a88d09628f88cbf9bc7d3b7",
+          "fct_5f3902e5c38c3ace8ab21d4f06112d93",
+          "fct_904367aad26728800b803e10562f6602",
+          "fct_95a3f035e33254eb8230379975fbfb9b",
+          "fct_9a2db16245f8c55b1cda4d17f7e5c488",
+          "fct_e068178233d08d46c6f288684d6896cf"
+        ]
+      },
+      "abstention": false,
+      "scored": true,
+      "answer_sessions": 1,
+      "covered_sessions": 1,
+      "any_hit": true,
+      "judge_draws": 3,
+      "judge_correct": 3,
+      "context_mode": "attributed",
+      "source_turns_rendered": 7,
+      "source_chars": 2790,
+      "source_clipped": 1,
+      "user_facts": 10
+    }
+  ]
+}

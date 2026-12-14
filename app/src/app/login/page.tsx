@@ -1,0 +1,58 @@
+import { redirect } from "next/navigation";
+import { getSession, isAuthenticated } from "@/lib/session";
+import { safeLocalPath } from "@/lib/http";
+import ProviderButtons from "@/components/ProviderButtons";
+import { consoleExtensions } from "@/extensions";
+
+const ERRORS: Record<string, string> = {
+  unknown_provider: "Unknown sign-in provider.",
+  missing_code: "Sign-in did not complete. Please try again.",
+  exchange_failed: "Could not complete sign-in. Please try again.",
+};
+
+export default async function LoginPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ error?: string; returnTo?: string }>;
+}) {
+  const { error, returnTo: rawReturnTo } = await searchParams;
+  // Validated post-sign-in destination, forwarded through the OAuth flow.
+  const returnTo = safeLocalPath(rawReturnTo, "");
+
+  const session = await getSession();
+  if (isAuthenticated(session)) redirect(returnTo || "/");
+
+  const message = error ? (ERRORS[error] ?? "Sign-in failed. Please try again.") : null;
+
+  return (
+    <main className="auth shell">
+      <div className="auth-card">
+        <div className="brand">
+          <span className="brand-mark" aria-hidden="true" />
+          <span className="brand-name">Jennah</span>
+        </div>
+
+        {/* No .auth-sub under this title, so it carries the sub's bottom
+            spacing itself; otherwise the buttons crowd the heading. */}
+        <h1 className="auth-title" style={{ marginBottom: 28 }}>
+          Sign in
+        </h1>
+
+        {message && <div className="auth-error">{message}</div>}
+
+        <ProviderButtons returnTo={returnTo} />
+
+        {consoleExtensions.loginProviders.map(({ id, dividerLabel, Component }) => (
+          <div key={id}>
+            {dividerLabel ? (
+              <div className="auth-divider" role="separator">
+                <span>{dividerLabel}</span>
+              </div>
+            ) : null}
+            <Component returnTo={returnTo} />
+          </div>
+        ))}
+      </div>
+    </main>
+  );
+}

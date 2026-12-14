@@ -1,0 +1,122 @@
+{
+  "dataset": "/home/f14t/longmemeval_s_cleaned.json",
+  "region": "ap-northeast-1",
+  "enterprise": "00000000-0000-4000-8000-000000000001",
+  "top_k": 30,
+  "ingest": "form",
+  "context_mode": "ranked",
+  "judge_repeats": 1,
+  "rerank": false,
+  "total_chunks_ingested": 683,
+  "form": {
+    "sessions": 137,
+    "sessions_that_wrote": 121,
+    "sessions_that_wrote_nothing": 16,
+    "candidates": 993,
+    "candidates_rejected": 10,
+    "supersessions": 1
+  },
+  "retrieval_mode": "vector",
+  "types": [
+    {
+      "question_type": "single-session-preference",
+      "n": 3,
+      "full_covers": 3,
+      "cover_at_k": 1,
+      "session_recall": 1,
+      "any_hits": 3,
+      "any_at_k": 1,
+      "abstentions": 0,
+      "skipped": 0,
+      "judged": 0,
+      "correct": 0,
+      "draws": 0,
+      "correct_draws": 0,
+      "answer_accuracy": 0,
+      "chunks_ingested": 683,
+      "chunks_per_question": 227.66666666666666,
+      "vector_only_evidence": 3,
+      "lexical_only_evidence": 0,
+      "both_evidence": 0
+    }
+  ],
+  "questions": [
+    {
+      "question_id": "1a1907b4",
+      "question_type": "single-session-preference",
+      "agent_id": "bd4c0ee4-982c-4090-a903-dfbe69c35e5e",
+      "ingest": "form",
+      "chunks_ingested": 234,
+      "evidence": {
+        "answer_719502eb": [
+          "fct_00394f14818b4c85485e4697bb6a0b07",
+          "fct_237b77666ef15892ab7332054d8ab5c9",
+          "fct_345bf8f41fba3eb03d5434fd9fd1bd2a",
+          "fct_7c157f2a851267900f1b40d73adad913",
+          "fct_96bd75399813910cb5386939f1546483",
+          "fct_d6b43729c62a55b3019038bd4d809a78"
+        ]
+      },
+      "abstention": false,
+      "scored": true,
+      "answer_sessions": 1,
+      "covered_sessions": 1,
+      "any_hit": true,
+      "judge_draws": 0,
+      "judge_correct": 0,
+      "context_mode": "ranked"
+    },
+    {
+      "question_id": "09d032c9",
+      "question_type": "single-session-preference",
+      "agent_id": "fc03644c-9e07-4062-9264-bc312eb9c492",
+      "ingest": "form",
+      "chunks_ingested": 224,
+      "evidence": {
+        "answer_b10dce5e": [
+          "fct_1425f8dd9343b1defa5c0df0a562f0f8",
+          "fct_27933ffc46b44f372bd4bb272a13e47b",
+          "fct_3cc262cb32b37304a9ffafb239365f46",
+          "fct_405658ce6c9b84cfa866e72f6eafe946",
+          "fct_68b67017705e0402164acc80861d0b05",
+          "fct_9c6f341891f71003a5e860a6f157dfa1",
+          "fct_a9aa3ac1ee2e63caed97c24170f799db",
+          "fct_cc014b12d0767d0f278febf055452d14"
+        ]
+      },
+      "abstention": false,
+      "scored": true,
+      "answer_sessions": 1,
+      "covered_sessions": 1,
+      "any_hit": true,
+      "judge_draws": 0,
+      "judge_correct": 0,
+      "context_mode": "ranked"
+    },
+    {
+      "question_id": "38146c39",
+      "question_type": "single-session-preference",
+      "agent_id": "a43e854d-cce6-4548-87bc-f0e8345a70aa",
+      "ingest": "form",
+      "chunks_ingested": 225,
+      "evidence": {
+        "answer_772472c8": [
+          "fct_4fa7110cfc409a197ac31b4349c81d0e",
+          "fct_5220922dcf7f6bd042f7e051be8d5233",
+          "fct_a3614035ba8580543c1852e0de9ebba1",
+          "fct_be662bc19a04d8b9c3936cb87f00257d",
+          "fct_c40a6b2735a3f9493b2dd6fe776d885d",
+          "fct_dc886262d9bfc17f2ebacd837000740f"
+        ]
+      },
+      "abstention": false,
+      "scored": true,
+      "answer_sessions": 1,
+      "covered_sessions": 1,
+      "any_hit": true,
+      "judge_draws": 0,
+      "judge_correct": 0,
+      "context_mode": "ranked"
+    }
+  ]
+}

@@ -1,0 +1,2661 @@
+:root {
+  --bg: #f6f7f9;
+  --card: #ffffff;
+  --border: #e2e5ea;
+  --fg: #1a1d21;
+  --muted: #6b7280;
+  --accent: #cba43d;
+  --accent-ink: #14161f;
+  --accent-soft: #f7f0dc;
+  --accent-strong: #7e6410;
+  color-scheme: light;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font: 15px/1.5 system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+}
+
+.shell {
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 48px 20px;
+}
+
+.card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 24px;
+  margin-bottom: 16px;
+}
+
+h1 {
+  font-size: 22px;
+  margin: 0 0 4px;
+}
+
+h2 {
+  font-size: 15px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  margin: 0 0 12px;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 0;
+  border-top: 1px solid var(--border);
+}
+
+.row:first-of-type {
+  border-top: none;
+}
+
+.btn {
+  display: inline-block;
+  padding: 10px 16px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: #eef0f3;
+  color: var(--fg);
+  font-family: inherit;
+  font-size: 14px;
+  cursor: pointer;
+  text-decoration: none;
+  /* A <button> centres its label by browser default; an <a> inherits the parent's
+     alignment. Without this, a .btn anchor and a .btn button sitting side by side
+     in a .stack (a full-width column flex) render their labels differently. */
+  text-align: center;
+}
+
+.btn.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+
+.btn.small {
+  padding: 6px 12px;
+  font-size: 13px;
+}
+
+/* A button whose label is preceded by an inline glyph. .btn is inline-block and
+   centres its text, which leaves an icon and a label with no shared row; flex gives
+   them one plus a gap. The icon inherits `color`, so it fades with :disabled and
+   needs no rule of its own for it. */
+.btn.with-icon {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.btn-icon {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+
+.btn.small.is-on {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent-strong);
+}
+
+.btn.danger {
+  background: #fff;
+  border-color: #e0b4b4;
+  color: #b3261e;
+}
+
+.btn.danger:hover {
+  background: #fdf3f3;
+}
+
+.btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.danger-zone {
+  border-color: #e6c3c3;
+}
+
+.danger-zone h2 {
+  color: #b3261e;
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.tag {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #eef0f3;
+  border: 1px solid var(--border);
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* "Active" status tag: green, wherever a thing is currently in effect (the
+   active enterprise, an active agent, a live subscription). */
+.tag-active {
+  background: #e7f6ed;
+  border-color: #bfe6ce;
+  color: #1f7a4d;
+  font-weight: 500;
+}
+
+.banner {
+  background: #e7f6ed;
+  border: 1px solid #b7e3c8;
+  color: #1f7a4d;
+}
+
+/* Auth / login */
+.auth {
+  min-height: calc(100vh - 96px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.auth-card {
+  width: 100%;
+  max-width: 400px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 36px 32px;
+  box-shadow: 0 16px 48px rgba(15, 23, 42, 0.08);
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin-bottom: 28px;
+}
+
+/* The mark is the lp/ tree logo (public/jennah-logo.png, 176x192) drawn as a
+   background so callers stay a bare <span>. Sizes below keep that 11:12 ratio. */
+.brand-mark {
+  flex: none;
+  width: 29px;
+  height: 32px;
+  background: url("/jennah-logo.png") center / contain no-repeat;
+}
+
+/* Auth cards (login, invite) centre the brand as a focal point, so the mark
+   runs larger there than in the sidebar. */
+.brand .brand-mark {
+  width: 37px;
+  height: 40px;
+}
+
+.brand-name {
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.auth-title {
+  font-size: 24px;
+  font-weight: 650;
+  margin: 0 0 6px;
+  letter-spacing: -0.01em;
+  text-align: center;
+}
+
+.auth-sub {
+  color: var(--muted);
+  margin: 0 0 28px;
+  font-size: 14px;
+  text-align: center;
+}
+
+.btn.provider {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+  padding: 12px 16px;
+  font-weight: 500;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.btn.provider:hover {
+  border-color: #c7cdd6;
+  background: #e5e8ec;
+}
+
+.btn.provider svg {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+}
+
+/* Redirect in flight: both provider links go inert until the browser leaves
+   the page. The clicked one keeps full contrast (it shows the spinner in place
+   of its icon); the other dims so the pending choice stays legible. */
+.btn.provider[aria-disabled="true"] {
+  cursor: not-allowed;
+}
+
+.btn.provider[aria-disabled="true"]:hover {
+  border-color: var(--border);
+  background: #eef0f3;
+}
+
+.btn.provider[aria-disabled="true"]:not(.is-busy) {
+  opacity: 0.55;
+}
+
+.btn.provider .spinner {
+  flex-shrink: 0;
+}
+
+/* A labelled rule between the social providers and the Ripple sign-in. */
+.auth-divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 20px 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.auth-divider::before,
+.auth-divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--border);
+}
+
+.auth-error {
+  background: #fdeaea;
+  border: 1px solid #f2b8b8;
+  color: #b42318;
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-size: 13px;
+  margin-bottom: 20px;
+}
+
+/* ── Authenticated console: sidebar + content ─────────────────────────── */
+.console {
+  display: grid;
+  grid-template-columns: 248px 1fr;
+  min-height: 100vh;
+}
+
+.sidebar {
+  display: flex;
+  flex-direction: column;
+  background: var(--card);
+  border-right: 1px solid var(--border);
+  padding: 24px 16px;
+  position: sticky;
+  top: 0;
+  height: 100vh;
+}
+
+.sidebar-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 8px 20px;
+}
+
+.sidebar-nav {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.nav-link {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: 8px;
+  color: var(--fg);
+  text-decoration: none;
+  font-weight: 500;
+  font-size: 14px;
+}
+
+/* Icons sit a step back from the label so the words still lead; the active and
+   hover rules below pull them up to the text color. flex: none keeps the glyph
+   square when a long label wraps. */
+.nav-icon {
+  width: 17px;
+  height: 17px;
+  flex: none;
+  color: var(--muted);
+}
+
+.nav-link:hover {
+  background: #eef0f3;
+}
+
+.nav-link:hover .nav-icon {
+  color: var(--fg);
+}
+
+.nav-link.active {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
+
+.nav-link.active .nav-icon {
+  color: var(--accent-strong);
+}
+
+/* The two off-site doc links close the menu. A rule and a gap set them apart from
+   the console's own pages without making them a second menu; they inherit
+   .nav-link, so hover and icon treatment match the entries above. */
+.nav-external {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.nav-external .nav-link {
+  color: var(--muted);
+}
+
+.nav-external .nav-link:hover {
+  color: var(--fg);
+}
+
+/* The ↗ rides the right edge so the labels stay left-aligned with the pages above. */
+.nav-ext {
+  margin-left: auto;
+  font-size: 12px;
+  opacity: 0.7;
+}
+
+.sidebar-foot {
+  border-top: 1px solid var(--border);
+  padding-top: 16px;
+  margin-top: 16px;
+}
+
+.foot-label {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+
+.foot-user {
+  font-size: 14px;
+  font-weight: 500;
+  margin-top: 2px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.foot-ent {
+  display: block;
+  font-size: 12px;
+  margin-top: 2px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+
+/* The cap is inert on a laptop (a 13" MacBook's track is ~1192px, a 16" ~1480px) and
+   only engages on external monitors, where it stops the fixed-column `.table-row`
+   grids below from spreading a four-column member row across 2200px: every one of
+   them is pure-`fr` with no upper bound, so extra width buys eye travel rather than
+   legibility. min-width: 0 because this is a grid item; without it wide children
+   (result tables, long ids) push the body into horizontal scroll instead of
+   scrolling inside their own container. */
+.content {
+  padding: 40px;
+  max-width: 1440px;
+  width: 100%;
+  min-width: 0;
+}
+
+/* Opt-out, for the two surfaces where width is genuinely information: the datastore
+   schema/data browser, whose column COUNT is the tenant's own (see `.ds-table`), and
+   the agent memory canvas, where the graph stage takes whatever it is given. Both
+   would otherwise trade visible columns for horizontal scroll. */
+.content.wide {
+  max-width: none;
+}
+
+/* Trial-ended notice: a full-bleed strip above the entire console, sidebar
+   included, because a lapsed trial blocks every menu section and every
+   credential, not one page. Warm/amber rather than the red .auth-error: it
+   reports an account state to act on, not a failed action. Wraps to stacked lines
+   on narrow viewports; the CTA stays on one line. */
+.trial-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  padding: 11px 20px;
+  background: var(--accent-soft);
+  border-bottom: 1px solid #e8d9a8;
+  color: var(--accent-strong);
+  font-size: 14px;
+}
+
+.trial-strip-title {
+  font-weight: 600;
+}
+
+.trial-strip-body {
+  flex: 1 1 340px;
+}
+
+.trial-strip-cta {
+  margin-left: auto;
+  color: var(--accent-strong);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.page-head {
+  margin-bottom: 20px;
+}
+
+.page-head h1 {
+  font-size: 24px;
+}
+
+.page-head p {
+  margin: 4px 0 0;
+}
+
+.back-link {
+  display: inline-block;
+  margin-bottom: 10px;
+  font-size: 13px;
+  color: var(--muted);
+  text-decoration: none;
+}
+
+.back-link:hover {
+  color: var(--fg);
+}
+
+/* ── Detail (key/value) layout ────────────────────────────────────────── */
+.detail-grid {
+  display: grid;
+  grid-template-columns: 160px 1fr;
+  gap: 10px 16px;
+  align-items: baseline;
+  font-size: 14px;
+}
+
+.detail-label {
+  color: var(--muted);
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+@media (max-width: 640px) {
+  .detail-grid {
+    grid-template-columns: 1fr;
+    gap: 2px 0;
+  }
+  .detail-label {
+    margin-top: 8px;
+  }
+}
+
+.content h3 {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--fg);
+  margin: 18px 0 6px;
+}
+
+/* ── Tables (agents, api keys) ────────────────────────────────────────── */
+.table {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.table-head,
+.table-row {
+  display: grid;
+  grid-template-columns: 1.4fr 1fr 0.9fr 0.9fr 1.6fr;
+  gap: 12px;
+  align-items: center;
+  padding: 10px 14px;
+}
+
+/* The display above would otherwise beat the user agent's [hidden] rule. A row is
+   hidden rather than unmounted where it holds state a filter must not reset (the
+   approvals ledger). */
+.table-row[hidden] {
+  display: none;
+}
+
+/* Label, key, access, created, last used, status, actions. The access cell carries a
+   line per authorization axis (the key's scope plus one per selector namespace), so
+   it takes width from the two timestamp columns, whose content is a fixed-width date
+   that was already comfortable. */
+.table-head.key-cols,
+.table-row.key-cols {
+  grid-template-columns: 1.1fr 0.7fr 1.5fr 1fr 1fr 0.7fr 0.7fr;
+}
+
+/* Last column holds up to two actions ("Make owner" + "Remove"), so it needs
+   about the room role-cols gives its own two-button cell. */
+.table-head.member-cols,
+.table-row.member-cols {
+  grid-template-columns: 1.8fr 1fr 1.1fr 1.3fr;
+}
+
+.table-head.invite-cols,
+.table-row.invite-cols {
+  grid-template-columns: 1.8fr 0.8fr 1.2fr 1.2fr 0.8fr;
+}
+
+/* The dataset listing's five columns plus a sixth for delete, in fixed proportions:
+   this is now only the loading skeleton (see datasets/page.tsx), whose shimmer bars
+   are percentage-width and so have no content for the live table's `.action-col`
+   tracks to measure. The action column is wide because the real row's confirm state
+   holds a type-the-id input next to two buttons. */
+.table-head.dataset-cols,
+.table-row.dataset-cols {
+  grid-template-columns: 1.4fr 1fr 0.9fr 0.9fr 1.2fr 1.8fr;
+}
+
+/* Content-fit columns, used by the agents list, where the values are ids, region
+   names and timestamps whose natural widths differ far more than any fixed `fr`
+   split guesses: 1.4fr clipped long instance ids while 1.6fr left the Created
+   column mostly empty.
+
+   The tracks have to live on `.table` itself, with each row opting in via
+   subgrid: `auto` tracks on the rows themselves would measure every row
+   independently and the columns would stop lining up.
+
+   No track may be `fr`. An fr track claims ALL the leftover width, and its mere
+   presence also cancels the grid's stretch-auto-tracks step -- which is how a
+   single `minmax(max-content, 1fr)` on Created left the other four columns pinned
+   at content width and dumped a ~600px hole into one cell on a wide monitor. With
+   every track `auto` there is no fr to claim the slack, so the grid divides it
+   equally among the five and the columns spread across the card instead.
+
+   Created keeps a max-content floor (`minmax(max-content, auto)`, whose `auto`
+   MAX is what keeps it in the stretch step) because it is the one column whose
+   value reads as broken when clipped ("Aug 4…"); a long instance id would
+   otherwise take the width and leave it the remainder. The other four stay plain
+   `auto`, and since every cell sets `overflow: hidden` their automatic minimum is
+   0, so they shrink and ellipsize when the natural widths don't all fit. */
+.table.fit-cols {
+  display: grid;
+  grid-template-columns: auto auto auto auto minmax(max-content, auto);
+  /* Restated here because the parent sizes the tracks: a gutter only on the rows
+     would size against 0 and overflow by 4 × 12px. */
+  column-gap: 12px;
+}
+
+/* Six-column content fit: the dataset listing when the caller can delete (see
+   Datasets.tsx). Same all-`auto` distribution; the action column gets Created's
+   max-content floor as well, since that cell is right-aligned and swaps one button
+   for a type-the-id input plus two buttons while confirming, and the floor keeps
+   the confirm state from being clipped when the widths are tight. */
+.table.fit-cols.action-col {
+  grid-template-columns: auto auto auto auto minmax(max-content, auto) minmax(max-content, auto);
+}
+
+.table.fit-cols > .table-head,
+.table.fit-cols > .table-row {
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+}
+
+/* Name, permissions, access, updated, actions. Permissions gives up some width to
+   the access column, which carries one selector line per resource namespace. */
+.table-head.role-cols,
+.table-row.role-cols {
+  grid-template-columns: 1.1fr 1.9fr 1.2fr 0.9fr 1.2fr;
+}
+
+/* Tinted with the brand accent so the header band reads apart from the rows at a
+   glance; the first row's own grey top rule marks where the data starts. */
+.table-head {
+  background: var(--accent-soft);
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--accent-strong);
+}
+
+.table-row {
+  border-top: 1px solid var(--border);
+  font-size: 14px;
+}
+
+.table-row span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ── Status badges ────────────────────────────────────────────────────── */
+.status {
+  display: inline-block;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 500;
+  text-transform: capitalize;
+  background: #eef0f3;
+  color: var(--muted);
+}
+
+/* Opt out of the capitalize above for badges holding user-defined text (e.g. a
+   custom role's name), where the author's casing is the correct casing. */
+.status-raw {
+  text-transform: none;
+}
+
+/* `ready` is a schema table's settled state — the same "nothing to wait for, nothing
+   to fix" reading as an active dataset, so it gets the same green. */
+.status-active,
+.status-ready {
+  background: #e7f6ed;
+  color: #1f7a4d;
+}
+.status-provisioning,
+.status-paused {
+  background: #fdf3e2;
+  color: #a5661a;
+}
+.status-deleting {
+  background: #fdeaea;
+  color: #b42318;
+}
+.status-failed,
+.status-revoked,
+.status-expired {
+  background: #fdeaea;
+  color: #b42318;
+}
+.status-completed {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
+
+/* ── Code / command blocks ────────────────────────────────────────────── */
+.codeblock {
+  position: relative;
+  background: #0f172a;
+  border-radius: 8px;
+  margin: 0 0 8px;
+}
+
+.codeblock pre {
+  margin: 0;
+  padding: 14px 64px 14px 16px;
+  overflow-x: auto;
+}
+
+.codeblock code {
+  color: #e2e8f0;
+  font: 13px/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  white-space: pre;
+}
+
+/* Wrapping variant: no horizontal scroll; long lines soft-wrap while still
+   preserving whitespace/indentation. */
+.codeblock--wrap pre {
+  overflow-x: visible;
+}
+
+.codeblock--wrap code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.copy-btn {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  padding: 4px 10px;
+  font-family: inherit;
+  font-size: 12px;
+  border-radius: 6px;
+  border: 1px solid #334155;
+  background: #1e293b;
+  color: #e2e8f0;
+  cursor: pointer;
+}
+
+.copy-btn:hover {
+  background: #334155;
+}
+
+/* ── Forms (api key create) ───────────────────────────────────────────── */
+.input {
+  padding: 9px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: #fff;
+  color: var(--fg);
+  font-family: inherit;
+  font-size: 14px;
+}
+
+.input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.key-create {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.key-create .input {
+  flex: 1;
+}
+
+/* The rename field holds a short display name, so it does not need the whole row
+   the key form's inputs claim; half the width reads closer to the value's length. */
+.key-create .input.enterprise-name-input {
+  flex: 0 1 50%;
+  min-width: min(220px, 100%);
+}
+
+/* Selector fields: a comma-separated list needs room for the placeholder, so each
+   takes a full row. Sharing a row clipped the placeholders, which carry the example
+   selectors. With the selectors on rows of their own, the label field ahead of
+   them fills its row too. */
+.key-create .input.selectors-input {
+  flex: 1 0 100%;
+}
+
+/* Spacer between the key label and the reach fields: a full-width, zero-height
+   row, so with the form's 8px gap on both sides the two groups sit 16px apart
+   instead of 8px. */
+.key-create .key-create-gap {
+  flex: 1 0 100%;
+  height: 0;
+}
+
+/* Connect via MCP (add-remote-mcp): a single column, so the approvers field gets the
+   card's full width. It shared the key form's wrapping row at first, which squeezed
+   the field to a sliver: the placeholder was unreadable and a long address list
+   scrolled inside a box too small to show a usable scrollbar. */
+.mcp-connect {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.mcp-connect-label {
+  font-size: 14px;
+}
+
+.mcp-connect .input.mcp-connect-approvers {
+  width: 100%;
+  min-height: 4.5em;
+  resize: vertical;
+  line-height: 1.5;
+}
+
+.mcp-connect .input.mcp-connect-quorum {
+  align-self: flex-start;
+  max-width: 100%;
+}
+
+.mcp-connect-note {
+  margin: 0;
+  font-size: 13px;
+}
+
+/* The scope picker: a full-row block inside the key form, so the checkbox grid gets
+   the width it needs and the submit button falls to its own row beneath it. Collapsed
+   by default (a <details>), because an unscoped key is the common case and the
+   catalog is a few dozen checkboxes. */
+.key-create .key-scopes {
+  flex: 1 0 100%;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 12px;
+}
+
+.key-scopes > summary {
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* Only while open: the summary line alone needs no gap under it. */
+.key-scopes[open] > summary {
+  margin-bottom: 8px;
+}
+
+.key-scopes p {
+  margin: 0 0 8px;
+  font-size: 13px;
+}
+
+.key-scope-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+/* One help line per namespace, under the form. Per-namespace copy is a line each
+   rather than a paragraph each, so a third resource family doesn't turn the form
+   into a wall of text. */
+.key-create-help {
+  margin: 16px 0;
+  font-size: 13px;
+}
+
+.key-create-help p {
+  margin: 0 0 4px;
+}
+
+/* The two prose paragraphs above the per-namespace lines carry their own
+   spacing: they are full paragraphs of explanation, not list items, and at the
+   4px used between namespace lines they read as one block. */
+.key-create-help .key-create-note {
+  margin-bottom: 12px;
+}
+
+/* The per-namespace lines stay tight to EACH OTHER, but the first one starts a
+   new block after the prose, so it takes its own top margin. Adjacent-sibling
+   rather than :first-of-type: the prose paragraphs are <p> too, so first-of-type
+   would land on one of them instead. */
+.key-create-help .key-create-note + .key-create-reach {
+  margin-top: 16px;
+}
+
+.key-create-help p:last-child {
+  margin-bottom: 0;
+}
+
+/* The bar above the key table, holding the revoked-keys toggle. Revoked keys are
+   retained forever (revocation sets RevokedAt; the row is never removed), so the
+   listing is hidden-by-default with the count kept visible on the toggle; the
+   dead keys stay auditable without crowding out the live ones. */
+.key-list-bar {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  margin-bottom: 10px;
+}
+
+.agent-create {
+  margin-bottom: 20px;
+}
+
+.agent-create .auth-error {
+  margin-bottom: 12px;
+}
+
+.agent-create-fields {
+  display: flex;
+  gap: 12px;
+  align-items: flex-end;
+  flex-wrap: wrap;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: 1;
+  min-width: 160px;
+}
+
+.field-label {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* Submit row for the create forms (agent, dataset): the button plus the in-flight
+   spinner beside it. Shared, so the two creates present the same affordance and the
+   same busy state; the owning form sets the space above it. */
+.create-actions {
+  margin-top: 12px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+/* Roles: custom-role editor + permission checklist */
+.role-editor {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 16px;
+  margin-bottom: 16px;
+  background: #fafbfc;
+}
+
+.role-editor .field-label {
+  display: block;
+  margin-bottom: 6px;
+}
+
+.role-editor .input {
+  max-width: 360px;
+}
+
+/* Selectors: a comma-separated list needs room for the placeholder. One field per
+   resource namespace, each on its own row in the editor. */
+.role-editor .input.selectors-input {
+  width: 100%;
+  max-width: 520px;
+}
+
+.perm-groups {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 12px;
+  margin-top: 8px;
+}
+
+.perm-group {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px 12px;
+  margin: 0;
+}
+
+.perm-group legend {
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--muted);
+  padding: 0 4px;
+}
+
+.perm-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  padding: 3px 0;
+  cursor: pointer;
+}
+
+.perm-item input {
+  margin: 0;
+}
+
+.perm-summary {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+/* Reach: one line per selector namespace inside a SINGLE table cell, rather than
+   one column per namespace. A column per family would need a grid-template edit
+   for every resource family added (exactly the per-namespace hand-editing the
+   namespace table removes), and key-cols is already seven columns wide. */
+.reach-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+}
+
+.reach-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+/* The namespace label. Deliberately present even when a namespace reads "Hidden":
+   which family is withheld is part of the fact. */
+.reach-ns {
+  color: var(--muted);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  flex: 0 0 52px;
+}
+
+.switch-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* The post-login enterprise chooser (/choose-enterprise). Bordered rows rather
+   than the bare `.row` list used in Settings: here each row is a radio target, so
+   it needs a hit area with an edge, and the selected one has to be legible at a
+   glance before Continue is pressed. */
+.picker {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.picker-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+.picker-row:hover {
+  background: var(--bg);
+}
+
+/* :has(), so the selected state follows the radio itself; no class to keep in
+   step with React state, and it stays correct if the browser restores a checked
+   radio on a back-navigation before hydration. */
+.picker-row:has(input:checked) {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.picker-row input {
+  margin: 3px 0 0;
+  flex-shrink: 0;
+}
+
+.picker-body {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.picker-name {
+  font-weight: 600;
+  /* A long enterprise name wraps rather than widening the card. */
+  overflow-wrap: anywhere;
+}
+
+.picker-meta {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.picker-remember {
+  margin-top: 18px;
+  font-size: 13px;
+}
+
+/* The submitted-and-navigating lock. Deliberately NOT the `disabled` attribute:
+   these controls carry the form's fields, and a disabled control is left out of
+   the submission (see EnterprisePicker). pointer-events only stops further
+   clicks; the values still serialize. */
+.picker-lock {
+  pointer-events: none;
+  opacity: 0.55;
+}
+
+.picker-actions {
+  margin-top: 18px;
+}
+
+.spinner {
+  width: 18px;
+  height: 18px;
+  border: 2px solid var(--accent-soft);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spinner-spin 0.7s linear infinite;
+}
+
+@keyframes spinner-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spinner {
+    animation-duration: 1.6s;
+  }
+}
+
+/* ── Loading skeletons (Suspense fallbacks) ───────────────────────────── */
+.skel-bar {
+  display: inline-block;
+  width: 100%;
+  height: 12px;
+  border-radius: 6px;
+  background: var(--border);
+  background-image: linear-gradient(
+    90deg,
+    var(--border) 0%,
+    #eef0f4 40%,
+    var(--border) 80%
+  );
+  background-size: 200% 100%;
+  animation: skel-shimmer 1.3s ease-in-out infinite;
+}
+
+.skel-line {
+  display: block;
+  height: 12px;
+  margin-bottom: 10px;
+}
+
+@keyframes skel-shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skel-bar {
+    animation-duration: 2.6s;
+  }
+}
+
+/* Visually hidden, but announced to assistive tech. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* One-time secret modal (SecretDialog). Native <dialog>, so the backdrop is the
+   ::backdrop pseudo-element and the page behind is inert while it is open. */
+.secret-dialog {
+  width: min(560px, calc(100vw - 32px));
+  max-height: calc(100vh - 32px);
+  overflow: auto;
+  padding: 24px;
+  background: var(--card);
+  color: var(--fg);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: 0 12px 40px rgba(20, 22, 31, 0.2);
+}
+
+.secret-dialog::backdrop {
+  background: rgba(20, 22, 31, 0.45);
+}
+
+.secret-dialog h2 {
+  margin-top: 0;
+}
+
+.secret-dialog-warn {
+  background: var(--accent-soft);
+  border: 1px solid #e8d9a8;
+  border-radius: 8px;
+  padding: 8px 12px;
+  margin: 0 0 12px;
+  font-weight: 600;
+}
+
+.secret-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 16px;
+}
+
+/* ── Memory inspector (agent detail) ──────────────────────────────────── */
+.mem-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.mem-title {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.mem-title h2 {
+  margin: 0;
+}
+
+.mem-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 2px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+}
+
+.mem-live .mem-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.mem-live.is-live {
+  color: #157347;
+  background: #eafaf0;
+  border-color: #bfe6cd;
+}
+
+.mem-live.is-live .mem-dot {
+  animation: mem-pulse 1.6s ease-in-out infinite;
+}
+
+.mem-live.is-paused {
+  color: var(--muted);
+  background: var(--bg);
+}
+
+/* Paging back through memory: pinned to a past read timestamp, not live. */
+.mem-live.is-pinned {
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+  border-color: #e8d9a8;
+}
+
+@keyframes mem-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.3;
+  }
+}
+
+.mem-updated {
+  font-size: 12px;
+}
+
+.mem-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.mem-tabs {
+  display: flex;
+  gap: 4px;
+  margin: 16px 0 4px;
+  border-bottom: 1px solid var(--border);
+}
+
+.mem-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border: none;
+  background: none;
+  font: inherit;
+  font-size: 14px;
+  color: var(--muted);
+  cursor: pointer;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+}
+
+.mem-tab:hover {
+  color: var(--fg);
+}
+
+.mem-tab.is-active {
+  color: var(--fg);
+  font-weight: 600;
+  border-bottom-color: var(--accent);
+}
+
+.mem-count {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 0 7px;
+  min-width: 18px;
+  text-align: center;
+}
+
+.mem-tab.is-active .mem-count {
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+  border-color: #e8d9a8;
+}
+
+.mem-note {
+  font-size: 12px;
+  margin: 8px 0 0;
+}
+
+.mem-body {
+  margin-top: 12px;
+  max-height: 560px;
+  overflow-y: auto;
+}
+
+.mem-empty {
+  padding: 20px 0;
+  margin: 0;
+}
+
+/* Footer of a pageable listing: the "Load more" control, or the line that says
+   the listing is exhausted (so a full read-out is distinguishable from a
+   truncated one). */
+.mem-more {
+  display: flex;
+  justify-content: center;
+  padding: 14px 0 4px;
+}
+
+.mem-exhausted {
+  font-size: 12px;
+  text-align: center;
+  padding: 14px 0 4px;
+  margin: 0;
+}
+
+/* Footer of the agents, subjects, and datasets listings: the page-boundary line
+   and "Load more" on the left, the rows-per-page selector on the right. Wraps on a
+   narrow screen rather than squeezing the line. */
+.list-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin-top: 12px;
+}
+
+.list-foot > p {
+  margin: 0;
+}
+
+.page-size {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.page-size .input {
+  padding: 4px 8px;
+  font-size: 13px;
+}
+
+.mem-log,
+.mem-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.mem-log-step,
+.mem-item {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px 14px;
+  background: #fafbfc;
+}
+
+.mem-log-meta,
+.mem-item-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+
+.mem-id {
+  font-size: 12px;
+  color: var(--fg);
+}
+
+.mem-tool {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+  border: 1px solid #e8d9a8;
+  border-radius: 6px;
+  padding: 1px 8px;
+}
+
+.mem-time {
+  font-size: 12px;
+  margin-left: auto;
+}
+
+.mem-thought {
+  margin: 0 0 8px;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.mem-content {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.mem-field {
+  margin-top: 8px;
+}
+
+.mem-field-label {
+  display: block;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  margin-bottom: 4px;
+}
+
+.mem-pre {
+  margin: 0;
+  padding: 8px 10px;
+  background: #1e293b;
+  color: #e2e8f0;
+  border-radius: 8px;
+  font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+/* An item's tags: the flat, filterable index, rendered the same way on all four
+   kinds. On a graph row this sits BESIDE the `properties` block (each with its own
+   label) rather than inside it, because the payload and the index of an item are
+   different things and only one of them can be queried on. An item with no tags
+   renders nothing at all, so an untagged workspace looks unchanged. */
+.mem-tags {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.mem-tag {
+  display: inline-flex;
+  align-items: stretch;
+  font: 11px/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--bg);
+}
+
+.mem-tag-k {
+  padding: 1px 6px;
+  color: var(--muted);
+  border-right: 1px solid var(--border);
+}
+
+.mem-tag-v {
+  padding: 1px 6px;
+  color: var(--fg);
+  overflow-wrap: anywhere;
+}
+
+/* The two reading modes (listing vs narrowed read). Deliberately at the top of the
+   card, above the section tabs: which OPERATION is running is a bigger distinction
+   than which section is showing, and the tabs belong to the listing. */
+.mem-modes {
+  display: flex;
+  gap: 6px;
+  margin: 12px 0 0;
+}
+
+.mem-narrow {
+  margin-top: 12px;
+}
+
+.mem-graph {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+}
+
+.mem-subhead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  margin: 0 0 10px;
+}
+
+.mem-edge {
+  margin: 0 0 4px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  flex-wrap: wrap;
+}
+
+.mem-arrow {
+  color: var(--accent-strong);
+  font-weight: 700;
+}
+
+/* ── Graph diagram ────────────────────────────────────────────────────────
+   The node-link view of graph memory (components/GraphCanvas). The stage clips
+   the SVG so a panned graph can't spill over the card, and `touch-action: none`
+   keeps a drag on the canvas from scrolling the memory panel underneath. */
+.mem-viewtoggle {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+/* The diagram is a fixed-height canvas with its own pan/zoom and its own side
+   panel; capping and scrolling it inside the memory body would nest two scroll
+   areas in 560px. Lists keep the cap. */
+.mem-body:has(.mem-canvas) {
+  max-height: none;
+  overflow-y: visible;
+}
+
+.mem-canvas {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 260px;
+  grid-template-areas:
+    "bar bar"
+    "stage side"
+    "caveat caveat";
+  gap: 10px 14px;
+  align-items: start;
+}
+
+.mem-canvas-bar {
+  grid-area: bar;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.mem-canvas-tools {
+  display: flex;
+  gap: 6px;
+}
+
+.mem-canvas-hint {
+  font-size: 12px;
+}
+
+.mem-canvas-stage {
+  grid-area: stage;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background:
+    radial-gradient(circle at 1px 1px, #e6e9ee 1px, transparent 0) 0 0 / 22px 22px,
+    #fcfcfd;
+  overflow: hidden;
+}
+
+.mem-canvas-svg {
+  display: block;
+  touch-action: none;
+  cursor: grab;
+  user-select: none;
+}
+
+.mem-canvas-svg:active {
+  cursor: grabbing;
+}
+
+.mem-node {
+  cursor: pointer;
+}
+
+/* Fading, not hiding: an unrelated node still shows where it sits while a
+   neighborhood is isolated. */
+.mem-node.is-dim,
+.mem-edge-g.is-dim {
+  opacity: 0.16;
+}
+
+.mem-node-ring {
+  fill: none;
+  stroke: var(--accent-strong);
+  stroke-width: 2;
+}
+
+.mem-node-pin {
+  fill: var(--accent-strong);
+}
+
+.mem-node-label {
+  font: 600 11px/1 system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+  /* Halo, so a label stays readable where it crosses an edge. */
+  stroke: #fcfcfd;
+  stroke-width: 3px;
+  paint-order: stroke;
+  pointer-events: none;
+}
+
+.mem-edge-label {
+  font: 500 10px/1 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  fill: var(--muted);
+  stroke: #fcfcfd;
+  stroke-width: 3px;
+  paint-order: stroke;
+  pointer-events: none;
+}
+
+.mem-edge-g.is-on .mem-edge-label {
+  fill: var(--accent-strong);
+  font-weight: 700;
+}
+
+/* Scrolls at the stage's own height, whatever that is: the stage height now tracks
+   its width (GraphCanvas sets --mem-stage-h), and a hardcoded cap here would leave
+   the panel ending short of the diagram beside it. The fallback is the height the
+   stage had while it was fixed. */
+.mem-canvas-side {
+  grid-area: side;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: #fafbfc;
+  padding: 12px;
+  max-height: var(--mem-stage-h, 460px);
+  overflow-y: auto;
+}
+
+.mem-canvas-note {
+  font-size: 12px;
+  margin: 0;
+}
+
+.mem-canvas-subhead {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  margin: 12px 0 6px;
+}
+
+.mem-canvas-edges {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.mem-canvas-rel {
+  font: 500 11px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color: var(--muted);
+}
+
+.mem-canvas-jump {
+  border: none;
+  background: none;
+  padding: 0;
+  font: inherit;
+  color: var(--accent-strong);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.mem-canvas-caveat {
+  grid-area: caveat;
+  font-size: 12px;
+  margin: 0;
+}
+
+/* ── Datastore views ──────────────────────────────────────────────────── */
+
+/* The schema viewer and data browser are the console's only genuinely tabular
+   surfaces whose column COUNT is user-defined (a tenant's own table), so they use a
+   real <table> rather than the fixed grid `.table-row` templates the identity views
+   use, because no grid-template-columns can be written for a shape that is not known
+   until the schema is read. `.ds-table` gives that element the same visual language.
+
+   Scoped to `table.table` as well, which is now only the dataset erasure receipt --
+   a table whose row COUNT is likewise unknown until the delete returns. The dataset
+   LIST used to be here too and has moved to the `.table-row` grid, so that it and
+   the agent list are one component with one difference: only the id links there,
+   because the row also carries delete. */
+.ds-table,
+table.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.ds-table th,
+.ds-table td,
+table.table th,
+table.table td {
+  text-align: left;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+}
+
+.ds-table th,
+table.table th {
+  background: var(--accent-soft);
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--accent-strong);
+  white-space: nowrap;
+}
+
+.ds-table tr:last-child td,
+table.table tr:last-child td {
+  border-bottom: none;
+}
+
+/* Row values are arbitrary tenant data, so a long one is clipped to keep the grid
+   readable; the full value is in the cell's title. */
+.ds-cell {
+  display: inline-block;
+  max-width: 340px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+}
+
+/* A tenant table can be wider than the content column. It scrolls itself rather
+   than the page. */
+.ds-scroll {
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.ds-table-card {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 14px;
+  margin-top: 16px;
+}
+
+.ds-subhead {
+  font-size: 13px;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--muted);
+  margin: 16px 0 8px;
+}
+
+.ds-note {
+  font-size: 13px;
+  margin: 10px 0 0;
+}
+
+/* A likely write hotspot from the table's key. Amber like .trial-strip: advice
+   to act on, not a failed action. The .ds-table header shares this fill, so the
+   bottom margin and the darker left stripe keep the box from reading as part of
+   the table that follows it. */
+.ds-warn {
+  background: var(--accent-soft);
+  border: 1px solid #e8d9a8;
+  border-left: 3px solid var(--accent-strong);
+  border-radius: 8px;
+  color: var(--accent-strong);
+  padding: 8px 12px;
+  font-size: 13px;
+  margin: 12px 0 16px;
+}
+
+.ds-usage {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px 14px;
+  margin: 12px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ds-usage-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 24px;
+}
+
+.ds-meter {
+  min-width: 140px;
+}
+
+.ds-pending-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  background: #fdf3e2;
+  border: 1px solid #f0dcb8;
+  border-radius: 8px;
+  padding: 10px 12px;
+  margin: 12px 0;
+  font-size: 13px;
+}
+
+.ds-query {
+  margin-bottom: 8px;
+}
+
+.ds-query-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: flex-end;
+  margin-bottom: 10px;
+}
+
+.ds-filters {
+  margin: 12px 0;
+}
+
+/* The label is an inline span; on its own line it would otherwise butt against
+   "Add a filter" when no filter rows sit between them. */
+.ds-filters > .field-label {
+  display: block;
+  margin-bottom: 8px;
+}
+
+/* The default-deny empty state. Given a bit of room because it is the feature's
+   most-viewed screen (a new member reaches no dataset until a selector is granted),
+   not a fallback squeezed into a line. */
+/* The BOX spans its card, like the table it stands in for: capping the box left it
+   ending mid-card once `.content` widened to 1440px, which reads as broken layout
+   rather than as a deliberate measure. The reading measure is capped on the prose
+   inside instead (that is the part width actually hurts) at the same line length
+   the 720px box used to give (720 less its 20px padding each side). */
+.ds-empty {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 20px;
+}
+
+/* Every direct child: the title, each paragraph, and the footer rule. React
+   fragments add no element, so the conditional blocks' paragraphs are direct
+   children here too. */
+.ds-empty > * {
+  max-width: 680px;
+}
+
+.ds-empty-title {
+  margin: 0 0 8px;
+  font-size: 16px;
+}
+
+.ds-empty-lead {
+  margin: 0 0 12px;
+  font-size: 14px;
+}
+
+.ds-empty p {
+  font-size: 14px;
+}
+
+.ds-empty-foot {
+  border-top: 1px solid var(--border);
+  padding-top: 12px;
+  margin-bottom: 0;
+}
+
+/* The create-a-dataset form, which shares its card with the dataset list and so has
+   to establish itself as a subsection: a rule and real air separate it from the table
+   above, and the width cap keeps the fields at a usable size instead of stretching a
+   dataset id across the whole 1440px column. */
+.ds-form {
+  margin-top: 32px;
+  border-top: 1px solid var(--border);
+  padding-top: 24px;
+  max-width: 680px;
+}
+
+/* Bigger than a `.field-label` (13px/600), which the generic `.content h3` was not:
+   at the same size and weight as the labels below it, the form's own title read as
+   one more label rather than as the heading over them. */
+/* Qualified by the form so it outranks the generic `.content h3` above, which is
+   more specific than a lone class and would otherwise win. */
+.ds-form .ds-form-title {
+  font-size: 16px;
+  font-weight: 600;
+  margin: 0 0 18px;
+}
+
+/* One rule for the whole form's vertical rhythm: a field is separated from the
+   explanation BELOW it by less than it is from the next field above it, which is what
+   makes each explanation read as attached to its own control. */
+.ds-form .field,
+.ds-form .perm-item {
+  margin-top: 20px;
+}
+
+.ds-form-help {
+  margin: 7px 0 0;
+  font-size: 13px;
+}
+
+/* Same placement as a help line, in the error color: it explains the field it sits
+   under, so it must not be mistaken for a form-level failure. */
+.ds-form-error {
+  margin: 7px 0 0;
+  font-size: 13px;
+  color: #b3261e;
+}
+
+/* A sub-option of the checkbox above it. The rule carries the nesting, so the
+   checkbox itself needs no extra top margin inside. */
+.ds-form-sub {
+  margin: 14px 0 0 26px;
+  padding-left: 14px;
+  border-left: 2px solid var(--border);
+}
+
+.ds-form-sub .perm-item {
+  margin-top: 0;
+}
+
+.ds-form .create-actions {
+  margin-top: 28px;
+}
+
+/* ── Small screens ────────────────────────────────────────────────────── */
+@media (max-width: 720px) {
+  .mem-graph {
+    grid-template-columns: 1fr;
+  }
+  .mem-canvas {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "bar"
+      "stage"
+      "side"
+      "caveat";
+  }
+  .mem-canvas-side {
+    max-height: 220px;
+  }
+  .console {
+    grid-template-columns: 1fr;
+  }
+  .sidebar {
+    position: static;
+    height: auto;
+    border-right: none;
+    border-bottom: 1px solid var(--border);
+  }
+  .sidebar-nav {
+    overflow-y: visible;
+  }
+  .content {
+    padding: 24px 16px;
+  }
+  .table-head {
+    display: none;
+  }
+  /* Back to a plain block container so the two-column rows below size against the
+     card, not against the content-fit tracks (which are max-content-driven and
+     would push the row off-screen). Also un-parents the rows' `subgrid`, which
+     needs a grid container to mean anything. */
+  .table.fit-cols {
+    display: block;
+  }
+  .table-row,
+  .table-row.key-cols,
+  .table-row.dataset-cols,
+  /* Media queries add no specificity, so the subgrid rule would otherwise win
+     here and keep the desktop columns on a phone. */
+  .table.fit-cols > .table-row {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+/* ── Human approvals ──────────────────────────────────────────────────── */
+
+/* Two table shapes. The queue (what is waiting on YOU) has no approver column,
+   because every row's approver is the person reading it; the ledger does, because
+   "was this person even reached" is the question that column exists to answer. */
+.table-head.queue-cols,
+.table-row.queue-cols {
+  grid-template-columns: 2.2fr 0.8fr 1.1fr 0.9fr 1.4fr;
+}
+
+.table-head.approval-cols,
+.table-row.approval-cols {
+  /* The actions cell holds at most one small Withdraw button, so it is a fixed
+     width rather than a share: a share sat empty on every resolved row. Fixed,
+     not auto, because each row is its own grid and must line up with the head. */
+  grid-template-columns: 2fr 0.8fr 1.1fr 0.9fr 2fr 6.5rem;
+}
+
+/* The request cell stacks several lines, so it opts out of the single-line
+   ellipsis the table applies to plain cells. */
+.ap-request,
+.ap-approvers,
+.ap-actions {
+  min-width: 0;
+}
+
+.ap-title {
+  font-weight: 500;
+}
+
+.ap-sub {
+  color: var(--muted);
+  font-size: 12px;
+  margin-top: 2px;
+  /* Wraps deliberately: a summary and a provider error are both worth reading in
+     full, and a truncated delivery error ("550 mailbox…") is exactly the detail an
+     operator opened this page for. */
+  overflow-wrap: anywhere;
+}
+
+.ap-approver + .ap-approver {
+  margin-top: 6px;
+}
+
+.ap-email {
+  font-size: 13px;
+}
+
+.ap-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  justify-content: flex-end;
+}
+
+/* The public decision page reuses the sign-in card and shell, but lifts both width
+   caps so the card spans nearly the whole viewport (centered, with the shell's side
+   padding as the margin). It carries a request summary that renders markdown, a JSON
+   payload, and a deadline; tables and code blocks need the room, and reading what you
+   are authorizing IS this page's job. The other .auth-card pages keep 400px. */
+.ap-decide-shell {
+  max-width: none;
+  padding-left: 32px;
+  padding-right: 32px;
+}
+
+.ap-decide-card {
+  max-width: none;
+}
+
+/* On a phone the card's own padding would leave a rendered summary about 240px. */
+@media (max-width: 600px) {
+  .ap-decide-shell {
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+
+  .ap-decide-card {
+    padding: 24px 16px;
+  }
+}
+
+/* The read-only render of a request on the public decision page. */
+.ap-panel {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 16px;
+  margin: 16px 0;
+  text-align: left;
+}
+
+.ap-panel h2 {
+  margin: 0 0 8px;
+  font-size: 16px;
+}
+
+.ap-panel > p {
+  margin: 0 0 12px;
+  font-size: 14px;
+  white-space: pre-wrap;
+}
+
+/* One fact per line, label inline, rather than a label/value grid: the values here
+   are long and the column is narrow, and a grid spent most of its width on labels. */
+.ap-fact {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  margin: 0 0 6px;
+  font-size: 14px;
+}
+
+.ap-fact-label {
+  flex: 0 0 auto;
+  min-width: 72px;
+  color: var(--muted);
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.ap-note {
+  margin: 0 0 12px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+/* The request id is for quoting to a human, so it wraps rather than scrolls. */
+.ap-id {
+  font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  overflow-wrap: anywhere;
+}
+
+/* The confirmation step, set apart so the second click reads as a distinct act
+   rather than as the same button moving. */
+.ap-confirm {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px 16px;
+  margin-top: 12px;
+  background: #f9fafb;
+}
+
+/* Answering a question (add-approval-questions): one control per choice, its
+   description beneath the label, and the free-text box below. */
+.qa-form {
+  margin-top: 12px;
+  text-align: left;
+}
+
+.qa-choices {
+  border: none;
+  padding: 0;
+  margin: 0 0 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.qa-choices legend {
+  margin-bottom: 6px;
+}
+
+.qa-choice {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  cursor: pointer;
+  font-size: 14px;
+}
+
+.qa-choice input {
+  margin-top: 3px;
+}
+
+.qa-choice:has(input:checked) {
+  border-color: #9ca3af;
+  background: #f9fafb;
+}
+
+.qa-choice-label {
+  display: block;
+  font-weight: 500;
+}
+
+.qa-choice-desc {
+  display: block;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+/* Caller-written text shown as plain text: line breaks kept, collapsed to a few
+   lines when long. The clamp count is set inline by LongText. This is also what
+   Markdown falls back to when a summary cannot be rendered. */
+.longtext {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.longtext-clamped {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* Caller-written text rendered as markdown (an approval's summary). Collapsed by
+   height rather than line clamp: LongText sets max-height inline and measures
+   whether the content overflows it. The fade is a mask, so it works on any
+   background the summary sits on. */
+.longtext-md {
+  overflow: hidden;
+}
+
+.longtext-md-faded {
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 2.5em), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 2.5em), transparent);
+}
+
+/* Sizes are in em so the same rules fit the 14px decision page and the 12px
+   listings. Headings stay below the request title (.ap-panel h2, 16px). */
+.md {
+  overflow-wrap: anywhere;
+}
+
+.md p,
+.md ul,
+.md ol,
+.md blockquote,
+.md hr,
+.md .md-table,
+.md .codeblock {
+  margin: 0 0 8px;
+}
+
+.md > :last-child {
+  margin-bottom: 0;
+}
+
+.md h3,
+.md h4,
+.md h5,
+.md h6 {
+  margin: 12px 0 4px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.md > :first-child {
+  margin-top: 0;
+}
+
+.md h3 {
+  font-size: 1.07em;
+}
+
+.md h4 {
+  font-size: 1em;
+}
+
+.md h5,
+.md h6 {
+  font-size: 0.95em;
+  color: var(--muted);
+}
+
+.md ul,
+.md ol {
+  padding-left: 20px;
+}
+
+.md li > ul,
+.md li > ol,
+.md li > p {
+  margin: 2px 0;
+}
+
+.md blockquote {
+  margin-left: 0;
+  padding-left: 10px;
+  border-left: 3px solid var(--border);
+  color: var(--muted);
+}
+
+.md hr {
+  border: none;
+  border-top: 1px solid var(--border);
+}
+
+.md .md-code {
+  font: 0.92em ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  background: rgba(127, 127, 127, 0.12);
+  border-radius: 4px;
+  padding: 1px 4px;
+}
+
+/* No copy button here, so the right padding the .codeblock rule keeps for one is
+   not needed. */
+.md .codeblock pre {
+  padding: 10px 12px;
+}
+
+.md .md-codeinfo {
+  padding: 8px 12px 0;
+  color: #94a3b8;
+  font: 11px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+/* The wrapper scrolls, so a wide table cannot widen a narrow card. */
+.md .md-table {
+  overflow-x: auto;
+  max-width: 100%;
+}
+
+.md table {
+  border-collapse: collapse;
+}
+
+.md th,
+.md td {
+  border: 1px solid var(--border);
+  padding: 4px 8px;
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: normal;
+}
+
+.md th {
+  font-weight: 600;
+}
+
+.md a {
+  color: var(--accent-strong);
+}
+
+.md .md-host {
+  color: var(--muted);
+  font-size: 0.9em;
+}
+
+/* Source that looks like raw HTML, shown exactly as written. */
+.md .md-literal {
+  white-space: pre-wrap;
+}
+
+/* A control that reads as a link: show all, show less. */
+.text-button {
+  background: none;
+  border: none;
+  padding: 0;
+  margin-top: 4px;
+  font: inherit;
+  font-size: 12px;
+  color: var(--accent-strong);
+  cursor: pointer;
+}
+
+.text-button:hover {
+  text-decoration: underline;
+}
+
+.ap-summary {
+  margin: 0 0 12px;
+  font-size: 14px;
+}
+
+/* The agent detail's recent answers: what the agent was told, and when. */
+.ap-subhead {
+  margin: 16px 0 8px;
+  font-size: 14px;
+}
+
+.table-head.answer-cols,
+.table-row.answer-cols {
+  grid-template-columns: 3fr 1fr;
+}
+
+/* The approver allowlist: value, kind, and a remove control. */
+.table-head.approver-cols,
+.table-row.approver-cols {
+  grid-template-columns: 2.4fr 1fr 0.8fr;
+}
+
+/* Memory vocabulary (add-vocabulary-console) */
+.table-head.vocab-class-cols,
+.table-row.vocab-class-cols {
+  grid-template-columns: 1fr 2.6fr;
+}
+.table-head.vocab-relation-cols,
+.table-row.vocab-relation-cols {
+  grid-template-columns: 1fr 2fr 1.4fr;
+}
+.vocab-status {
+  margin-bottom: 0.75rem;
+}
+.vocab-actions {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-top: 0.75rem;
+}
+.vocab-row {
+  display: grid;
+  grid-template-columns: minmax(9rem, 1fr) minmax(12rem, 2.6fr) auto;
+  gap: 8px;
+  /* Without this the grid stretches every child to the row height, which makes
+     the Remove button as tall as the inputs and the row read as a block. */
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+/* The inputs carry the shared .input class; these only size them to the grid,
+   since .input has no width of its own and a bare input falls back to the
+   browser's ~20-character default and overflows the column. */
+.vocab-row .input {
+  width: 100%;
+  min-width: 0;
+}
+
+@media (max-width: 640px) {
+  /* One control per line rather than three squeezed columns: a 9rem name box
+     beside a 12rem description box does not fit a phone, and shrinking them
+     below that makes both unreadable. */
+  .vocab-row {
+    grid-template-columns: 1fr;
+  }
+}
+.vocab-editor h3 {
+  margin-top: 1rem;
+}
+.vocab-diff ul {
+  margin: 0.25rem 0 0.5rem 1.1rem;
+}
+.vocab-removed {
+  color: var(--danger, #b3261e);
+}
+.mem-class {
+  font-size: 12px;
+  padding: 1px 6px;
+  border-radius: 10px;
+  border: 1px solid var(--border, #d7d7d7);
+}
+
+/* ── Managed agents (add-console-agent-catalog) ─────────────────────────── */
+.catalog-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 16px;
+}
+.catalog-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 0;
+  color: inherit;
+  text-decoration: none;
+}
+.catalog-card h2 {
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: 18px;
+  color: var(--fg);
+  margin: 0;
+}
+a.catalog-card:hover {
+  border-color: var(--accent-strong);
+}
+.catalog-tags {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.catalog-tag {
+  align-self: flex-start;
+  font-size: 12px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
+.catalog-more {
+  margin-top: auto;
+  font-size: 14px;
+  color: var(--accent-strong);
+}
+.catalog-soon {
+  border-style: dashed;
+}
+.prose-list {
+  margin: 0 0 12px;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.kv-list {
+  display: grid;
+  grid-template-columns: 11em 1fr;
+  gap: 8px 16px;
+  margin: 0;
+}
+.kv-list dt {
+  color: var(--muted);
+}
+.kv-list dd {
+  margin: 0;
+  min-width: 0;
+}
+@media (max-width: 600px) {
+  .kv-list {
+    grid-template-columns: 1fr;
+  }
+}
+.table-head.guardrail-cols,
+.table-row.guardrail-cols {
+  grid-template-columns: 1fr 1.2fr 1.1fr 2fr;
+}
+.table-head.guardrail-event-cols,
+.table-row.guardrail-event-cols {
+  grid-template-columns: 1.1fr 1.6fr 1.4fr 0.5fr;
+}
+.guardrail-event-summary {
+  font-size: 0.85em;
+  margin-top: 2px;
+  overflow-wrap: anywhere;
+}
+.table-head.guardrail-scope-cols,
+.table-row.guardrail-scope-cols {
+  grid-template-columns: 1.4fr 0.7fr 1.1fr 0.9fr 1.2fr;
+}
+/* Status labels, such as "beta" on a catalog card. Blue on purpose, apart from
+   the brand gold, so they read as a status rather than an accent. */
+.status-pill {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: #e3eefc;
+  color: #1d5fbf;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  line-height: 1.5;
+}
+.pricing-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 16px;
+}
+.pricing-tier {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.pricing-tier h3 {
+  margin: 0;
+  font-size: 15px;
+}
+.pricing-tier p {
+  margin: 0;
+}
+.pricing-tier p.muted + p.muted {
+  margin-top: 8px;
+}
+.pricing-price {
+  font-size: 20px;
+  font-weight: 600;
+}
+.pricing-soon {
+  border-style: dashed;
+}
+.pricing-soon .pricing-price {
+  color: var(--muted);
+}

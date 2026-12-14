@@ -1,0 +1,27 @@
+{
+  "name": "jennah-web",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Jennah web console: a Next.js BFF (auth + enterprise). Supersedes the app/index.html test harness.",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "next lint",
+    "test": "node --experimental-strip-types --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./test/register.mjs --test 'src/**/*.test.ts'"
+  },
+  "dependencies": {
+    "@bufbuild/protobuf": "^2.16.0",
+    "iron-session": "^8.0.4",
+    "jennah-sdk-ts": "^0.81.0",
+    "next": "^15.5.29",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.7",
+    "@types/react": "^19.0.7",
+    "@types/react-dom": "^19.0.3",
+    "typescript": "^5.7.3"
+  }
+}

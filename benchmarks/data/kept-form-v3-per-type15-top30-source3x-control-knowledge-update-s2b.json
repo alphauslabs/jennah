@@ -1,0 +1,80 @@
+{
+  "dataset": "/home/f14t/longmemeval_s_cleaned.json",
+  "region": "ap-northeast-1",
+  "enterprise": "00000000-0000-4000-8000-000000000001",
+  "top_k": 30,
+  "ingest": "form",
+  "context_mode": "source",
+  "judge_repeats": 3,
+  "source_expand_depth": 10,
+  "source_clip_chars": 600,
+  "rerank": false,
+  "total_chunks_ingested": 156,
+  "form": {
+    "sessions": 49,
+    "sessions_that_wrote": 43,
+    "sessions_that_wrote_nothing": 6,
+    "candidates": 220,
+    "candidates_rejected": 0,
+    "supersessions": 1
+  },
+  "retrieval_mode": "vector",
+  "types": [
+    {
+      "question_type": "knowledge-update",
+      "n": 1,
+      "full_covers": 1,
+      "cover_at_k": 1,
+      "session_recall": 1,
+      "any_hits": 1,
+      "any_at_k": 1,
+      "abstentions": 0,
+      "skipped": 0,
+      "judged": 1,
+      "correct": 3,
+      "draws": 3,
+      "correct_draws": 3,
+      "answer_accuracy": 1,
+      "chunks_ingested": 156,
+      "chunks_per_question": 156,
+      "vector_only_evidence": 2,
+      "lexical_only_evidence": 0,
+      "both_evidence": 0
+    }
+  ],
+  "questions": [
+    {
+      "question_id": "d7c942c3",
+      "question_type": "knowledge-update",
+      "agent_id": "4c4ea7c1-8390-417d-833f-fb76b9bac34c",
+      "ingest": "form",
+      "chunks_ingested": 156,
+      "evidence": {
+        "answer_eecb10d9_1": [
+          "fct_6f62e23c1fee0af472c8c3a5d2ad3416",
+          "fct_7c7d1482cd068c50585e3d1cffed7075",
+          "fct_9334a81715e8756e8987a3d0003410b7",
+          "fct_a486021815490819324592e3aa2a0649",
+          "fct_d223c1ad725063ccbd47dfb7ef44b170"
+        ],
+        "answer_eecb10d9_2": [
+          "fct_32448faabc7173f940cdb9cfe3f39ad1",
+          "fct_50e14bb8a928be9af7bc40e4c66be37c",
+          "fct_d45dfd0805f03df5127a26a9cefeaeb1",
+          "fct_d9fbf81591f998b1f69a1b3fe7175b02",
+          "fct_e2d07c96abae32b41a17b108538e3e08"
+        ]
+      },
+      "abstention": false,
+      "scored": true,
+      "answer_sessions": 2,
+      "covered_sessions": 2,
+      "any_hit": true,
+      "judge_draws": 3,
+      "judge_correct": 3,
+      "context_mode": "source",
+      "source_turns_rendered": 16,
+      "source_chars": 4542
+    }
+  ]
+}

@@ -1,0 +1,76 @@
+{
+  "dataset": "/home/f14t/longmemeval_s_cleaned.json",
+  "region": "ap-northeast-1",
+  "enterprise": "00000000-0000-4000-8000-000000000001",
+  "top_k": 30,
+  "ingest": "form",
+  "context_mode": "ranked",
+  "judge_repeats": 1,
+  "rerank": false,
+  "total_chunks_ingested": 115,
+  "form": {
+    "sessions": 40,
+    "sessions_that_wrote": 29,
+    "sessions_that_wrote_nothing": 11,
+    "candidates": 164,
+    "candidates_rejected": 1,
+    "supersessions": 1
+  },
+  "retrieval_mode": "vector",
+  "types": [
+    {
+      "question_type": "knowledge-update",
+      "n": 1,
+      "full_covers": 1,
+      "cover_at_k": 1,
+      "session_recall": 1,
+      "any_hits": 1,
+      "any_at_k": 1,
+      "abstentions": 0,
+      "skipped": 0,
+      "judged": 0,
+      "correct": 0,
+      "draws": 0,
+      "correct_draws": 0,
+      "answer_accuracy": 0,
+      "chunks_ingested": 115,
+      "chunks_per_question": 115,
+      "vector_only_evidence": 2,
+      "lexical_only_evidence": 0,
+      "both_evidence": 0
+    }
+  ],
+  "questions": [
+    {
+      "question_id": "6a1eabeb",
+      "question_type": "knowledge-update",
+      "agent_id": "8c4993d0-f1fa-49fb-93f0-d1d38feee053",
+      "ingest": "form",
+      "chunks_ingested": 115,
+      "evidence": {
+        "answer_a25d4a91_1": [
+          "fct_4322fdb5e2f395f8199c13132b9e1615",
+          "fct_ac0e76c79ab93351c50aec95025b3252",
+          "fct_acbc2e36e84b9344d01672bca22f48df",
+          "fct_b5f5b681589fe02c14e6d1b29ad60fac",
+          "fct_ecb63c46be40fac00b92539a9303f829"
+        ],
+        "answer_a25d4a91_2": [
+          "fct_3d946320c5faff61b3ce3b38b3df9771",
+          "fct_414f332b12a2ac38aecaa9f44fed0806",
+          "fct_55aa79db850fb6e690db5f3af5f76120",
+          "fct_5f6f21bc5a78e24078ae2f3f4ceb5cd4",
+          "fct_c154759830783dfbcaec20ad0d010cf5"
+        ]
+      },
+      "abstention": false,
+      "scored": true,
+      "answer_sessions": 2,
+      "covered_sessions": 2,
+      "any_hit": true,
+      "judge_draws": 0,
+      "judge_correct": 0,
+      "context_mode": "ranked"
+    }
+  ]
+}

@@ -1,0 +1,316 @@
+import Link from "next/link";
+import type { Identity } from "@/lib/backend";
+import type { Capabilities } from "@/lib/perms";
+import { consoleExtensions, type ExtensionNavIcon, type ExtensionNavItem } from "@/extensions";
+
+type CoreNav = "llm-proxy" | "agents" | "subjects" | "datasets" | "approvals" | "team" | "settings";
+type Nav = CoreNav | (string & {});
+
+// AppShell is the authenticated console chrome: a left menu (Agents, Datasets,
+// Team, Billing, Settings) plus a footer showing the logged-in enterprise and a sign-out
+// control. Each authenticated page renders its content inside it, passing the
+// active nav item and the identity resolved by requireIdentity(). The trial-ended
+// strip sits above the whole thing, sidebar included, since a lapsed trial blocks
+// every menu section alike.
+export default function AppShell({
+  active,
+  id,
+  activeEnterprise,
+  caps,
+  wide,
+  children,
+}: {
+  active: Nav;
+  id: Identity;
+  activeEnterprise: string;
+  // Optional, and used to hide an entry from a caller who cannot use it: the
+  // Billing link without billing.plan:read, the Datasets link without
+  // datastore.datasets:read, so the menu never offers a link that lands on a
+  // denial. Omitting it leaves every entry visible, which is what the pages that
+  // don't pass it have always done.
+  caps?: Capabilities;
+  // Drops the content column's width cap, for a page whose own content is the wide
+  // thing: the datastore browser (column count is the tenant's schema) and the agent
+  // memory canvas. Every other page keeps the cap, since their tables have a fixed
+  // column count and only lose legibility when stretched. Per-page and explicit
+  // rather than derived from `active`, because the agents *list* wants the cap while
+  // the agent detail page does not.
+  wide?: boolean;
+  children: React.ReactNode;
+}) {
+  // Show the active enterprise's name (fallback to its id), truncated to fit the
+  // narrow sidebar; the full id is in the title. Switching/renaming lives in
+  // Settings, where there's room to render long names and ids.
+  const activeName =
+    id.memberships.find((m) => m.enterpriseId === activeEnterprise)
+      ?.enterpriseName || activeEnterprise;
+
+  const navAfterProxy = consoleExtensions.navItems.filter(
+    (item) => item.placement === "after-llm-proxy" && item.visible?.(caps) !== false,
+  );
+  const navBeforeSettings = consoleExtensions.navItems.filter(
+    (item) => item.placement === "before-settings" && item.visible?.(caps) !== false,
+  );
+
+  return (
+    <>
+      {consoleExtensions.banners.map((Banner, i) => (
+        <Banner key={i} entitlement={id.entitlement} activeNav={active} />
+      ))}
+
+      <div className="console">
+        <aside className="sidebar">
+          <div className="sidebar-brand">
+            <span className="brand-mark" aria-hidden="true" />
+            <span className="brand-name">Jennah</span>
+          </div>
+
+          <nav className="sidebar-nav">
+            <Link className={navClass(active === "llm-proxy")} href="/">
+              <NavIcon of="llm-proxy" />
+              LLM proxy
+            </Link>
+            {navAfterProxy.map((item) => (
+              <ExtensionNavLink key={item.id} item={item} active={active === item.id} />
+            ))}
+            <Link className={navClass(active === "agents")} href="/memories">
+              <NavIcon of="agents" />
+              Agent memory
+            </Link>
+            {/* Subjects is the SUBJECT-kind view of memory scopes, beside Agents
+                rather than merged into it: one page whose contents depended on a
+                kind toggle would mean two things depending on where the reader left
+                it, and every agent workspace would appear on two pages at once. The
+                platform draws the same line, keeping its agent-kind surface
+                unchanged rather than generalizing it.
+
+                Gated on the same capability as Agents, because the platform gates
+                the scope lifecycle on the same agent.agents:* permissions for both
+                kinds: what varies by kind is the selector namespace granting reach,
+                not the permission gating the verb. */}
+            {caps?.readAgents === false ? null : (
+              <Link className={navClass(active === "subjects")} href="/subjects">
+                <NavIcon of="subjects" />
+                Subjects
+              </Link>
+            )}
+            {caps?.readDatasets === false ? null : (
+              <Link className={navClass(active === "datasets")} href="/datasets">
+                <NavIcon of="datasets" />
+                Datasets
+              </Link>
+            )}
+            {/* Approvals is shown to EVERY member, with no capability check, and
+                that is deliberate: the personal queue needs no permission because
+                it returns only what was addressed to the caller. Hiding it behind
+                approval.requests:read would hide it from precisely the people
+                being asked to decide something. */}
+            <Link className={navClass(active === "approvals")} href="/approvals">
+              <NavIcon of="approvals" />
+              <span>Approvals</span>
+            </Link>
+            <Link className={navClass(active === "team")} href="/team">
+              <NavIcon of="team" />
+              Team
+            </Link>
+            {navBeforeSettings.map((item) => (
+              <ExtensionNavLink key={item.id} item={item} active={active === item.id} />
+            ))}
+            <Link className={navClass(active === "settings")} href="/settings">
+              <NavIcon of="settings" />
+              Settings
+            </Link>
+
+            {/* The docs live in the menu rather than the footer, but they leave the
+                console, so they're grouped below the pages and carry the ↗ marker. */}
+            <div className="nav-external">
+              <a
+                className="nav-link"
+                href="https://getjennah.alphaus.cloud/docs/"
+                target="_blank"
+                rel="noreferrer"
+              >
+                <NavIcon of="docs" />
+                Documentation
+                <span className="nav-ext" aria-hidden="true">
+                  ↗
+                </span>
+              </a>
+              <a
+                className="nav-link"
+                href="https://getjennah.alphaus.cloud/api/"
+                target="_blank"
+                rel="noreferrer"
+              >
+                <NavIcon of="api" />
+                API Reference
+                <span className="nav-ext" aria-hidden="true">
+                  ↗
+                </span>
+              </a>
+            </div>
+          </nav>
+
+          <div className="sidebar-foot">
+            <div className="foot-label">Signed in as</div>
+            <div className="foot-user" title={id.email}>
+              {id.name || id.email || "-"}
+            </div>
+            <div className="foot-label" style={{ marginTop: 10 }}>
+              Enterprise
+            </div>
+            <code className="foot-ent" title={activeEnterprise}>
+              {activeName || "-"}
+            </code>
+            <form action="/api/auth/logout" method="post" style={{ marginTop: 14 }}>
+              <button className="btn small" type="submit" style={{ width: "100%" }}>
+                Sign out
+              </button>
+            </form>
+          </div>
+        </aside>
+
+        <main className={wide ? "content wide" : "content"}>{children}</main>
+      </div>
+    </>
+  );
+}
+
+function ExtensionNavLink({ item, active }: { item: ExtensionNavItem; active: boolean }) {
+  return (
+    <Link className={navClass(active)} href={item.href}>
+      <NavIcon of={item.icon} />
+      {item.label}
+    </Link>
+  );
+}
+
+function navClass(isActive: boolean): string {
+  return isActive ? "nav-link active" : "nav-link";
+}
+
+// Every menu entry that draws an icon. A superset of CoreNav + extension icons:
+// the two doc links sit in the menu but are external, so they're never an
+// `active` page.
+type NavGlyph = CoreNav | ExtensionNavIcon | "docs" | "api";
+
+// One inline stroke icon per menu entry, drawn on a 24-unit grid and scaled down
+// by the stylesheet. Inline rather than an icon package: a handful of glyphs don't
+// justify a dependency, and `stroke="currentColor"` lets the active/hover colors
+// carry into the icon without a second set of rules. Decorative, so aria-hidden —
+// the link text is already the accessible name.
+function NavIcon({ of }: { of: NavGlyph }) {
+  return (
+    <svg
+      className="nav-icon"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.75"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      {navPath(of)}
+    </svg>
+  );
+}
+
+function navPath(of: NavGlyph) {
+  switch (of) {
+    case "llm-proxy": // opposing arrows: requests and responses routed through a proxy
+      return (
+        <>
+          <path d="M16 4l4 4-4 4" />
+          <path d="M4 8h16" />
+          <path d="M8 20l-4-4 4-4" />
+          <path d="M20 16H4" />
+        </>
+      );
+    case "approvals": // a checkmark inside a speech bubble: a human answering
+      return (
+        <>
+          <path d="M21 12a8 8 0 0 1-8 8H8l-5 3 1.5-4.5A8 8 0 1 1 21 12Z" />
+          <path d="M8.5 12l2.5 2.5 4.5-4.5" />
+        </>
+      );
+    case "agents": // a bot's head: antenna, face, ears, eyes
+      return (
+        <>
+          <path d="M12 8V4H8" />
+          <rect x="4" y="8" width="16" height="12" rx="2" />
+          <path d="M2 14h2" />
+          <path d="M20 14h2" />
+          <path d="M9 13v2" />
+          <path d="M15 13v2" />
+        </>
+      );
+    case "subjects": // a person: head and shoulders, for memory held about someone
+      return (
+        <>
+          <circle cx="12" cy="8" r="3.5" />
+          <path d="M5 20a7 7 0 0 1 14 0" />
+        </>
+      );
+    case "managed": // a shield with a check: agents that guard something for you
+      return (
+        <>
+          <path d="M12 3l8 3v6c0 4.5-3.4 8.2-8 9-4.6-.8-8-4.5-8-9V6l8-3Z" />
+          <path d="M8.5 12l2.5 2.5 4.5-4.5" />
+        </>
+      );
+    case "datasets": // stacked cylinder
+      return (
+        <>
+          <ellipse cx="12" cy="5" rx="9" ry="3" />
+          <path d="M3 5v14a9 3 0 0 0 18 0V5" />
+          <path d="M3 12a9 3 0 0 0 18 0" />
+        </>
+      );
+    case "team": // two people
+      return (
+        <>
+          <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+          <circle cx="9" cy="7" r="4" />
+          <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
+          <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+        </>
+      );
+    case "billing": // card with a magnetic stripe
+      return (
+        <>
+          <rect x="2" y="5" width="20" height="14" rx="2" />
+          <path d="M2 10h20" />
+        </>
+      );
+    case "settings": // sliders
+      return (
+        <>
+          <path d="M4 6h10" />
+          <path d="M18 6h2" />
+          <path d="M4 12h2" />
+          <path d="M10 12h10" />
+          <path d="M4 18h10" />
+          <path d="M18 18h2" />
+          <circle cx="16" cy="6" r="2" />
+          <circle cx="8" cy="12" r="2" />
+          <circle cx="16" cy="18" r="2" />
+        </>
+      );
+    case "docs": // an open book
+      return (
+        <>
+          <path d="M12 7v14" />
+          <path d="M3 18V4a1 1 0 0 1 1-1h5a3 3 0 0 1 3 3 3 3 0 0 1 3-3h5a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-6a2 2 0 0 0-2 2 2 2 0 0 0-2-2H4a1 1 0 0 1-1-1Z" />
+        </>
+      );
+    case "api": // angle brackets around a slash
+      return (
+        <>
+          <path d="M8 7l-5 5 5 5" />
+          <path d="M16 7l5 5-5 5" />
+          <path d="M13.5 5l-3 14" />
+        </>
+      );
+  }
+}

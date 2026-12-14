@@ -1,0 +1,132 @@
+{
+  "dataset": "/home/f14t/longmemeval_s_cleaned.json",
+  "region": "ap-northeast-1",
+  "enterprise": "00000000-0000-4000-8000-000000000001",
+  "top_k": 30,
+  "ingest": "form",
+  "context_mode": "attributed",
+  "judge_repeats": 3,
+  "source_expand_depth": 10,
+  "source_clip_chars": 600,
+  "attribution_rule": "\"the assistant\", \"the agent\"; start-anchored, case-insensitive",
+  "stage_b_provider": "vertex",
+  "gen_model": "gemini-3.8-flash",
+  "judge_model": "gemini-3.8-flash",
+  "gen_temperature": 1,
+  "judge_temperature": 0,
+  "rerank": false,
+  "total_chunks_ingested": 535,
+  "form": {
+    "sessions": 87,
+    "sessions_that_wrote": 72,
+    "sessions_that_wrote_nothing": 15,
+    "candidates": 674,
+    "candidates_rejected": 2,
+    "supersessions": 3
+  },
+  "retrieval_mode": "vector",
+  "types": [
+    {
+      "question_type": "knowledge-update",
+      "n": 2,
+      "full_covers": 2,
+      "cover_at_k": 1,
+      "session_recall": 1,
+      "any_hits": 2,
+      "any_at_k": 1,
+      "abstentions": 0,
+      "skipped": 0,
+      "judged": 2,
+      "correct": 6,
+      "draws": 6,
+      "correct_draws": 6,
+      "answer_accuracy": 1,
+      "chunks_ingested": 535,
+      "chunks_per_question": 267.5,
+      "vector_only_evidence": 4,
+      "lexical_only_evidence": 0,
+      "both_evidence": 0
+    }
+  ],
+  "questions": [
+    {
+      "question_id": "852ce960",
+      "question_type": "knowledge-update",
+      "agent_id": "e7219b22-3091-4966-b538-b52cb2397ef9",
+      "ingest": "form",
+      "chunks_ingested": 220,
+      "evidence": {
+        "answer_3a6f1e82_1": [
+          "fct_1b54a92e6b588cf3e934db1824000ef5",
+          "fct_1d1711250bc0247bab20f864a426c8a6",
+          "fct_9aed701896c60f8b5e71234a28384c71",
+          "fct_a9134eccb5c908c78b77db902a13e88b",
+          "fct_cd1c9ab90331c3c73a19754a7218a219",
+          "fct_fe307adb01af3d51c5153dd9332b3277"
+        ],
+        "answer_3a6f1e82_2": [
+          "fct_35af4320c20c2a661c1b33b746791090",
+          "fct_41ae44f725fdb16f23eb7f7d9ecbfe49",
+          "fct_6c59276905ebc07f249c7d84312144e6",
+          "fct_83d24a03a876652eb2581f406f368406",
+          "fct_b6f1834ccd8c6c60ba287d4091027bb6",
+          "fct_ffe6040116408b05b74cf0a6cb8e9ec4"
+        ]
+      },
+      "abstention": false,
+      "scored": true,
+      "answer_sessions": 2,
+      "covered_sessions": 2,
+      "any_hit": true,
+      "judge_draws": 3,
+      "judge_correct": 3,
+      "context_mode": "attributed",
+      "source_turns_rendered": 9,
+      "source_chars": 4701,
+      "agent_facts": 1,
+      "user_facts": 9,
+      "whole_turns": 1,
+      "withheld_turns": 2
+    },
+    {
+      "question_id": "945e3d21",
+      "question_type": "knowledge-update",
+      "agent_id": "f0e2ce6a-3584-453d-8c0f-3c9876bebac7",
+      "ingest": "form",
+      "chunks_ingested": 315,
+      "evidence": {
+        "answer_6a4f8626_1": [
+          "fct_02ff8bcc3558031f90bb4d961448664d",
+          "fct_135c87c20b9fc134e484a19a731d90e7",
+          "fct_3899d19c4111feb6c459b3b8913f5f13",
+          "fct_5d6e87a9985aca51bd7dd44c6858ea82",
+          "fct_a06f7bfb1521c67d881e72128b8b597f",
+          "fct_d4628b9120314e1f9aec4aab16903d46",
+          "fct_f59af21a78e8b338defd456d379e0948"
+        ],
+        "answer_6a4f8626_2": [
+          "fct_45d464f3abf051315786cc3ed858352b",
+          "fct_5295191eb03989c597c08e4b2bf039e3",
+          "fct_70977fcf1ae04bcedb1750674519d1dd",
+          "fct_76a51d1eca8a76a21ab67f4c0b1cf56e",
+          "fct_e9c91ece8585c20e08fe0c787f40c772",
+          "fct_f5df0c89cf57850a31d2890ce8cac90b"
+        ]
+      },
+      "abstention": false,
+      "scored": true,
+      "answer_sessions": 2,
+      "covered_sessions": 2,
+      "any_hit": true,
+      "judge_draws": 3,
+      "judge_correct": 3,
+      "context_mode": "attributed",
+      "source_turns_rendered": 10,
+      "source_chars": 9138,
+      "source_clipped": 1,
+      "agent_facts": 3,
+      "user_facts": 7,
+      "whole_turns": 2
+    }
+  ]
+}

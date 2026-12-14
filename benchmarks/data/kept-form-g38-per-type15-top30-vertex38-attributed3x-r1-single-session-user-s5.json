@@ -1,0 +1,139 @@
+{
+  "dataset": "/home/f14t/longmemeval_s_cleaned.json",
+  "region": "ap-northeast-1",
+  "enterprise": "00000000-0000-4000-8000-000000000001",
+  "top_k": 30,
+  "ingest": "form",
+  "context_mode": "attributed",
+  "judge_repeats": 3,
+  "source_expand_depth": 10,
+  "source_clip_chars": 600,
+  "attribution_rule": "\"the assistant\", \"the agent\"; start-anchored, case-insensitive",
+  "stage_b_provider": "vertex",
+  "gen_model": "gemini-3.8-flash",
+  "judge_model": "gemini-3.8-flash",
+  "gen_temperature": 1,
+  "judge_temperature": 0,
+  "rerank": false,
+  "total_chunks_ingested": 482,
+  "form": {
+    "sessions": 144,
+    "sessions_that_wrote": 115,
+    "sessions_that_wrote_nothing": 29,
+    "candidates": 667,
+    "candidates_rejected": 1,
+    "supersessions": 2
+  },
+  "retrieval_mode": "vector",
+  "types": [
+    {
+      "question_type": "single-session-user",
+      "n": 3,
+      "full_covers": 3,
+      "cover_at_k": 1,
+      "session_recall": 1,
+      "any_hits": 3,
+      "any_at_k": 1,
+      "abstentions": 0,
+      "skipped": 0,
+      "judged": 3,
+      "correct": 9,
+      "draws": 9,
+      "correct_draws": 9,
+      "answer_accuracy": 1,
+      "chunks_ingested": 482,
+      "chunks_per_question": 160.66666666666666,
+      "vector_only_evidence": 3,
+      "lexical_only_evidence": 0,
+      "both_evidence": 0
+    }
+  ],
+  "questions": [
+    {
+      "question_id": "c960da58",
+      "question_type": "single-session-user",
+      "agent_id": "213d1fb9-b0f5-4a42-b1ee-7425bf437db8",
+      "ingest": "form",
+      "chunks_ingested": 176,
+      "evidence": {
+        "answer_e05e4612": [
+          "fct_651bbe8d87026992d0a74d3bd5cc0f9d",
+          "fct_9090f13f4523d11562de2d75a774a6c6",
+          "fct_bf2729d441c5cfcbac0b302ed484bb15",
+          "fct_e5c89b62e536d75e1bc8e3a6ac38be45",
+          "fct_ea521154ad59a3a2080bc147f361ae99"
+        ]
+      },
+      "abstention": false,
+      "scored": true,
+      "answer_sessions": 1,
+      "covered_sessions": 1,
+      "any_hit": true,
+      "judge_draws": 3,
+      "judge_correct": 3,
+      "context_mode": "attributed",
+      "source_turns_rendered": 11,
+      "source_chars": 6192,
+      "agent_facts": 1,
+      "user_facts": 9,
+      "whole_turns": 1
+    },
+    {
+      "question_id": "3b6f954b",
+      "question_type": "single-session-user",
+      "agent_id": "eed9bfc7-390e-41b6-a6b1-9a292952305e",
+      "ingest": "form",
+      "chunks_ingested": 149,
+      "evidence": {
+        "answer_94030872": [
+          "fct_0160044d86614c49b9f3e0453999d940",
+          "fct_0b3830ef24142203bd4e67b8aa78a2d3",
+          "fct_35a923295854c5315583c76ac06df94b",
+          "fct_99f2606c1d461e98b30b249947131d8f",
+          "fct_a58ef08ba6a8b6e287150e3e622e6bf4",
+          "fct_eaf60b3a13e3c781c332312a5652135a"
+        ]
+      },
+      "abstention": false,
+      "scored": true,
+      "answer_sessions": 1,
+      "covered_sessions": 1,
+      "any_hit": true,
+      "judge_draws": 3,
+      "judge_correct": 3,
+      "context_mode": "attributed",
+      "source_turns_rendered": 15,
+      "source_chars": 4845,
+      "user_facts": 10
+    },
+    {
+      "question_id": "726462e0",
+      "question_type": "single-session-user",
+      "agent_id": "e998f2fb-4a63-4927-a30a-8552137fc16f",
+      "ingest": "form",
+      "chunks_ingested": 157,
+      "evidence": {
+        "answer_f38f679b": [
+          "fct_32de725b042dc46a904ada76c85973bd",
+          "fct_821ac739e33fdd620e16035303651100",
+          "fct_b248a6af66837c7583853690ae20ac58",
+          "fct_f5ad29f97781c7ce920a9568afc7bddc"
+        ]
+      },
+      "abstention": false,
+      "scored": true,
+      "answer_sessions": 1,
+      "covered_sessions": 1,
+      "any_hit": true,
+      "judge_draws": 3,
+      "judge_correct": 3,
+      "context_mode": "attributed",
+      "source_turns_rendered": 10,
+      "source_chars": 5665,
+      "source_clipped": 1,
+      "agent_facts": 1,
+      "user_facts": 9,
+      "whole_turns": 1
+    }
+  ]
+}

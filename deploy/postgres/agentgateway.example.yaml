@@ -1,0 +1,48 @@
+# Example Tier 1 agentgateway configuration fronting AWS Bedrock and Jennah remote MCP
+# while delegating authentication, model/tool RBAC, rate limits, and approval checks
+# to Jennah's Envoy v3 ext_authz gRPC server (jennah:8085).
+binds:
+- port: 3000
+  listeners:
+  - routes:
+    # Governed LLM inference routed to AWS Bedrock using the pod/instance IAM role.
+    - name: bedrock-llm
+      matches:
+      - path:
+          pathPrefix: /v1/
+      policies:
+        extAuthz:
+          host: jennah:8085
+          protocol:
+            grpc: {}
+          failureMode: deny
+          includeRequestBody:
+            maxRequestBytes: 65536
+            allowPartialMessage: true
+            packAsBytes: true
+      backends:
+      - ai:
+          name: bedrock
+          provider:
+            bedrock:
+              region: us-east-1
+
+    # Governed Jennah remote MCP server (memory, datasets, and human approvals).
+    # Jennah's gateway.stripAuthExcludePaths includes "/mcp" so the caller's bearer
+    # token is forwarded to jennah-proxy after ext_authz policy checks succeed.
+    - name: jennah-mcp
+      matches:
+      - path:
+          pathPrefix: /mcp
+      policies:
+        extAuthz:
+          host: jennah:8085
+          protocol:
+            grpc: {}
+          failureMode: deny
+          includeRequestBody:
+            maxRequestBytes: 65536
+            allowPartialMessage: true
+            packAsBytes: true
+      backends:
+      - host: jennah-proxy:8090

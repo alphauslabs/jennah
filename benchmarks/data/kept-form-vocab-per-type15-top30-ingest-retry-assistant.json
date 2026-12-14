@@ -1,0 +1,87 @@
+{
+  "dataset": "/home/f14t/longmemeval_s_cleaned.json",
+  "region": "ap-northeast-1",
+  "enterprise": "00000000-0000-4000-8000-000000000001",
+  "top_k": 30,
+  "ingest": "form",
+  "context_mode": "ranked",
+  "judge_repeats": 1,
+  "rerank": false,
+  "total_chunks_ingested": 234,
+  "form": {
+    "sessions": 112,
+    "sessions_that_wrote": 73,
+    "sessions_that_wrote_nothing": 39,
+    "candidates": 358,
+    "candidates_rejected": 0,
+    "supersessions": 0
+  },
+  "retrieval_mode": "vector",
+  "types": [
+    {
+      "question_type": "single-session-assistant",
+      "n": 2,
+      "full_covers": 2,
+      "cover_at_k": 1,
+      "session_recall": 1,
+      "any_hits": 2,
+      "any_at_k": 1,
+      "abstentions": 0,
+      "skipped": 0,
+      "judged": 0,
+      "correct": 0,
+      "draws": 0,
+      "correct_draws": 0,
+      "answer_accuracy": 0,
+      "chunks_ingested": 234,
+      "chunks_per_question": 117,
+      "vector_only_evidence": 2,
+      "lexical_only_evidence": 0,
+      "both_evidence": 0
+    }
+  ],
+  "questions": [
+    {
+      "question_id": "e9327a54",
+      "question_type": "single-session-assistant",
+      "agent_id": "4a786aba-5c12-4c4e-946b-9d77b31e5ed5",
+      "ingest": "form",
+      "chunks_ingested": 104,
+      "evidence": {
+        "answer_ultrachat_480665": [
+          "fct_aa5771e845ab2f59876a5f2553791f7b",
+          "fct_b10de2a8600ab0836d63e431692d6777"
+        ]
+      },
+      "abstention": false,
+      "scored": true,
+      "answer_sessions": 1,
+      "covered_sessions": 1,
+      "any_hit": true,
+      "judge_draws": 0,
+      "judge_correct": 0,
+      "context_mode": "ranked"
+    },
+    {
+      "question_id": "7e00a6cb",
+      "question_type": "single-session-assistant",
+      "agent_id": "ea905be3-abcd-4c89-9790-5499d711009f",
+      "ingest": "form",
+      "chunks_ingested": 130,
+      "evidence": {
+        "answer_ultrachat_370515": [
+          "fct_4c02d9de782c4bbcef68e5245ba64603",
+          "fct_594fa5e8d41ba370a61219c0b7bb9fbd"
+        ]
+      },
+      "abstention": false,
+      "scored": true,
+      "answer_sessions": 1,
+      "covered_sessions": 1,
+      "any_hit": true,
+      "judge_draws": 0,
+      "judge_correct": 0,
+      "context_mode": "ranked"
+    }
+  ]
+}

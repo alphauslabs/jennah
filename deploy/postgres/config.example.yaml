@@ -1,0 +1,105 @@
+# Example PostgreSQL 16+ configuration for Jennah (local Docker Compose or AWS RDS/Aurora).
+storage:
+  driver: "postgres"
+  postgres:
+    # Supports literal URIs or secret refs: env://VAR, file:///path,
+    # aws-sm://secret-id[#jsonKey], aws-ssm:///param/path, or gcp-sm://...
+    dsn: "postgres://jennah:jennah@postgres:5432/jennah?sslmode=disable"
+    maxConns: 50
+    minConns: 5
+    maxConnLifetime: "30m"
+    ttlSweepInterval: "15m"
+    vectorIndexMode: "exact"
+
+dataPlane:
+  defaultRegion: "us-east-1"
+  regions:
+    us-east-1:
+      database: "postgres"
+      location: "US East (PostgreSQL)"
+      embeddingDimensions: 3072
+
+datastore:
+  defaultLocation: "us-east-1"
+  commitKeyRetentionDays: 7
+  locations:
+    us-east-1:
+      databases:
+        - "postgres"
+      description: "US East (PostgreSQL)"
+
+# Optional cluster orchestration:
+# - "none" (default on PostgreSQL): standalone single-node mode for local Docker Compose.
+# - "hedge-cb": multi-node AWS EC2 ASG / EKS leader election and broadcast using
+#   spindle-cb + ClockBound 3.0 + PostgreSQL / Aurora DSQL (requires CGO_ENABLED=1 build with libclockbound).
+# cluster:
+#   backend: "hedge-cb"
+#   lockTable: "jennah_lock"
+#   lockName: "jennah"
+#   leaseSeconds: 10
+#   groupSyncInterval: "10s"
+#   ensureTable: true
+
+# Tier 1 agentgateway Envoy v3 ext_authz server on a dedicated internal port.
+# Set sharedSecret in production (for example, "env://JENNAH_GATEWAY_SHARED_SECRET")
+# and restrict :8085 to the gateway security group or pod network policy.
+gateway:
+  enabled: true
+  extAuthzAddr: ":8085"
+  # sharedSecret: "env://JENNAH_GATEWAY_SHARED_SECRET"
+  defaultEffect: "allow" # or "deny" for strict model/tool allowlisting
+  stripAuthHeaders: true
+  stripAuthExcludePaths:
+    - "/mcp"
+  maxRequestsPerMinute: 600
+  # policies:
+  #   - id: "approve-opus"
+  #     effect: "allow"
+  #     models: ["*claude-opus*"]
+  #     requireApproval: true
+  #   - id: "allow-bedrock-sonnet"
+  #     effect: "allow"
+  #     models: ["*claude-sonnet*", "anthropic.claude-*"]
+  #     captureDataset: "prod-llm-traces"
+
+# Optional generic OIDC sign-in (Okta, Microsoft Entra ID, Keycloak, Cognito, or Auth0):
+# auth:
+#   publicBaseURL: "https://jennah.internal.example.com"
+#   signingKey: "env://JENNAH_SIGNING_KEY_PEM"
+#   oidc:
+#     issuerURL: "https://idp.example.com/realms/main"
+#     clientID: "jennah-web"
+#     clientSecret: "env://JENNAH_OIDC_CLIENT_SECRET"
+#     scopes: ["openid", "email", "profile"]
+#     trustEmailVerified: false
+
+# Optional BYO formation models for self-hosted / AWS VPC deployments:
+# byoFormation:
+#   # Allow Bedrock models with an empty role_arn to use the pod/instance IAM role.
+#   bedrockAllowAmbientCredentials: true
+#   # Enable OpenAI-compatible endpoints (agentgateway, vLLM, SGLang, Ollama, or OpenAI).
+#   openAICompatible: true
+
+# Optional outbound approval email delivery (defaults to logsender / disabled).
+# Local Docker Compose with Mailpit (`docker compose --profile mail up -d`):
+# mail:
+#   sender: "smtp"
+#   from: "Jennah <approvals@localhost.localdomain>"
+#   consoleApprovalURL: "http://localhost:3000/approvals"
+#   smtp:
+#     host: "mailpit"
+#     port: 1025
+#     tlsMode: "none"
+#
+# Production SMTP (Amazon SES SMTP, corporate relay, Resend, Postmark, Mailgun, or SendGrid):
+# mail:
+#   sender: "smtp"
+#   from: "Jennah <notifications@mail.example.com>"
+#   replyTo: "support@example.com"
+#   consoleApprovalURL: "https://app.jennah.example.com/approvals"
+#   smtp:
+#     host: "email-smtp.us-east-1.amazonaws.com"
+#     port: 587
+#     tlsMode: "starttls" # or "tls" for port 465
+#     username: "env://JENNAH_SMTP_USERNAME"
+#     password: "env://JENNAH_SMTP_PASSWORD"

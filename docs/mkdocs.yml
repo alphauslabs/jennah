@@ -1,0 +1,102 @@
+site_name: Jennah Documentation
+site_description: "Jennah is the system of record for agent state: what your agents know, the records they work on, and the decisions people made about them, in one consistent backend."
+site_url: https://getjennah.alphaus.cloud/docs/
+copyright: Copyright &copy; 2026 Jennah. All rights reserved.
+
+theme:
+  name: material
+  logo: assets/logo.png
+  favicon: assets/favicon.svg
+  # Light-grey header (lp/ surface grey) with a muted-gold accent. The
+  # `white`/`grey` presets drive the header text color (dark on light / light on
+  # dark); exact hex values are pinned in assets/extra.css.
+  palette:
+  - media: "(prefers-color-scheme: light)"
+    scheme: default
+    primary: white
+    accent: amber
+    toggle:
+      icon: material/weather-night
+      name: Switch to dark mode
+  - media: "(prefers-color-scheme: dark)"
+    scheme: slate
+    primary: grey
+    accent: amber
+    toggle:
+      icon: material/weather-sunny
+      name: Switch to light mode
+  features:
+  - navigation.tabs
+  - navigation.sections
+
+extra_css:
+- assets/extra.css
+
+# Top-level entries render as header tabs (navigation.tabs); everything nested a
+# level down renders as a labeled group in the sidebar (navigation.sections). So
+# the categories live under one 'Documentation' tab to appear side by side
+# in the side menu, while the two external links stay tabs of their own.
+nav:
+- 'Documentation':
+  - 'General':
+    - 'Getting started': 'index.md'
+    - 'Access control': 'access-control.md'
+    - 'CLI overview (jnh)': 'cli.md'
+    - 'Connect over gRPC': 'grpc.md'
+    - 'MCP server': 'mcp.md'
+    - 'Claude Code logs': 'claude-code-log.md'
+  - 'SDKs':
+    - 'Python SDK': 'python.md'
+    - 'TypeScript SDK': 'typescript.md'
+    - 'Go SDK': 'go.md'
+  - 'Agent memory':
+    - 'Demo agents': 'demo-agents.md'
+    - 'Scopes and subjects': 'scopes.md'
+    - 'Forming memory': 'forming.md'
+    - 'Bring your own model': 'byo-model.md'
+    - 'Memory vocabulary': 'vocabulary.md'
+    - 'Chunking': 'chunking.md'
+    - 'Retrieval channels': 'retrieval.md'
+    - 'Metadata': 'metadata.md'
+    - 'Temporal memory': 'temporal.md'
+    - 'Inspecting memory': 'inspecting.md'
+    - 'LongMemEval results': 'longmemeval.md'
+  - 'Application datastore':
+    - 'Overview': 'datastore.md'
+    - 'Row operations': 'datastore-rows.md'
+  - 'Decisions':
+    - 'Approvals': 'approvals.md'
+  - 'Managed agents': 'managed-agents.md'
+- 'API Reference': https://getjennah.alphaus.cloud/api/
+- 'Home': https://getjennah.alphaus.cloud/
+
+extra:
+  social:
+  - icon: fontawesome/brands/linkedin
+    link: https://www.linkedin.com/company/nightblue-io/
+  - icon: fontawesome/brands/github
+    link: https://github.com/flowerinthenight
+
+markdown_extensions:
+- admonition
+- pymdownx.highlight:
+    anchor_linenums: true
+- pymdownx.inlinehilite
+- pymdownx.snippets
+- pymdownx.details
+- pymdownx.superfences
+- pymdownx.tabbed:
+    alternate_style: true
+- pymdownx.emoji:
+    emoji_index: !!python/name:material.extensions.emoji.twemoji
+    emoji_generator: !!python/name:material.extensions.emoji.to_svg
+- attr_list
+- pymdownx.critic
+- pymdownx.caret
+- pymdownx.keys
+- pymdownx.mark
+- pymdownx.tilde
+- pymdownx.tasklist:
+      custom_checkbox: true
+- md_in_html
+- footnotes
