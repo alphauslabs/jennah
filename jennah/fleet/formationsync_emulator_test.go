@@ -14,6 +14,7 @@ import (
 	"cloud.google.com/go/spanner/admin/database/apiv1/databasepb"
 	"github.com/alphauslabs/jennah/internal/spannertest"
 	"github.com/alphauslabs/jennah/pkg/agentstore"
+	"github.com/alphauslabs/jennah/pkg/authstore"
 	"github.com/alphauslabs/jennah/pkg/authz"
 	"github.com/google/uuid"
 )
@@ -25,6 +26,7 @@ import (
 // whose node stopped is found, resumed, and commits exactly once.
 
 type commitResumer struct {
+	t     *testing.T
 	store *agentstore.Store
 	sc    agentstore.ScopeSet
 	runs  atomic.Int32
@@ -35,13 +37,18 @@ func (r *commitResumer) ResumeFormation(dbPath string, ref agentstore.FormationR
 	ctx := context.Background()
 	f, err := r.store.ClaimFormation(ctx, dbPath, ref, time.Minute)
 	if err != nil {
+		if r.t != nil {
+			r.t.Errorf("ClaimFormation: %v", err)
+		}
 		return
 	}
-	_, _ = r.store.CommitMemory(ctx, dbPath, ref.EnterpriseID(), r.sc, &agentstore.MemoryCommit{
+	if _, err := r.store.CommitMemory(ctx, dbPath, ref.EnterpriseID(), r.sc, &agentstore.MemoryCommit{
 		Log: &agentstore.LogStep{StepID: "recovered-" + ref.FormationID()},
 		FormationFinish: &agentstore.FormationFinishWrite{Ref: ref, Attempt: f.Attempts,
 			Render: func(*agentstore.CommitReceipt) ([]byte, error) { return []byte("receipt"), nil }},
-	})
+	}); err != nil && r.t != nil {
+		r.t.Errorf("CommitMemory: %v", err)
+	}
 }
 
 func newFormationSyncStore(t *testing.T) (*agentstore.Store, string) {
@@ -59,7 +66,8 @@ func newFormationSyncStore(t *testing.T) (*agentstore.Store, string) {
 		t.Fatal(err)
 	}
 	defer admin.Close()
-	for _, s := range append(append([]string{}, agentstore.ControlPlaneDDL...), agentstore.DataPlaneSchemaDDL(8)...) {
+	ddl := append(append(append([]string{}, authstore.DDL...), agentstore.ControlPlaneDDL...), agentstore.DataPlaneSchemaDDL(8)...)
+	for _, s := range ddl {
 		if strings.Contains(s, "PROPERTY GRAPH") {
 			continue
 		}
@@ -113,7 +121,7 @@ func TestEmulatorFormationSyncResumesAStoppedFormation(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	resumer := &commitResumer{store: store, sc: sc}
+	resumer := &commitResumer{t: t, store: store, sc: sc}
 	if n := SweepFormations(ctx, store, resumer, []string{db}); n != 0 {
 		t.Fatalf("a formation under a live lease was resumed (%d)", n)
 	}
