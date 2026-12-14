@@ -9,23 +9,23 @@ Everything runs on one transactional **PostgreSQL 16+** database (`pgvector`, `t
 ## Architecture
 
 ```text
-[Agents / IDEs / Apps]
-        |  OpenAI / Anthropic / MCP
-        v
+ [Agents / IDEs / Apps]
+           |  OpenAI / Anthropic / MCP
+           v
 +----------------------+    gRPC ext_authz (:8085)    +----------------------------+
-|     agentgateway     | --------------------------> |   Jennah Control Plane     |
-|  (Rust Data Plane)   |                             |  - RBAC & Scoped API Keys  |
-|  - LLM Routing       |                             |  - Unified Memory & Graph  |
-|  - MCP Federation    |                             |  - Datasets & Schemas      |
-+----------+-----------+                             |  - Ed25519 Human Approvals |
-           |                                         |  - SMTP / SES Mailers      |
-           v                                         +-------------+--------------+
-  [AWS Bedrock / LLMs]                                             |
-  [jennah-proxy /mcp ]                                             v
-                                                     +----------------------------+
-                                                     | PostgreSQL 16+ (pgvector)  |
-                                                     |  or Google Cloud Spanner   |
-                                                     +----------------------------+
+|     agentgateway     | ---------------------------> |   Jennah Control Plane     |
+|  (Rust Data Plane)   |                              |  - RBAC & Scoped API Keys  |
+|  - LLM Routing       |                              |  - Unified Memory & Graph  |
+|  - MCP Federation    |                              |  - Datasets & Schemas      |
++----------+-----------+                              |  - Ed25519 Human Approvals |
+           |                                          |  - SMTP / SES Mailers      |
+           v                                          +--------------+-------------+
+  [AWS Bedrock / LLMs]                                               |
+  [jennah-proxy /mcp ]                                               v
+                                                      +----------------------------+
+                                                      | PostgreSQL 16+ (pgvector)  |
+                                                      |  or Google Cloud Spanner   |
+                                                      +----------------------------+
 ```
 
 ## Quickstart (PostgreSQL + `agentgateway`)
@@ -80,13 +80,16 @@ make
 go test ./...
 
 # Run PostgreSQL 16 + pgvector conformance and E2E tests
-TEST_POSTGRES_DSN="postgres://jennah:jennah@127.0.0.1:5432/jennah_test?sslmode=disable" ./scripts/postgres-test.sh
+TEST_POSTGRES_DSN=\
+"postgres://jennah:jennah@127.0.0.1:5432/jennah_test?sslmode=disable" \
+  ./scripts/postgres-test.sh
 
 # Run Cloud Spanner emulator conformance tests
 ./scripts/spanner-emulator.sh
 
 # Run Next.js web console tests and type checks
-cd app && npm ci && npm test && npx next typegen && npx tsc --noEmit
+cd app && npm ci && npm test
+npx next typegen && npx tsc --noEmit
 ```
 
 For multi-node AWS EC2 ASG or EKS deployments using `hedge-cb` and AWS ClockBound 3.0, build with `CGO_ENABLED=1` and `libclockbound` installed.
