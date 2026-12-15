@@ -1736,7 +1736,7 @@ function normalizeBillingState(o: unknown): BillingState {
 // The enterprise's own formation model. All four calls are authorized by the
 // caller's live root or admin role, never by a permission, and refuse API keys.
 
-export type FormationProvider = "bedrock" | "vertex" | "anthropic";
+export type FormationProvider = "bedrock" | "vertex" | "anthropic" | "openai_compatible";
 
 export interface FormationModel {
   provider: FormationProvider;
@@ -1746,8 +1746,10 @@ export interface FormationModel {
   // Vertex.
   project: string;
   location: string;
-  // Anthropic (the Claude API). The key itself is never returned: only the last
-  // four characters of the one that is set.
+  // OpenAI-compatible (agentgateway, vLLM, SGLang, Ollama, or OpenAI).
+  baseUrl: string;
+  // Anthropic (the Claude API) and OpenAI-compatible. The key itself is never
+  // returned: only the last four characters of the one that is set.
   inferenceGeo: string;
   apiKeyHint: string;
   model: string;
@@ -1777,11 +1779,13 @@ const PROVIDER_ENUM: Record<FormationProvider, string> = {
   bedrock: "FORMATION_MODEL_PROVIDER_BEDROCK",
   vertex: "FORMATION_MODEL_PROVIDER_VERTEX",
   anthropic: "FORMATION_MODEL_PROVIDER_ANTHROPIC",
+  openai_compatible: "FORMATION_MODEL_PROVIDER_OPENAI_COMPATIBLE",
 };
 
 function providerFromEnum(v: string): FormationProvider {
   if (v === PROVIDER_ENUM.vertex) return "vertex";
   if (v === PROVIDER_ENUM.anthropic) return "anthropic";
+  if (v === PROVIDER_ENUM.openai_compatible) return "openai_compatible";
   return "bedrock";
 }
 
@@ -1791,20 +1795,23 @@ function normalizeFormationModel(o: unknown): FormationModel | null {
   const b = (m.bedrock ?? null) as Record<string, unknown> | null;
   const v = (m.vertex ?? null) as Record<string, unknown> | null;
   const a = (m.anthropic ?? null) as Record<string, unknown> | null;
+  const c = (m.openaiCompatible ?? m.openai_compatible ?? null) as Record<string, unknown> | null;
   return {
     provider: providerFromEnum(pick(m, "provider", "provider", "")),
     roleArn: b ? pick(b, "roleArn", "role_arn", "") : "",
     region: b ? pick(b, "region", "region", "") : "",
     project: v ? pick(v, "project", "project", "") : "",
     location: v ? pick(v, "location", "location", "") : "",
+    baseUrl: c ? pick(c, "baseUrl", "base_url", "") : "",
     // The hint only. api_key is input only and never set on a response; it is not
     // read here even so, so nothing the console renders can carry a key.
     inferenceGeo: a ? pick(a, "inferenceGeo", "inference_geo", "") : "",
-    apiKeyHint: a ? pick(a, "apiKeyHint", "api_key_hint", "") : "",
+    apiKeyHint: a ? pick(a, "apiKeyHint", "api_key_hint", "") : c ? pick(c, "apiKeyHint", "api_key_hint", "") : "",
     model:
       (b ? pick(b, "model", "model", "") : "") ||
       (v ? pick(v, "model", "model", "") : "") ||
-      (a ? pick(a, "model", "model", "") : ""),
+      (a ? pick(a, "model", "model", "") : "") ||
+      (c ? pick(c, "model", "model", "") : ""),
     thinkingLevel: pick(m, "thinkingLevel", "thinking_level", ""),
     maxOutputTokens: Number(pick(m, "maxOutputTokens", "max_output_tokens", 0)) || 0,
     updateTime: pick(m, "updateTime", "update_time", ""),
@@ -1831,6 +1838,16 @@ function normalizeBedrockSetup(o: unknown): BedrockSetup | null {
 export function formationModelLabel(m: FormationModel): string {
   if (m.provider === "bedrock") return `bedrock:${m.region}/${m.model}`;
   if (m.provider === "anthropic") return m.inferenceGeo ? `anthropic:${m.inferenceGeo}/${m.model}` : `anthropic:${m.model}`;
+  if (m.provider === "openai_compatible") {
+    let host = m.baseUrl;
+    try {
+      const u = new URL(m.baseUrl);
+      if (u.host) host = u.host;
+    } catch {
+      // Fall back to the raw base URL when unparseable.
+    }
+    return `openai_compat:${host}/${m.model}`;
+  }
   return `vertex:${m.project}/${m.location}/${m.model}`;
 }
 
@@ -1867,9 +1884,10 @@ export interface FormationModelInput {
   region?: string;
   project?: string;
   location?: string;
+  baseUrl?: string;
   inferenceGeo?: string;
-  // A Claude API key, passed through to the platform and never kept here. Empty
-  // keeps the key already set.
+  // A bearer API key (Claude API or OpenAI-compatible), passed through to the
+  // platform and never kept here. Empty keeps any key already set.
   apiKey?: string;
   model: string;
   thinkingLevel?: string;
@@ -1889,6 +1907,8 @@ export async function setFormationModel(accessToken: string, m: FormationModelIn
     model.bedrock = { roleArn: m.roleArn ?? "", region: m.region ?? "", model: m.model };
   } else if (m.provider === "anthropic") {
     model.anthropic = anthropicBody(m);
+  } else if (m.provider === "openai_compatible") {
+    model.openaiCompatible = openAICompatibleBody(m);
   } else {
     model.vertex = { project: m.project ?? "", location: m.location ?? "", model: m.model };
   }
@@ -1900,6 +1920,15 @@ export async function setFormationModel(accessToken: string, m: FormationModelIn
 // when one was entered: an empty key means "keep the stored one".
 export function anthropicBody(m: Pick<FormationModelInput, "model" | "inferenceGeo" | "apiKey">): Record<string, string> {
   const out: Record<string, string> = { model: m.model, inferenceGeo: m.inferenceGeo ?? "" };
+  if (m.apiKey) out.apiKey = m.apiKey;
+  return out;
+}
+
+// openAICompatibleBody is the `openaiCompatible` block of a set request. The key
+// is included only when one was entered: an empty key means either keyless or
+// "keep the stored one".
+export function openAICompatibleBody(m: Pick<FormationModelInput, "baseUrl" | "model" | "apiKey">): Record<string, string> {
+  const out: Record<string, string> = { baseUrl: m.baseUrl ?? "", model: m.model };
   if (m.apiKey) out.apiKey = m.apiKey;
   return out;
 }

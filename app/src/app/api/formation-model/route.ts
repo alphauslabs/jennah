@@ -36,7 +36,7 @@ function failure(e: unknown, error: string) {
 }
 
 function provider(v: unknown): backend.FormationProvider | null {
-  return v === "bedrock" || v === "vertex" || v === "anthropic" ? v : null;
+  return v === "bedrock" || v === "vertex" || v === "anthropic" || v === "openai_compatible" ? v : null;
 }
 
 export async function POST(req: NextRequest) {
@@ -68,7 +68,7 @@ export async function PUT(req: NextRequest) {
   const p = provider(body?.provider);
   const str = (k: string) => String(body?.[k] ?? "").trim();
   const maxOutputTokens = Number(body?.maxOutputTokens ?? 0);
-  if (!p || !str("model") || !Number.isInteger(maxOutputTokens)) {
+  if (!p || !str("model") || !Number.isInteger(maxOutputTokens) || (p === "openai_compatible" && !str("baseUrl"))) {
     return NextResponse.json({ error: "invalid_request" }, { status: 400 });
   }
   try {
@@ -78,6 +78,7 @@ export async function PUT(req: NextRequest) {
       region: str("region"),
       project: str("project"),
       location: str("location"),
+      baseUrl: str("baseUrl"),
       inferenceGeo: str("inferenceGeo"),
       apiKey: str("apiKey"),
       model: str("model"),

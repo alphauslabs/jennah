@@ -18,6 +18,16 @@ import type { BedrockSetup, FormationModel as Model, FormationProvider, Formatio
 function label(m: Model): string {
   if (m.provider === "bedrock") return `bedrock:${m.region}/${m.model}`;
   if (m.provider === "anthropic") return m.inferenceGeo ? `anthropic:${m.inferenceGeo}/${m.model}` : `anthropic:${m.model}`;
+  if (m.provider === "openai_compatible") {
+    let host = m.baseUrl;
+    try {
+      const u = new URL(m.baseUrl);
+      if (u.host) host = u.host;
+    } catch {
+      // Fall back to the raw base URL when unparseable.
+    }
+    return `openai_compat:${host}/${m.model}`;
+  }
   return `vertex:${m.project}/${m.location}/${m.model}`;
 }
 
@@ -53,9 +63,17 @@ const ANTHROPIC_STEP_HELP: Record<string, string> = {
   model: "Check the model id, that your workspace may use it, its settings, and your organization's credit balance.",
   answer: "Choose a model that supports structured output.",
 };
+const OPENAI_STEP_HELP: Record<string, string> = {
+  access:
+    "Check that the endpoint is reachable from Jennah and that the API key (if required) is valid.",
+  model: "Check the base URL, the model id, and its settings.",
+  answer: "Choose a model that supports OpenAI JSON Schema structured output.",
+};
 
 function stepHelp(provider: FormationProvider, step: string): string | undefined {
-  return (provider === "anthropic" ? ANTHROPIC_STEP_HELP : STEP_HELP)[step];
+  const table =
+    provider === "anthropic" ? ANTHROPIC_STEP_HELP : provider === "openai_compatible" ? OPENAI_STEP_HELP : STEP_HELP;
+  return table[step];
 }
 
 // DEFAULT_BEDROCK_MODEL is the inference profile for the model the role template
@@ -97,12 +115,14 @@ export default function FormationModel({
   // already chosen. With a model set, it starts on that model's provider.
   const [provider, setProvider] = useState<FormationProvider | null>(current?.provider ?? null);
   const [bedrock, setBedrock] = useState<BedrockSetup | null>(initial.bedrockSetup);
+  const [bedrockAmbient, setBedrockAmbient] = useState(current?.provider === "bedrock" && current.roleArn === "");
   const [vertexSA, setVertexSA] = useState(initial.vertexServiceAccount);
   const [form, setForm] = useState({
     roleArn: current?.roleArn ?? "",
     region: current?.region ?? "",
     project: current?.project ?? "",
     location: current?.location ?? "",
+    baseUrl: current?.baseUrl ?? "",
     // Pre-filled with the model the CloudFormation template grants by default, so
     // an administrator who launched the stack unchanged can submit as is. Editable:
     // it must be a model the role may invoke.
@@ -118,6 +138,7 @@ export default function FormationModel({
   // A key is already stored only when the current model is a Claude API model:
   // switching from Bedrock always needs one.
   const keyStored = current?.provider === "anthropic" && current.apiKeyHint !== "";
+  const openAIKeyStored = current?.provider === "openai_compatible" && current.apiKeyHint !== "";
   const [busy, setBusy] = useState<"" | "prepare" | "set" | "remove" | "check">("");
   // After a save or remove succeeds, the page re-reads the stored model. That
   // re-read runs as a transition, and the section stays busy until it lands:
@@ -129,9 +150,15 @@ export default function FormationModel({
   const [checked, setChecked] = useState<{ ok: boolean; step: string; message: string } | null>(null);
   const [error, setError] = useState<{ text: string; help?: string } | null>(null);
 
-  // The Claude API has nothing to prepare: the key is the grant.
+  // The Claude API and OpenAI-compatible endpoints have nothing to prepare.
   const prepared =
-    provider === null ? false : provider === "anthropic" ? true : provider === "bedrock" ? bedrock !== null : vertexSA !== "";
+    provider === null
+      ? false
+      : provider === "anthropic" || provider === "openai_compatible"
+        ? true
+        : provider === "bedrock"
+          ? bedrock !== null || bedrockAmbient
+          : vertexSA !== "";
 
   function chooseProvider(p: FormationProvider) {
     if (p === provider) return;
@@ -165,8 +192,16 @@ export default function FormationModel({
         setError({ text: j.message || "Could not prepare the setup values." });
         return;
       }
-      if (provider === "bedrock") setBedrock(j.bedrock);
-      else setVertexSA(j.vertexServiceAccount);
+      if (provider === "bedrock") {
+        if (j.bedrock) {
+          setBedrock(j.bedrock);
+          setBedrockAmbient(false);
+        } else {
+          setBedrockAmbient(true);
+        }
+      } else {
+        setVertexSA(j.vertexServiceAccount);
+      }
     } catch {
       setError({ text: "Could not prepare the setup values." });
     } finally {
@@ -227,8 +262,8 @@ export default function FormationModel({
       !confirm(
         `Remove ${current ? label(current) : "the formation model"}?\n\n` +
           "Formation will run on Jennah's model again from the next request, and consume formation units. " +
-          (current?.provider === "anthropic"
-            ? "No memory is removed. The stored API key is destroyed, so setting a Claude API model again needs a key."
+          (current?.provider === "anthropic" || (current?.provider === "openai_compatible" && current.apiKeyHint)
+            ? "No memory is removed. The stored API key is destroyed, so setting a keyed model again needs a key."
             : "No memory is removed, and the setup values stay, so setting a model again needs no change in your account."),
       )
     ) {
@@ -280,8 +315,9 @@ export default function FormationModel({
             </p>
           ) : (
             <p className="muted" style={{ margin: "6px 0 0" }}>
-              Formation runs on the model Jennah provides, and consumes formation units. You
-              can run it on your own model in Amazon Bedrock or on the Claude API instead.
+              {billingHref
+                ? "Formation runs on the model Jennah provides, and consumes formation units. You can run it on your own model in Amazon Bedrock or on the Claude API instead."
+                : "Formation runs on the deployment's default model (or is disabled until configured). You can run it on your own model in Amazon Bedrock, on the Claude API, or on an OpenAI-compatible endpoint."}
             </p>
           )}
         </div>
@@ -349,6 +385,9 @@ export default function FormationModel({
                   [
                     ["bedrock", "Amazon Bedrock", "in your AWS account, through an IAM role"],
                     ["anthropic", "Claude API", "with an API key from your Anthropic organization"],
+                    ...(!billingHref || current?.provider === "openai_compatible"
+                      ? ([["openai_compatible", "OpenAI-compatible", "agentgateway, vLLM, SGLang, Ollama, or OpenAI"]] as const)
+                      : []),
                   ] as const
                 ).map(([p, name, how]) => (
                   <label key={p} style={{ display: "flex", gap: 6, alignItems: "baseline", cursor: "pointer" }}>
@@ -375,10 +414,22 @@ export default function FormationModel({
                   in a dedicated workspace with a spend limit. Ensure the workspace has access to your selected model.
                   After saving, only the last four characters of the key are displayed.
                 </p>
+              ) : provider === "openai_compatible" ? (
+                <p className="muted" style={{ marginTop: 0 }}>
+                  Point Jennah at any OpenAI-compatible <code>/chat/completions</code> endpoint that supports JSON
+                  Schema structured outputs (such as <code>agentgateway</code>, vLLM, SGLang, Ollama, or OpenAI).
+                  Leave the API key empty for keyless local or in-VPC endpoints; when supplied, only the last four
+                  characters are displayed after saving.
+                </p>
               ) : !prepared ? (
                 <button className="btn" type="button" onClick={prepare} disabled={working}>
                   {busy === "prepare" ? "Preparing…" : "Show access configuration values"}
                 </button>
+              ) : provider === "bedrock" && bedrockAmbient && !bedrock ? (
+                <p className="muted" style={{ marginTop: 0 }}>
+                  This deployment uses its ambient AWS IAM role (IRSA, EKS Pod Identity, ECS task role, or EC2 instance
+                  profile). Grant <code>bedrock:InvokeModel</code> to that role and leave Role ARN empty below.
+                </p>
               ) : provider === "bedrock" && bedrock ? (
                 <>
                   {bedrock.launchStackUrl ? (
@@ -443,14 +494,39 @@ export default function FormationModel({
                       </span>
                     </label>
                   </>
+                ) : provider === "openai_compatible" ? (
+                  <>
+                    <label className="field">
+                      <span className="field-label">Base URL<Required /></span>
+                      <input className="input" type="url" value={form.baseUrl} onChange={set("baseUrl")}
+                        placeholder="http://agentgateway:3000/v1" required />
+                      <span className="muted" style={{ fontSize: 12 }}>
+                        OpenAI-compatible base URL (<code>http://</code> or <code>https://</code>, without <code>/chat/completions</code>).
+                      </span>
+                    </label>
+                    <label className="field">
+                      <span className="field-label">API key</span>
+                      <input className="input" type="password" value={form.apiKey} onChange={set("apiKey")}
+                        autoComplete="off" spellCheck={false} name="openai-api-key"
+                        placeholder={openAIKeyStored ? `…${current?.apiKeyHint} (leave empty to keep it)` : "Optional for keyless endpoints"} />
+                      <span className="muted" style={{ fontSize: 12 }}>
+                        {openAIKeyStored
+                          ? "Leave empty to keep the key that is set. A new key replaces it."
+                          : "Optional for local or in-VPC endpoints. Never shown again once saved."}
+                      </span>
+                    </label>
+                  </>
                 ) : provider === "bedrock" ? (
                   <>
                     <label className="field">
-                      <span className="field-label">Role ARN<Required /></span>
+                      <span className="field-label">Role ARN{bedrockAmbient ? null : <Required />}</span>
                       <input className="input" value={form.roleArn} onChange={set("roleArn")}
-                        placeholder="arn:aws:iam::<account>:role/jennah-formation" required />
+                        placeholder={bedrockAmbient ? "Leave empty for ambient IAM role" : "arn:aws:iam::<account>:role/jennah-formation"}
+                        required={!bedrockAmbient} />
                       <span className="muted" style={{ fontSize: 12 }}>
-                        The stack&apos;s <code>RoleArn</code> output, or the role you created yourself.
+                        {bedrockAmbient
+                          ? "Leave empty to use the server's ambient AWS IAM role."
+                          : <>The stack&apos;s <code>RoleArn</code> output, or the role you created yourself.</>}
                       </span>
                     </label>
                     <label className="field">
@@ -478,9 +554,20 @@ export default function FormationModel({
                 <label className="field">
                   <span className="field-label">Model<Required /></span>
                   <input className="input" value={form.model} onChange={set("model")}
-                    placeholder={provider === "anthropic" ? "e.g. claude-sonnet-5-5" : provider === "bedrock" ? "e.g. global.anthropic.claude-sonnet-5-5" : "e.g. gemini-3.8-flash"} required />
+                    placeholder={
+                      provider === "anthropic"
+                        ? "e.g. claude-sonnet-5-5"
+                        : provider === "openai_compatible"
+                          ? "e.g. gpt-4o-mini or qwen2.5:14b"
+                          : provider === "bedrock"
+                            ? "e.g. global.anthropic.claude-sonnet-5-5"
+                            : "e.g. gemini-3.8-flash"
+                    }
+                    required />
                   {provider === "anthropic" ? (
                     <span className="muted" style={{ fontSize: 12 }}>A Claude model id your workspace may use.</span>
+                  ) : provider === "openai_compatible" ? (
+                    <span className="muted" style={{ fontSize: 12 }}>A model id served by the endpoint that supports JSON Schema structured output.</span>
                   ) : (
                     <span className="muted" style={{ fontSize: 12 }}>
                       A model or inference profile your role may invoke. The template grants Claude Sonnet 5.5 by default.{" "}

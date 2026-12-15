@@ -98,3 +98,13 @@ test("the section stays busy until the re-read after a save or remove lands", ()
   assert.match(FORM, /"Saved\. Updating…"/);
   assert.match(FORM, /"Removed\. Updating…"/);
 });
+
+test("the route and backend client support openai_compatible with write-only keys", () => {
+  assert.match(ROUTE, /v === "openai_compatible"/);
+  assert.match(ROUTE, /baseUrl: str\("baseUrl"\)/);
+  const ob = body(BACKEND, "export function openAICompatibleBody");
+  assert.match(ob, /if \(m\.apiKey\) out\.apiKey = m\.apiKey;/);
+  assert.match(body(BACKEND, "export async function setFormationModel"), /model\.openaiCompatible = openAICompatibleBody\(m\)/);
+  const choice = FORM.slice(FORM.indexOf('role="radiogroup"'), FORM.indexOf("1. Grant access"));
+  assert.match(choice, /\["openai_compatible", "OpenAI-compatible"/);
+});
