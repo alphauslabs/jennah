@@ -114,9 +114,54 @@ mail:
 
 Always point `consoleApprovalURL` at the public `/approvals/decide` route (not `/approvals`, which requires a signed-in session).
 
+## Memory formation models
+
+Self-hosted OSS deployments start with `memory:form` disabled by default (`memory:commit` and `memory:query` require no LLM). You can enable `memory:form` in two ways:
+
+1. **Region-level platform default** in `dataPlane.regions.<id>`: applies automatically to every organization in that region without per-organization setup. Supported `generativeProvider` values are `"openai_compatible"`, `"bedrock"` (ambient AWS IAM role), `"anthropic"`, and `"vertex"` (the default when `generativeEndpoint` is set).
+
+    ```yaml
+    dataPlane:
+      defaultRegion: "us-east-1"
+      regions:
+        us-east-1:
+          database: "postgres"
+          location: "US East (PostgreSQL)"
+          embeddingDimensions: 3072
+          generativeProvider: "openai_compatible"
+          generativeBaseURL: "http://agentgateway:3000/v1" # or Ollama, vLLM, SGLang, OpenAI
+          generativeModel: "gpt-4o-mini"
+          generativeAPIKey: "env://OPENAI_API_KEY" # optional for keyless local/in-VPC endpoints
+    ```
+
+    For Amazon Bedrock using the pod or instance IAM role:
+
+    ```yaml
+          generativeProvider: "bedrock"
+          generativeLocation: "us-east-1"
+          generativeModel: "global.anthropic.claude-sonnet-5-5"
+    ```
+
+    For the Claude API directly:
+
+    ```yaml
+          generativeProvider: "anthropic"
+          generativeLocation: "us" # optional inference geography
+          generativeModel: "claude-sonnet-5-5"
+          generativeAPIKey: "env://ANTHROPIC_API_KEY"
+    ```
+
+2. **Per-organization BYO formation models** under `byoFormation`: let organization admins choose their own model via `jnh formation-model set` (see [Bring your own formation model](byo-model.md)):
+
+    ```yaml
+    byoFormation:
+      bedrockAllowAmbientCredentials: true
+      openAICompatible: true
+    ```
+
 ## Secret references
 
-Config fields that hold credentials (`storage.postgres.dsn`, `auth.jwtSigningKey`, OAuth/OIDC client secrets, `gateway.sharedSecret`, and SMTP credentials) accept literal strings or secret references resolved at startup via `pkg/secrets`:
+Config fields that hold credentials (`storage.postgres.dsn`, `auth.jwtSigningKey`, OAuth/OIDC client secrets, `gateway.sharedSecret`, `dataPlane.regions.<id>.generativeAPIKey`, and SMTP credentials) accept literal strings or secret references resolved at startup via `pkg/secrets`:
 
 - `env://VAR_NAME`
 - `file:///path/to/secret`

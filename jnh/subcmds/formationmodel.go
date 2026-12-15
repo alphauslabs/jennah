@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -30,31 +31,38 @@ func FormationModelCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "formation-model",
 		Short: "Run memory formation on your organization's own model",
-		Long: `Configure your organization's own formation model: Claude or another model
-on Amazon Bedrock in your AWS account, or Claude on the Claude API with an API key
-from your Anthropic organization.
+		Long: `Configure your organization's own formation model: Amazon Bedrock (via STS
+role assumption or an ambient pod/instance IAM role on self-hosted AWS VPC
+deployments), the Claude API with an Anthropic API key, or an OpenAI-compatible
+endpoint (such as agentgateway, vLLM, SGLang, Ollama, or OpenAI).
 
 With one set, every formation for your organization runs on it, in every
 location, and consumes no formation units: you pay your provider for the
 inference. Formation never falls back to the platform's model: if yours cannot
 be reached, formation fails and names it. Remove it to go back.
 
-Bedrock: no credentials are sent or stored. Prepare issues the values you grant
-access with: the principal to trust and an external ID, plus a link that creates
-the role with Jennah's CloudFormation template.
+Bedrock: with cross-account STS, prepare issues the principal to trust and an
+external ID, plus a link that creates the role with Jennah's CloudFormation
+template. On self-hosted AWS deployments with ambient credentials enabled, omit
+--role-arn.
 
-Claude API: set reads your API key from stdin, or prompts for it without echoing
-it. The key is never shown again: reads show only its last four characters.
+Claude API and OpenAI-compatible: set reads an API key from stdin, or prompts
+for it without echoing it (pass --no-api-key for keyless OpenAI-compatible
+endpoints). The key is never shown again: reads show only its last four
+characters.
 
 Only a root or administrator can use these commands, signed in as themselves.
-API keys are refused. Preparing and setting need the Pro, Scale, Team or
-Enterprise plan.`,
+API keys are refused.`,
 		Example: `  jnh formation-model prepare --provider bedrock
   jnh formation-model set --provider bedrock \
     --role-arn arn:aws:iam::123456789012:role/jennah-formation \
     --region ap-northeast-1 --model global.anthropic.claude-sonnet-5-5
+  jnh formation-model set --provider bedrock \
+    --region us-east-1 --model global.anthropic.claude-sonnet-5-5
   jnh formation-model set --provider anthropic \
     --model claude-sonnet-5-5 --inference-geo us < anthropic-key.txt
+  jnh formation-model set --provider openai-compatible \
+    --base-url http://localhost:11434/v1 --model qwen2.5:14b --no-api-key
   jnh formation-model get
   jnh formation-model check
   jnh formation-model remove`,
@@ -84,8 +92,10 @@ func parseProvider(s string) (agentpb.FormationModelProvider, error) {
 		return agentpb.FormationModelProvider_FORMATION_MODEL_PROVIDER_VERTEX, nil
 	case "anthropic":
 		return agentpb.FormationModelProvider_FORMATION_MODEL_PROVIDER_ANTHROPIC, nil
+	case "openai-compatible", "openai_compatible", "openai_compat":
+		return agentpb.FormationModelProvider_FORMATION_MODEL_PROVIDER_OPENAI_COMPATIBLE, nil
 	}
-	return 0, fmt.Errorf("--provider must be bedrock or anthropic, got %q", s)
+	return 0, fmt.Errorf("--provider must be bedrock, anthropic, or openai-compatible, got %q", s)
 }
 
 func providerName(p agentpb.FormationModelProvider) string {
@@ -96,6 +106,8 @@ func providerName(p agentpb.FormationModelProvider) string {
 		return "vertex"
 	case agentpb.FormationModelProvider_FORMATION_MODEL_PROVIDER_ANTHROPIC:
 		return "anthropic"
+	case agentpb.FormationModelProvider_FORMATION_MODEL_PROVIDER_OPENAI_COMPATIBLE:
+		return "openai-compatible"
 	}
 	return "-"
 }
@@ -145,21 +157,30 @@ the same values; they never change.`,
 					fmt.Fprintf(stdout, "Service account:     %s\n", v.GetServiceAccountEmail())
 					note("\ngrant it roles/aiplatform.user in the project that serves your model, then run `jnh formation-model set --provider vertex ...`.")
 				}
+				if p == agentpb.FormationModelProvider_FORMATION_MODEL_PROVIDER_BEDROCK && out.GetBedrock() == nil {
+					fmt.Fprintln(stdout, "Nothing to prepare for Bedrock: this deployment uses ambient AWS IAM credentials.")
+					note("\nrun `jnh formation-model set --provider bedrock --region <region> --model <model>` without --role-arn.")
+				}
 				if p == agentpb.FormationModelProvider_FORMATION_MODEL_PROVIDER_ANTHROPIC {
 					fmt.Fprintln(stdout, "Nothing to prepare for the Claude API: your API key is the grant.")
 					note("\nrun `jnh formation-model set --provider anthropic --model <model>`, with the key on stdin or typed at the prompt.")
 				}
+				if p == agentpb.FormationModelProvider_FORMATION_MODEL_PROVIDER_OPENAI_COMPATIBLE {
+					fmt.Fprintln(stdout, "Nothing to prepare for an OpenAI-compatible endpoint.")
+					note("\nrun `jnh formation-model set --provider openai-compatible --base-url <url> --model <model>`, with an optional API key on stdin or --no-api-key.")
+				}
 			})
 		},
 	}
-	cmd.Flags().StringVar(&provider, "provider", "", "bedrock or anthropic (required)")
+	cmd.Flags().StringVar(&provider, "provider", "", "bedrock, anthropic, or openai-compatible (required)")
 	_ = cmd.MarkFlagRequired("provider")
 	return cmd
 }
 
 func formationModelSetCmd() *cobra.Command {
-	var provider, roleARN, region, project, location, model, thinking, inferenceGeo string
+	var provider, roleARN, region, project, location, model, thinking, inferenceGeo, baseURL string
 	var maxOutput int
+	var noAPIKey bool
 	cmd := &cobra.Command{
 		Use:   "set",
 		Short: "Set your organization's formation model, after checking it",
@@ -174,11 +195,12 @@ failed: access, model or answer. The check costs your provider one model call.
   --max-output-tokens  the output bound of one call, reasoning included;
                        0 for the provider default (32,000), at most 65,536
 
-The Claude API key (--provider anthropic) is never a flag, so it never lands in
-your shell history. It is read from stdin when stdin is piped or redirected, and
-otherwise prompted for without echoing. With a Claude API model already set, send
-no key (an empty line at the prompt, or empty stdin) to keep the stored key and
-change only the settings; switching from another provider always needs a key.`,
+API keys (--provider anthropic or --provider openai-compatible) are never flags,
+so they never land in your shell history. They are read from stdin when stdin is
+piped or redirected, and otherwise prompted for without echoing. Pass
+--no-api-key for keyless OpenAI-compatible endpoints (such as local Ollama or
+in-VPC agentgateway). Send no key when updating an existing Anthropic or
+OpenAI-compatible model to keep the stored key and change only the settings.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			p, err := parseProvider(provider)
@@ -191,18 +213,23 @@ change only the settings; switching from another provider always needs a key.`,
 			m := &agentpb.FormationModel{Provider: p, ThinkingLevel: thinking, MaxOutputTokens: int32(maxOutput)}
 			switch p {
 			case agentpb.FormationModelProvider_FORMATION_MODEL_PROVIDER_BEDROCK:
-				if roleARN == "" || region == "" || model == "" || project != "" || location != "" || inferenceGeo != "" {
-					return refuse(ReasonConflictingFlags, "a bedrock model takes --role-arn, --region and --model (and not --project, --location or --inference-geo)")
+				if region == "" || model == "" || project != "" || location != "" || inferenceGeo != "" || baseURL != "" || noAPIKey {
+					return refuse(ReasonConflictingFlags, "a bedrock model takes --region, --model, and optionally --role-arn (and not --project, --location, --inference-geo, --base-url, or --no-api-key)")
 				}
 				m.Bedrock = &agentpb.BedrockFormationModel{RoleArn: roleARN, Region: region, Model: model}
 			case agentpb.FormationModelProvider_FORMATION_MODEL_PROVIDER_ANTHROPIC:
-				if model == "" || roleARN != "" || region != "" || project != "" || location != "" {
-					return refuse(ReasonConflictingFlags, "an anthropic model takes --model and optionally --inference-geo (and not --role-arn, --region, --project or --location)")
+				if model == "" || roleARN != "" || region != "" || project != "" || location != "" || baseURL != "" || noAPIKey {
+					return refuse(ReasonConflictingFlags, "an anthropic model takes --model and optionally --inference-geo (and not --role-arn, --region, --project, --location, --base-url, or --no-api-key)")
 				}
 				m.Anthropic = &agentpb.AnthropicFormationModel{Model: model, InferenceGeo: inferenceGeo}
+			case agentpb.FormationModelProvider_FORMATION_MODEL_PROVIDER_OPENAI_COMPATIBLE:
+				if baseURL == "" || model == "" || roleARN != "" || region != "" || project != "" || location != "" || inferenceGeo != "" {
+					return refuse(ReasonConflictingFlags, "an openai-compatible model takes --base-url and --model (and optionally --no-api-key, not --role-arn, --region, --project, --location, or --inference-geo)")
+				}
+				m.OpenaiCompatible = &agentpb.OpenAICompatibleFormationModel{BaseUrl: baseURL, Model: model}
 			default:
-				if project == "" || location == "" || model == "" || roleARN != "" || region != "" || inferenceGeo != "" {
-					return refuse(ReasonConflictingFlags, "a vertex model takes --project, --location and --model (and not --role-arn, --region or --inference-geo)")
+				if project == "" || location == "" || model == "" || roleARN != "" || region != "" || inferenceGeo != "" || baseURL != "" || noAPIKey {
+					return refuse(ReasonConflictingFlags, "a vertex model takes --project, --location and --model (and not --role-arn, --region, --inference-geo, --base-url, or --no-api-key)")
 				}
 				m.Vertex = &agentpb.VertexFormationModel{Project: project, Location: location, Model: model}
 			}
@@ -217,11 +244,18 @@ change only the settings; switching from another provider always needs a key.`,
 			if m.Anthropic != nil {
 				// Read after the API-key refusal, so a refused command never asks for
 				// a key it would not send.
-				key, err := readAPIKey(os.Stdin, stderr)
+				key, err := readAPIKey(os.Stdin, stderr, "Claude API key (input hidden; empty to keep the stored key): ")
 				if err != nil {
 					return err
 				}
 				m.Anthropic.ApiKey = key
+			}
+			if m.OpenaiCompatible != nil && !noAPIKey {
+				key, err := readAPIKey(os.Stdin, stderr, "API key (input hidden; empty for no key or to keep the stored key): ")
+				if err != nil {
+					return err
+				}
+				m.OpenaiCompatible.ApiKey = key
 			}
 			if !params.DryRun {
 				fmt.Fprintln(stderr, "Checking the model with one formation call before saving...")
@@ -239,12 +273,14 @@ change only the settings; switching from another provider always needs a key.`,
 		},
 	}
 	f := cmd.Flags()
-	f.StringVar(&provider, "provider", "", "bedrock or anthropic (required)")
-	f.StringVar(&roleARN, "role-arn", "", "bedrock: the IAM role that trusts the platform with your external ID")
+	f.StringVar(&provider, "provider", "", "bedrock, anthropic, or openai-compatible (required)")
+	f.StringVar(&roleARN, "role-arn", "", "bedrock: IAM role to assume (omit to use ambient AWS IAM credentials on self-hosted AWS deployments)")
 	f.StringVar(&region, "region", "", "bedrock: the AWS region calls are sent to")
+	f.StringVar(&baseURL, "base-url", "", "openai-compatible: chat completions base URL (e.g. http://localhost:11434/v1 or https://api.openai.com/v1)")
+	f.BoolVar(&noAPIKey, "no-api-key", false, "openai-compatible: skip reading an API key (for keyless local or in-VPC endpoints)")
 	f.StringVar(&project, "project", "", "vertex: the GCP project that serves the model")
 	f.StringVar(&location, "location", "", "vertex: the Vertex location, e.g. us-central1 or global")
-	f.StringVar(&model, "model", "", "the model id (required): a Claude model id for anthropic, or a Bedrock model or inference-profile id (listed at https://docs.aws.amazon.com/bedrock/latest/userguide/inference-profiles-support.html)")
+	f.StringVar(&model, "model", "", "the model id (required): a Bedrock model/inference-profile id, Claude model id, or OpenAI-compatible model id")
 	f.StringVar(&inferenceGeo, "inference-geo", "", "anthropic: where the Claude API runs inference, e.g. us (empty: the API's default)")
 	f.StringVar(&thinking, "thinking", "", "low, medium or high (empty: the provider's default)")
 	f.IntVar(&maxOutput, "max-output-tokens", 0, "output bound of one call, reasoning included (0: the provider default)")
@@ -256,15 +292,14 @@ change only the settings; switching from another provider always needs a key.`,
 	return cmd
 }
 
-// readAPIKey reads a Claude API key: the first line of stdin when stdin is piped
+// readAPIKey reads a bearer API key: the first line of stdin when stdin is piped
 // or redirected, and otherwise a prompt on the terminal that does not echo what
-// is typed. An empty answer is an empty key, which the platform takes as "keep the
-// stored key" and refuses when there is none.
+// is typed. An empty answer sends no key.
 //
 // The key is never printed, and never part of an error.
-func readAPIKey(in *os.File, prompt io.Writer) (string, error) {
+func readAPIKey(in *os.File, prompt io.Writer, label string) (string, error) {
 	if info, err := in.Stat(); err == nil && info.Mode()&os.ModeCharDevice != 0 && term.IsTerminal(int(in.Fd())) {
-		fmt.Fprint(prompt, "Claude API key (input hidden; empty to keep the stored key): ")
+		fmt.Fprint(prompt, label)
 		b, err := term.ReadPassword(int(in.Fd()))
 		fmt.Fprintln(prompt)
 		if err != nil {
@@ -291,6 +326,13 @@ func formationModelLabel(m *agentpb.FormationModel) string {
 		}
 		return "anthropic:" + a.GetModel()
 	}
+	if o := m.GetOpenaiCompatible(); o != nil {
+		host := o.GetBaseUrl()
+		if u, err := url.Parse(host); err == nil && u.Host != "" {
+			host = u.Host
+		}
+		return fmt.Sprintf("openai_compat:%s/%s", host, o.GetModel())
+	}
 	if v := m.GetVertex(); v != nil {
 		return fmt.Sprintf("vertex:%s/%s/%s", v.GetProject(), v.GetLocation(), v.GetModel())
 	}
@@ -298,7 +340,7 @@ func formationModelLabel(m *agentpb.FormationModel) string {
 }
 
 // formationModelView is `get`: the model and the setup values issued. It holds
-// identifiers only, and for a Claude API model the key's last four characters:
+// identifiers only, and for keyed models the key's last four characters:
 // the key itself is never returned.
 var formationModelView = view[*agentpb.GetFormationModelResponse]{
 	cols: []column[*agentpb.GetFormationModelResponse]{
@@ -308,11 +350,17 @@ var formationModelView = view[*agentpb.GetFormationModelResponse]{
 			}
 			return formationModelLabel(r.GetModel())
 		}},
+		{name: "baseUrl", header: "BASE URL", omitEmpty: true, value: func(r *agentpb.GetFormationModelResponse) string {
+			return r.GetModel().GetOpenaiCompatible().GetBaseUrl()
+		}},
 		{name: "roleArn", header: "ROLE ARN", omitEmpty: true, value: func(r *agentpb.GetFormationModelResponse) string {
 			return r.GetModel().GetBedrock().GetRoleArn()
 		}},
 		{name: "apiKey", header: "API KEY", omitEmpty: true, value: func(r *agentpb.GetFormationModelResponse) string {
 			if h := r.GetModel().GetAnthropic().GetApiKeyHint(); h != "" {
+				return "key ..." + h
+			}
+			if h := r.GetModel().GetOpenaiCompatible().GetApiKeyHint(); h != "" {
 				return "key ..." + h
 			}
 			return ""

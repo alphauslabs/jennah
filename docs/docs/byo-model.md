@@ -7,15 +7,20 @@ You can configure [memory formation](forming.md) to run on **your own model** in
 - **OpenAI-compatible endpoints** (such as `agentgateway`, vLLM, SGLang, Ollama, or OpenAI) when `byoFormation.openAICompatible: true` on self-hosted deployments.
 
 !!! info "Enterprise / Jennah Cloud"
-    On hosted Jennah Cloud, bringing your own formation model is available on Pro, Scale, Team, and Enterprise plans, and formations on your own model consume 0 formation units.
+    On hosted Jennah Cloud, the default platform model is Google Vertex AI, bringing your own formation model is available on Pro, Scale, Team, and Enterprise plans, and formations on your own model consume 0 formation units.
+
+!!! note "Self-hosted OSS defaults"
+    Self-hosted OSS deployments ship with `memory:form` disabled by default (`memory:commit` and `memory:query` work without an LLM). Operators can either configure a region-level platform default in `config.yaml` (see [Self-hosting](self-hosting.md#memory-formation-models)) or enable per-organization BYO providers under `byoFormation`.
 
 Only an interactively authenticated `root` or `admin` user can configure a custom formation model; API keys cannot modify this setting.
 
 ## How Jennah reaches your model
 
-**Bedrock:** No static AWS credentials are shared with Jennah. Instead, Jennah uses AWS STS to assume an IAM role in your AWS account. The role's trust policy requires an organization-specific **external ID** to prevent confused-deputy access.
+**Bedrock:** No static AWS credentials are shared with Jennah. For cross-account access, Jennah uses AWS STS to assume an IAM role in your AWS account whose trust policy requires an organization-specific **external ID** to prevent confused-deputy access. On self-hosted AWS VPC deployments with `byoFormation.bedrockAllowAmbientCredentials: true`, you can omit `--role-arn` to use the server's ambient IAM role (IRSA, EKS Pod Identity, ECS task role, or EC2 instance profile).
 
-**Claude API:** You provide an Anthropic API key, which Jennah uses for all formation calls in your organization. The key is write-only: it is stored encrypted, never returned in full by read APIs (which expose only the last four characters), and deleted when you remove the model, switch to Bedrock, rotate the key, or delete the organization.
+**Claude API:** You provide an Anthropic API key, which Jennah uses for all formation calls in your organization. The key is write-only: it is stored encrypted, never returned in full by read APIs (which expose only the last four characters), and deleted when you remove the model, switch to another provider, rotate the key, or delete the organization.
+
+**OpenAI-compatible:** You provide a chat completions base URL (such as `http://agentgateway:3000/v1`, `http://localhost:11434/v1`, or `https://api.openai.com/v1`), a model ID, and an optional bearer API key. When supplied, the key is encrypted locally at rest using the server's state key, never returned in full, and shown only as its last four characters.
 
 ## Setting up Bedrock
 
@@ -99,6 +104,16 @@ Only an interactively authenticated `root` or `admin` user can configure a custo
     the prefix (`anthropic.claude-sonnet-5-5`); `--model` takes the profile ID
     (`global.anthropic.claude-sonnet-5-5`).
 
+### Ambient IAM role (self-hosted AWS VPC)
+
+On self-hosted AWS deployments where `byoFormation.bedrockAllowAmbientCredentials: true` is set in `config.yaml`, grant `bedrock:InvokeModel` to the server's pod or instance IAM role and omit `--role-arn`:
+
+```sh
+jnh formation-model set --provider bedrock \
+  --region us-east-1 \
+  --model global.anthropic.claude-sonnet-5-5
+```
+
 ## Setting up the Claude API
 
 1. Create an API key in the [Claude Console](https://platform.claude.com/).
@@ -132,6 +147,31 @@ formations keep using the old key until the new one is in place, and the old key
 is destroyed as soon as it is replaced.
 
 Jennah calls the configured Claude model directly and does not fall back to another model if a request is declined.
+
+!!! note "Self-hosted OSS without GCP Secret Manager"
+    Per-organization `--provider anthropic` key custody (`byoFormation.anthropicSecretProject`) uses GCP Secret Manager. On self-hosted deployments without GCP, either configure a region-level platform default with `generativeProvider: "anthropic"` and `generativeAPIKey` (see [Self-hosting](self-hosting.md#memory-formation-models)), or route Claude through Amazon Bedrock or an OpenAI-compatible proxy such as `agentgateway`.
+
+## Setting up an OpenAI-compatible endpoint
+
+Enable `byoFormation.openAICompatible: true` in `config.yaml` on your self-hosted deployment, then configure your endpoint and model ID (the endpoint must support OpenAI `/chat/completions` with JSON Schema structured outputs):
+
+1. For a keyless local or in-VPC endpoint (such as Ollama, vLLM, SGLang, or `agentgateway`), pass `--no-api-key`:
+
+    ```sh
+    jnh formation-model set --provider openai-compatible \
+      --base-url http://localhost:11434/v1 \
+      --model qwen2.5:14b --no-api-key
+    ```
+
+2. For an endpoint that requires a bearer API key (such as OpenAI or an authenticated gateway), pipe the key on standard input or enter it at the hidden prompt:
+
+    ```sh
+    jnh formation-model set --provider openai-compatible \
+      --base-url https://api.openai.com/v1 \
+      --model gpt-4o-mini < openai-key.txt
+    ```
+
+    Send empty input on a subsequent `set` to keep the stored key while updating `--model`, `--base-url`, or settings.
 
 ## Setting checks the model first
 

@@ -35,6 +35,24 @@ const (
 	ProviderOpenAICompatible Provider = "openai_compat"
 )
 
+// NormalizeProvider parses a configured provider name into its canonical
+// Provider value. An empty string defaults to ProviderVertex for backwards
+// compatibility with existing Vertex generativeEndpoint configs.
+func NormalizeProvider(raw string) (Provider, error) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "", string(ProviderVertex):
+		return ProviderVertex, nil
+	case string(ProviderBedrock):
+		return ProviderBedrock, nil
+	case string(ProviderAnthropic):
+		return ProviderAnthropic, nil
+	case string(ProviderOpenAICompatible), "openai_compatible", "openai-compatible":
+		return ProviderOpenAICompatible, nil
+	}
+	return "", fmt.Errorf("cognition: generativeProvider %q is not %q, %q, %q, or \"openai_compatible\"",
+		raw, ProviderVertex, ProviderBedrock, ProviderAnthropic)
+}
+
 // Endpoint is one generative model: a region's configured model, parsed out of the
 // configured endpoint path, or an enterprise's own (BYO) model. Location is
 // load-bearing rather than decorative: it selects the regional API host the call is
@@ -260,9 +278,22 @@ type Registry struct {
 // A struct rather than two parallel maps, so a region's endpoint and its bound
 // cannot be supplied for different sets of regions.
 type GenerativeSpec struct {
-	// Endpoint is the configured endpoint path. Empty means the region has no
-	// model and formation is unavailable there.
+	// Provider selects the generative backend for this region: "" / "vertex"
+	// (default when Endpoint is set), "openai_compatible" / "openai_compat",
+	// "bedrock", or "anthropic".
+	Provider Provider
+	// Endpoint is the configured Vertex endpoint path (used when Provider is ""
+	// or ProviderVertex). Empty means the region has no Vertex model.
 	Endpoint string
+	// BaseURL is the OpenAI-compatible chat completions base URL (used for
+	// ProviderOpenAICompatible).
+	BaseURL string
+	// Location is the AWS region (for ProviderBedrock) or optional inference
+	// geography (for ProviderAnthropic).
+	Location string
+	// Model is the provider model ID (for ProviderOpenAICompatible,
+	// ProviderBedrock, and ProviderAnthropic).
+	Model string
 	// Timeout bounds one call in this region. Zero means DefaultModelTimeout;
 	// above MaxGenerativeTimeout is refused.
 	Timeout time.Duration
@@ -271,17 +302,27 @@ type GenerativeSpec struct {
 	// the API rejects it per call and the region would then fail every formation at
 	// run time instead of refusing at startup.
 	ThinkingLevel string
-	// MaxOutputTokens bounds one call's output in this region. Zero means
-	// DefaultMaxOutputTokens, never unbounded; above MaxGenerativeOutputTokens is
-	// refused.
+	// MaxOutputTokens bounds one call's output in this region. Zero means the
+	// provider default (DefaultMaxOutputTokens for Vertex and OpenAI-compatible,
+	// DefaultClaudeMaxOutputTokens for Bedrock and Anthropic), never unbounded;
+	// above MaxGenerativeOutputTokens is refused.
 	MaxOutputTokens int
 }
 
+// Configured reports whether this region declares a generative model.
+func (s GenerativeSpec) Configured() bool {
+	return strings.TrimSpace(string(s.Provider)) != "" ||
+		strings.TrimSpace(s.Endpoint) != "" ||
+		strings.TrimSpace(s.BaseURL) != "" ||
+		strings.TrimSpace(s.Model) != ""
+}
+
 // NewRegistry builds the registry from a region id -> generative spec map. A
-// region whose endpoint is empty is OMITTED rather than rejected: not
+// region with no generative configuration is OMITTED rather than rejected: not
 // configuring a model is how an operator says formation is unavailable there. A
-// region whose path is malformed IS rejected, because that is a typo, and treating
-// it as "unavailable" would turn a broken config into a quiet feature outage.
+// region whose path or provider spec is malformed IS rejected, because that is a
+// typo, and treating it as "unavailable" would turn a broken config into a quiet
+// feature outage.
 //
 // A bound above MaxGenerativeTimeout is rejected here as well as at startup
 // (app.Config.ValidateGenerativeEndpoints), so no caller that builds a registry
@@ -296,12 +337,46 @@ func NewRegistry(specs map[string]GenerativeSpec) (*Registry, error) {
 	sort.Strings(regions) // deterministic error on a config with several bad entries
 	for _, id := range regions {
 		spec := specs[id]
-		if strings.TrimSpace(spec.Endpoint) == "" {
+		if !spec.Configured() {
 			continue
 		}
-		ep, err := ParseEndpoint(spec.Endpoint)
+		prov, err := NormalizeProvider(string(spec.Provider))
 		if err != nil {
 			return nil, fmt.Errorf("region %s: %w", id, err)
+		}
+		var ep Endpoint
+		switch prov {
+		case ProviderVertex:
+			if strings.TrimSpace(spec.Endpoint) == "" {
+				return nil, fmt.Errorf("region %s: generativeProvider %q requires generativeEndpoint", id, ProviderVertex)
+			}
+			ep, err = ParseEndpoint(spec.Endpoint)
+			if err != nil {
+				return nil, fmt.Errorf("region %s: %w", id, err)
+			}
+		case ProviderOpenAICompatible:
+			baseURL, err := ValidateOpenAIBaseURL(spec.BaseURL)
+			if err != nil {
+				return nil, fmt.Errorf("region %s: %w", id, err)
+			}
+			model := strings.TrimSpace(spec.Model)
+			if model == "" {
+				return nil, fmt.Errorf("region %s: generativeProvider \"openai_compatible\" requires generativeModel", id)
+			}
+			ep = Endpoint{Provider: ProviderOpenAICompatible, BaseURL: baseURL, Model: model}
+		case ProviderBedrock:
+			awsRegion := strings.TrimSpace(spec.Location)
+			model := strings.TrimSpace(spec.Model)
+			if awsRegion == "" || model == "" {
+				return nil, fmt.Errorf("region %s: generativeProvider %q requires generativeLocation (AWS region) and generativeModel", id, ProviderBedrock)
+			}
+			ep = Endpoint{Provider: ProviderBedrock, AWSRegion: awsRegion, Model: model}
+		case ProviderAnthropic:
+			model := strings.TrimSpace(spec.Model)
+			if model == "" {
+				return nil, fmt.Errorf("region %s: generativeProvider %q requires generativeModel", id, ProviderAnthropic)
+			}
+			ep = Endpoint{Provider: ProviderAnthropic, InferenceGeo: strings.TrimSpace(spec.Location), Model: model}
 		}
 		if err := ValidateTimeout(spec.Timeout); err != nil {
 			return nil, fmt.Errorf("region %s: %w", id, err)
@@ -318,7 +393,7 @@ func NewRegistry(specs map[string]GenerativeSpec) (*Registry, error) {
 		// it reaches every formation call and nothing else (see Endpoint).
 		ep.MaxOutputTokens = spec.MaxOutputTokens
 		if ep.MaxOutputTokens == 0 {
-			ep.MaxOutputTokens = DefaultMaxOutputTokens
+			ep.MaxOutputTokens = DefaultBYOMaxOutput(ep.Provider)
 		}
 		r.byRegion[id] = ep
 	}

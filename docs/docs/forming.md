@@ -120,13 +120,9 @@ reached the model still counts toward your allowance. Resend under the same
 memory writes. The API returns a successful receipt indicating the evaluation
 outcome rather than an error. The formation still counts toward your allowance.
 
-**External inference:** Conversation turns are processed by an external inference
-model (Vertex AI). See [Privacy and data handling](#privacy-and-data-handling)
-below.
+**External inference:** On Jennah Cloud, conversation turns are processed by Google Vertex AI by default. On self-hosted OSS deployments, `memory:form` is disabled by default until you configure a region-level platform model (`generativeProvider` in `config.yaml`, supporting `openai_compatible`, `bedrock`, `anthropic`, or `vertex`) or an organization-level BYO model. See [Privacy and data handling](#privacy-and-data-handling) and [Self-hosting](self-hosting.md#memory-formation-models).
 
-**Your own model:** An organization on a paid plan can run formation on its own
-model in Amazon Bedrock instead. Those formations consume no
-formation units. See [Your own model](byo-model.md).
+**Your own model:** Organizations can run formation on their own model in Amazon Bedrock, the Claude API, or an OpenAI-compatible endpoint (`agentgateway`, vLLM, SGLang, Ollama, or OpenAI). On Jennah Cloud, bringing your own model is available on paid plans and consumes no formation units. See [Your own model](byo-model.md).
 
 ## Candidate decisions
 

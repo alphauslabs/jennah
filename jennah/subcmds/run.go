@@ -618,12 +618,12 @@ func wireAgentInference(ctx context.Context, appdata *app.Data) {
 		glog.Fatalf("memory formation: %v", err)
 	}
 	if regions := appdata.FormationModels.Regions(); len(regions) == 0 {
-		glog.Warningf("memory formation: no region has a generativeEndpoint; memory:form DISABLED everywhere")
+		glog.Warningf("memory formation: no region has a platform formation model configured; memory:form requires a BYO formation model")
 	} else {
-		appdata.FormationModel, err = cognition.NewVertexModel(ctx, 0)
+		appdata.FormationModel, err = buildPlatformFormationModel(ctx, appdata.Config, appdata.FormationModels)
 		if err != nil {
-			glog.Errorf("memory formation: no generative credentials (%v); memory:form DISABLED "+
-				"(memory:commit and memory:query are unaffected)", err)
+			glog.Errorf("memory formation: platform model unavailable (%v); default memory:form DISABLED "+
+				"(BYO formation models, memory:commit, and memory:query are unaffected)", err)
 		} else {
 			glog.Infof("memory formation: ready (regions=%v)", regions)
 		}

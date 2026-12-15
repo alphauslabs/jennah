@@ -718,17 +718,32 @@ type RegionConfig struct {
 	EmbeddingLocation   string    `yaml:"embeddingLocation"`   // Vertex endpoint region (managed embedding)
 	EmbeddingEndpoint   string    `yaml:"embeddingEndpoint"`   // Vertex text-embedding endpoint for CREATE MODEL REMOTE
 	EmbeddingDimensions int       `yaml:"embeddingDimensions"` // output width N; must match the vector index width
+	// GenerativeProvider selects the platform-default formation provider for this
+	// region: "" or "vertex" (default when generativeEndpoint is set),
+	// "openai_compatible" (agentgateway, vLLM, SGLang, Ollama, or OpenAI),
+	// "bedrock" (ambient AWS IAM role), or "anthropic" (Claude API).
+	GenerativeProvider string `yaml:"generativeProvider"`
 	// GenerativeLocation is the cloud region a formation's inference runs in, e.g.
-	// "asia-northeast1". It is stated separately from GenerativeEndpoint rather than
-	// only parsed out of it so the residency intent is DECLARED and the endpoint can
-	// be checked against it; see Config.ValidateGenerativeEndpoints.
+	// "asia-northeast1" (Vertex) or "us-east-1" (Bedrock), or an optional Claude
+	// API inference geography such as "us" (Anthropic). For Vertex it is stated
+	// separately from GenerativeEndpoint so residency intent is declared and
+	// checked; see Config.ValidateGenerativeEndpoints.
 	GenerativeLocation string `yaml:"generativeLocation"`
 	// GenerativeEndpoint is the Vertex generative model this region forms memory
 	// with, in the same //aiplatform.googleapis.com/projects/P/locations/L/publishers/...
-	// form EmbeddingEndpoint uses. Unlike EmbeddingEndpoint it is never handed to
-	// Spanner: this process parses it into project, location, and model for a direct
-	// API call. Empty means formation is refused in this region.
+	// form EmbeddingEndpoint uses. Used when GenerativeProvider is "" or "vertex".
 	GenerativeEndpoint string `yaml:"generativeEndpoint"`
+	// GenerativeBaseURL is the OpenAI-compatible chat completions base URL (for
+	// example, "http://ollama:11434/v1" or "https://api.openai.com/v1"). Used
+	// when GenerativeProvider is "openai_compatible".
+	GenerativeBaseURL string `yaml:"generativeBaseURL"`
+	// GenerativeModel is the model identifier for non-Vertex providers
+	// ("openai_compatible", "bedrock", or "anthropic").
+	GenerativeModel string `yaml:"generativeModel"`
+	// GenerativeAPIKey is a secret reference (env://, file://, aws-sm://,
+	// aws-ssm://, or gcp-sm://) or literal bearer key used by "anthropic"
+	// (required) and "openai_compatible" (optional for local/in-VPC endpoints).
+	GenerativeAPIKey string `yaml:"generativeAPIKey"`
 	// GenerativeTimeout bounds ONE generative call in this region, e.g. "90s".
 	// Empty means the platform default (cognition.DefaultModelTimeout).
 	//
@@ -818,7 +833,14 @@ func EndpointLocation(endpoint string) string {
 // GenerativeConfigured reports whether this region can form memory. A region that
 // is not configured refuses formation; it does not borrow another region's model.
 func (r *RegionConfig) GenerativeConfigured() bool {
-	return r != nil && strings.TrimSpace(r.GenerativeEndpoint) != ""
+	if r == nil {
+		return false
+	}
+	return strings.TrimSpace(r.GenerativeProvider) != "" ||
+		strings.TrimSpace(r.GenerativeEndpoint) != "" ||
+		strings.TrimSpace(r.GenerativeBaseURL) != "" ||
+		strings.TrimSpace(r.GenerativeModel) != "" ||
+		strings.TrimSpace(r.GenerativeAPIKey) != ""
 }
 
 // RerankerConfigured reports whether this region can rerank. A region that is not
@@ -905,35 +927,66 @@ func (c *Config) ValidateGenerativeEndpoints() error {
 		if !rc.GenerativeConfigured() {
 			continue
 		}
-		declared := strings.TrimSpace(rc.GenerativeLocation)
-		if declared == "" {
-			return fmt.Errorf("dataPlane.regions[%s] sets generativeEndpoint but no generativeLocation; "+
-				"the region a formation's inference runs in must be declared, not inferred from the endpoint path", id)
+		prov, err := cognition.NormalizeProvider(rc.GenerativeProvider)
+		if err != nil {
+			return fmt.Errorf("dataPlane.regions[%s]: %w", id, err)
 		}
-		if got := EndpointLocation(rc.GenerativeEndpoint); got != declared {
-			return fmt.Errorf("dataPlane.regions[%s].generativeEndpoint names location %q but generativeLocation is %q; "+
-				"formation would send this region's conversation content to another region's model", id, got, declared)
-		}
-		// `global` is a DECLARED choice to give up region pinning, so it is exempt
-		// from the cross-check below rather than failing it.
-		//
-		// The exemption is narrow on purpose, and it preserves what this check is
-		// actually for. A global endpoint has no cloud region to agree with, so
-		// comparing it against the embedding location would be comparing two
-		// different kinds of thing. What the check still catches is the accident it
-		// was written for: a us-central1 endpoint pasted into the Tokyo block, which
-		// looks regional and is wrong. Choosing global remains impossible to do by
-		// accident, because it has to be spelled out in generativeLocation AND in the
-		// endpoint path, and neither says it on its own.
-		//
-		// What it costs is stated in docs/docs/forming.md rather than only here: a
-		// caller cannot tell from the response which region processed their turns.
-		if declared == cognition.GlobalLocation {
-			continue
-		}
-		if emb := strings.TrimSpace(rc.EmbeddingLocation); emb != "" && emb != declared {
-			return fmt.Errorf("dataPlane.regions[%s] declares generativeLocation %q and embeddingLocation %q; "+
-				"both name this region's own cloud region, so a disagreement means one was edited against the wrong region", id, declared, emb)
+		switch prov {
+		case cognition.ProviderVertex:
+			if strings.TrimSpace(rc.GenerativeBaseURL) != "" || strings.TrimSpace(rc.GenerativeModel) != "" || strings.TrimSpace(rc.GenerativeAPIKey) != "" {
+				return fmt.Errorf("dataPlane.regions[%s] uses vertex generative provider and cannot set generativeBaseURL, generativeModel, or generativeAPIKey (set generativeProvider for non-Vertex models)", id)
+			}
+			if strings.TrimSpace(rc.GenerativeEndpoint) == "" {
+				return fmt.Errorf("dataPlane.regions[%s] sets generativeProvider %q without generativeEndpoint", id, cognition.ProviderVertex)
+			}
+			declared := strings.TrimSpace(rc.GenerativeLocation)
+			if declared == "" {
+				return fmt.Errorf("dataPlane.regions[%s] sets generativeEndpoint but no generativeLocation; "+
+					"the region a formation's inference runs in must be declared, not inferred from the endpoint path", id)
+			}
+			if got := EndpointLocation(rc.GenerativeEndpoint); got != declared {
+				return fmt.Errorf("dataPlane.regions[%s].generativeEndpoint names location %q but generativeLocation is %q; "+
+					"formation would send this region's conversation content to another region's model", id, got, declared)
+			}
+			// `global` is a DECLARED choice to give up region pinning, so it is exempt
+			// from the cross-check below rather than failing it.
+			if declared == cognition.GlobalLocation {
+				continue
+			}
+			if emb := strings.TrimSpace(rc.EmbeddingLocation); emb != "" && emb != declared {
+				return fmt.Errorf("dataPlane.regions[%s] declares generativeLocation %q and embeddingLocation %q; "+
+					"both name this region's own cloud region, so a disagreement means one was edited against the wrong region", id, declared, emb)
+			}
+		case cognition.ProviderOpenAICompatible:
+			if strings.TrimSpace(rc.GenerativeEndpoint) != "" {
+				return fmt.Errorf("dataPlane.regions[%s] sets generativeProvider \"openai_compatible\" and cannot also set generativeEndpoint; use generativeBaseURL and generativeModel", id)
+			}
+			if _, err := cognition.ValidateOpenAIBaseURL(rc.GenerativeBaseURL); err != nil {
+				return fmt.Errorf("dataPlane.regions[%s].generativeBaseURL: %w", id, err)
+			}
+			if strings.TrimSpace(rc.GenerativeModel) == "" {
+				return fmt.Errorf("dataPlane.regions[%s] sets generativeProvider \"openai_compatible\" without generativeModel", id)
+			}
+		case cognition.ProviderBedrock:
+			if strings.TrimSpace(rc.GenerativeEndpoint) != "" || strings.TrimSpace(rc.GenerativeBaseURL) != "" || strings.TrimSpace(rc.GenerativeAPIKey) != "" {
+				return fmt.Errorf("dataPlane.regions[%s] sets generativeProvider %q and cannot set generativeEndpoint, generativeBaseURL, or generativeAPIKey", id, cognition.ProviderBedrock)
+			}
+			if strings.TrimSpace(rc.GenerativeLocation) == "" {
+				return fmt.Errorf("dataPlane.regions[%s] sets generativeProvider %q without generativeLocation (AWS region)", id, cognition.ProviderBedrock)
+			}
+			if strings.TrimSpace(rc.GenerativeModel) == "" {
+				return fmt.Errorf("dataPlane.regions[%s] sets generativeProvider %q without generativeModel", id, cognition.ProviderBedrock)
+			}
+		case cognition.ProviderAnthropic:
+			if strings.TrimSpace(rc.GenerativeEndpoint) != "" || strings.TrimSpace(rc.GenerativeBaseURL) != "" {
+				return fmt.Errorf("dataPlane.regions[%s] sets generativeProvider %q and cannot set generativeEndpoint or generativeBaseURL", id, cognition.ProviderAnthropic)
+			}
+			if strings.TrimSpace(rc.GenerativeModel) == "" {
+				return fmt.Errorf("dataPlane.regions[%s] sets generativeProvider %q without generativeModel", id, cognition.ProviderAnthropic)
+			}
+			if strings.TrimSpace(rc.GenerativeAPIKey) == "" {
+				return fmt.Errorf("dataPlane.regions[%s] sets generativeProvider %q without generativeAPIKey", id, cognition.ProviderAnthropic)
+			}
 		}
 	}
 	return nil
@@ -1075,7 +1128,11 @@ func (c *Config) GenerativeSpecs() map[string]cognition.GenerativeSpec {
 			continue
 		}
 		out[id] = cognition.GenerativeSpec{
+			Provider:        cognition.Provider(strings.TrimSpace(rc.GenerativeProvider)),
 			Endpoint:        strings.TrimSpace(rc.GenerativeEndpoint),
+			BaseURL:         strings.TrimSpace(rc.GenerativeBaseURL),
+			Location:        strings.TrimSpace(rc.GenerativeLocation),
+			Model:           strings.TrimSpace(rc.GenerativeModel),
 			Timeout:         rc.GenerativeTimeout,
 			ThinkingLevel:   strings.TrimSpace(rc.GenerativeThinking),
 			MaxOutputTokens: rc.GenerativeMaxOutputTokens,

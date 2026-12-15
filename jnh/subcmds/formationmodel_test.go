@@ -361,3 +361,97 @@ func TestFormationModelPrepareAnthropic(t *testing.T) {
 		t.Fatalf("prepare anthropic: %q, %v", out, err)
 	}
 }
+
+func TestFormationModelOpenAICompatibleAndAmbientBedrock(t *testing.T) {
+	// prepare --provider openai-compatible says there is nothing to prepare.
+	prepOAI := newFMServer(t, map[string]answer{
+		"POST /v1/formation-model:prepare": {body: `{"provider":"FORMATION_MODEL_PROVIDER_OPENAI_COMPATIBLE"}`},
+	})
+	out, _, err := runFormationModel(t, prepOAI.URL, "prepare", "--provider", "openai-compatible")
+	if err != nil || !strings.Contains(out, "Nothing to prepare") {
+		t.Fatalf("prepare openai-compatible: %q, %v", out, err)
+	}
+
+	// prepare --provider bedrock on an ambient-only deployment prints the ambient note.
+	prepAmb := newFMServer(t, map[string]answer{
+		"POST /v1/formation-model:prepare": {body: `{"provider":"FORMATION_MODEL_PROVIDER_BEDROCK"}`},
+	})
+	out, _, err = runFormationModel(t, prepAmb.URL, "prepare", "--provider", "bedrock")
+	if err != nil || !strings.Contains(out, "ambient AWS IAM") {
+		t.Fatalf("prepare ambient bedrock: %q, %v", out, err)
+	}
+
+	// set --provider bedrock without --role-arn (ambient IAM).
+	ambSet := newFMServer(t, map[string]answer{
+		"PUT /v1/formation-model": {body: `{"model":{"provider":"FORMATION_MODEL_PROVIDER_BEDROCK","bedrock":{"region":"us-east-1","model":"global.anthropic.claude-sonnet-5-5"}}}`},
+	})
+	out, _, err = runFormationModel(t, ambSet.URL, "set", "--provider", "bedrock",
+		"--region", "us-east-1", "--model", "global.anthropic.claude-sonnet-5-5")
+	if err != nil || !strings.Contains(out, "bedrock:us-east-1/global.anthropic.claude-sonnet-5-5") {
+		t.Fatalf("ambient bedrock set: %q, %v", out, err)
+	}
+	if strings.Contains(ambSet.bodies[0], "roleArn") {
+		t.Errorf("ambient bedrock sent roleArn: %s", ambSet.bodies[0])
+	}
+
+	// set --provider openai-compatible with --no-api-key sends no apiKey.
+	oaiNoKey := newFMServer(t, map[string]answer{
+		"PUT /v1/formation-model": {body: `{"model":{"provider":"FORMATION_MODEL_PROVIDER_OPENAI_COMPATIBLE","openaiCompatible":{"baseUrl":"http://localhost:11434/v1","model":"qwen2.5:14b"}}}`},
+	})
+	out, _, err = runFormationModel(t, oaiNoKey.URL, "set", "--provider", "openai-compatible",
+		"--base-url", "http://localhost:11434/v1", "--model", "qwen2.5:14b", "--no-api-key")
+	if err != nil || !strings.Contains(out, "openai_compat:localhost:11434/qwen2.5:14b") {
+		t.Fatalf("openai-compatible keyless set: %q, %v", out, err)
+	}
+	if strings.Contains(oaiNoKey.bodies[0], "apiKey") {
+		t.Errorf("keyless openai-compatible sent apiKey: %s", oaiNoKey.bodies[0])
+	}
+
+	// set --provider openai-compatible with piped key sends key and never prints it.
+	oaiKey := newFMServer(t, map[string]answer{
+		"PUT /v1/formation-model": {body: `{"model":{"provider":"FORMATION_MODEL_PROVIDER_OPENAI_COMPATIBLE","openaiCompatible":{"baseUrl":"https://api.openai.com/v1","model":"gpt-4o-mini","apiKeyHint":"wxyz"}}}`},
+	})
+	withStdin(t, cliTestKey+"\n")
+	out, errOut, err := runFormationModel(t, oaiKey.URL, "set", "--provider", "openai-compatible",
+		"--base-url", "https://api.openai.com/v1", "--model", "gpt-4o-mini")
+	if err != nil || !strings.Contains(out, "openai_compat:api.openai.com/gpt-4o-mini") {
+		t.Fatalf("openai-compatible keyed set: %q, %v", out, err)
+	}
+	if !strings.Contains(oaiKey.bodies[0], `"apiKey":"`+cliTestKey+`"`) {
+		t.Errorf("keyed openai-compatible did not send key")
+	}
+	if strings.Contains(out+errOut, "CLITESTKEY") {
+		t.Error("key was printed")
+	}
+
+	// get shows BASE URL and API KEY hint for openai-compatible.
+	oaiGet := newFMServer(t, map[string]answer{
+		"GET /v1/formation-model": {body: `{"model":{"provider":"FORMATION_MODEL_PROVIDER_OPENAI_COMPATIBLE","openaiCompatible":{"baseUrl":"https://api.openai.com/v1","model":"gpt-4o-mini","apiKeyHint":"wxyz"},"updatedBy":"u-admin"}}`},
+	})
+	out, _, err = runFormationModel(t, oaiGet.URL, "get")
+	if err != nil {
+		t.Fatalf("get openai-compatible: %v", err)
+	}
+	for _, want := range []string{"openai_compat:api.openai.com/gpt-4o-mini", "https://api.openai.com/v1", "key ...wxyz"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("get output lacks %q:\n%s", want, out)
+		}
+	}
+
+	// Bad openai-compatible flag combinations send nothing.
+	for _, args := range [][]string{
+		{"set", "--provider", "openai-compatible", "--model", "m"},
+		{"set", "--provider", "openai-compatible", "--base-url", "http://localhost:11434/v1"},
+		{"set", "--provider", "openai-compatible", "--base-url", "http://localhost:11434/v1", "--model", "m", "--region", "us-east-1"},
+		{"set", "--provider", "bedrock", "--region", "us-east-1", "--model", "m", "--base-url", "http://localhost:11434/v1"},
+		{"set", "--provider", "anthropic", "--model", "m", "--no-api-key"},
+	} {
+		srv := newFMServer(t, nil)
+		if _, _, err := runFormationModel(t, srv.URL, args...); err == nil {
+			t.Errorf("%v: want an error", args)
+		}
+		if len(srv.hits) != 0 {
+			t.Errorf("%v: sent %v", args, srv.hits)
+		}
+	}
+}

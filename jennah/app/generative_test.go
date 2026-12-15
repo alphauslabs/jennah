@@ -261,3 +261,76 @@ dataPlane:
 		t.Error("a negative output bound started the server")
 	}
 }
+
+func TestValidateGenerativeNonVertexProviders(t *testing.T) {
+	const doc = `
+dataPlane:
+  defaultRegion: "us-east-1"
+  regions:
+    us-east-1:
+      database: "postgres"
+      generativeProvider: "openai_compatible"
+      generativeBaseURL: "http://agentgateway:3000/v1"
+      generativeModel: "gpt-4o-mini"
+      generativeAPIKey: "env://OPENAI_API_KEY"
+    ap-northeast-1:
+      database: "postgres"
+      generativeProvider: "bedrock"
+      generativeLocation: "ap-northeast-1"
+      generativeModel: "global.anthropic.claude-sonnet-5-5"
+    eu-west-1:
+      database: "postgres"
+      generativeProvider: "anthropic"
+      generativeLocation: "us"
+      generativeModel: "claude-sonnet-5-5"
+      generativeAPIKey: "env://ANTHROPIC_API_KEY"
+`
+	var cfg Config
+	if err := yaml.Unmarshal([]byte(doc), &cfg); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if err := cfg.ValidateGenerativeEndpoints(); err != nil {
+		t.Fatalf("valid non-Vertex providers rejected: %v", err)
+	}
+	reg, err := cognition.NewRegistry(cfg.GenerativeSpecs())
+	if err != nil {
+		t.Fatalf("NewRegistry: %v", err)
+	}
+	ep, err := reg.For("us-east-1")
+	if err != nil || ep.Provider != cognition.ProviderOpenAICompatible || ep.BaseURL != "http://agentgateway:3000/v1" || ep.Model != "gpt-4o-mini" {
+		t.Fatalf("us-east-1 endpoint = %+v, err=%v", ep, err)
+	}
+	ep, err = reg.For("ap-northeast-1")
+	if err != nil || ep.Provider != cognition.ProviderBedrock || ep.AWSRegion != "ap-northeast-1" || ep.MaxOutputTokens != cognition.DefaultClaudeMaxOutputTokens {
+		t.Fatalf("ap-northeast-1 endpoint = %+v, err=%v", ep, err)
+	}
+	ep, err = reg.For("eu-west-1")
+	if err != nil || ep.Provider != cognition.ProviderAnthropic || ep.InferenceGeo != "us" || ep.Model != "claude-sonnet-5-5" {
+		t.Fatalf("eu-west-1 endpoint = %+v, err=%v", ep, err)
+	}
+
+	badCases := []struct {
+		name string
+		rc   *RegionConfig
+	}{
+		{"unknown provider", &RegionConfig{GenerativeProvider: "cohere", GenerativeModel: "m"}},
+		{"openai missing baseURL", &RegionConfig{GenerativeProvider: "openai_compatible", GenerativeModel: "m"}},
+		{"openai missing model", &RegionConfig{GenerativeProvider: "openai_compatible", GenerativeBaseURL: "http://localhost:11434/v1"}},
+		{"openai with vertex endpoint", &RegionConfig{GenerativeProvider: "openai_compatible", GenerativeBaseURL: "http://localhost:11434/v1", GenerativeModel: "m", GenerativeEndpoint: tokyoModel}},
+		{"bedrock missing location", &RegionConfig{GenerativeProvider: "bedrock", GenerativeModel: "m"}},
+		{"bedrock missing model", &RegionConfig{GenerativeProvider: "bedrock", GenerativeLocation: "us-east-1"}},
+		{"bedrock with apiKey", &RegionConfig{GenerativeProvider: "bedrock", GenerativeLocation: "us-east-1", GenerativeModel: "m", GenerativeAPIKey: "env://X"}},
+		{"anthropic missing apiKey", &RegionConfig{GenerativeProvider: "anthropic", GenerativeModel: "claude-sonnet-5-5"}},
+		{"anthropic missing model", &RegionConfig{GenerativeProvider: "anthropic", GenerativeAPIKey: "env://X"}},
+		{"vertex with model field", &RegionConfig{GenerativeEndpoint: tokyoModel, GenerativeLocation: "asia-northeast1", GenerativeModel: "m"}},
+	}
+	for _, tc := range badCases {
+		c := &Config{DataPlane: &DataPlaneConfig{
+			DefaultRegion: "us-east-1",
+			Regions:       map[string]*RegionConfig{"us-east-1": tc.rc},
+		}}
+		if err := c.ValidateGenerativeEndpoints(); err == nil {
+			t.Errorf("%s: expected validation error, got nil", tc.name)
+		}
+	}
+}

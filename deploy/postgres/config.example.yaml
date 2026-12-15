@@ -19,6 +19,14 @@ dataPlane:
       database: "postgres"
       location: "US East (PostgreSQL)"
       embeddingDimensions: 3072
+      # Optional platform-default formation model (omit to leave memory:form
+      # disabled unless an organization sets a BYO formation model).
+      # Supported generativeProvider values: "openai_compatible", "bedrock",
+      # "anthropic", or "vertex" (default when generativeEndpoint is set).
+      # generativeProvider: "openai_compatible"
+      # generativeBaseURL: "http://agentgateway:3000/v1" # or http://host.docker.internal:11434/v1, https://api.openai.com/v1
+      # generativeModel: "gpt-4o-mini"
+      # generativeAPIKey: "env://OPENAI_API_KEY" # optional for keyless local/in-VPC endpoints
 
 datastore:
   defaultLocation: "us-east-1"
