@@ -11,9 +11,11 @@ PROFILES=()
 for arg in "$@"; do
   case "$arg" in
     --mail) PROFILES+=(--profile mail) ;;
+    --embed) PROFILES+=(--profile embed) ;;
     -h|--help)
-      echo "Usage: scripts/dev-up.sh [--mail]"
-      echo "  --mail   Also start Mailpit (SMTP :1025, web inbox http://localhost:8025)"
+      echo "Usage: scripts/dev-up.sh [--mail] [--embed]"
+      echo "  --mail    Also start Mailpit (SMTP :1025, web inbox http://localhost:8025)"
+      echo "  --embed   Also start Hugging Face TEI CPU embedder (http://127.0.0.1:8088/v1)"
       exit 0
       ;;
     *)

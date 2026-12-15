@@ -11,6 +11,7 @@ import (
 	"github.com/alphauslabs/jennah/pkg/agentstore"
 	"github.com/alphauslabs/jennah/pkg/authctx"
 	"github.com/alphauslabs/jennah/pkg/authz"
+	"github.com/alphauslabs/jennah/pkg/storage"
 	"github.com/golang/glog"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -662,13 +663,22 @@ func (s *memoryService) QueryMemory(ctx context.Context, in *agentpb.QueryMemory
 	}
 	if sem := in.GetSemantic(); sem != nil {
 		emb := sem.GetEmbedding()
+		var lexicalFallback bool
 		if len(emb) == 0 {
-			// No precomputed vector: embed query_text server-side.
+			// No precomputed vector: embed query_text server-side, or fall back
+			// to PostgreSQL tsvector lexical search when no embedder is configured
+			// and the caller did not explicitly ask for vector-only similarity.
 			if strings.TrimSpace(sem.GetQueryText()) == "" {
 				return nil, status.Error(codes.InvalidArgument, "The semantic section requires either an embedding or query_text.")
 			}
 			if !genEnabled {
-				return nil, status.Error(codes.Unimplemented, "Server-side embedding of query_text is not configured for this region; supply a precomputed embedding.")
+				if s.appdata.Storage != nil &&
+					s.appdata.Storage.Driver == storage.DriverPostgres &&
+					sem.GetRetrievalMode() != agentpb.RetrievalMode_RETRIEVAL_MODE_VECTOR_ONLY {
+					lexicalFallback = true
+				} else {
+					return nil, status.Error(codes.Unimplemented, "Server-side embedding of query_text is not configured for this region; supply a precomputed embedding.")
+				}
 			}
 			q.Semantic = &agentstore.SemanticQuery{QueryText: sem.GetQueryText(), Limit: sem.GetLimit()}
 		} else {
@@ -683,14 +693,23 @@ func (s *memoryService) QueryMemory(ctx context.Context, in *agentpb.QueryMemory
 		}
 		q.Semantic.Filters = filters
 		// Retrieval mode (add-hybrid-retrieval). UNSPECIFIED and VECTOR_ONLY both
-		// resolve to the vector channel alone, so an old client, an unset field and a
-		// client that has never heard of hybrid all behave exactly as before.
+		// resolve to the vector channel alone when an embedder or vector is
+		// present; on PostgreSQL without an embedder, UNSPECIFIED and HYBRID fall
+		// back to RetrievalLexicalOnly.
 		switch sem.GetRetrievalMode() {
 		case agentpb.RetrievalMode_RETRIEVAL_MODE_HYBRID:
-			q.Semantic.Mode = agentstore.RetrievalHybrid
+			if lexicalFallback {
+				q.Semantic.Mode = agentstore.RetrievalLexicalOnly
+			} else {
+				q.Semantic.Mode = agentstore.RetrievalHybrid
+			}
 		case agentpb.RetrievalMode_RETRIEVAL_MODE_UNSPECIFIED,
 			agentpb.RetrievalMode_RETRIEVAL_MODE_VECTOR_ONLY:
-			q.Semantic.Mode = agentstore.RetrievalVectorOnly
+			if lexicalFallback {
+				q.Semantic.Mode = agentstore.RetrievalLexicalOnly
+			} else {
+				q.Semantic.Mode = agentstore.RetrievalVectorOnly
+			}
 		default:
 			// An unknown mode is REFUSED rather than defaulted. Defaulting would answer a
 			// question the caller did not ask and report success, which is the silent

@@ -205,3 +205,100 @@ func TestPostgresSweepExpiredFormationsAndUsage(t *testing.T) {
 		t.Fatalf("SweepExpiredFormationUsage = %d, %v; want 2", sweptUsage, err)
 	}
 }
+
+func TestPostgresLexicalOnlyWithoutEmbedder(t *testing.T) {
+	pool := pgtest.Open(t, allTestDDL(4)...)
+	// Deliberately leave SetEmbedder unset (nil).
+	s := New(pool, nil)
+	ctx := context.Background()
+
+	if err := s.InsertAgent(ctx, "pg-default", &agentstore.Agent{
+		EnterpriseID: "ent-lex", AgentInstanceID: "sc-lex", Region: "local", Status: agentstore.StatusActive,
+	}); err != nil {
+		t.Fatalf("InsertAgent: %v", err)
+	}
+	sc := mustAdmitScope(t, "sc-lex")
+
+	if _, err := s.CommitMemory(ctx, "pg-default", "ent-lex", sc, &agentstore.MemoryCommit{
+		Vectors: []agentstore.VectorUpsert{
+			{
+				ChunkID:    "c-lisbon",
+				RawContent: "Alice relocated to Lisbon and works on billing reliability.",
+				Embedding:  []float32{1, 0, 0, 0},
+				Metadata:   map[string]string{"topic": "location"},
+			},
+			{
+				ChunkID:    "c-osaka",
+				RawContent: "Bob prefers Osaka ramen shops near Umeda.",
+				Embedding:  []float32{0, 1, 0, 0},
+				Metadata:   map[string]string{"topic": "food"},
+			},
+		},
+	}); err != nil {
+		t.Fatalf("CommitMemory: %v", err)
+	}
+
+	// Works out of the box even before lexical adoption (falls back to scoped tsvector scan).
+	res, err := s.QueryMemory(ctx, "pg-default", "ent-lex", sc, &agentstore.MemoryQuery{
+		Semantic: &agentstore.SemanticQuery{
+			QueryText: "Lisbon billing",
+			Limit:     5,
+			Mode:      agentstore.RetrievalLexicalOnly,
+		},
+	})
+	if err != nil {
+		t.Fatalf("QueryMemory(RetrievalLexicalOnly, unindexed): %v", err)
+	}
+	if len(res.Semantic) != 1 || res.Semantic[0].ChunkID != "c-lisbon" {
+		t.Fatalf("unindexed matches = %+v, want [c-lisbon]", res.Semantic)
+	}
+	if res.Semantic[0].Channels != agentstore.ChannelLexical || res.Semantic[0].LexicalScore <= 0 {
+		t.Errorf("match channel/score = (%v, %v), want (lexical, >0)", res.Semantic[0].Channels, res.Semantic[0].LexicalScore)
+	}
+	if res.Semantic[0].Metadata["topic"] != "location" {
+		t.Errorf("metadata = %v, want topic=location", res.Semantic[0].Metadata)
+	}
+
+	// Metadata filters apply to lexical-only queries too.
+	filtered, err := s.QueryMemory(ctx, "pg-default", "ent-lex", sc, &agentstore.MemoryQuery{
+		Semantic: &agentstore.SemanticQuery{
+			QueryText: "Lisbon",
+			Limit:     5,
+			Mode:      agentstore.RetrievalLexicalOnly,
+			Filters:   []agentstore.MetadataFilter{{Key: "topic", Op: agentstore.MetaOpEqual, Value: "food"}},
+		},
+	})
+	if err != nil {
+		t.Fatalf("QueryMemory(RetrievalLexicalOnly, filtered): %v", err)
+	}
+	if len(filtered.Semantic) != 0 {
+		t.Errorf("filtered matches = %+v, want empty", filtered.Semantic)
+	}
+
+	// Also works via the partial GIN index once lexical adoption is ready.
+	if _, err := pool.Exec(ctx,
+		`INSERT INTO enterprises (enterprise_id, root_user_id, lexical_enabled_at, lexical_ready_at)
+		 VALUES ('ent-lex', 'u-root', now(), now())
+		 ON CONFLICT (enterprise_id) DO UPDATE
+		 SET lexical_enabled_at = EXCLUDED.lexical_enabled_at,
+		     lexical_ready_at   = EXCLUDED.lexical_ready_at`,
+	); err != nil {
+		t.Fatalf("seed lexical ready: %v", err)
+	}
+	if _, err := s.BackfillLexicalMarker(ctx, "pg-default", "ent-lex"); err != nil {
+		t.Fatalf("BackfillLexicalMarker: %v", err)
+	}
+	indexedRes, err := s.QueryMemory(ctx, "pg-default", "ent-lex", sc, &agentstore.MemoryQuery{
+		Semantic: &agentstore.SemanticQuery{
+			QueryText: "Osaka ramen",
+			Limit:     5,
+			Mode:      agentstore.RetrievalLexicalOnly,
+		},
+	})
+	if err != nil {
+		t.Fatalf("QueryMemory(RetrievalLexicalOnly, indexed): %v", err)
+	}
+	if len(indexedRes.Semantic) != 1 || indexedRes.Semantic[0].ChunkID != "c-osaka" {
+		t.Fatalf("indexed matches = %+v, want [c-osaka]", indexedRes.Semantic)
+	}
+}

@@ -5,7 +5,7 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-DOWN_ARGS=(--profile mail down)
+DOWN_ARGS=(--profile mail --profile embed down)
 
 for arg in "$@"; do
   case "$arg" in

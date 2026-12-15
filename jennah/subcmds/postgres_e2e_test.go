@@ -277,6 +277,37 @@ func TestPostgresServerEndToEnd(t *testing.T) {
 			len(qResp.GetGraph().GetRows()))
 	}
 
+	// Text query without an embedder on PostgreSQL falls back to tsvector lexical search.
+	lexResp, err := memClient.QueryMemory(keyCtx, &agentpb.QueryMemoryRequest{
+		ScopeId: "pg-agent-1",
+		Semantic: &agentpb.SemanticQuery{
+			QueryText: "PostgreSQL lexical search",
+			Limit:     5,
+		},
+	})
+	if err != nil {
+		t.Fatalf("QueryMemory(lexical fallback): %v", err)
+	}
+	if len(lexResp.GetSemantic().GetMatches()) != 1 || lexResp.GetSemantic().GetMatches()[0].GetChunkId() != "chunk-1" {
+		t.Fatalf("QueryMemory(lexical fallback) matches = %+v, want [chunk-1]", lexResp.GetSemantic().GetMatches())
+	}
+	if m := lexResp.GetSemantic().GetMatches()[0]; len(m.GetChannels()) != 1 || m.GetChannels()[0] != agentpb.RetrievalChannel_RETRIEVAL_CHANNEL_LEXICAL {
+		t.Fatalf("QueryMemory(lexical fallback) channels = %v, want [LEXICAL]", m.GetChannels())
+	}
+
+	// Explicit VECTOR_ONLY with query_text and no embedder is still refused.
+	_, err = memClient.QueryMemory(keyCtx, &agentpb.QueryMemoryRequest{
+		ScopeId: "pg-agent-1",
+		Semantic: &agentpb.SemanticQuery{
+			QueryText:     "PostgreSQL lexical search",
+			RetrievalMode: agentpb.RetrievalMode_RETRIEVAL_MODE_VECTOR_ONLY,
+			Limit:         5,
+		},
+	})
+	if status.Code(err) != codes.Unimplemented {
+		t.Fatalf("QueryMemory(VECTOR_ONLY without embedder) code = %v (%v), want Unimplemented", status.Code(err), err)
+	}
+
 	// Physical as_of must be rejected with Unimplemented on PostgreSQL.
 	_, err = memClient.QueryMemory(keyCtx, &agentpb.QueryMemoryRequest{
 		ScopeId: "pg-agent-1",

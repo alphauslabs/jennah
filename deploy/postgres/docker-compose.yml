@@ -116,7 +116,7 @@ services:
       - "127.0.0.1:${JENNAH_CONSOLE_PORT:-3001}:8080"
 
   # Optional local SMTP inbox for testing approval emails without an external
-  # provider. Start with: docker compose --profile mail up -d
+  # provider. Start with: scripts/dev-up.sh --mail (or docker compose --profile mail up -d)
   # Then uncomment the mail: block in config.example.yaml and open http://localhost:8025.
   mailpit:
     image: axllent/mailpit:v1.24
@@ -125,6 +125,22 @@ services:
       - "127.0.0.1:${MAILPIT_SMTP_PORT:-1025}:1025"
       - "127.0.0.1:${MAILPIT_UI_PORT:-8025}:8025"
 
+  # Optional local CPU OpenAI-compatible embedding server (Hugging Face TEI).
+  # Start with: scripts/dev-up.sh --embed (or docker compose --profile embed up -d)
+  # Exposes POST http://tei:80/v1/embeddings (BAAI/bge-small-en-v1.5, 384 dims).
+  # Set embeddingDimensions: 384, embeddingProvider: "openai_compatible",
+  # embeddingBaseURL: "http://tei:80/v1", and embeddingModel: "BAAI/bge-small-en-v1.5"
+  # in config.example.yaml before running `jennah migrate` (or run `make dev-clean`).
+  tei:
+    image: ghcr.io/huggingface/text-embeddings-inference:cpu-1.6
+    profiles: ["embed"]
+    command: ["--model-id", "${TEI_MODEL_ID:-BAAI/bge-small-en-v1.5}", "--port", "80"]
+    volumes:
+      - tei_data:/data
+    ports:
+      - "127.0.0.1:${TEI_PORT:-8088}:80"
+
 volumes:
   postgres_data:
   jennah_keys:
+  tei_data:

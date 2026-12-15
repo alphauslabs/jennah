@@ -81,7 +81,7 @@ auth:
     trustEmailVerified: false
 ```
 
-On the Web Console (`app/`), set `OIDC_ENABLED=true` (and optionally `OIDC_LABEL="Okta SSO"`) to display the SSO sign-in button on `/login`.
+On the Web Console (`app/`), set `OIDC_ENABLED=true` (and optionally `OIDC_LABEL="Okta SSO"`) to display the SSO sign-in button on `/login`. Set `GOOGLE_ENABLED=false` and `GITHUB_ENABLED=false` to hide social sign-in buttons that are not configured on your deployment.
 
 ## Outbound approval email (SMTP and Mailpit)
 
@@ -118,11 +118,13 @@ Always point `consoleApprovalURL` at the public `/approvals/decide` route (not `
 
 ## Embeddings and memory formation models
 
-Self-hosted OSS deployments start with server-side embeddings and `memory:form` disabled by default (`memory:commit` for execution logs, knowledge graphs, and precomputed vectors works without any LLM or embedder).
+Self-hosted OSS deployments start with server-side embeddings and `memory:form` disabled by default (`memory:commit` for execution logs, knowledge graphs, and precomputed vectors works without any LLM or embedder). On PostgreSQL without an `embeddingProvider`, text queries (`memory query --text` and MCP `recall_memory`) automatically fall back to PostgreSQL `tsvector` lexical search unless the caller explicitly requests `RETRIEVAL_MODE_VECTOR_ONLY`.
 
 ### Server-side embeddings on PostgreSQL / YugabyteDB
 
-To enable `memory query --text`, managed vector commits (`memory:commit` without precomputed vectors), MCP `recall_memory`, and `memory:form` on PostgreSQL or YugabyteDB, configure `embeddingProvider` under `dataPlane.regions.<id>` (and optionally under `datastore.locations.<id>` for managed dataset vector columns). Ensure `embeddingDimensions` matches your model's output width before running `jennah migrate` (Jennah probes the model at startup and refuses to start on a dimension mismatch):
+To enable semantic vector recall, managed vector commits (`memory:commit` without precomputed vectors), and `memory:form` on PostgreSQL or YugabyteDB, configure `embeddingProvider` under `dataPlane.regions.<id>` (and optionally under `datastore.locations.<id>` for managed dataset vector columns). Ensure `embeddingDimensions` matches your model's output width before running `jennah migrate` (Jennah probes the model at startup and refuses to start on a dimension mismatch):
+
+For local Docker Compose testing without an external API key, you can start the bundled Hugging Face TEI CPU container via `scripts/dev-up.sh --embed` (exposing `http://tei:80/v1` with `BAAI/bge-small-en-v1.5` at `384` dimensions).
 
 - **OpenAI-compatible (`"openai_compatible"`):** Works with Ollama, Hugging Face TEI, vLLM, SGLang, `agentgateway`, OpenAI, and compatible `/v1/embeddings` servers:
 

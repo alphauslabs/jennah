@@ -861,9 +861,14 @@ func (s *Store) QueryMemory(ctx context.Context, dbPath, entID string, sc agents
 		if err := agentstore.ValidateSemanticSection(q.Semantic); err != nil {
 			return nil, err
 		}
-		if len(q.Semantic.Embedding) > 0 {
+		switch {
+		case q.Semantic.Mode == agentstore.RetrievalLexicalOnly:
+			if strings.TrimSpace(q.Semantic.QueryText) == "" {
+				return nil, agentstore.ErrNoQueryVector
+			}
+		case len(q.Semantic.Embedding) > 0:
 			queryVec = q.Semantic.Embedding
-		} else {
+		default:
 			if q.Semantic.QueryText == "" {
 				return nil, agentstore.ErrNoQueryVector
 			}
@@ -929,9 +934,25 @@ func (s *Store) QueryMemory(ctx context.Context, dbPath, entID string, sc agents
 		if multi && len(semQuery.Filters) > 0 {
 			return nil, agentstore.ErrMultiScopeFilters
 		}
-		matches, err := runSemanticQuery(ctx, tx, entID, sc, queryVec, effLim, semQuery.Filters, semQuery.AsOfValid, semQuery.AsOfTx, semQuery.Superseded)
-		if err != nil {
-			return nil, err
+		var matches []agentstore.SemanticMatch
+		if q.Semantic.Mode == agentstore.RetrievalLexicalOnly {
+			adoption, err := s.lexicalAdoption(ctx, entID)
+			if err != nil {
+				return nil, err
+			}
+			if adoption.Ready {
+				matches, err = runLexicalQuery(ctx, tx, entID, sc, q.Semantic.QueryText, effLim, semQuery.Filters, semQuery.AsOfValid, semQuery.AsOfTx, semQuery.Superseded)
+			} else {
+				matches, err = runLexicalScanQuery(ctx, tx, entID, sc, q.Semantic.QueryText, effLim, semQuery.Filters, semQuery.AsOfValid, semQuery.AsOfTx, semQuery.Superseded)
+			}
+			if err != nil {
+				return nil, err
+			}
+		} else {
+			matches, err = runSemanticQuery(ctx, tx, entID, sc, queryVec, effLim, semQuery.Filters, semQuery.AsOfValid, semQuery.AsOfTx, semQuery.Superseded)
+			if err != nil {
+				return nil, err
+			}
 		}
 
 		if q.Semantic.Mode == agentstore.RetrievalHybrid {
@@ -1182,6 +1203,79 @@ func runLexicalQuery(ctx context.Context, tx pgx.Tx, entID string, sc agentstore
 	if err != nil {
 		return nil, err
 	}
+	return scanLexicalRows(rows, multi)
+}
+
+// runLexicalScanQuery evaluates English tsvector matching directly over scoped
+// raw_content when an enterprise has not opted into the GIN lexical index yet.
+func runLexicalScanQuery(ctx context.Context, tx pgx.Tx, entID string, sc agentstore.ScopeSet, query string, lim int64, filters []agentstore.MetadataFilter, asOfValid, asOfTx time.Time, superseded bool) ([]agentstore.SemanticMatch, error) {
+	asOfValidP := nullTimeArg(asOfValid)
+	asOfTxP := asOfTxArg(asOfValid, asOfTx)
+
+	var rows pgx.Rows
+	var err error
+	multi := sc.Len() > 1
+	if multi {
+		rows, err = tx.Query(ctx,
+			`SELECT c.agent_instance_id, c.chunk_id, c.raw_content,
+			        ts_rank_cd(to_tsvector('english', coalesce(c.raw_content, '')), plainto_tsquery('english', $3))::double precision AS score,
+			        c.valid_at, c.invalid_at
+			 FROM agent_vector_context AS c
+			 WHERE c.enterprise_id = $1 AND c.agent_instance_id = ANY($2::text[])
+			   AND to_tsvector('english', coalesce(c.raw_content, '')) @@ plainto_tsquery('english', $3)
+			   AND (($4::timestamptz IS NULL AND NOT $6::boolean AND c.invalid_at IS NULL AND c.expired_at IS NULL)
+			        OR ($4::timestamptz IS NOT NULL AND NOT $6::boolean
+			            AND (c.valid_at IS NULL OR c.valid_at <= $4::timestamptz)
+			            AND (c.invalid_at IS NULL OR c.invalid_at > $4::timestamptz)
+			            AND ($5::timestamptz IS NULL
+			                 OR ((c.asserted_at IS NULL OR c.asserted_at <= $5::timestamptz)
+			                     AND (c.expired_at IS NULL OR c.expired_at > $5::timestamptz))))
+			        OR ($6::boolean AND c.invalid_at IS NOT NULL AND c.expired_at IS NULL))
+			 ORDER BY score DESC, c.agent_instance_id COLLATE "C" ASC, c.chunk_id COLLATE "C" ASC
+			 LIMIT $7`,
+			entID, sc.IDs(), query, asOfValidP, asOfTxP, superseded, lim,
+		)
+	} else {
+		keys, vals, ops := splitMetadataFilters(filters)
+		rows, err = tx.Query(ctx,
+			`SELECT c.chunk_id, c.raw_content,
+			        ts_rank_cd(to_tsvector('english', coalesce(c.raw_content, '')), plainto_tsquery('english', $3))::double precision AS score,
+			        c.valid_at, c.invalid_at
+			 FROM agent_vector_context AS c
+			 WHERE c.enterprise_id = $1 AND c.agent_instance_id = $2
+			   AND to_tsvector('english', coalesce(c.raw_content, '')) @@ plainto_tsquery('english', $3)
+			   AND (($4::timestamptz IS NULL AND NOT $6::boolean AND c.invalid_at IS NULL AND c.expired_at IS NULL)
+			        OR ($4::timestamptz IS NOT NULL AND NOT $6::boolean
+			            AND (c.valid_at IS NULL OR c.valid_at <= $4::timestamptz)
+			            AND (c.invalid_at IS NULL OR c.invalid_at > $4::timestamptz)
+			            AND ($5::timestamptz IS NULL
+			                 OR ((c.asserted_at IS NULL OR c.asserted_at <= $5::timestamptz)
+			                     AND (c.expired_at IS NULL OR c.expired_at > $5::timestamptz))))
+			        OR ($6::boolean AND c.invalid_at IS NOT NULL AND c.expired_at IS NULL))
+			   AND (SELECT COUNT(1) FROM unnest($7::text[], $8::text[], $9::text[]) AS f(k, v, op)
+			        WHERE EXISTS (SELECT 1 FROM agent_vector_meta AS m
+			                      WHERE m.enterprise_id = $1 AND m.agent_instance_id = $2
+			                        AND m.chunk_id = c.chunk_id AND m.key = f.k
+			                        AND CASE f.op
+			                              WHEN 'EQ'  THEN m.value = f.v
+			                              WHEN 'LT'  THEN m.value COLLATE "C" <  f.v COLLATE "C"
+			                              WHEN 'LTE' THEN m.value COLLATE "C" <= f.v COLLATE "C"
+			                              WHEN 'GT'  THEN m.value COLLATE "C" >  f.v COLLATE "C"
+			                              WHEN 'GTE' THEN m.value COLLATE "C" >= f.v COLLATE "C"
+			                            END)
+			       ) = cardinality($7::text[])
+			 ORDER BY score DESC, c.chunk_id COLLATE "C" ASC
+			 LIMIT $10`,
+			entID, sc.IDs()[0], query, asOfValidP, asOfTxP, superseded, keys, vals, ops, lim,
+		)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return scanLexicalRows(rows, multi)
+}
+
+func scanLexicalRows(rows pgx.Rows, multi bool) ([]agentstore.SemanticMatch, error) {
 	defer rows.Close()
 
 	var out []agentstore.SemanticMatch

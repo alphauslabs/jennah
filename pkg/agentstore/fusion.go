@@ -18,6 +18,9 @@ const (
 	RetrievalVectorOnly RetrievalMode = iota
 	// RetrievalHybrid runs both channels over one snapshot and fuses them by rank.
 	RetrievalHybrid
+	// RetrievalLexicalOnly runs only the lexical full-text channel over one
+	// snapshot without requiring an embedding model or query vector.
+	RetrievalLexicalOnly
 )
 
 // RetrievalChannel is a bitmask of the channels that found a chunk, carried on every
