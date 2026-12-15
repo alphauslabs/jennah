@@ -14,7 +14,8 @@ make dev-up
 
 - **Web Console login:** Open `http://localhost:3001`, click **Continue with Local SSO (Dex)**, and sign in with `dev@localhost` / `dev`.
 - **Optional Mailpit (approval email inbox on `http://localhost:8025`):** Uncomment the Mailpit `mail:` block in `deploy/postgres/config.example.yaml` and run `scripts/dev-up.sh --mail`.
-- **Tear down:** `make dev-down` (preserves `postgres_data` and `jennah_keys` volumes) or `make dev-clean` (removes volumes too).
+- **Optional local CPU embedder (Hugging Face TEI on `http://127.0.0.1:8088/v1`):** Run `scripts/dev-up.sh --embed` and set `embeddingDimensions: 384`, `embeddingProvider: "openai_compatible"`, `embeddingBaseURL: "http://tei:80/v1"`, and `embeddingModel: "BAAI/bge-small-en-v1.5"` in `deploy/postgres/config.example.yaml` before `jennah migrate` (run `make dev-clean` first if changing dimensions on an existing volume).
+- **Tear down:** `make dev-down` (preserves `postgres_data`, `jennah_keys`, and `tei_data` volumes) or `make dev-clean` (removes volumes too).
 
 Do **not** pass `deploy/postgres/config.example.yaml` directly to a host-native `bin/jennah` process: it uses Docker Compose hostnames (`postgres:5432`, `dex:5556`) and container paths (`/var/lib/jennah/keys/jwt.pem`). See `deploy/postgres/README.md` Section 3 if you need to run Go and Next.js natively on the host.
 
@@ -26,8 +27,8 @@ Do **not** pass `deploy/postgres/config.example.yaml` directly to a host-native 
   - `jennah bootstrap` creates a `provider='local'` enterprise, whereas Dex login creates a `provider='oidc'` enterprise. To share the Web Console's enterprise from the CLI, either run `jnh login --provider oidc --endpoint http://127.0.0.1:8090` or create an API key in **Settings -> API keys**.
   - Pure OSS `jennah` runs unmetered with full enterprise-tier entitlements (no trial expiry or paid-plan gates).
 - **Embeddings on PostgreSQL (`embeddingProvider`):** Disabled by default so `make dev-up` starts with zero external model dependencies.
-  - Without `embeddingProvider`: `memory:commit` works for `log`, `graph`, and `vectors` with a precomputed `embedding` array of length `embeddingDimensions` (`3072` by default).
-  - With `embeddingProvider` (`"openai_compatible"` for Ollama/TEI/vLLM/`agentgateway`/OpenAI, or `"bedrock"` for Titan/Cohere): `memory query --text`, managed vector commits, MCP `recall_memory`, and `memory:form` work end to end. Match `embeddingDimensions` to your model before `jennah migrate` (do not set `embeddingEndpoint` on PostgreSQL).
+  - Without `embeddingProvider`: `memory:commit` works for `log`, `graph`, and `vectors` with a precomputed `embedding` array of length `embeddingDimensions` (`3072` by default). `memory query --text` and MCP `recall_memory` automatically fall back to PostgreSQL `tsvector` lexical search (explicit `RETRIEVAL_MODE_VECTOR_ONLY` still refuses with `Unimplemented`).
+  - With `embeddingProvider` (`"openai_compatible"` for Ollama/TEI/vLLM/`agentgateway`/OpenAI, or `"bedrock"` for Titan/Cohere): semantic vector recall, managed vector commits, MCP `recall_memory`, and `memory:form` work end to end. Match `embeddingDimensions` to your model before `jennah migrate` (do not set `embeddingEndpoint` on PostgreSQL).
 - **Memory formation (`memory:form`):** Disabled by default (`memory:commit` and `memory:query` need no LLM). Once `embeddingProvider` is configured, enable via `dataPlane.regions.<id>.generativeProvider` (`"openai_compatible"`, `"bedrock"`, `"anthropic"`, or `"vertex"`) or per-organization BYO models (`byoFormation.openAICompatible: true` is pre-enabled in `config.example.yaml`). Without an embedder, `memory:form` refuses up front before calling any LLM.
 
 ## 3. Building from Source
