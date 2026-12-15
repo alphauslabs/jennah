@@ -72,9 +72,9 @@ auth:
   jwtSigningKey: "aws-sm://jennah/prod/jwt-signing-key"
   oidc:
     issuerURL: "https://idp.example.com/realms/main"
-    # Optional: set internalBaseURL if server-to-server discovery, token, and
-    # JWKS calls use a different container or VPC address than issuerURL.
-    # internalBaseURL: "http://keycloak.auth.svc:8080/realms/main"
+    # Optional: set internalBaseURL when back-channel calls use
+    # a different container or VPC address than issuerURL.
+    # internalBaseURL: "http://keycloak.svc:8080/realms/main"
     clientID: "jennah-web"
     clientSecret: "aws-sm://jennah/prod/oidc-client-secret"
     scopes: ["openid", "email", "profile"]
@@ -109,7 +109,8 @@ mail:
   smtp:
     host: "email-smtp.us-east-1.amazonaws.com"
     port: 587
-    tlsMode: "starttls" # starttls (587), tls (465), or none (local dev)
+    # starttls (587), tls (465), or none (local dev)
+    tlsMode: "starttls"
     username: "env://JENNAH_SMTP_USERNAME"
     password: "env://JENNAH_SMTP_PASSWORD"
 ```
@@ -135,12 +136,17 @@ For local Docker Compose testing without an external API key, you can start the 
         us-east-1:
           database: "postgres"
           location: "US East (PostgreSQL)"
-          embeddingDimensions: 1024 # must match model output width before `jennah migrate`
+          # Must match model output width before `jennah migrate`
+          embeddingDimensions: 1024
           embeddingProvider: "openai_compatible"
-          embeddingBaseURL: "http://ollama:11434/v1" # or TEI, agentgateway, https://api.openai.com/v1
-          embeddingModel: "bge-m3" # or "text-embedding-3-large" (with embeddingDimensions: 3072)
-          embeddingAPIKey: "env://OPENAI_API_KEY" # optional for keyless local/in-VPC endpoints
-          # embeddingSendDimensions: true # optional for Matryoshka models (e.g. text-embedding-3-*)
+          # Ollama, TEI, agentgateway, or https://api.openai.com/v1
+          embeddingBaseURL: "http://ollama:11434/v1"
+          # Or "text-embedding-3-large" (embeddingDimensions: 3072)
+          embeddingModel: "bge-m3"
+          # Optional for keyless local or in-VPC endpoints
+          embeddingAPIKey: "env://OPENAI_API_KEY"
+          # Optional for Matryoshka models (text-embedding-3-*)
+          # embeddingSendDimensions: true
     ```
 
 - **Amazon Bedrock (`"bedrock"`):** Uses ambient AWS IAM credentials (IRSA, EKS Pod Identity, ECS task role, or EC2 instance profile) with Titan Text Embeddings V1/V2 or Cohere Embed v3/v4:
@@ -149,7 +155,8 @@ For local Docker Compose testing without an external API key, you can start the 
           embeddingDimensions: 1024
           embeddingProvider: "bedrock"
           embeddingLocation: "us-east-1"
-          embeddingModel: "amazon.titan-embed-text-v2:0" # or "cohere.embed-english-v3"
+          # Or "cohere.embed-english-v3"
+          embeddingModel: "amazon.titan-embed-text-v2:0"
     ```
 
 Do not set `embeddingEndpoint` on PostgreSQL configs (`embeddingEndpoint` is for Spanner `ML.PREDICT` only; startup validation rejects it on PostgreSQL).
@@ -169,9 +176,11 @@ Once server-side embeddings are configured (`embeddingProvider` on PostgreSQL or
           location: "US East (PostgreSQL)"
           embeddingDimensions: 3072
           generativeProvider: "openai_compatible"
-          generativeBaseURL: "http://agentgateway:3000/v1" # or Ollama, vLLM, SGLang, OpenAI
+          # Or Ollama, vLLM, SGLang, or https://api.openai.com/v1
+          generativeBaseURL: "http://agentgateway:3000/v1"
           generativeModel: "gpt-4o-mini"
-          generativeAPIKey: "env://OPENAI_API_KEY" # optional for keyless local/in-VPC endpoints
+          # Optional for keyless local or in-VPC endpoints
+          generativeAPIKey: "env://OPENAI_API_KEY"
     ```
 
     For Amazon Bedrock using the pod or instance IAM role:
@@ -201,7 +210,7 @@ Once server-side embeddings are configured (`embeddingProvider` on PostgreSQL or
 
 ## Secret references
 
-Config fields that hold credentials (`storage.postgres.dsn`, `auth.jwtSigningKey`, OAuth/OIDC client secrets, `gateway.sharedSecret`, `dataPlane.regions.<id>.generativeAPIKey`, and SMTP credentials) accept literal strings or secret references resolved at startup via `pkg/secrets`:
+Config fields that hold credentials (`storage.postgres.dsn`, `auth.jwtSigningKey`, OAuth/OIDC client secrets, `gateway.sharedSecret`, `dataPlane.regions.<id>.embeddingAPIKey`, `dataPlane.regions.<id>.generativeAPIKey`, and SMTP credentials) accept literal strings or secret references resolved at startup via `pkg/secrets`:
 
 - `env://VAR_NAME`
 - `file:///path/to/secret`
