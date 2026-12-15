@@ -242,6 +242,9 @@ func TestRepoConfigYAML_CommentedBlocksUseKnownFields(t *testing.T) {
 		if err := yaml.UnmarshalWithOptions([]byte(doc), &cfg, yaml.DisallowUnknownField()); err != nil {
 			t.Fatalf("commented block starting with %q has unknown/invalid fields: %v\n%s", strings.TrimSpace(trimmed), err, doc)
 		}
+		if cfg.Mail != nil && !strings.HasSuffix(cfg.Mail.ConsoleApprovalURL, "/approvals/decide") {
+			t.Fatalf("commented mail block consoleApprovalURL = %q, want suffix /approvals/decide", cfg.Mail.ConsoleApprovalURL)
+		}
 		blocksChecked++
 	}
 	if blocksChecked < 5 {

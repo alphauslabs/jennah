@@ -88,7 +88,7 @@ gateway:
 # mail:
 #   sender: "smtp"
 #   from: "Jennah <approvals@localhost.localdomain>"
-#   consoleApprovalURL: "http://localhost:3001/approvals"
+#   consoleApprovalURL: "http://localhost:3001/approvals/decide"
 #   smtp:
 #     host: "mailpit"
 #     port: 1025
@@ -99,7 +99,7 @@ gateway:
 #   sender: "smtp"
 #   from: "Jennah <notifications@mail.example.com>"
 #   replyTo: "support@example.com"
-#   consoleApprovalURL: "https://app.jennah.example.com/approvals"
+#   consoleApprovalURL: "https://app.jennah.example.com/approvals/decide"
 #   smtp:
 #     host: "email-smtp.us-east-1.amazonaws.com"
 #     port: 587
