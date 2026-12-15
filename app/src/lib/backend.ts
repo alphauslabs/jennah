@@ -27,7 +27,7 @@ import {
 // Server-to-server client for the jennah proxy. The browser never calls these;
 // only the BFF does, attaching the session's access token where needed.
 
-export type Provider = "google" | "github";
+export type Provider = "google" | "github" | "oidc";
 
 export interface TokenBundle {
   accessToken: string;

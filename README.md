@@ -34,14 +34,16 @@ Everything runs on one transactional **PostgreSQL 16+** database (`pgvector`, `t
 
 ## Quickstart (PostgreSQL + `agentgateway`)
 
-Start PostgreSQL 16+ (`pgvector`), run migrations, and bring up `jennah` (`:8080` gRPC, `:8085` `ext_authz`), `jennah-proxy` (`:8090` HTTP/JSON and `/mcp`), `agentgateway` (`:3000`), and the Next.js Web Console (`http://localhost:3001`):
+Start PostgreSQL 16+ (`pgvector`), run migrations, generate a local Ed25519 JWT signing key, and bring up `jennah` (`:8080` gRPC, `:8085` `ext_authz`), `jennah-proxy` (`:8090` HTTP/JSON and `/mcp`), `agentgateway` (`:3000`), the bundled local OIDC IdP (`dex` on `:5556`), and the Next.js Web Console (`http://localhost:3001`):
 
 ```bash
 cd deploy/postgres
 docker compose up -d --build
 ```
 
-Mint a local root account, enterprise, and API key (no external OAuth or OIDC provider needed for local testing), then verify the stack with `jnh`:
+Sign in to the Web Console at `http://localhost:3001` by clicking **Continue with Local SSO (Dex)** (`dev@localhost` / `dev`), or sign in from the CLI with `jnh login --provider oidc --endpoint http://127.0.0.1:8090`.
+
+For headless scripting or API-key-only testing, mint a local `jennah_sk_` API key with `jennah bootstrap` and verify the stack with `jnh`:
 
 ```bash
 export JENNAH_ENDPOINT=http://127.0.0.1:8090
@@ -53,11 +55,7 @@ jnh doctor --gateway http://127.0.0.1:3000 --require-auth
 jnh whoami
 ```
 
-To enable interactive browser and `jnh login` sign-in (Google, GitHub, or generic OIDC), generate a PKCS#8 Ed25519 signing key and configure the `auth:` block in `deploy/postgres/config.example.yaml` (`auth.jwtSigningKey` accepts `file://`, `env://`, `aws-sm://`, `aws-ssm://`, or `gcp-sm://`, and must be shared across all replicas):
-
-```bash
-openssl genpkey -algorithm ed25519 -out jwt.pem
-```
+In production, replace the local Dex block in `deploy/postgres/config.example.yaml` with your IdP (Okta, Microsoft Entra ID, Keycloak, Cognito, Auth0, Google, or GitHub) and generate a shared PKCS#8 Ed25519 signing key (`jennah keygen` or `openssl genpkey -algorithm ed25519 -out jwt.pem`) stored via `file://`, `env://`, `aws-sm://`, `aws-ssm://`, or `gcp-sm://`.
 
 To test outbound approval emails locally with [Mailpit](https://mailpit.axllent.org/) (web inbox on `http://localhost:8025`), uncomment the `mail:` SMTP block in `deploy/postgres/config.example.yaml` and run:
 
@@ -70,7 +68,7 @@ docker compose --profile mail up -d --build
 
 | Directory | Purpose |
 | :--- | :--- |
-| `jennah/` | Main Go server (`run`, `migrate`, `bootstrap`, `testgrpc`, `beir`, `wire-smoke`, `approval-smoke`, `longmemeval`, and `locomo`). |
+| `jennah/` | Main Go server (`run`, `migrate`, `bootstrap`, `keygen`, `testgrpc`, `beir`, `wire-smoke`, `approval-smoke`, `longmemeval`, and `locomo`). |
 | `jennah-proxy/` | HTTP/JSON grpc-gateway and Remote MCP bridge (`:8090`). |
 | `jnh/` | Command-line client (`jnh mcp`, memory, datasets, approvals, keys, roles, and OIDC/social login). |
 | `app/` | Next.js web console with thin extension slots (`app/src/extensions/`). |

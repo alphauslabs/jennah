@@ -1237,6 +1237,10 @@ type OIDCProviderConfig struct {
 	// IssuerURL is the OIDC issuer URL whose /.well-known/openid-configuration
 	// document exposes authorization, token, and JWKS endpoints.
 	IssuerURL string `yaml:"issuerURL"`
+	// InternalBaseURL optionally overrides the base URL used for server-to-server
+	// OIDC calls (discovery, token exchange, JWKS, and userinfo) when the IdP's
+	// browser-facing IssuerURL differs from its internal container or VPC address.
+	InternalBaseURL string `yaml:"internalBaseURL"`
 	// ClientID is the public OAuth2/OIDC client identifier.
 	ClientID string `yaml:"clientID"`
 	// ClientSecret is an optional secret reference resolved via pkg/secrets.

@@ -1154,6 +1154,7 @@ func buildAuth(ctx context.Context, appdata *app.Data, ac *app.AuthConfig) error
 		redirectURL := strings.TrimRight(ac.PublicBaseURL, "/") + "/auth/oidc/callback"
 		oidcProv, err := oauth.NewOIDC(ctx, oauth.OIDCConfig{
 			IssuerURL:          ac.OIDC.IssuerURL,
+			InternalBaseURL:    ac.OIDC.InternalBaseURL,
 			ClientID:           ac.OIDC.ClientID,
 			ClientSecret:       clientSecret,
 			RedirectURL:        redirectURL,

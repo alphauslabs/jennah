@@ -1,7 +1,7 @@
 import "server-only";
 import { getIronSession, type IronSession, type SessionOptions } from "iron-session";
 import { cookies } from "next/headers";
-import { getConfig } from "./config";
+import { getConfig, useSecureCookies } from "./config";
 
 // SessionData is the server-held session, sealed (AES) inside an httpOnly
 // cookie. The jennah access + refresh tokens live here and NEVER reach the
@@ -26,7 +26,7 @@ function sessionOptions(): SessionOptions {
     cookieName: cfg.sessionCookieName,
     cookieOptions: {
       httpOnly: true,
-      secure: true,
+      secure: useSecureCookies(cfg),
       sameSite: "lax",
       path: "/",
     },

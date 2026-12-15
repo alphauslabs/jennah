@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { getConfig } from "@/lib/config";
 import { getSession, isAuthenticated } from "@/lib/session";
 import { safeLocalPath } from "@/lib/http";
 import ProviderButtons from "@/components/ProviderButtons";
@@ -22,6 +23,7 @@ export default async function LoginPage({
   const session = await getSession();
   if (isAuthenticated(session)) redirect(returnTo || "/");
 
+  const cfg = getConfig();
   const message = error ? (ERRORS[error] ?? "Sign-in failed. Please try again.") : null;
 
   return (
@@ -40,7 +42,11 @@ export default async function LoginPage({
 
         {message && <div className="auth-error">{message}</div>}
 
-        <ProviderButtons returnTo={returnTo} />
+        <ProviderButtons
+          returnTo={returnTo}
+          oidcEnabled={cfg.oidcEnabled}
+          oidcLabel={cfg.oidcLabel}
+        />
 
         {consoleExtensions.loginProviders.map(({ id, dividerLabel, Component }) => (
           <div key={id}>

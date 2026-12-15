@@ -41,8 +41,15 @@ var oidcValidAlgs = []string{
 // such as Okta, Microsoft Entra ID, Keycloak, AWS Cognito, or Auth0.
 type OIDCConfig struct {
 	// IssuerURL is the OIDC issuer base URL. Discovery fetches
-	// <IssuerURL>/.well-known/openid-configuration.
+	// <IssuerURL>/.well-known/openid-configuration unless InternalBaseURL is set.
 	IssuerURL string
+	// InternalBaseURL is an optional server-to-server base URL for back-channel
+	// OIDC calls (discovery, token exchange, JWKS, and userinfo) when the IdP's
+	// browser-facing IssuerURL differs from its in-network address (for example,
+	// Docker Compose or Kubernetes/VPC service discovery). The discovery issuer
+	// and ID token iss claim are still strictly checked against IssuerURL, and
+	// authorization redirects still use the browser-facing URL.
+	InternalBaseURL string
 	// ClientID is the OAuth2/OIDC client identifier registered with the IdP.
 	ClientID string
 	// ClientSecret is the OAuth2/OIDC client secret. May be empty for public
@@ -126,7 +133,12 @@ func NewOIDC(ctx context.Context, c OIDCConfig) (Provider, error) {
 		httpClient = &http.Client{Timeout: oidcDefaultHTTPTimeout}
 	}
 
-	discURL := strings.TrimRight(issuerURL, "/") + "/.well-known/openid-configuration"
+	internalBaseURL := strings.TrimRight(strings.TrimSpace(c.InternalBaseURL), "/")
+	discBase := strings.TrimRight(issuerURL, "/")
+	if internalBaseURL != "" {
+		discBase = internalBaseURL
+	}
+	discURL := discBase + "/.well-known/openid-configuration"
 	var doc oidcDiscoveryDoc
 	if err := fetchJSON(ctx, httpClient, discURL, "", &doc); err != nil {
 		return nil, fmt.Errorf("oauth: oidc discovery %s: %w", discURL, err)
@@ -145,14 +157,14 @@ func NewOIDC(ctx context.Context, c OIDCConfig) (Provider, error) {
 			ClientSecret: c.ClientSecret,
 			Endpoint: oauth2.Endpoint{
 				AuthURL:  doc.AuthorizationEndpoint,
-				TokenURL: doc.TokenEndpoint,
+				TokenURL: rewriteOIDCBackchannelURL(doc.TokenEndpoint, issuerURL, internalBaseURL),
 			},
 			RedirectURL: c.RedirectURL,
 			Scopes:      scopes,
 		},
 		issuer:             doc.Issuer,
-		jwksURI:            doc.JWKSURI,
-		userinfoEndpoint:   doc.UserinfoEndpoint,
+		jwksURI:            rewriteOIDCBackchannelURL(doc.JWKSURI, issuerURL, internalBaseURL),
+		userinfoEndpoint:   rewriteOIDCBackchannelURL(doc.UserinfoEndpoint, issuerURL, internalBaseURL),
 		trustEmailVerified: c.TrustEmailVerified,
 		httpClient:         httpClient,
 	}
@@ -161,6 +173,21 @@ func NewOIDC(ctx context.Context, c OIDCConfig) (Provider, error) {
 		return nil, fmt.Errorf("oauth: oidc initial jwks fetch: %w", err)
 	}
 	return p, nil
+}
+
+func rewriteOIDCBackchannelURL(endpoint, issuerURL, internalBaseURL string) string {
+	internal := strings.TrimRight(strings.TrimSpace(internalBaseURL), "/")
+	if internal == "" || endpoint == "" {
+		return endpoint
+	}
+	issuer := strings.TrimRight(strings.TrimSpace(issuerURL), "/")
+	if strings.HasPrefix(endpoint, issuer) {
+		rest := endpoint[len(issuer):]
+		if rest == "" || rest[0] == '/' || rest[0] == '?' {
+			return internal + rest
+		}
+	}
+	return endpoint
 }
 
 func normalizeOIDCScopes(in []string) []string {

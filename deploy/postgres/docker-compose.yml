@@ -26,6 +26,24 @@ services:
     command: ["migrate", "--config", "/etc/jennah/config.yaml", "--alsologtostderr"]
     restart: "no"
 
+  jennah-keygen:
+    build:
+      context: ../..
+      dockerfile: deploy/postgres/Dockerfile
+      target: jennah
+    volumes:
+      - jennah_keys:/var/lib/jennah/keys
+    command: ["keygen", "--out", "/var/lib/jennah/keys/jwt.pem", "--if-missing"]
+    restart: "no"
+
+  dex:
+    image: ghcr.io/dexidp/dex:v2.46.1
+    volumes:
+      - ./dex.example.yaml:/etc/dex/config.yaml:ro
+    command: ["dex", "serve", "/etc/dex/config.yaml"]
+    ports:
+      - "${DEX_PORT:-5556}:5556"
+
   jennah:
     build:
       context: ../..
@@ -34,9 +52,15 @@ services:
     depends_on:
       jennah-migrate:
         condition: service_completed_successfully
+      jennah-keygen:
+        condition: service_completed_successfully
+      dex:
+        condition: service_started
     volumes:
       - ./config.example.yaml:/etc/jennah/config.yaml:ro
+      - jennah_keys:/var/lib/jennah/keys:ro
     command: ["run", "--config", "/etc/jennah/config.yaml", "--alsologtostderr"]
+    restart: on-failure
     ports:
       - "${JENNAH_GRPC_PORT:-8080}:8080"
       - "${JENNAH_EXT_AUTHZ_PORT:-8085}:8085"
@@ -82,6 +106,8 @@ services:
       BACKEND_GRPC_INSECURE: "true"
       UI_ORIGIN: "http://localhost:${JENNAH_CONSOLE_PORT:-3001}"
       SESSION_SECRET: "${JENNAH_SESSION_SECRET:-jennah-local-dev-session-secret-change-in-prod}"
+      OIDC_ENABLED: "true"
+      OIDC_LABEL: "Local SSO (Dex)"
     ports:
       - "${JENNAH_CONSOLE_PORT:-3001}:8080"
 
@@ -94,3 +120,6 @@ services:
     ports:
       - "${MAILPIT_SMTP_PORT:-1025}:1025"
       - "${MAILPIT_UI_PORT:-8025}:8025"
+
+volumes:
+  jennah_keys:

@@ -2,16 +2,24 @@
 
 import { useState } from "react";
 
-type Provider = "google" | "github";
+type Provider = "google" | "github" | "oidc";
 
-// ProviderButtons renders the OAuth sign-in links. Each link is a plain
+// ProviderButtons renders the OAuth and OIDC sign-in links. Each link is a plain
 // navigation to /api/auth/login, which mints the state cookie and redirects on
 // to the provider: a round trip through our server before the browser leaves
 // the page, so we flag the clicked provider busy to swap its icon for a spinner
-// and neutralize both links until the navigation lands. We don't
+// and neutralize the links until the navigation lands. We don't
 // preventDefault on the first click: the native navigation still carries it,
 // and leaving the page tears this component down, clearing state.
-export default function ProviderButtons({ returnTo }: { returnTo: string }) {
+export default function ProviderButtons({
+  returnTo,
+  oidcEnabled = false,
+  oidcLabel = "SSO (OIDC)",
+}: {
+  returnTo: string;
+  oidcEnabled?: boolean;
+  oidcLabel?: string;
+}) {
   const [busy, setBusy] = useState<Provider | null>(null);
 
   const providerHref = (provider: Provider) => {
@@ -46,9 +54,19 @@ export default function ProviderButtons({ returnTo }: { returnTo: string }) {
 
   return (
     <div className="stack">
+      {oidcEnabled ? link("oidc", oidcLabel, <OIDCIcon />) : null}
       {link("google", "Google", <GoogleIcon />)}
       {link("github", "GitHub", <GitHubIcon />)}
     </div>
+  );
+}
+
+function OIDCIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
+      <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+    </svg>
   );
 }
 

@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { loginRedirectURL, type Provider } from "@/lib/backend";
+import { useSecureCookies } from "@/lib/config";
 import { externalOrigin, safeLocalPath, RETURN_TO_COOKIE } from "@/lib/http";
 
-// GET /api/auth/login?provider=google|github[&returnTo=/local/path]
+// GET /api/auth/login?provider=google|github|oidc[&returnTo=/local/path]
 // Starts the OAuth flow by 302'ing the browser to the backend login-start,
 // requesting CODE response mode so tokens come back to this server, not the
 // browser. An optional `returnTo` (validated local path) is stashed in a
@@ -10,7 +11,7 @@ import { externalOrigin, safeLocalPath, RETURN_TO_COOKIE } from "@/lib/http";
 // (e.g. an /invite link) after the provider round-trip.
 export async function GET(req: NextRequest) {
   const provider = req.nextUrl.searchParams.get("provider");
-  if (provider !== "google" && provider !== "github") {
+  if (provider !== "google" && provider !== "github" && provider !== "oidc") {
     return NextResponse.redirect(new URL("/login?error=unknown_provider", externalOrigin(req)));
   }
 
@@ -19,7 +20,7 @@ export async function GET(req: NextRequest) {
   if (returnTo) {
     res.cookies.set(RETURN_TO_COOKIE, returnTo, {
       httpOnly: true,
-      secure: true,
+      secure: useSecureCookies(),
       sameSite: "lax",
       path: "/",
       maxAge: 600, // 10 minutes: long enough for the OAuth round-trip.

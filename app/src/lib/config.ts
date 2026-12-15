@@ -15,6 +15,10 @@ export interface AppConfig {
   uiOrigin: string; // this app's public origin (for the OAuth redirect_uri)
   sessionSecret: string; // seals the stateless encrypted session cookie
   sessionCookieName: string;
+  // Enable the generic OIDC / SSO sign-in button on /login (requires auth.oidc
+  // configured on the jennah backend).
+  oidcEnabled: boolean;
+  oidcLabel: string;
 }
 
 function required(name: string): string {
@@ -44,7 +48,16 @@ export function getConfig(): AppConfig {
     uiOrigin: required("UI_ORIGIN").replace(/\/$/, ""),
     sessionSecret,
     sessionCookieName: process.env.SESSION_COOKIE_NAME || "jennah_session",
+    oidcEnabled: parseBool(process.env.OIDC_ENABLED),
+    oidcLabel: process.env.OIDC_LABEL?.trim() || "SSO (OIDC)",
   };
+}
+
+// useSecureCookies marks cookies Secure whenever UI_ORIGIN is HTTPS, and allows
+// non-Secure cookies on local plain-HTTP origins (such as http://localhost:3001)
+// so Safari, Firefox, and Chrome all persist sessions during local development.
+export function useSecureCookies(cfg: AppConfig = getConfig()): boolean {
+  return cfg.uiOrigin.startsWith("https://");
 }
 
 // The OAuth callback the backend redirects the browser back to (in CODE mode,

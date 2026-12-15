@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { useSecureCookies } from "@/lib/config";
 import { getSession, isAuthenticated } from "@/lib/session";
 import { applyTokens } from "@/lib/auth";
 import * as backend from "@/lib/backend";
@@ -77,7 +78,7 @@ export async function POST(req: NextRequest) {
     if (remember && pref) {
       res.cookies.set(PREF_ENTERPRISE_COOKIE, pref, {
         httpOnly: true,
-        secure: true,
+        secure: useSecureCookies(),
         sameSite: "lax",
         path: "/",
         maxAge: PREF_ENTERPRISE_MAX_AGE,

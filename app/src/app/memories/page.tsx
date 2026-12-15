@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { getConfig } from "@/lib/config";
 import { requireIdentity } from "@/lib/guard";
 import * as backend from "@/lib/backend";
 import { capabilitiesFor, type Capabilities } from "@/lib/perms";
@@ -11,6 +12,7 @@ import { parsePageSize } from "@/lib/paging";
 
 export const dynamic = "force-dynamic";
 
+const DEFAULT_SAAS_ENDPOINT = "https://jennah.alphaus.cloud";
 const INSTALL_BREW = "brew install flowerinthenight/tap/jnh";
 const INSTALL_UNIX =
   "curl -fsSL https://raw.githubusercontent.com/alphauslabs/jennah/main/jnh/install.sh | bash";
@@ -30,6 +32,20 @@ export default async function AgentsPage({
   const pageSize = parsePageSize((await searchParams).size);
   const { session, id } = await requireIdentity("/memories");
   const active = session.activeEnterpriseId || id.activeEnterpriseId;
+  const cfg = getConfig();
+  const loginParts = ["jnh login"];
+  if (cfg.backendPublicBaseURL !== DEFAULT_SAAS_ENDPOINT) {
+    loginParts.push(`--endpoint ${cfg.backendPublicBaseURL}`);
+  }
+  if (cfg.oidcEnabled) {
+    loginParts.push("--provider oidc");
+  }
+  const quickstartCmd = [
+    loginParts.join(" "),
+    "jnh whoami",
+    "jnh agents create my-agent",
+    "jnh agents list",
+  ].join("\n");
 
   // Capabilities are resolved from the caller's effective permissions in the
   // active enterprise (delivered on whoami), falling back to the built-in role
@@ -62,7 +78,7 @@ export default async function AgentsPage({
           Manage agent workspaces right here in the console, or use the <code>jnh</code>{" "}
           command-line client to create them, commit and query
           memory, manage datasets, and request approvals from your terminal.
-          Install it, then run <code>jnh login [--provider google|github]</code> (defaults to{" "}
+          Install it, then run <code>jnh login [--provider google|github|oidc]</code> (defaults to{" "}
           <code>google</code>).
         </p>
 
@@ -76,7 +92,7 @@ export default async function AgentsPage({
         <CopyBlock code={INSTALL_WIN} />
 
         <h3>Then sign in and go</h3>
-        <CopyBlock code={"jnh login\njnh whoami\njnh agents create my-agent\njnh agents list"} />
+        <CopyBlock code={quickstartCmd} />
       </section>
     </AppShell>
   );

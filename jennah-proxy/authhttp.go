@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"net"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -15,9 +16,14 @@ import (
 )
 
 // oauthCookie is the __Host- prefixed cookie carrying the sealed OAuth state
-// between /login and /callback. The __Host- prefix forces Secure + Path=/ + no
-// Domain, so the browser only returns it to this exact host over HTTPS.
-const oauthCookie = "__Host-jennah_oauth"
+// between /login and /callback on HTTPS / non-loopback origins. The __Host-
+// prefix forces Secure + Path=/ + no Domain, so the browser only returns it to
+// this exact host over HTTPS. On plain-HTTP loopback (local Docker Compose),
+// browsers reject __Host- cookies without Secure, so oauthCookieLocal is used.
+const (
+	oauthCookie      = "__Host-jennah_oauth"
+	oauthCookieLocal = "jennah_oauth"
+)
 
 // authHandlers serve the hand-written browser OAuth endpoints. They hold no
 // state and no secrets: every stateful step is a gRPC call to the backend. The
@@ -68,12 +74,13 @@ func (h *authHandlers) startLogin(w http.ResponseWriter, r *http.Request, provid
 		return
 	}
 	if resp.GetState() != "" {
+		cookieName, secure := oauthStateCookieParams(r)
 		http.SetCookie(w, &http.Cookie{
-			Name:     oauthCookie,
+			Name:     cookieName,
 			Value:    resp.GetState(),
 			Path:     "/",
 			MaxAge:   600, // matches the backend's oauthStateTTL
-			Secure:   true,
+			Secure:   secure,
 			HttpOnly: true,
 			SameSite: http.SameSiteLaxMode, // Lax so it survives the top-level redirect back from the provider
 		})
@@ -94,14 +101,15 @@ func (h *authHandlers) callback(w http.ResponseWriter, r *http.Request, provider
 		return
 	}
 
+	cookieName, secure := oauthStateCookieParams(r)
 	var cookieState string
-	if c, err := r.Cookie(oauthCookie); err == nil {
+	if c, err := r.Cookie(cookieName); err == nil {
 		cookieState = c.Value
 	}
 	// Clear the state cookie regardless of outcome (single use).
 	http.SetCookie(w, &http.Cookie{
-		Name: oauthCookie, Value: "", Path: "/", MaxAge: -1,
-		Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode,
+		Name: cookieName, Value: "", Path: "/", MaxAge: -1,
+		Secure: secure, HttpOnly: true, SameSite: http.SameSiteLaxMode,
 	})
 
 	resp, err := h.client.CompleteLogin(r.Context(), &authpb.CompleteLoginRequest{
@@ -434,4 +442,31 @@ func runtimeHTTPStatus(code string) int {
 	default:
 		return http.StatusInternalServerError
 	}
+}
+
+// oauthStateCookieParams returns the cookie name and Secure flag for the OAuth
+// state cookie. All HTTPS and non-loopback requests keep the strict
+// __Host-jennah_oauth + Secure=true pair; plain-HTTP loopback requests drop the
+// __Host- prefix because browsers reject __Host- cookies without Secure.
+func oauthStateCookieParams(r *http.Request) (name string, secure bool) {
+	if oauthCookieSecure(r) {
+		return oauthCookie, true
+	}
+	return oauthCookieLocal, false
+}
+
+// oauthCookieSecure returns true for all non-loopback hosts and all HTTPS
+// requests. Only plain-HTTP loopback requests (localhost, 127.0.0.1, ::1) omit
+// the Secure attribute so local Docker Compose OAuth/OIDC callbacks work across
+// Safari, Firefox, Chrome, and strict HTTP clients.
+func oauthCookieSecure(r *http.Request) bool {
+	if r == nil || r.TLS != nil || strings.EqualFold(strings.TrimSpace(r.Header.Get("X-Forwarded-Proto")), "https") {
+		return true
+	}
+	host := strings.TrimSpace(r.Host)
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	host = strings.Trim(strings.ToLower(host), "[]")
+	return host != "localhost" && host != "127.0.0.1" && host != "::1"
 }

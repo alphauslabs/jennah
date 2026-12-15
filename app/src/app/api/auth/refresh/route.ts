@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { useSecureCookies } from "@/lib/config";
 import { getSession } from "@/lib/session";
 import { freshAccessToken } from "@/lib/auth";
 import { externalOrigin, safeLocalPath } from "@/lib/http";
@@ -43,7 +44,7 @@ export async function GET(req: NextRequest) {
   // next arrival gives up and signs the user in again instead of looping.
   res.cookies.set(RETRY_COOKIE, dest0, {
     httpOnly: true,
-    secure: true,
+    secure: useSecureCookies(),
     sameSite: "lax",
     path: "/",
     maxAge: 30,

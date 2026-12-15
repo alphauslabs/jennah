@@ -63,21 +63,28 @@ gateway:
   #     models: ["*claude-sonnet*", "anthropic.claude-*"]
   #     captureDataset: "prod-llm-traces"
 
-# Optional generic OIDC sign-in (Okta, Microsoft Entra ID, Keycloak, Cognito, or Auth0):
-# auth:
-#   publicBaseURL: "https://jennah.internal.example.com"
-#   allowedAppOrigins:
-#     - "https://app.jennah.example.com"
-#   # PEM-encoded PKCS#8 Ed25519 private key (generate with:
-#   # `openssl genpkey -algorithm ed25519 -out jwt.pem`). Supports file://,
-#   # env://, aws-sm://, aws-ssm://, or gcp-sm://; share across all replicas.
-#   jwtSigningKey: "env://JENNAH_SIGNING_KEY_PEM"
-#   oidc:
-#     issuerURL: "https://idp.example.com/realms/main"
-#     clientID: "jennah-web"
-#     clientSecret: "env://JENNAH_OIDC_CLIENT_SECRET"
-#     scopes: ["openid", "email", "profile"]
-#     trustEmailVerified: false
+# Generic OIDC sign-in (pre-wired to the bundled local Dex IdP in Docker Compose).
+# Local credentials: dev@localhost / dev.
+# In production, replace issuerURL/clientID/clientSecret with your IdP (Okta,
+# Microsoft Entra ID, Keycloak, Cognito, or Auth0), remove internalBaseURL if
+# the IdP is directly reachable at issuerURL, and load jwtSigningKey from a
+# secret store shared across all replicas (`jennah keygen` or
+# `openssl genpkey -algorithm ed25519 -out jwt.pem`).
+auth:
+  publicBaseURL: "http://localhost:8090"
+  allowedAppOrigins:
+    - "http://localhost:3001"
+  # PEM-encoded PKCS#8 Ed25519 private key. Supports file://, env://,
+  # aws-sm://, aws-ssm://, or gcp-sm://; generated into the jennah_keys volume
+  # automatically by the jennah-keygen init service in docker-compose.yml.
+  jwtSigningKey: "file:///var/lib/jennah/keys/jwt.pem"
+  oidc:
+    issuerURL: "http://localhost:5556/dex"
+    internalBaseURL: "http://dex:5556/dex"
+    clientID: "jennah-local"
+    clientSecret: "jennah-local-oidc-secret"
+    scopes: ["openid", "email", "profile"]
+    trustEmailVerified: true
 
 # Optional BYO formation models for self-hosted / AWS VPC deployments:
 # byoFormation:

@@ -346,3 +346,78 @@ func TestOIDCProviderRejections(t *testing.T) {
 		})
 	}
 }
+
+func TestOIDCInternalBaseURLSplitHorizon(t *testing.T) {
+	ctx := context.Background()
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatalf("GenerateKey: %v", err)
+	}
+
+	const publicIssuer = "http://localhost:5556/dex"
+	var idTok string
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("/dex/.well-known/openid-configuration", func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(oidcDiscoveryDoc{
+			Issuer:                publicIssuer,
+			AuthorizationEndpoint: publicIssuer + "/auth",
+			TokenEndpoint:         publicIssuer + "/token",
+			JWKSURI:               publicIssuer + "/keys",
+			UserinfoEndpoint:      publicIssuer + "/userinfo",
+		})
+	})
+	mux.HandleFunc("/dex/keys", func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(jwksDocument{Keys: []jwkEntry{edJWK("k-ed", pub)}})
+	})
+	mux.HandleFunc("/dex/token", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"access_token": "tok-1",
+			"token_type":   "Bearer",
+			"expires_in":   3600,
+			"id_token":     idTok,
+		})
+	})
+	internalSrv := httptest.NewServer(mux)
+	t.Cleanup(internalSrv.Close)
+
+	idTok = signToken(t, jwt.SigningMethodEdDSA, "k-ed", priv, jwt.MapClaims{
+		"iss":            publicIssuer,
+		"aud":            "jennah-local",
+		"sub":            "local-dev-user",
+		"email":          "dev@localhost",
+		"email_verified": true,
+		"name":           "Local Dev",
+		"nonce":          "nonce-1",
+		"exp":            time.Now().Add(5 * time.Minute).Unix(),
+	})
+
+	prov, err := NewOIDC(ctx, OIDCConfig{
+		IssuerURL:       publicIssuer,
+		InternalBaseURL: internalSrv.URL + "/dex",
+		ClientID:        "jennah-local",
+		ClientSecret:    "secret",
+		RedirectURL:     "http://localhost:8090/auth/oidc/callback",
+		HTTPClient:      internalSrv.Client(),
+	})
+	if err != nil {
+		t.Fatalf("NewOIDC: %v", err)
+	}
+
+	// Browser authorization redirect must still target the public issuer URL.
+	authURL := prov.AuthCodeURL("state-1", "verifier-1", "nonce-1")
+	if !strings.HasPrefix(authURL, publicIssuer+"/auth?") {
+		t.Fatalf("AuthCodeURL = %q, want prefix %q", authURL, publicIssuer+"/auth?")
+	}
+
+	// Back-channel token exchange and JWKS verification must use InternalBaseURL
+	// while still validating iss against publicIssuer.
+	id, err := prov.VerifyCode(ctx, "code-1", "verifier-1", "nonce-1")
+	if err != nil {
+		t.Fatalf("VerifyCode: %v", err)
+	}
+	if id.Email != "dev@localhost" || id.ProviderUID != "local-dev-user" {
+		t.Fatalf("unexpected identity: %+v", id)
+	}
+}

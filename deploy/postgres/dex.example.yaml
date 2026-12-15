@@ -1,0 +1,33 @@
+# Local development OIDC identity provider (Dex) for Docker Compose.
+# Signs in with static local credentials:
+#   Email:    dev@localhost
+#   Password: dev
+#
+# Do NOT use this file in production; point auth.oidc in config.yaml at your
+# organization's IdP (Okta, Microsoft Entra ID, Keycloak, Cognito, or Auth0).
+issuer: http://localhost:5556/dex
+
+storage:
+  type: memory
+
+web:
+  http: 0.0.0.0:5556
+
+oauth2:
+  skipApprovalScreen: true
+
+enablePasswordDB: true
+
+staticClients:
+  - id: jennah-local
+    name: Jennah Local
+    secret: jennah-local-oidc-secret
+    redirectURIs:
+      - http://localhost:8090/auth/oidc/callback
+
+staticPasswords:
+  - email: dev@localhost
+    # bcrypt (cost 10) hash of "dev"
+    hash: "$2a$10$hLRiGSkgwMELKSpaaqTnRu3rp8BISdxyeyLOZ/xEb4WPrIvR/4iD."
+    username: dev
+    userID: local-dev-user
