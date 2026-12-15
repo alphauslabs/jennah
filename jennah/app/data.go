@@ -201,6 +201,11 @@ type Data struct {
 	// unregistered, the SQS consumer stopped, and the BillingService RPCs inert.
 	MarketplaceParams MarketplaceParams
 
+	// Unmetered grants full enterprise-tier entitlements (no trial expiry or paid
+	// plan gates) on self-hosted OSS deployments where no commercial billing or
+	// plan plugin is registered.
+	Unmetered bool
+
 	// Authority re-establishes a principal's authority for work the platform runs
 	// after its request has gone (add-remote-mcp: submitted formations), through
 	// the same interceptors the gRPC server chain runs. Built with that chain in

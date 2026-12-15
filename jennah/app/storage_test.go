@@ -247,8 +247,8 @@ func TestRepoConfigYAML_CommentedBlocksUseKnownFields(t *testing.T) {
 		}
 		blocksChecked++
 	}
-	if blocksChecked < 4 {
-		t.Fatalf("expected at least 4 commented example blocks (cluster, byoFormation, 2x mail), checked %d", blocksChecked)
+	if blocksChecked < 3 {
+		t.Fatalf("expected at least 3 commented example blocks (cluster, 2x mail), checked %d", blocksChecked)
 	}
 
 	// Also validate the gateway block with its commented sharedSecret and policies

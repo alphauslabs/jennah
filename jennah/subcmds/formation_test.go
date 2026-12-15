@@ -4,9 +4,13 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/alphauslabs/jennah/jennah/app"
+	"github.com/alphauslabs/jennah/jennah/services"
+	"github.com/alphauslabs/jennah/pkg/authstore"
 	"github.com/alphauslabs/jennah/pkg/cognition"
+	"github.com/alphauslabs/jennah/pkg/entitlements"
 )
 
 type stubFormationModel struct {
@@ -144,5 +148,45 @@ func TestBuildPlatformFormationModelVertexOnlyReturnsDirectModel(t *testing.T) {
 	resp, err := got.Generate(context.Background(), ep, cognition.GenerateRequest{})
 	if err != nil || !strings.HasPrefix(string(resp.JSON), "vertex-direct:") {
 		t.Errorf("Generate = %q, %v", string(resp.JSON), err)
+	}
+}
+
+type trialStubBackend struct {
+	authstore.Backend
+}
+
+func (trialStubBackend) ResolveAPIKey(_ context.Context, _ string, _ time.Time) (*authstore.ResolvedAPIKey, error) {
+	return &authstore.ResolvedAPIKey{
+		KeyID:       "k1",
+		Tier:        entitlements.TierTrial,
+		TrialEndsAt: time.Now().Add(-time.Hour),
+	}, nil
+}
+
+func (trialStubBackend) ResolveAPIKeyByID(_ context.Context, _ string, _ time.Time) (*authstore.ResolvedAPIKey, error) {
+	return &authstore.ResolvedAPIKey{
+		KeyID:       "k1",
+		Tier:        entitlements.TierTrial,
+		TrialEndsAt: time.Now().Add(-time.Hour),
+	}, nil
+}
+
+func TestUnmeteredEntitlementsGrantEnterpriseTier(t *testing.T) {
+	u := unmeteredAuthResolver{Backend: trialStubBackend{}}
+	rk, err := u.ResolveAPIKey(context.Background(), "h", time.Now())
+	if err != nil || rk.Tier != entitlements.TierEnterprise || !rk.TrialEndsAt.IsZero() {
+		t.Fatalf("ResolveAPIKey = %+v, %v", rk, err)
+	}
+	rk2, err := u.ResolveAPIKeyByID(context.Background(), "k1", time.Now())
+	if err != nil || rk2.Tier != entitlements.TierEnterprise || !rk2.TrialEndsAt.IsZero() {
+		t.Fatalf("ResolveAPIKeyByID = %+v, %v", rk2, err)
+	}
+	ent, err := u.EntitlementFor(context.Background(), "ent-1")
+	if err != nil || ent.Tier != entitlements.TierEnterprise || !ent.TrialEndsAt.IsZero() {
+		t.Fatalf("EntitlementFor = %+v, %v", ent, err)
+	}
+	tokEnt := services.EntitlementForToken(context.Background(), &app.Data{Unmetered: true}, "ent-1")
+	if tokEnt.Tier != entitlements.TierEnterprise || !tokEnt.TrialEndsAt.IsZero() {
+		t.Fatalf("EntitlementForToken(Unmetered) = %+v", tokEnt)
 	}
 }

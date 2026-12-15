@@ -511,12 +511,19 @@ func run(ctx context.Context, done chan error) {
 
 	// Run plugin runtime initializers (for example, enterprise billing, Ripple
 	// sign-in, dormancy sweepers, and onboarding notifiers).
-	for _, p := range registeredPlugins() {
+	plugins := registeredPlugins()
+	for _, p := range plugins {
 		if p.SetupRuntime != nil {
 			if err := p.SetupRuntime(ctx, appdata); err != nil {
 				glog.Fatalf("plugin %s setup failed: %v", p.Name, err)
 			}
 		}
+	}
+	// Pure self-hosted OSS deployments have no commercial billing/plan plugin;
+	// grant full enterprise-tier entitlements rather than gating features behind
+	// hosted SaaS trial/paid plans.
+	if len(plugins) == 0 && !appdata.Config.MarketplaceEnabled() {
+		appdata.Unmetered = true
 	}
 
 	doneGrpc := make(chan error, 1)
@@ -781,8 +788,16 @@ func unaryInterceptors(appdata *app.Data) []grpc.UnaryServerInterceptor {
 	// — a nil *authstore.Store wrapped in the interface would be non-nil and
 	// panic on use. With it nil, jennah_sk_ credentials are simply rejected.
 	var keyResolver authmw.APIKeyResolver
+	var principalResolver authmw.PrincipalResolver
 	if appdata.AuthStore != nil {
-		keyResolver = appdata.AuthStore
+		if appdata.Unmetered {
+			u := unmeteredAuthResolver{Backend: appdata.AuthStore}
+			keyResolver = u
+			principalResolver = u
+		} else {
+			keyResolver = appdata.AuthStore
+			principalResolver = appdata.AuthStore
+		}
 	}
 
 	// The RBAC authorization gate resolves the caller's effective permissions
@@ -827,8 +842,8 @@ func unaryInterceptors(appdata *app.Data) []grpc.UnaryServerInterceptor {
 		authorizemw.UnaryInterceptor(permResolver),
 		aclmw.UnaryInterceptor(scopeKinds),
 	}
-	if appdata.AuthStore != nil {
-		appdata.Authority = reauth.New(appdata.AuthStore, authorization...)
+	if principalResolver != nil {
+		appdata.Authority = reauth.New(principalResolver, authorization...)
 	}
 	return append([]grpc.UnaryServerInterceptor{
 		logmw.UnaryInterceptor(infraMethods()),

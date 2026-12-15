@@ -94,12 +94,12 @@ auth:
     scopes: ["openid", "email", "profile"]
     trustEmailVerified: true
 
-# Optional BYO formation models for self-hosted / AWS VPC deployments:
-# byoFormation:
-#   # Allow Bedrock models with an empty role_arn to use the pod/instance IAM role.
-#   bedrockAllowAmbientCredentials: true
-#   # Enable OpenAI-compatible endpoints (agentgateway, vLLM, SGLang, Ollama, or OpenAI).
-#   openAICompatible: true
+# BYO formation models for self-hosted / AWS VPC deployments:
+byoFormation:
+  # Enable OpenAI-compatible endpoints (agentgateway, vLLM, SGLang, Ollama, or OpenAI).
+  openAICompatible: true
+  # Allow Bedrock models with an empty role_arn to use the pod/instance IAM role.
+  # bedrockAllowAmbientCredentials: true
 
 # Optional outbound approval email delivery (defaults to logsender / disabled).
 # Local Docker Compose with Mailpit (`docker compose --profile mail up -d`):

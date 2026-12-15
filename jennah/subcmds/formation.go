@@ -4,9 +4,12 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/alphauslabs/jennah/jennah/app"
+	"github.com/alphauslabs/jennah/pkg/authstore"
 	"github.com/alphauslabs/jennah/pkg/cognition"
+	"github.com/alphauslabs/jennah/pkg/entitlements"
 	"github.com/alphauslabs/jennah/pkg/secrets"
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/service/bedrockruntime"
@@ -135,4 +138,37 @@ func buildPlatformFormationModelWith(ctx context.Context, cfg app.Config, reg *c
 		return vertexModel, nil
 	}
 	return &platformFormationModel{byEndpoint: byEndpoint}, nil
+}
+
+// unmeteredAuthResolver wraps an authstore.Backend on self-hosted OSS
+// deployments so API keys and deferred re-authorization always resolve with
+// full enterprise-tier entitlements and no trial expiry.
+type unmeteredAuthResolver struct {
+	authstore.Backend
+}
+
+func (u unmeteredAuthResolver) ResolveAPIKey(ctx context.Context, keyHash string, now time.Time) (*authstore.ResolvedAPIKey, error) {
+	rk, err := u.Backend.ResolveAPIKey(ctx, keyHash, now)
+	if err != nil || rk == nil {
+		return rk, err
+	}
+	cp := *rk
+	cp.Tier = entitlements.TierEnterprise
+	cp.TrialEndsAt = time.Time{}
+	return &cp, nil
+}
+
+func (u unmeteredAuthResolver) ResolveAPIKeyByID(ctx context.Context, keyID string, now time.Time) (*authstore.ResolvedAPIKey, error) {
+	rk, err := u.Backend.ResolveAPIKeyByID(ctx, keyID, now)
+	if err != nil || rk == nil {
+		return rk, err
+	}
+	cp := *rk
+	cp.Tier = entitlements.TierEnterprise
+	cp.TrialEndsAt = time.Time{}
+	return &cp, nil
+}
+
+func (u unmeteredAuthResolver) EntitlementFor(_ context.Context, _ string) (authstore.EnterpriseEntitlement, error) {
+	return authstore.EnterpriseEntitlement{Tier: entitlements.TierEnterprise}, nil
 }

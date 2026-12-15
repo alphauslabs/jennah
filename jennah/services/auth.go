@@ -557,6 +557,9 @@ func (s *service) RefreshToken(ctx context.Context, in *authpb.RefreshTokenReque
 // to stamp into a minted access token. A read error is non-fatal: it logs and
 // returns the trial tier with a zero deadline.
 func EntitlementForToken(ctx context.Context, appdata *app.Data, enterpriseID string) authstore.EnterpriseEntitlement {
+	if appdata != nil && appdata.Unmetered {
+		return authstore.EnterpriseEntitlement{Tier: entitlements.TierEnterprise}
+	}
 	ent, err := appdata.AuthStore.EntitlementFor(ctx, enterpriseID)
 	if err != nil {
 		glog.Warningf("entitlementFor enterprise=%s: %v", enterpriseID, err)
