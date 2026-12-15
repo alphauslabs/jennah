@@ -40,6 +40,7 @@ nav:
 - 'Documentation':
   - 'General':
     - 'Getting started': 'index.md'
+    - 'Self-hosting': 'self-hosting.md'
     - 'Access control': 'access-control.md'
     - 'CLI overview (jnh)': 'cli.md'
     - 'Connect over gRPC': 'grpc.md'

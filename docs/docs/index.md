@@ -42,6 +42,9 @@ When an agent prepares to take a side-effect action or needs human input to disa
 
 ## 1. Authentication and enterprise setup
 
+!!! tip "Jennah Cloud (hosted) vs. self-hosted OSS"
+    This section and the plans table below apply to **Jennah Cloud** (hosted SaaS). If you are running the open-source Apache 2.0 server in your own VPC or locally with Docker Compose (PostgreSQL 16+, YugabyteDB, or Google Cloud Spanner), see [Self-hosting](self-hosting.md) for setup, OIDC, SMTP, and `jennah bootstrap`.
+
 Sign in with Google or GitHub. Your first sign-in creates an enterprise with your account as root administrator, and you can invite teammates later. The console and the `jnh` CLI use your sign-in session; SDK clients and agent runtimes use an API key created after sign-in.
 
 [Open the console :material-open-in-new:](https://jennah-app.alphaus.cloud){ .md-button .md-button--primary }
@@ -50,7 +53,7 @@ Sign in with Google or GitHub. Your first sign-in creates an enterprise with you
 2. An enterprise workspace is provisioned automatically upon initial sign-in.
 3. New enterprises start with a **30-day trial** at Pro allowances. When the trial ends, the enterprise continues on the **Free** plan: nothing is paused and existing state stays in place.
 
-### Plans and limits
+### Plans and limits (Jennah Cloud) { #plans-and-limits }
 
 Every allowance applies to the whole enterprise, not to a key or a member. Formation allowances are counted in [formation units](forming.md#formation-units).
 
