@@ -1,4 +1,5 @@
-# Example PostgreSQL 16+ configuration for Jennah (local Docker Compose or AWS RDS/Aurora).
+# Example PostgreSQL 16+ configuration for Jennah (local Docker Compose,
+# AWS RDS/Aurora PostgreSQL, or YugabyteDB v2025.2+ YSQL with pgvector).
 storage:
   driver: "postgres"
   postgres:

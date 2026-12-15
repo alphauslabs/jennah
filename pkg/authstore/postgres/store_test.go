@@ -9,6 +9,7 @@ import (
 	"github.com/alphauslabs/jennah/internal/pgtest"
 	"github.com/alphauslabs/jennah/pkg/authstore"
 	"github.com/alphauslabs/jennah/pkg/authstore/conformance"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 func TestPostgresDDLInvariants(t *testing.T) {
@@ -23,6 +24,33 @@ func TestPostgresDDLInvariants(t *testing.T) {
 	}
 	if !foundSingleRoot {
 		t.Error("expected partial unique index idx_memberships_single_root on memberships")
+	}
+}
+
+func TestMapSingleRootViolation(t *testing.T) {
+	pgShape := &pgconn.PgError{
+		Code:           "23505",
+		ConstraintName: "idx_memberships_single_root",
+	}
+	if !errors.Is(mapSingleRootViolation(pgShape), authstore.ErrSingleRootViolation) {
+		t.Errorf("PostgreSQL PgError did not map to ErrSingleRootViolation")
+	}
+
+	ybShape := &pgconn.PgError{
+		Code:    "23505",
+		Message: `duplicate key value violates unique constraint "idx_memberships_single_root"`,
+	}
+	if !errors.Is(mapSingleRootViolation(ybShape), authstore.ErrSingleRootViolation) {
+		t.Errorf("YugabyteDB PgError did not map to ErrSingleRootViolation")
+	}
+
+	other := &pgconn.PgError{
+		Code:           "23505",
+		ConstraintName: "idx_other_unique",
+		Message:        `duplicate key value violates unique constraint "idx_other_unique"`,
+	}
+	if errors.Is(mapSingleRootViolation(other), authstore.ErrSingleRootViolation) {
+		t.Errorf("unrelated 23505 error mapped to ErrSingleRootViolation")
 	}
 }
 

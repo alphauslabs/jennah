@@ -80,7 +80,9 @@ func timeVal(nt sql.NullTime) time.Time {
 
 func mapSingleRootViolation(err error) error {
 	var pgErr *pgconn.PgError
-	if errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == "idx_memberships_single_root" {
+	if errors.As(err, &pgErr) && pgErr.Code == "23505" &&
+		(pgErr.ConstraintName == "idx_memberships_single_root" ||
+			strings.Contains(pgErr.Message, "idx_memberships_single_root")) {
 		return authstore.ErrSingleRootViolation
 	}
 	return err

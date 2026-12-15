@@ -4,7 +4,7 @@
 
 Jennah gives engineering teams a single self-hostable control plane for autonomous AI agents: unified memory (execution logs, exact scoped vectors, lexical search, and bi-temporal knowledge graphs), user-defined datasets, cryptographic human approvals, scoped RBAC, and an Envoy v3 `ext_authz` governance gateway built for [agentgateway](https://github.com/agentgateway/agentgateway).
 
-Everything runs on one transactional **PostgreSQL 16+** database (`pgvector`, `tsvector`, and SQL CTE graph queries under `REPEATABLE READ` snapshots), with **Google Cloud Spanner** supported as a first-class option verified by the same conformance test suite.
+Everything runs on one transactional **PostgreSQL 16+** database (`pgvector`, `tsvector`, and SQL CTE graph queries under `REPEATABLE READ` snapshots), with **YugabyteDB** (v2025.2+ YSQL via `storage.driver: "postgres"`) and **Google Cloud Spanner** supported as first-class distributed SQL options verified by the same conformance test suite.
 
 ## Architecture
 
@@ -24,7 +24,8 @@ Everything runs on one transactional **PostgreSQL 16+** database (`pgvector`, `t
   [jennah-proxy /mcp ]                                               v
                                                       +----------------------------+
                                                       | PostgreSQL 16+ (pgvector)  |
-                                                      |  or Google Cloud Spanner   |
+                                                      | YugabyteDB (YSQL)          |
+                                                      | Google Cloud Spanner       |
                                                       +----------------------------+
 ```
 
