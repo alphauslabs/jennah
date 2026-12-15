@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/alphauslabs/jennah/internal/pgtest"
+	"github.com/alphauslabs/jennah/pkg/approvals"
 	"github.com/alphauslabs/jennah/pkg/approvals/conformance"
 	authpg "github.com/alphauslabs/jennah/pkg/authstore/postgres"
 )
@@ -88,5 +89,53 @@ func TestPostgresSweepExpiredSends(t *testing.T) {
 	}
 	if n != 1 {
 		t.Fatalf("SweepExpiredSends deleted %d, want 1", n)
+	}
+}
+
+// TestPostgresCreateReplayAcrossSubMicrosecondClock guards against sub-microsecond
+// clock truncation shifting expiresAt.Sub(now) from 3600s to 3599.999999s and
+// causing exact replays to fail with ErrRequestKeyConflict.
+func TestPostgresCreateReplayAcrossSubMicrosecondClock(t *testing.T) {
+	ddl := append(append([]string{}, authpg.ControlPlaneDDL...), ControlPlaneDDL...)
+	pool := pgtest.Open(t, ddl...)
+	ctx := context.Background()
+
+	if _, err := pool.Exec(ctx,
+		`INSERT INTO users (user_id, primary_email) VALUES ('u-alice', 'alice@corp.example')
+		 ON CONFLICT (user_id) DO UPDATE SET primary_email = EXCLUDED.primary_email`); err != nil {
+		t.Fatalf("seed user: %v", err)
+	}
+	if _, err := pool.Exec(ctx,
+		`INSERT INTO memberships (enterprise_id, user_id, role) VALUES ('ent-clock', 'u-alice', 'MEMBER')
+		 ON CONFLICT (enterprise_id, user_id) DO NOTHING`); err != nil {
+		t.Fatalf("seed membership: %v", err)
+	}
+
+	now := time.Date(2026, 12, 15, 10, 0, 0, 0, time.UTC) // exact microsecond (.000ns)
+	s := New(pool)
+	s.SetClock(func() time.Time { return now })
+
+	in := approvals.CreateInput{
+		EnterpriseID: "ent-clock",
+		RequestKey:   "req-sub-usec",
+		Title:        "Approve deploy",
+		Summary:      "Release v2.0",
+		Approvers:    []approvals.ApproverInput{{Email: "alice@corp.example"}},
+		Quorum:       approvals.QuorumAnyOne,
+		TTL:          time.Hour,
+	}
+	r1, err := s.Create(ctx, in)
+	if err != nil {
+		t.Fatalf("first Create: %v", err)
+	}
+
+	// Replay at a non-zero sub-microsecond instant (.500ns).
+	now = now.Add(500 * time.Nanosecond)
+	r2, err := s.Create(ctx, in)
+	if err != nil {
+		t.Fatalf("replay Create across sub-microsecond boundary: %v", err)
+	}
+	if !r2.AlreadyExisted || r2.Approval.ApprovalID != r1.Approval.ApprovalID {
+		t.Fatalf("unexpected replay result: %+v", r2)
 	}
 }

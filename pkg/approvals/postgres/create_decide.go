@@ -30,9 +30,9 @@ func (s *Store) Create(ctx context.Context, in approvals.CreateInput) (*approval
 			approvals.ErrThresholdMismatch, in.Quorum, len(in.Approvers), required, in.RequiredApprovals)
 	}
 
-	now := s.clock().UTC()
+	now := s.clock().UTC().Truncate(time.Microsecond)
 	expiresAt := now.Add(in.TTL).Truncate(time.Microsecond)
-	digest := approvals.ComputeContentDigest(&in, required, expiresAt.Sub(now))
+	digest := approvals.ComputeContentDigest(&in, required, in.TTL)
 
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
