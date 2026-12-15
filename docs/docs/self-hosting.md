@@ -18,9 +18,11 @@ The stack in `deploy/postgres/docker-compose.yml` starts PostgreSQL 16 (`pgvecto
 
 ```sh
 git clone https://github.com/alphauslabs/jennah.git
-cd jennah/deploy/postgres
-docker compose up -d --build
+cd jennah
+make dev-up
 ```
+
+All local Compose ports bind to `127.0.0.1` only, and PostgreSQL data persists across `make dev-down` / `make dev-up` via the `postgres_data` volume (run `make dev-clean` to wipe volumes). If you override `JENNAH_PROXY_PORT`, `JENNAH_CONSOLE_PORT`, or `DEX_PORT`, update the matching URLs in `deploy/postgres/config.example.yaml` and `deploy/postgres/dex.example.yaml` as well.
 
 Open `http://localhost:3001` and click **Continue with Local SSO (Dex)** using the static development credentials (`dev@localhost` / `dev`), or sign in from the CLI:
 
@@ -42,7 +44,7 @@ jnh doctor --gateway http://127.0.0.1:3000 --require-auth
 jnh whoami
 ```
 
-Re-running `jennah bootstrap` with the same `--email` reuses the existing local account and enterprise and mints a fresh API key. When `auth:` is omitted from `config.yaml`, `jennah` still authenticates `jennah_sk_` API keys against the control-plane store while rejecting unauthenticated and JWT requests.
+Re-running `jennah bootstrap` with the same `--email` reuses the existing local account and enterprise and mints a fresh API key. Note that `jennah bootstrap` creates a `provider='local'` enterprise, which is separate from the `provider='oidc'` enterprise created when you sign in through Dex with the same email; to share the Web Console's enterprise from the CLI, sign in with `jnh login --provider oidc` or mint an API key under **Settings -> API keys**. When `auth:` is omitted from `config.yaml`, `jennah` still authenticates `jennah_sk_` API keys against the control-plane store while rejecting unauthenticated and JWT requests.
 
 ## Production authentication and signing keys
 
@@ -116,7 +118,12 @@ Always point `consoleApprovalURL` at the public `/approvals/decide` route (not `
 
 ## Memory formation models
 
-Self-hosted OSS deployments start with `memory:form` disabled by default (`memory:commit` and `memory:query` require no LLM). You can enable `memory:form` in two ways:
+Self-hosted OSS deployments start with `memory:form` disabled by default (`memory:commit` and `memory:query` require no LLM).
+
+!!! note "Current PostgreSQL embedding limitation"
+    `memory:form` and text-only `memory:query` (`--text`, MCP `recall_memory`) require a server-side embedding provider. Today, server-side embeddings are wired only on Spanner deployments (via `embeddingEndpoint`). On PostgreSQL, `memory:commit` works for execution logs, knowledge graph nodes/edges, and chunks with caller-supplied vectors of width `embeddingDimensions`; server-side PostgreSQL embeddings (`embeddingProvider`) are next on the roadmap.
+
+Where server-side embeddings are configured, you can enable `memory:form` in two ways:
 
 1. **Region-level platform default** in `dataPlane.regions.<id>`: applies automatically to every organization in that region without per-organization setup. Supported `generativeProvider` values are `"openai_compatible"`, `"bedrock"` (ambient AWS IAM role), `"anthropic"`, and `"vertex"` (the default when `generativeEndpoint` is set).
 

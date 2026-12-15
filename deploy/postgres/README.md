@@ -16,10 +16,16 @@ make dev-up
 3. Waits for `jennah-proxy` (`/healthz`), `dex` (`/.well-known/openid-configuration`), and `jennah-console` (`/login`) to return HTTP 200.
 4. Mints a local `jennah_sk_` API key via `jennah bootstrap` and prints copy-pasteable `JENNAH_ENDPOINT`, `JENNAH_API_KEY`, and URLs.
 
-Tear everything down (including volumes):
+Tear down while keeping PostgreSQL data and the signing key (`postgres_data` and `jennah_keys` volumes):
 
 ```bash
 make dev-down
+```
+
+To also remove all volumes and start from a blank database:
+
+```bash
+make dev-clean
 ```
 
 Add `--mail` (`scripts/dev-up.sh --mail`, or `docker compose --profile mail up -d --build`) to also start Mailpit (`http://localhost:8025`) after uncommenting the Mailpit `mail:` block in `config.example.yaml`.
@@ -36,6 +42,10 @@ Add `--mail` (`scripts/dev-up.sh --mail`, or `docker compose --profile mail up -
 | `agentgateway` | `3000` (`AGENTGATEWAY_PORT`) | LLM and MCP governance proxy |
 | `jennah-console` | `3001` (`JENNAH_CONSOLE_PORT`) | Next.js Web Console |
 | `mailpit` (`--profile mail`) | `1025` / `8025` | Local SMTP trap and web inbox |
+
+All ports bind to `127.0.0.1` only so default local credentials are never exposed on external network interfaces.
+
+**Changing interactive sign-in ports:** `POSTGRES_PORT`, `JENNAH_GRPC_PORT`, `JENNAH_EXT_AUTHZ_PORT`, and `AGENTGATEWAY_PORT` can be overridden with env vars alone. If you override `JENNAH_PROXY_PORT` (`8090`), `JENNAH_CONSOLE_PORT` (`3001`), or `DEX_PORT` (`5556`), you must also update the matching URLs in `config.example.yaml` (`auth.publicBaseURL`, `auth.allowedAppOrigins`, and `auth.oidc.issuerURL`) and `dex.example.yaml` (`issuer` and `staticClients[].redirectURIs`).
 
 ---
 
@@ -60,14 +70,14 @@ Add `--mail` (`scripts/dev-up.sh --mail`, or `docker compose --profile mail up -
 - **Self-hosted entitlements:** Pure OSS `jennah` (without commercial enterprise plugins) runs unmetered with full enterprise-tier capabilities (no 14-day trial expiry, datasets, custom roles, and BYO formation models enabled).
 
 ### Embeddings and Memory Formation
-- **Embeddings on PostgreSQL:** There is **no server-side embedding model configured by default** on PostgreSQL (`embeddingEndpoint` is Spanner/Vertex `ML.PREDICT` only).
+- **Embeddings on PostgreSQL (current limitation):** No server-side embedding provider is wired for PostgreSQL yet (`embeddingEndpoint` is Spanner/Vertex `ML.PREDICT` only; do not set `embeddingEndpoint` on PostgreSQL configs).
   - `dataPlane.regions.<id>.embeddingDimensions` (default `3072` in `config.example.yaml`) fixes the `vector(N)` width when `jennah migrate` runs.
   - `memory:commit` writes execution `log` steps and `graph` nodes/edges immediately with no embeddings required.
-  - Committing `vectors` chunks on local Postgres requires supplying a precomputed `embedding` float array of length `embeddingDimensions` on each chunk.
-  - Lexical (`text`) search and graph queries work without any embedding model.
-- **Memory formation (`memory:form`):** Disabled by default (`memory:commit` and `memory:query` require no LLM). Enable it in either of two ways:
-  1. **Per-organization BYO model:** `byoFormation.openAICompatible: true` is already enabled in `config.example.yaml`. Sign into the Web Console (**Settings -> Formation model -> OpenAI-compatible**) or run `jnh formation-model set --provider openai-compatible --url <url> --model <model> --no-api-key` (for example, pointing at Ollama, vLLM, SGLang, `agentgateway`, or OpenAI).
-  2. **Region-level platform default:** Uncomment `generativeProvider`, `generativeBaseURL`, `generativeModel`, and optional `generativeAPIKey` under `dataPlane.regions.us-east-1` in `config.example.yaml` (supports `"openai_compatible"`, `"bedrock"`, `"anthropic"`, and `"vertex"`).
+  - Committing `vectors` chunks on PostgreSQL requires supplying a precomputed `embedding` float array of length `embeddingDimensions` on each chunk.
+  - `memory:query` with caller-supplied vectors, graph traversals, log reads, and `inspect` work; text-only queries (`memory query --text` and MCP `recall_memory`) currently fail on PostgreSQL until a PostgreSQL embedder is wired.
+- **Memory formation (`memory:form`):** Disabled by default (`memory:commit` and `memory:query` require no LLM).
+  - **On PostgreSQL:** Even if you configure `generativeProvider` or a BYO formation model (`byoFormation.openAICompatible: true` is enabled in `config.example.yaml` so you can exercise the BYO UI and CLI), `memory:form` currently fails during candidate recall and commit because PostgreSQL does not yet have a server-side embedder.
+  - **On Spanner (with `embeddingEndpoint` configured):** `memory:form` works with either a region-level `generativeProvider` (`"openai_compatible"`, `"bedrock"`, `"anthropic"`, or `"vertex"`) or a per-organization BYO model (`jnh formation-model set`).
 
 ---
 

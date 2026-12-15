@@ -6,7 +6,9 @@ services:
       POSTGRES_PASSWORD: jennah
       POSTGRES_DB: jennah
     ports:
-      - "${POSTGRES_PORT:-5432}:5432"
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U jennah -d jennah"]
       interval: 3s
@@ -42,7 +44,7 @@ services:
       - ./dex.example.yaml:/etc/dex/config.yaml:ro
     command: ["dex", "serve", "/etc/dex/config.yaml"]
     ports:
-      - "${DEX_PORT:-5556}:5556"
+      - "127.0.0.1:${DEX_PORT:-5556}:5556"
 
   jennah:
     build:
@@ -62,8 +64,8 @@ services:
     command: ["run", "--config", "/etc/jennah/config.yaml", "--alsologtostderr"]
     restart: on-failure
     ports:
-      - "${JENNAH_GRPC_PORT:-8080}:8080"
-      - "${JENNAH_EXT_AUTHZ_PORT:-8085}:8085"
+      - "127.0.0.1:${JENNAH_GRPC_PORT:-8080}:8080"
+      - "127.0.0.1:${JENNAH_EXT_AUTHZ_PORT:-8085}:8085"
 
   jennah-proxy:
     build:
@@ -74,7 +76,7 @@ services:
       - jennah
     command: ["-listen=:8090", "-grpc-endpoint=jennah:8080"]
     ports:
-      - "${JENNAH_PROXY_PORT:-8090}:8090"
+      - "127.0.0.1:${JENNAH_PROXY_PORT:-8090}:8090"
 
   agentgateway:
     image: cr.agentgateway.dev/agentgateway:v1.8.1
@@ -90,7 +92,7 @@ services:
       AWS_SECRET_ACCESS_KEY: "${AWS_SECRET_ACCESS_KEY:-}"
       AWS_SESSION_TOKEN: "${AWS_SESSION_TOKEN:-}"
     ports:
-      - "${AGENTGATEWAY_PORT:-3000}:3000"
+      - "127.0.0.1:${AGENTGATEWAY_PORT:-3000}:3000"
 
   jennah-console:
     build:
@@ -109,7 +111,7 @@ services:
       OIDC_ENABLED: "true"
       OIDC_LABEL: "Local SSO (Dex)"
     ports:
-      - "${JENNAH_CONSOLE_PORT:-3001}:8080"
+      - "127.0.0.1:${JENNAH_CONSOLE_PORT:-3001}:8080"
 
   # Optional local SMTP inbox for testing approval emails without an external
   # provider. Start with: docker compose --profile mail up -d
@@ -118,8 +120,9 @@ services:
     image: axllent/mailpit:v1.24
     profiles: ["mail"]
     ports:
-      - "${MAILPIT_SMTP_PORT:-1025}:1025"
-      - "${MAILPIT_UI_PORT:-8025}:8025"
+      - "127.0.0.1:${MAILPIT_SMTP_PORT:-1025}:1025"
+      - "127.0.0.1:${MAILPIT_UI_PORT:-8025}:8025"
 
 volumes:
+  postgres_data:
   jennah_keys:

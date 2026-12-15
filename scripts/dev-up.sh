@@ -97,6 +97,8 @@ enterprise as the Web Console):
   jnh doctor --gateway "http://127.0.0.1:${GATEWAY_PORT}" --require-auth
   jnh whoami
 
-Tear down:
+Tear down (keeps Postgres data and signing key):
   make dev-down
+Wipe containers and volumes:
+  make dev-clean
 EOF

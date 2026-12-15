@@ -14,7 +14,7 @@ make dev-up
 
 - **Web Console login:** Open `http://localhost:3001`, click **Continue with Local SSO (Dex)**, and sign in with `dev@localhost` / `dev`.
 - **Optional Mailpit (approval email inbox on `http://localhost:8025`):** Uncomment the Mailpit `mail:` block in `deploy/postgres/config.example.yaml` and run `scripts/dev-up.sh --mail`.
-- **Tear down:** `make dev-down`.
+- **Tear down:** `make dev-down` (preserves `postgres_data` and `jennah_keys` volumes) or `make dev-clean` (removes volumes too).
 
 Do **not** pass `deploy/postgres/config.example.yaml` directly to a host-native `bin/jennah` process: it uses Docker Compose hostnames (`postgres:5432`, `dex:5556`) and container paths (`/var/lib/jennah/keys/jwt.pem`). See `deploy/postgres/README.md` Section 3 if you need to run Go and Next.js natively on the host.
 
@@ -25,11 +25,11 @@ Do **not** pass `deploy/postgres/config.example.yaml` directly to a host-native 
   - `auth.oidc.issuerURL` (`http://localhost:5556/dex`) is browser-facing; `auth.oidc.internalBaseURL` (`http://dex:5556/dex`) is container-to-container back-channel.
   - `jennah bootstrap` creates a `provider='local'` enterprise, whereas Dex login creates a `provider='oidc'` enterprise. To share the Web Console's enterprise from the CLI, either run `jnh login --provider oidc --endpoint http://127.0.0.1:8090` or create an API key in **Settings -> API keys**.
   - Pure OSS `jennah` runs unmetered with full enterprise-tier entitlements (no trial expiry or paid-plan gates).
-- **Embeddings on PostgreSQL:** No server-side embedding model is configured by default on PostgreSQL.
+- **Embeddings on PostgreSQL (current limitation):** No server-side embedding provider is wired for PostgreSQL yet (do not set `embeddingEndpoint` on PostgreSQL configs).
   - `memory:commit` with `log` and `graph` works immediately without embeddings.
   - `memory:commit` with `vectors` requires a precomputed `embedding` float array of length `embeddingDimensions` (3072 in `config.example.yaml`).
-  - Lexical (`text`) and graph queries work without embeddings.
-- **Memory formation (`memory:form`):** Disabled by default (`memory:commit` and `memory:query` need no LLM). Enable via either `dataPlane.regions.<id>.generativeProvider` (`"openai_compatible"`, `"bedrock"`, `"anthropic"`, or `"vertex"`) or per-organization BYO models (`byoFormation.openAICompatible: true` is pre-enabled in `config.example.yaml`).
+  - `memory:query` with precomputed vectors, graph traversals, log reads, and `inspect` work; `--text` queries and MCP `recall_memory` currently fail on PostgreSQL until a PostgreSQL embedder is wired.
+- **Memory formation (`memory:form`):** Disabled by default (`memory:commit` and `memory:query` need no LLM). On Spanner deployments with `embeddingEndpoint` configured, enable via `dataPlane.regions.<id>.generativeProvider` (`"openai_compatible"`, `"bedrock"`, `"anthropic"`, or `"vertex"`) or per-organization BYO models. On PostgreSQL, `memory:form` currently fails during recall/commit until a server-side PostgreSQL embedder is wired.
 
 ## 3. Building from Source
 

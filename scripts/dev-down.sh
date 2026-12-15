@@ -1,7 +1,26 @@
 #!/usr/bin/env bash
 # Tear down the local PostgreSQL + Dex + Jennah + agentgateway + Web Console stack.
+# Preserves named volumes (postgres_data, jennah_keys) by default; pass --volumes
+# (or run `make dev-clean`) to delete all local data.
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+DOWN_ARGS=(--profile mail down)
+
+for arg in "$@"; do
+  case "$arg" in
+    -v|--volumes) DOWN_ARGS+=(-v) ;;
+    -h|--help)
+      echo "Usage: scripts/dev-down.sh [--volumes]"
+      echo "  -v, --volumes   Also remove named volumes (postgres_data, jennah_keys)"
+      exit 0
+      ;;
+    *)
+      echo "Unknown argument: $arg" >&2
+      exit 2
+      ;;
+  esac
+done
+
 cd "$ROOT_DIR/deploy/postgres"
-POSTGRES_PORT="${POSTGRES_PORT:-5432}" docker compose --profile mail down -v
+POSTGRES_PORT="${POSTGRES_PORT:-5432}" docker compose "${DOWN_ARGS[@]}"
