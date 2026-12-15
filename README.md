@@ -37,9 +37,10 @@ Everything runs on one transactional **PostgreSQL 16+** database (`pgvector`, `t
 Start PostgreSQL 16+ (`pgvector`), run migrations, generate a local Ed25519 JWT signing key, and bring up `jennah` (`:8080` gRPC, `:8085` `ext_authz`), `jennah-proxy` (`:8090` HTTP/JSON and `/mcp`), `agentgateway` (`:3000`), the bundled local OIDC IdP (`dex` on `:5556`), and the Next.js Web Console (`http://localhost:3001`):
 
 ```bash
-cd deploy/postgres
-docker compose up -d --build
+make dev-up
 ```
+
+(`make dev-up` runs `scripts/dev-up.sh`, handles `:5432` port collisions automatically, waits for services to become ready, and prints a freshly bootstrapped `JENNAH_API_KEY`. Run `make dev-down` to tear down, or see [deploy/postgres/README.md](deploy/postgres/README.md) for host-native runs, Dex/OIDC details, embeddings, and formation model setup.)
 
 Sign in to the Web Console at `http://localhost:3001` by clicking **Continue with Local SSO (Dex)** (`dev@localhost` / `dev`), or sign in from the CLI with `jnh login --provider oidc --endpoint http://127.0.0.1:8090`.
 

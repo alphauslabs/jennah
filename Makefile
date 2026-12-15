@@ -16,7 +16,7 @@ BASE = $(CURDIR)
 BINS = $(sort $(patsubst %/,%,$(dir $(shell grep -rl --include='*.go' '^package main' $(BASE) 2> /dev/null | grep -v '/vendor/' | grep -v '/examples/'))))
 BINS := $(filter-out bin vendor,$(notdir $(BINS)))
 
-.PHONY: all clean test test-emulator emulator-up emulator-down docs $(BINS)
+.PHONY: all clean test test-emulator emulator-up emulator-down dev-up dev-down docs $(BINS)
 all: $(BINS)
 
 # Build the MkDocs site into docs/site/. Source lives in docs/; run
@@ -43,6 +43,14 @@ emulator-up:
 
 emulator-down:
 	@$(BASE)/scripts/spanner-emulator.sh down
+
+# Local Docker Compose dev stack (PostgreSQL 16 + pgvector, Dex OIDC, Jennah,
+# jennah-proxy, agentgateway, and Next.js Web Console).
+dev-up:
+	@$(BASE)/scripts/dev-up.sh
+
+dev-down:
+	@$(BASE)/scripts/dev-down.sh
 
 $(BINS):| $(BASE)/bin
 	@CGO_ENABLED=$(CGO_ENABLED) GO111MODULE=on go build -v -trimpath -ldflags "$(LDFLAGS_$@)" -o $(BASE)/bin/$@ ./$@
