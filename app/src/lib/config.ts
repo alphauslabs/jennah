@@ -1,4 +1,5 @@
 import "server-only";
+import { parseBoolFlag, resolveLoginProviders } from "./authproviders";
 
 // Server-side runtime configuration, read from the environment at call time
 // (never at module load, so `next build` doesn't require these to be present).
@@ -15,6 +16,11 @@ export interface AppConfig {
   uiOrigin: string; // this app's public origin (for the OAuth redirect_uri)
   sessionSecret: string; // seals the stateless encrypted session cookie
   sessionCookieName: string;
+  // Interactive sign-in providers rendered on /login. Google and GitHub default
+  // to true; set GOOGLE_ENABLED=false or GITHUB_ENABLED=false when a deployment
+  // does not configure those providers.
+  googleEnabled: boolean;
+  githubEnabled: boolean;
   // Enable the generic OIDC / SSO sign-in button on /login (requires auth.oidc
   // configured on the jennah backend).
   oidcEnabled: boolean;
@@ -27,12 +33,6 @@ function required(name: string): string {
   return v;
 }
 
-function parseBool(v: string | undefined): boolean {
-  if (!v) return false;
-  const s = v.trim().toLowerCase();
-  return s === "true" || s === "1" || s === "yes";
-}
-
 export function getConfig(): AppConfig {
   const sessionSecret = required("SESSION_SECRET");
   if (sessionSecret.length < 32) {
@@ -40,16 +40,19 @@ export function getConfig(): AppConfig {
   }
   const backendBaseURL = required("BACKEND_BASE_URL").replace(/\/$/, "");
   const backendPublicBaseURL = (process.env.BACKEND_PUBLIC_BASE_URL || backendBaseURL).replace(/\/$/, "");
+  const providers = resolveLoginProviders(process.env);
   return {
     backendBaseURL,
     backendPublicBaseURL,
     backendGrpcEndpoint: process.env.BACKEND_GRPC_ENDPOINT || undefined,
-    backendGrpcInsecure: parseBool(process.env.BACKEND_GRPC_INSECURE),
+    backendGrpcInsecure: parseBoolFlag(process.env.BACKEND_GRPC_INSECURE, false),
     uiOrigin: required("UI_ORIGIN").replace(/\/$/, ""),
     sessionSecret,
     sessionCookieName: process.env.SESSION_COOKIE_NAME || "jennah_session",
-    oidcEnabled: parseBool(process.env.OIDC_ENABLED),
-    oidcLabel: process.env.OIDC_LABEL?.trim() || "SSO (OIDC)",
+    googleEnabled: providers.googleEnabled,
+    githubEnabled: providers.githubEnabled,
+    oidcEnabled: providers.oidcEnabled,
+    oidcLabel: providers.oidcLabel,
   };
 }
 

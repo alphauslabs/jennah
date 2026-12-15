@@ -75,6 +75,10 @@ type Config struct {
 	// ApprovalTTL is how long an approval stays answerable. Zero means the
 	// platform's default.
 	ApprovalTTL time.Duration
+	// IncludeManagedAgents publishes the Enterprise managed-agents tools
+	// (list_managed_agents and describe_managed_agent) and managed-agent reach
+	// metadata. Off by default on OSS deployments.
+	IncludeManagedAgents bool
 }
 
 // Validate refuses a configuration the surface cannot serve.
@@ -143,7 +147,10 @@ func Published(cfg Config) []string {
 	if len(cfg.Approvers) > 0 {
 		tools = append(tools, ToolRequestApproval)
 	}
-	return append(tools, ToolListManagedAgents, ToolDescribeManagedAgent)
+	if cfg.IncludeManagedAgents {
+		tools = append(tools, ToolListManagedAgents, ToolDescribeManagedAgent)
+	}
+	return tools
 }
 
 // addTools publishes the surface. Every description comes from descriptions.go,
@@ -175,8 +182,10 @@ func (s *surface) addTools(srv *mcp.Server) {
 		mcp.AddTool(srv, &mcp.Tool{Name: ToolRequestApproval, Title: "Request approval", Description: RequestApprovalDescription, Annotations: write}, s.requestApproval)
 	}
 
-	mcp.AddTool(srv, &mcp.Tool{Name: ToolListManagedAgents, Title: "List managed agents", Description: ListManagedAgentsDescription, Annotations: ro}, s.listManagedAgents)
-	mcp.AddTool(srv, &mcp.Tool{Name: ToolDescribeManagedAgent, Title: "Describe a managed agent", Description: DescribeManagedAgentDescription, Annotations: ro}, s.describeManagedAgent)
+	if s.cfg.IncludeManagedAgents {
+		mcp.AddTool(srv, &mcp.Tool{Name: ToolListManagedAgents, Title: "List managed agents", Description: ListManagedAgentsDescription, Annotations: ro}, s.listManagedAgents)
+		mcp.AddTool(srv, &mcp.Tool{Name: ToolDescribeManagedAgent, Title: "Describe a managed agent", Description: DescribeManagedAgentDescription, Annotations: ro}, s.describeManagedAgent)
+	}
 }
 
 // toolError turns a platform failure into something a model can act on, and keeps

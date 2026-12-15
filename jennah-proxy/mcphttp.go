@@ -51,8 +51,9 @@ const (
 
 // mcpHandler serves `/mcp`.
 type mcpHandler struct {
-	conn    grpc.ClientConnInterface
-	version string
+	conn                grpc.ClientConnInterface
+	version             string
+	enableManagedAgents bool
 	// logf receives one line per request. A field so a test can capture it.
 	logf func(format string, args ...any)
 }
@@ -101,6 +102,7 @@ func (h *mcpHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		mcpRefuse(rec, http.StatusBadRequest, err.Error())
 		return
 	}
+	cfg.IncludeManagedAgents = h.enableManagedAgents
 
 	// Read the body once, bounded, so the request can be logged by method and tool
 	// without logging anything it carries, and handed on unchanged.

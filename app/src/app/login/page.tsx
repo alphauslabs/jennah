@@ -7,6 +7,7 @@ import { consoleExtensions } from "@/extensions";
 
 const ERRORS: Record<string, string> = {
   unknown_provider: "Unknown sign-in provider.",
+  provider_disabled: "That sign-in provider is not configured on this deployment.",
   missing_code: "Sign-in did not complete. Please try again.",
   exchange_failed: "Could not complete sign-in. Please try again.",
 };
@@ -44,9 +45,20 @@ export default async function LoginPage({
 
         <ProviderButtons
           returnTo={returnTo}
+          googleEnabled={cfg.googleEnabled}
+          githubEnabled={cfg.githubEnabled}
           oidcEnabled={cfg.oidcEnabled}
           oidcLabel={cfg.oidcLabel}
         />
+
+        {!cfg.googleEnabled &&
+          !cfg.githubEnabled &&
+          !cfg.oidcEnabled &&
+          consoleExtensions.loginProviders.length === 0 && (
+            <p className="auth-sub">
+              No interactive sign-in providers are configured on this deployment.
+            </p>
+          )}
 
         {consoleExtensions.loginProviders.map(({ id, dividerLabel, Component }) => (
           <div key={id}>

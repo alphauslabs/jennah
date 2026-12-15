@@ -397,3 +397,59 @@ func TestMCPEndpointSendsInstructionsOnDiscover(t *testing.T) {
 		t.Fatalf("server/discover carried instructions %q, want the specified text for this configuration", ir.Instructions)
 	}
 }
+
+func TestMCPEndpointManagedAgentsFlag(t *testing.T) {
+	// Default OSS proxy hides Enterprise managed-agents tools.
+	p := &fakePlatform{reachable: map[string]bool{}}
+	base, _ := endpoint(t, p)
+	cs, err := dial(t, base+"/mcp", "jennah_sk_live")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cs.Close()
+	res, err := cs.ListTools(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tool := range res.Tools {
+		if tool.Name == mcpsurface.ToolListManagedAgents || tool.Name == mcpsurface.ToolDescribeManagedAgent {
+			t.Errorf("default OSS proxy published Enterprise tool %q", tool.Name)
+		}
+	}
+
+	// Enabling managed agents publishes both tools.
+	lis, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	gs := grpc.NewServer()
+	authpb.RegisterAuthServiceServer(gs, p)
+	go func() { _ = gs.Serve(lis) }()
+	t.Cleanup(gs.Stop)
+	conn, err := grpc.NewClient(lis.Addr().String(), grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	h := newMCPHandler(conn, "test")
+	h.enableManagedAgents = true
+	srv := httptest.NewServer(withCORS(newMux(&authHandlers{}, newBillingHandlers(nil), h, http.NotFoundHandler()), ""))
+	t.Cleanup(srv.Close)
+
+	csEnt, err := dial(t, srv.URL+"/mcp", "jennah_sk_live")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer csEnt.Close()
+	resEnt, err := csEnt.ListTools(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, tool := range resEnt.Tools {
+		names = append(names, tool.Name)
+	}
+	if !slices.Contains(names, mcpsurface.ToolListManagedAgents) || !slices.Contains(names, mcpsurface.ToolDescribeManagedAgent) {
+		t.Fatalf("proxy with enableManagedAgents=true published %v; want managed-agents tools included", names)
+	}
+}

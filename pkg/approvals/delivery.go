@@ -292,6 +292,9 @@ const (
 	// FailureTransient: the same message might succeed later; the sweep retries
 	// it until MaxDeliveryAttempts.
 	FailureTransient
+	// FailureUnconfigured: outbound email is not configured on this deployment.
+	// Approvers can still review and decide the request in the console.
+	FailureUnconfigured
 )
 
 // deliveryReason is the stored, reader-facing text for a failure. It is served
@@ -306,6 +309,8 @@ func deliveryReason(kind DeliveryFailure, terminal bool) string {
 		return "The mail provider did not accept this address. Check the address, or name a different approver."
 	case FailurePlatform:
 		return "The platform could not send email because of a problem on its side. Contact support."
+	case FailureUnconfigured:
+		return "Outbound email is not configured on this deployment. Approvers can still review and decide this request in the console."
 	}
 	if terminal {
 		return fmt.Sprintf("Email delivery kept failing temporarily and was stopped after %d attempts. Resend to try again.", MaxDeliveryAttempts)

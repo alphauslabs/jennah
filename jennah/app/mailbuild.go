@@ -36,10 +36,9 @@ func (c *Config) NewMailSender(ctx context.Context) (mailer.Sender, error) {
 		// A deployment with NO mail block at all skips ValidateMail's console-URL
 		// check, because absence of the block means "I am not configuring mail" and
 		// failing startup over it would break every deployment that does not use
-		// approvals. The cost is that if such a deployment DOES raise an approval,
-		// every notification fails at render — so say so once, loudly, rather than
-		// letting it be discovered one terminally-failed approver at a time.
-		if c.Mail == nil || strings.TrimSpace(c.Mail.ConsoleApprovalURL) == "" {
+		// outbound email. When an approval is raised without a mail block, delivery
+		// is recorded as unconfigured and approvers can still decide in the console.
+		if c.Mail != nil && strings.TrimSpace(c.Mail.ConsoleApprovalURL) == "" {
 			glog.Warningf("mail: consoleApprovalURL is NOT SET, so approval notifications cannot be " +
 				"rendered at all: every approver will be recorded as permanently undelivered. Set " +
 				"mail.consoleApprovalURL to the console's decision page even while the sender is logsender.")

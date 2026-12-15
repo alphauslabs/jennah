@@ -634,6 +634,10 @@ func (s *approvalService) sendClaims(ctx context.Context, claims []*approvals.De
 		if ap == nil {
 			ap = &approvals.Approver{ApproverID: d.ApproverID, Email: d.Email}
 		}
+		if s.appdata.Config.Mail == nil {
+			s.recordFailure(ctx, d, approvals.FailureUnconfigured, errors.New("outbound mail is not configured"))
+			continue
+		}
 		msg, err := s.renderApproval(bctx, d.Approval, ap, d.RawToken)
 		if err != nil {
 			s.recordFailure(ctx, d, approvals.FailureRender, fmt.Errorf("render failed: %w", err))

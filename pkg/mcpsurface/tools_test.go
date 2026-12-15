@@ -125,8 +125,20 @@ func TestDescribeReachSaysWhatIsAndIsNotAvailable(t *testing.T) {
 	b.scopes = []*agentpb.MemoryScope{{ScopeId: ws, Kind: agentpb.ScopeKind_SCOPE_KIND_AGENT}}
 	b.who = &authpb.WhoAmIResponse{Permissions: []string{"approval.requests:read"},
 		ApiKey: &authpb.ApiKey{Label: "mcp-key", Last4: "abcd", Scopes: []string{"datastore.data:read"}}}
+
+	// OSS default omits Enterprise managed-agent reach and tools.
+	var ossOut ReachOutput
+	call(t, connect(t, Config{}, b), ToolDescribeReach, map[string]any{}, &ossOut)
+	if len(ossOut.ManagedAgents) != 0 {
+		t.Errorf("OSS default should not report managed agents: %v", ossOut.ManagedAgents)
+	}
+	if slices.Contains(ossOut.Tools, ToolListManagedAgents) || slices.Contains(ossOut.Tools, ToolDescribeManagedAgent) {
+		t.Errorf("OSS default tools should not include managed agents: %v", ossOut.Tools)
+	}
+
+	// Enterprise mode (IncludeManagedAgents: true) recognizes managed-agent installs.
 	var out ReachOutput
-	call(t, connect(t, Config{}, b), ToolDescribeReach, map[string]any{}, &out)
+	call(t, connect(t, Config{IncludeManagedAgents: true}, b), ToolDescribeReach, map[string]any{}, &out)
 	if !strings.Contains(out.Caller, "mcp-key") || len(out.MemoryScopes) != 1 || len(out.Datasets) != 4 {
 		t.Fatalf("reach = %+v", out)
 	}
@@ -142,7 +154,7 @@ func TestDescribeReachSaysWhatIsAndIsNotAvailable(t *testing.T) {
 }
 
 func TestManagedAgentsAreDescribedWithTheirInstallations(t *testing.T) {
-	cs := connect(t, Config{}, guardrailFake())
+	cs := connect(t, Config{IncludeManagedAgents: true}, guardrailFake())
 	var list ListManagedAgentsOutput
 	call(t, cs, ToolListManagedAgents, map[string]any{}, &list)
 	if len(list.Agents) != 1 || len(list.Agents[0].Installations) != 1 || list.Agents[0].Installations[0].Key != "e2e/339712710400" ||

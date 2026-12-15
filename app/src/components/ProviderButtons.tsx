@@ -13,10 +13,14 @@ type Provider = "google" | "github" | "oidc";
 // and leaving the page tears this component down, clearing state.
 export default function ProviderButtons({
   returnTo,
+  googleEnabled = true,
+  githubEnabled = true,
   oidcEnabled = false,
   oidcLabel = "SSO (OIDC)",
 }: {
   returnTo: string;
+  googleEnabled?: boolean;
+  githubEnabled?: boolean;
   oidcEnabled?: boolean;
   oidcLabel?: string;
 }) {
@@ -52,11 +56,15 @@ export default function ProviderButtons({
     </a>
   );
 
+  if (!oidcEnabled && !googleEnabled && !githubEnabled) {
+    return null;
+  }
+
   return (
     <div className="stack">
       {oidcEnabled ? link("oidc", oidcLabel, <OIDCIcon />) : null}
-      {link("google", "Google", <GoogleIcon />)}
-      {link("github", "GitHub", <GitHubIcon />)}
+      {googleEnabled ? link("google", "Google", <GoogleIcon />) : null}
+      {githubEnabled ? link("github", "GitHub", <GitHubIcon />) : null}
     </div>
   );
 }

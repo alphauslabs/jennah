@@ -78,19 +78,22 @@ func wantReason(t *testing.T, name, got, want string) {
 func TestApprovalDeliveryReason_OnCreate(t *testing.T) {
 	provider := errors.New("operation error SESv2: SendEmail, RequestID: abc, MessageRejected: no")
 	cases := []struct {
-		name   string
-		sender mailer.Sender
-		render bool
-		want   string
+		name         string
+		sender       mailer.Sender
+		render       bool
+		unconfigured bool
+		want         string
 	}{
 		{"recipient refused", failingSender{&mailer.Error{Op: "sesv2.SendEmail", Recipient: true, Err: provider}},
-			false, "The mail provider did not accept this address. Check the address, or name a different approver."},
+			false, false, "The mail provider did not accept this address. Check the address, or name a different approver."},
 		{"platform refused", failingSender{&mailer.Error{Op: "sesv2.SendEmail", Err: provider}},
-			false, "The platform could not send email because of a problem on its side. Contact support."},
+			false, false, "The platform could not send email because of a problem on its side. Contact support."},
 		{"temporary", failingSender{&mailer.Error{Op: "sesv2.SendEmail", Transient: true, Err: provider}},
-			false, "Email delivery failed temporarily and will be retried automatically."},
-		{"render", nil, true,
+			false, false, "Email delivery failed temporarily and will be retried automatically."},
+		{"render", nil, true, false,
 			"The approval email could not be prepared because of a problem on the platform's side. Contact support; resending will not help until it is fixed."},
+		{"mail unconfigured", nil, false, true,
+			"Outbound email is not configured on this deployment. Approvers can still review and decide this request in the console."},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -101,6 +104,9 @@ func TestApprovalDeliveryReason_OnCreate(t *testing.T) {
 			}
 			if c.render {
 				f.svc.appdata.Config.Mail.ConsoleApprovalURL = ""
+			}
+			if c.unconfigured {
+				f.svc.appdata.Config.Mail = nil
 			}
 			ap := f.create(t, "k-reason-"+strings.ReplaceAll(c.name, " ", "-"))
 			wantReason(t, c.name, lastDeliveryError(t, f, ap.GetApprovalId()), c.want)

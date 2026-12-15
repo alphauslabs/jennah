@@ -101,7 +101,7 @@ Do not poll this to completion. The work proceeds without you.
 
 A handle stays answerable for 7 days after its work ends. After that it reports as unknown; nothing has been lost, and what the formation wrote is reachable through ` + "`" + ToolRecall + "`" + `.` + docsLine + "#formation_outcome"
 
-const ListDatasetsDescription = `List the application datasets this credential can read: the records agents and their tools keep, such as a managed agent's config and event inbox.
+const ListDatasetsDescription = `List the application datasets this credential can read: the structured records agents and their tools keep, such as configuration, state, and event logs.
 
 Call this when the user asks about records, data, or an agent's activity and you don't yet know which dataset holds it. Then use ` + "`" + ToolDescribeDataset + "`" + ` to learn its tables before querying.` + docsLine + "#list_datasets"
 
@@ -159,10 +159,18 @@ Call this before answering a question about a managed agent's state or activity,
 // never sent looking for tools the server does not publish.
 func Instructions(cfg Config) string {
 	var b strings.Builder
-	b.WriteString("This server is Jennah, the system of record for this enterprise's agents: what they remember, the records they work on, the approvals people gave or refused, and the managed agents Jennah runs. ")
+	if cfg.IncludeManagedAgents {
+		b.WriteString("This server is Jennah, the system of record for this enterprise's agents: what they remember, the records they work on, the approvals people gave or refused, and the managed agents Jennah runs. ")
+	} else {
+		b.WriteString("This server is Jennah, the system of record for this enterprise's agents: what they remember, the records they work on, and the approvals people gave or refused. ")
+	}
 	b.WriteString("Call " + code(ToolDescribeReach) + " to learn what this connection can read.\n\n")
-	b.WriteString("Call " + code(ToolRecall) + " before answering anything that could depend on earlier conversation, such as preferences, decisions, names, projects or corrections, rather than only when asked what is remembered. ")
-	b.WriteString("For questions about records or an agent's activity, find the dataset with " + code(ToolListDatasets) + " and read it with " + code(ToolQueryRows) + "; for a managed agent, start with " + code(ToolDescribeManagedAgent) + ". ")
+	b.WriteString("Call " + code(ToolRecall) + " before answering anything that could depend on earlier conversation, such as preferences, decisions, names, projects, or corrections, rather than only when asked what is remembered. ")
+	if cfg.IncludeManagedAgents {
+		b.WriteString("For questions about records or an agent's activity, find the dataset with " + code(ToolListDatasets) + " and read it with " + code(ToolQueryRows) + "; for a managed agent, start with " + code(ToolDescribeManagedAgent) + ". ")
+	} else {
+		b.WriteString("For questions about records or an agent's activity, find the dataset with " + code(ToolListDatasets) + " and read it with " + code(ToolQueryRows) + ". ")
+	}
 	b.WriteString("For what people approved or refused, use " + code(ToolListApprovals) + " and " + code(ToolGetApproval) + ".")
 	if cfg.Memory != "" {
 		b.WriteString("\n\nThis connection's own memory is the scope \"" + cfg.Memory + "\". Call " + code(ToolWrite) + " when a conversation establishes something durable about the user or their world, especially a correction; not for transient exchange. " +

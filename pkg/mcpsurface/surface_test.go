@@ -338,9 +338,10 @@ func TestToolsArePublishedPerConfiguration(t *testing.T) {
 		cfg       Config
 		has, lack []string
 	}{
-		{"read only", Config{}, []string{ToolDescribeReach, ToolRecall, ToolQueryRows, ToolGetApproval, ToolDescribeManagedAgent}, []string{ToolWrite, ToolOutcome, ToolRequestApproval}},
-		{"memory", Config{Memory: ws}, []string{ToolWrite, ToolOutcome}, []string{ToolRequestApproval}},
-		{"approvers", withApprovers, []string{ToolWrite, ToolRequestApproval}, nil},
+		{"read only (OSS default)", Config{}, []string{ToolDescribeReach, ToolRecall, ToolQueryRows, ToolGetApproval}, []string{ToolWrite, ToolOutcome, ToolRequestApproval, ToolListManagedAgents, ToolDescribeManagedAgent}},
+		{"read only (managed agents)", Config{IncludeManagedAgents: true}, []string{ToolDescribeReach, ToolRecall, ToolQueryRows, ToolGetApproval, ToolListManagedAgents, ToolDescribeManagedAgent}, []string{ToolWrite, ToolOutcome, ToolRequestApproval}},
+		{"memory", Config{Memory: ws}, []string{ToolWrite, ToolOutcome}, []string{ToolRequestApproval, ToolListManagedAgents, ToolDescribeManagedAgent}},
+		{"approvers", withApprovers, []string{ToolWrite, ToolRequestApproval}, []string{ToolListManagedAgents, ToolDescribeManagedAgent}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got := toolNames(t, connect(t, tc.cfg, newFake()))
@@ -474,7 +475,9 @@ func TestToolDescriptionsStateWhenToCall(t *testing.T) {
 // TestPublishedDescriptionsAreTheSpecifiedOnes closes the gap between the
 // constants and what a host is offered.
 func TestPublishedDescriptionsAreTheSpecifiedOnes(t *testing.T) {
-	cs := connect(t, withApprovers, newFake())
+	cfg := withApprovers
+	cfg.IncludeManagedAgents = true
+	cs := connect(t, cfg, newFake())
 	res, err := cs.ListTools(t.Context(), nil)
 	if err != nil {
 		t.Fatal(err)
@@ -860,7 +863,6 @@ func TestInstructionsStatePurposeAndTriggers(t *testing.T) {
 		"Call `" + ToolRecall + "` before answering anything that could depend on earlier conversation",
 		"rather than only when asked what is remembered",
 		"read it with `" + ToolQueryRows + "`",
-		"start with `" + ToolDescribeManagedAgent + "`",
 		"`" + ToolGetApproval + "`",
 	} {
 		if !strings.Contains(plain, want) {
@@ -868,10 +870,21 @@ func TestInstructionsStatePurposeAndTriggers(t *testing.T) {
 				"if deliberate, update this test and say why in the change.", want)
 		}
 	}
-	// Never a tool the server does not publish.
-	for _, absent := range []string{ToolWrite, ToolOutcome, ToolRequestApproval} {
+	// Never a tool the server does not publish (including Enterprise managed
+	// agents when IncludeManagedAgents is false).
+	for _, absent := range []string{ToolWrite, ToolOutcome, ToolRequestApproval, ToolListManagedAgents, ToolDescribeManagedAgent, "managed agents"} {
 		if strings.Contains(plain, absent) {
-			t.Errorf("instructions for a read-only server mention %q", absent)
+			t.Errorf("instructions for a default OSS read-only server mention %q", absent)
+		}
+	}
+	// Enterprise mode includes managed agents in the instructions.
+	withManaged := Instructions(Config{IncludeManagedAgents: true})
+	for _, want := range []string{
+		"and the managed agents Jennah runs",
+		"start with `" + ToolDescribeManagedAgent + "`",
+	} {
+		if !strings.Contains(withManaged, want) {
+			t.Errorf("with IncludeManagedAgents, the instructions no longer say %q", want)
 		}
 	}
 	// Nothing that argues with the host.

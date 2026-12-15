@@ -62,7 +62,7 @@ All ports bind to `127.0.0.1` only so default local credentials are never expose
   - `dex` loads `dex.example.yaml` with one static dev account: **`dev@localhost` / `dev`**.
   - `auth.oidc.issuerURL` (`http://localhost:5556/dex`) is browser-facing; `auth.oidc.internalBaseURL` (`http://dex:5556/dex`) is used by the `jennah` container for server-to-server discovery, token exchange, and JWKS fetches. Omit `internalBaseURL` if `jennah` runs on the host and can reach `issuerURL` directly.
   - `jennah-keygen` generates a PKCS#8 Ed25519 key into `jennah_keys:/var/lib/jennah/keys/jwt.pem` referenced by `auth.jwtSigningKey`.
-  - `jennah-console` sets `OIDC_ENABLED=true` and `OIDC_LABEL="Local SSO (Dex)"` to render the SSO button on `/login`.
+  - `jennah-console` sets `OIDC_ENABLED=true`, `OIDC_LABEL="Local SSO (Dex)"`, `GOOGLE_ENABLED=false`, and `GITHUB_ENABLED=false` so `/login` renders only the configured Dex SSO button.
   - Plain-HTTP loopback (`http://localhost:*`) automatically relaxes `Secure` cookies for local dev while keeping `__Host-` and `Secure` on all HTTPS and non-loopback hosts.
 - **Headless / API-key-only (`jennah bootstrap`):**
   - `jennah bootstrap --config /etc/jennah/config.yaml --raw` creates or reuses a `provider='local'` user and enterprise and mints a `jennah_sk_` API key.
@@ -146,6 +146,8 @@ UI_ORIGIN=http://localhost:3001 \
 SESSION_SECRET=jennah-local-dev-session-secret-change-in-prod \
 OIDC_ENABLED=true \
 OIDC_LABEL="Local SSO (Dex)" \
+GOOGLE_ENABLED=false \
+GITHUB_ENABLED=false \
 PORT=3001 npm run dev
 ```
 

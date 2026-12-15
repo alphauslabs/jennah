@@ -36,7 +36,7 @@ type ReachOutput struct {
 	Approvals      string         `json:"approvals" jsonschema:"which approvals this credential reads"`
 	RemembersTo    string         `json:"remembersTo,omitempty" jsonschema:"the memory scope remember_conversation writes to; absent when remembering is not available"`
 	ApprovalsPutTo []string       `json:"approvalsPutTo,omitempty" jsonschema:"who request_approval asks; absent when requesting approvals is not available"`
-	ManagedAgents  []string       `json:"managedAgents" jsonschema:"managed agents with an installation this credential reads"`
+	ManagedAgents  []string       `json:"managedAgents,omitempty" jsonschema:"managed agents with an installation this credential reads"`
 	Tools          []string       `json:"tools" jsonschema:"the tools this connection publishes"`
 	Notes          []string       `json:"notes,omitempty" jsonschema:"what isn't available and how to make it so"`
 	SkippedErrors  []string       `json:"skippedErrors,omitempty" jsonschema:"parts of the reach that could not be read"`
@@ -47,7 +47,10 @@ func (s *surface) describeReach(ctx context.Context, _ *mcp.CallToolRequest, _ s
 	if err != nil {
 		return nil, ReachOutput{}, toolError("describe reach", err)
 	}
-	out := ReachOutput{MemoryScopes: []ScopeSummary{}, Datasets: []string{}, ManagedAgents: []string{}, Tools: Published(s.cfg)}
+	out := ReachOutput{MemoryScopes: []ScopeSummary{}, Datasets: []string{}, Tools: Published(s.cfg)}
+	if s.cfg.IncludeManagedAgents {
+		out.ManagedAgents = []string{}
+	}
 	key := who.GetApiKey()
 	switch {
 	case key != nil:
@@ -78,9 +81,11 @@ func (s *surface) describeReach(ctx context.Context, _ *mcp.CallToolRequest, _ s
 		}
 		out.MoreDatasets = r.GetNextPageToken() != ""
 	}
-	for _, m := range managedagents.All() {
-		if len(m.Installs(out.Datasets)) > 0 {
-			out.ManagedAgents = append(out.ManagedAgents, m.ID)
+	if s.cfg.IncludeManagedAgents {
+		for _, m := range managedagents.All() {
+			if len(m.Installs(out.Datasets)) > 0 {
+				out.ManagedAgents = append(out.ManagedAgents, m.ID)
+			}
 		}
 	}
 

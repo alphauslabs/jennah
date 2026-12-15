@@ -34,10 +34,11 @@ import (
 )
 
 var (
-	listenAddr    = goflag.String("listen", ":8090", "Address for the HTTP/JSON gateway to listen on")
-	grpcEndpoint  = goflag.String("grpc-endpoint", "127.0.0.1:8080", "Target jennah gRPC server")
-	corsOrigins   = goflag.String("cors-origins", "", "Comma-separated exact origins allowed to call the API from a browser (e.g. https://app.example.com). Loopback origins are always allowed for local dev.")
-	publicBaseURL = goflag.String("public-base-url", "", "Public origin of the proxy (e.g. https://jennah.example.com), used to build absolute device-login redirect URIs. Falls back to https://<request-host> when empty.")
+	listenAddr          = goflag.String("listen", ":8090", "Address for the HTTP/JSON gateway to listen on")
+	grpcEndpoint        = goflag.String("grpc-endpoint", "127.0.0.1:8080", "Target jennah gRPC server")
+	corsOrigins         = goflag.String("cors-origins", "", "Comma-separated exact origins allowed to call the API from a browser (e.g. https://app.example.com). Loopback origins are always allowed for local dev.")
+	publicBaseURL       = goflag.String("public-base-url", "", "Public origin of the proxy (e.g. https://jennah.example.com), used to build absolute device-login redirect URIs. Falls back to https://<request-host> when empty.")
+	enableManagedAgents = goflag.Bool("enable-managed-agents", defaultEnableManagedAgents == "true", "Publish Enterprise managed-agents MCP tools (list_managed_agents and describe_managed_agent) on /mcp")
 )
 
 func main() {
@@ -144,6 +145,7 @@ func run() error {
 	authh := &authHandlers{client: authpb.NewAuthServiceClient(conn), publicBaseURL: *publicBaseURL}
 	billingh := newBillingHandlers(billingpb.NewBillingServiceClient(conn))
 	mcph := newMCPHandler(conn, proxyVersion)
+	mcph.enableManagedAgents = *enableManagedAgents
 	mux := newMux(authh, billingh, mcph, gwMux)
 
 	srv := &http.Server{Addr: *listenAddr, Handler: withCORS(mux, *corsOrigins)}
@@ -248,3 +250,8 @@ func newMux(authh *authHandlers, billingh *billingHandlers, mcph http.Handler, g
 // proxyVersion is reported to MCP hosts at initialization. Overridden at build
 // time with -ldflags "-X main.proxyVersion=...".
 var proxyVersion = "dev"
+
+// defaultEnableManagedAgents controls the default value of -enable-managed-agents.
+// Pure OSS builds leave it "false"; Enterprise builds can override it at link
+// time with -ldflags "-X main.defaultEnableManagedAgents=true".
+var defaultEnableManagedAgents = "false"

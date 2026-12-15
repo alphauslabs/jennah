@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { loginRedirectURL, type Provider } from "@/lib/backend";
-import { useSecureCookies } from "@/lib/config";
+import { isLoginProviderEnabled } from "@/lib/authproviders";
+import { getConfig, useSecureCookies } from "@/lib/config";
 import { externalOrigin, safeLocalPath, RETURN_TO_COOKIE } from "@/lib/http";
 
 // GET /api/auth/login?provider=google|github|oidc[&returnTo=/local/path]
@@ -15,12 +16,17 @@ export async function GET(req: NextRequest) {
     return NextResponse.redirect(new URL("/login?error=unknown_provider", externalOrigin(req)));
   }
 
+  const cfg = getConfig();
+  if (!isLoginProviderEnabled(cfg, provider)) {
+    return NextResponse.redirect(new URL("/login?error=provider_disabled", externalOrigin(req)));
+  }
+
   const res = NextResponse.redirect(loginRedirectURL(provider as Provider));
   const returnTo = safeLocalPath(req.nextUrl.searchParams.get("returnTo"), "");
   if (returnTo) {
     res.cookies.set(RETURN_TO_COOKIE, returnTo, {
       httpOnly: true,
-      secure: useSecureCookies(),
+      secure: useSecureCookies(cfg),
       sameSite: "lax",
       path: "/",
       maxAge: 600, // 10 minutes: long enough for the OAuth round-trip.

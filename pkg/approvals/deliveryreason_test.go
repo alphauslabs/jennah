@@ -17,14 +17,44 @@ import (
 // SDK error); it now holds one of these texts, and the raw error goes to the log.
 // The texts are pinned here as the contract a reader sees.
 const (
-	reasonRenderText    = "The approval email could not be prepared because of a problem on the platform's side. Contact support; resending will not help until it is fixed."
-	reasonRecipientText = "The mail provider did not accept this address. Check the address, or name a different approver."
-	reasonPlatformText  = "The platform could not send email because of a problem on its side. Contact support."
-	reasonRetryText     = "Email delivery failed temporarily and will be retried automatically."
-	reasonStoppedText   = "Email delivery kept failing temporarily and was stopped after 6 attempts. Resend to try again."
+	reasonRenderText       = "The approval email could not be prepared because of a problem on the platform's side. Contact support; resending will not help until it is fixed."
+	reasonRecipientText    = "The mail provider did not accept this address. Check the address, or name a different approver."
+	reasonPlatformText     = "The platform could not send email because of a problem on its side. Contact support."
+	reasonUnconfiguredText = "Outbound email is not configured on this deployment. Approvers can still review and decide this request in the console."
+	reasonRetryText        = "Email delivery failed temporarily and will be retried automatically."
+	reasonStoppedText      = "Email delivery kept failing temporarily and was stopped after 6 attempts. Resend to try again."
 )
 
 var rawTells = []string{"mailer:", "render failed", "sesv2", "RequestID", "consoleApprovalURL"}
+
+func TestDeliveryFailureReason(t *testing.T) {
+	cases := []struct {
+		name     string
+		kind     DeliveryFailure
+		terminal bool
+		want     string
+	}{
+		{"render", FailureRender, true, reasonRenderText},
+		{"recipient", FailureRecipient, true, reasonRecipientText},
+		{"platform", FailurePlatform, true, reasonPlatformText},
+		{"unconfigured", FailureUnconfigured, true, reasonUnconfiguredText},
+		{"transient retrying", FailureTransient, false, reasonRetryText},
+		{"transient terminal", FailureTransient, true, reasonStoppedText},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got := DeliveryFailureReason(c.kind, c.terminal)
+			if got != c.want {
+				t.Errorf("DeliveryFailureReason(%d, %t) = %q, want %q", c.kind, c.terminal, got, c.want)
+			}
+			for _, tell := range rawTells {
+				if strings.Contains(got, tell) {
+					t.Errorf("DeliveryFailureReason %q carries raw detail %q", got, tell)
+				}
+			}
+		})
+	}
+}
 
 func TestEmuDeliveryReasonByKind(t *testing.T) {
 	raw := errors.New("mailer: sesv2.SendEmail failed (permanent): RequestID: abc, render failed: mail.consoleApprovalURL is not configured")
@@ -38,6 +68,7 @@ func TestEmuDeliveryReasonByKind(t *testing.T) {
 		{"render", FailureRender, 0, DeliveryFailed, reasonRenderText},
 		{"recipient", FailureRecipient, 0, DeliveryFailed, reasonRecipientText},
 		{"platform", FailurePlatform, 0, DeliveryFailed, reasonPlatformText},
+		{"unconfigured", FailureUnconfigured, 0, DeliveryFailed, reasonUnconfiguredText},
 		{"transient with attempts left", FailureTransient, 0, DeliveryPending, reasonRetryText},
 		{"transient at the bound", FailureTransient, MaxDeliveryAttempts - 1, DeliveryFailed, reasonStoppedText},
 	}
