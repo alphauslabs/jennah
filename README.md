@@ -1,3 +1,5 @@
+[![default](https://github.com/alphauslabs/jennah/actions/workflows/default.yml/badge.svg)](https://github.com/alphauslabs/jennah/actions/workflows/default.yml)
+
 ## Jennah
 
 **Open-source AI Agent System of Record and Governance Gateway (Apache 2.0).**
