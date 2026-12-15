@@ -13,9 +13,9 @@ export const dynamic = "force-dynamic";
 
 const INSTALL_BREW = "brew install flowerinthenight/tap/jnh";
 const INSTALL_UNIX =
-  "curl -fsSL https://storage.googleapis.com/jennah-cli-dist/install.sh | bash";
+  "curl -fsSL https://raw.githubusercontent.com/alphauslabs/jennah/main/jnh/install.sh | bash";
 const INSTALL_WIN =
-  "irm https://storage.googleapis.com/jennah-cli-dist/install.ps1 | iex";
+  "irm https://raw.githubusercontent.com/alphauslabs/jennah/main/jnh/install.ps1 | iex";
 
 const AGENT_COLS = ["Instance", "Name", "Region", "Status", "Created"];
 

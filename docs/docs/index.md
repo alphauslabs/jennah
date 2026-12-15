@@ -137,13 +137,13 @@ The generated secret key (prefixed with `jennah_sk_`) is displayed only once upo
 === "macOS / Linux"
 
     ```sh
-    curl -fsSL https://storage.googleapis.com/jennah-cli-dist/install.sh | bash
+    curl -fsSL https://raw.githubusercontent.com/alphauslabs/jennah/main/jnh/install.sh | bash
     ```
 
 === "Windows (PowerShell)"
 
     ```powershell
-    irm https://storage.googleapis.com/jennah-cli-dist/install.ps1 | iex
+    irm https://raw.githubusercontent.com/alphauslabs/jennah/main/jnh/install.ps1 | iex
     ```
 
 ### Authentication and basic usage

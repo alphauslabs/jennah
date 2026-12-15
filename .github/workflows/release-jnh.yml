@@ -1,0 +1,128 @@
+name: release-jnh
+
+on:
+  push:
+    tags:
+      - 'jnh-v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version: "1.27"
+
+      - name: Verify jnh unit tests
+        env:
+          CGO_ENABLED: "0"
+        run: go test -count=1 ./jnh/...
+
+      - name: Install goreleaser
+        uses: goreleaser/goreleaser-action@v7
+        with:
+          install-only: true
+          version: '~> v2'
+
+      - name: Build jnh release artifacts and render Homebrew cask
+        env:
+          CLI_TAG: ${{ github.ref_name }}
+          # Non-empty placeholder so GoReleaser renders dist/homebrew/Casks/jnh.rb
+          # under --skip=publish without exposing the real secret to the build step.
+          HOMEBREW_TAP_TOKEN: "unused-skip-publish"
+        run: |
+          set -euo pipefail
+          VER="${CLI_TAG}"
+          export GORELEASER_CURRENT_TAG="${VER#jnh-}"
+
+          # goreleaser >= v2.18.1 reads the contents of GORELEASER_CURRENT_TAG
+          # while validating git state (even with --skip=validate). Create a
+          # local annotated tag on the same commit; it is never pushed.
+          GIT_COMMITTER_NAME=github-actions \
+            GIT_COMMITTER_EMAIL=actions@github.com \
+            git tag -f -a "$GORELEASER_CURRENT_TAG" -m "$VER"
+
+          goreleaser check
+          # Build archives, checksums.txt, and dist/homebrew/Casks/jnh.rb once
+          # without publishing so the GitHub Release assets are live before the
+          # Homebrew tap is updated.
+          goreleaser release --clean --skip=validate --skip=publish
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CLI_TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          VER="${CLI_TAG}"
+          if gh release view "$VER" >/dev/null 2>&1; then
+            gh release upload "$VER" \
+              dist/*.tar.gz dist/*.zip dist/checksums.txt \
+              jnh/install.sh jnh/install.ps1 \
+              --clobber
+          else
+            gh release create "$VER" \
+              dist/*.tar.gz dist/*.zip dist/checksums.txt \
+              jnh/install.sh jnh/install.ps1 \
+              --title "$VER" \
+              --generate-notes \
+              --latest=false
+          fi
+
+      - name: Update Homebrew tap cask
+        env:
+          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          CLI_TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [ -z "${HOMEBREW_TAP_TOKEN}" ]; then
+            echo "::warning::HOMEBREW_TAP_TOKEN secret is not set; skipping Homebrew cask push to flowerinthenight/homebrew-tap."
+            exit 0
+          fi
+
+          cask_file=$(find dist -type f -name 'jnh.rb' | head -n 1)
+          if [ -z "${cask_file}" ] || [ ! -f "${cask_file}" ]; then
+            echo "::error::Generated Homebrew cask jnh.rb not found under dist/"
+            exit 1
+          fi
+
+          stripped="${CLI_TAG#jnh-}"
+          new_b64=$(base64 -w 0 "${cask_file}")
+
+          export GH_TOKEN="${HOMEBREW_TAP_TOKEN}"
+          existing_json=$(gh api "repos/flowerinthenight/homebrew-tap/contents/Casks/jnh.rb?ref=master" 2>/dev/null || true)
+          existing_sha=""
+          existing_b64=""
+          if [ -n "${existing_json}" ]; then
+            existing_sha=$(printf '%s' "${existing_json}" | jq -r '.sha // empty')
+            existing_b64=$(printf '%s' "${existing_json}" | jq -r '.content // empty' | tr -d '\n')
+          fi
+
+          if [ -n "${existing_b64}" ] && [ "${existing_b64}" = "${new_b64}" ]; then
+            echo "Casks/jnh.rb in flowerinthenight/homebrew-tap is already up to date."
+            exit 0
+          fi
+
+          payload=$(jq -n \
+            --arg msg "Brew cask update for jnh version ${stripped}" \
+            --arg content "${new_b64}" \
+            --arg branch "master" \
+            --arg sha "${existing_sha}" \
+            'if $sha != "" then
+              {message: $msg, content: $content, branch: $branch, sha: $sha}
+            else
+              {message: $msg, content: $content, branch: $branch}
+            end')
+
+          printf '%s' "${payload}" | gh api \
+            --method PUT \
+            "repos/flowerinthenight/homebrew-tap/contents/Casks/jnh.rb" \
+            --input - >/dev/null
+          echo "Updated Casks/jnh.rb in flowerinthenight/homebrew-tap for ${CLI_TAG}."

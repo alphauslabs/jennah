@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -25,22 +26,52 @@ import (
 	"golang.org/x/mod/semver"
 )
 
-// defaultBaseURL is the public GCS bucket the installers and releases publish
-// to (see .github/workflows/main.yml). It mirrors install.sh's JENNAH_BASE_URL.
-const defaultBaseURL = "https://storage.googleapis.com/jennah-cli-dist"
+// defaultBaseURL is the public GitHub repository where jnh releases are
+// published (see .github/workflows/release-jnh.yml). Custom static mirrors
+// remain supported via --base-url or JNH_BASE_URL (using /cli/stable.txt and
+// /cli/<ver>/<asset>).
+const defaultBaseURL = "https://github.com/alphauslabs/jennah"
+
+// githubAPIBase and updateHTTPClient are package-level seams so unit tests can
+// exercise both the GitHub Releases path and custom mirror path offline.
+var (
+	githubAPIBase    = "https://api.github.com"
+	updateHTTPClient = http.DefaultClient
+)
 
 // updateCheckInterval throttles the background "new version available" nudge so
 // startup hits the network at most once per interval.
 const updateCheckInterval = 24 * time.Hour
 
 // DefaultBaseURL resolves the artifact origin from the environment, falling back
-// to the public bucket. package main uses it as the default for the --base-url
-// flag so the flag and the startup nudge stay consistent.
+// to the public GitHub repository. package main uses it as the default for the
+// --base-url flag so the flag and the startup nudge stay consistent.
 func DefaultBaseURL() string {
 	if v := strings.TrimSpace(os.Getenv("JNH_BASE_URL")); v != "" {
 		return v
 	}
 	return defaultBaseURL
+}
+
+// parseGitHubRepo reports whether base points at a GitHub repository root
+// (https://github.com/<owner>/<repo>) and returns its owner and repo name.
+func parseGitHubRepo(base string) (owner, repo string, ok bool) {
+	u, err := url.Parse(strings.TrimRight(strings.TrimSpace(base), "/"))
+	if err != nil {
+		return "", "", false
+	}
+	if (u.Scheme != "https" && u.Scheme != "http") || !strings.EqualFold(u.Host, "github.com") {
+		return "", "", false
+	}
+	parts := strings.Split(strings.Trim(u.Path, "/"), "/")
+	if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
+		return "", "", false
+	}
+	repo = strings.TrimSuffix(parts[1], ".git")
+	if repo == "" {
+		return "", "", false
+	}
+	return parts[0], repo, true
 }
 
 // normalizeSemver turns a release tag ("jnh-v1.2.3") into a semver string
@@ -68,13 +99,20 @@ func isNewer(latest, current string) bool {
 	return semver.Compare(l, c) > 0
 }
 
-// latestVersion fetches the published latest release tag from cli/stable.txt.
+// latestVersion fetches the latest published jnh-v* release tag. When base is a
+// GitHub repository URL, it queries the GitHub Releases API and filters out
+// drafts, prereleases, and non-CLI tags (such as server v* releases). Otherwise
+// it reads <base>/cli/stable.txt for custom static mirrors.
 func latestVersion(ctx context.Context, base string) (string, error) {
+	base = strings.TrimRight(strings.TrimSpace(base), "/")
+	if owner, repo, ok := parseGitHubRepo(base); ok {
+		return latestGitHubVersion(ctx, owner, repo)
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/cli/stable.txt", nil)
 	if err != nil {
 		return "", err
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := updateHTTPClient.Do(req)
 	if err != nil {
 		return "", err
 	}
@@ -87,6 +125,77 @@ func latestVersion(ctx context.Context, base string) (string, error) {
 		return "", err
 	}
 	return strings.TrimSpace(string(b)), nil
+}
+
+type githubRelease struct {
+	TagName    string `json:"tag_name"`
+	Draft      bool   `json:"draft"`
+	Prerelease bool   `json:"prerelease"`
+}
+
+func latestGitHubVersion(ctx context.Context, owner, repo string) (string, error) {
+	endpoint := fmt.Sprintf("%s/repos/%s/%s/releases?per_page=30", strings.TrimRight(githubAPIBase, "/"), owner, repo)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Accept", "application/vnd.github+json")
+	req.Header.Set("User-Agent", "jnh")
+	if tok := githubAuthToken(); tok != "" {
+		req.Header.Set("Authorization", "Bearer "+tok)
+	}
+	resp, err := updateHTTPClient.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("github releases (%s/%s): %s", owner, repo, resp.Status)
+	}
+	var releases []githubRelease
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 2<<20)).Decode(&releases); err != nil {
+		return "", fmt.Errorf("decode github releases: %w", err)
+	}
+	var bestTag, bestSemver string
+	for _, r := range releases {
+		if r.Draft || r.Prerelease || !strings.HasPrefix(r.TagName, "jnh-v") {
+			continue
+		}
+		sv := normalizeSemver(r.TagName)
+		if sv == "" {
+			continue
+		}
+		if bestTag == "" || semver.Compare(sv, bestSemver) > 0 {
+			bestTag = r.TagName
+			bestSemver = sv
+		}
+	}
+	if bestTag == "" {
+		return "", fmt.Errorf("no published jnh-v* release found in %s/%s", owner, repo)
+	}
+	return bestTag, nil
+}
+
+func githubAuthToken() string {
+	if tok := strings.TrimSpace(os.Getenv("GITHUB_TOKEN")); tok != "" {
+		return tok
+	}
+	return strings.TrimSpace(os.Getenv("GH_TOKEN"))
+}
+
+func installScriptURL(base string) string {
+	if owner, repo, ok := parseGitHubRepo(base); ok {
+		return fmt.Sprintf("https://raw.githubusercontent.com/%s/%s/main/jnh/install.sh", owner, repo)
+	}
+	return strings.TrimRight(base, "/") + "/install.sh"
+}
+
+func releaseAssetDir(base, ver string) string {
+	base = strings.TrimRight(base, "/")
+	if _, _, ok := parseGitHubRepo(base); ok {
+		return base + "/releases/download/" + ver
+	}
+	return base + "/cli/" + ver
 }
 
 // assetBase returns the version-scoped asset stem for the running platform,
@@ -113,8 +222,8 @@ type updateState struct {
 
 // MaybeNotifyUpdate prints a one-line nudge to stderr when a newer release is
 // available. It self-gates: it is a no-op for dev builds, when JNH_NO_UPDATE
-// is set, and more often than updateCheckInterval. All failures are silent —
-// the check must never interfere with the actual command.
+// is set, and more often than updateCheckInterval. All failures are silent so
+// the check never interferes with the actual command.
 func MaybeNotifyUpdate(ctx context.Context) {
 	if params.Version == "dev" || os.Getenv("JNH_NO_UPDATE") != "" {
 		return
@@ -187,7 +296,7 @@ func UpgradeCmd() *cobra.Command {
 			if err := selfupdate.Apply(bytes.NewReader(bin), selfupdate.Options{}); err != nil {
 				if errors.Is(err, os.ErrPermission) {
 					exe, _ := os.Executable()
-					return fmt.Errorf("cannot replace %s (permission denied); re-run with sudo or reinstall: curl -fsSL %s/install.sh | bash", exe, base)
+					return fmt.Errorf("cannot replace %s (permission denied); re-run with sudo or reinstall: curl -fsSL %s | bash", exe, installScriptURL(base))
 				}
 				return fmt.Errorf("apply update: %w", err)
 			}
@@ -209,7 +318,7 @@ func downloadBinary(ctx context.Context, base, ver string) ([]byte, error) {
 	if win {
 		asset = stem + ".zip"
 	}
-	dir := base + "/cli/" + ver
+	dir := releaseAssetDir(base, ver)
 
 	archive, err := httpGet(ctx, dir+"/"+asset)
 	if err != nil {
@@ -230,7 +339,7 @@ func httpGet(ctx context.Context, url string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := updateHTTPClient.Do(req)
 	if err != nil {
 		return nil, err
 	}

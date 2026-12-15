@@ -1,18 +1,19 @@
-# goreleaser config for the jnh CLI. Driven by CI from a jnh-v* tag; it builds
-# every client target, produces the archives + checksums that get uploaded to
-# the public GCS bucket, and pushes the Homebrew cask to the tap.
+# goreleaser config for the jnh CLI. Driven by .github/workflows/release-jnh.yml
+# from a jnh-v* tag; it builds every client target, produces the archives and
+# checksums uploaded to the GitHub Release, and renders the Homebrew cask pushed
+# to flowerinthenight/homebrew-tap.
 #
 # Two things about the tag are load-bearing:
 #
 #   * goreleaser (OSS) enforces plain semver on the git tag and errors on a
-#     prefixed one like jnh-v0.3.0 (prefixed tags are a Pro-only "monorepo"
+#     prefixed one like jnh-v0.64.0 (prefixed tags are a Pro-only "monorepo"
 #     feature). So CI passes GORELEASER_CURRENT_TAG=<stripped semver> and runs
 #     with --skip=validate; goreleaser's own .Tag/.Version therefore read
-#     "0.3.0", not the real tag.
+#     "0.64.0", not the real tag.
 #   * Every artifact name and URL must still carry the FULL tag, because
-#     jnh/install.sh, jnh/install.ps1 and `jnh upgrade` (jnh/subcmds/update.go,
+#     jnh/install.sh, jnh/install.ps1, and `jnh upgrade` (jnh/subcmds/update.go,
 #     assetBase) all resolve assets as <tag>-<os>-<arch>.{tar.gz,zip}, and
-#     normalizeSemver only knows how to strip a "jnh-" prefix.
+#     normalizeSemver strips the "jnh-" prefix.
 #
 # Hence: the real tag arrives as $CLI_TAG and every template below uses
 # {{ .Env.CLI_TAG }} rather than {{ .Tag }}. Run `goreleaser check` after edits.
@@ -29,7 +30,7 @@ builds:
   flags:
   - -trimpath
   # Injected into package main's `version` var (jnh/main.go). It must be the
-  # full tag: the CLI compares it against cli/stable.txt, which holds the tag.
+  # full tag so `jnh upgrade` compares it cleanly against GitHub Release tags.
   ldflags:
   - -s -w -X main.version={{ .Env.CLI_TAG }}
   goos:
@@ -44,8 +45,8 @@ archives:
 - id: jnh
   ids:
   - jnh
-  # <tag>-<os>-<arch>.tar.gz — exactly what install.sh:39 and update.go's
-  # assetBase() build. Windows ships a .zip (install.ps1:31).
+  # <tag>-<os>-<arch>.tar.gz, matching install.sh and update.go's assetBase().
+  # Windows ships a .zip (install.ps1).
   name_template: '{{ .Env.CLI_TAG }}-{{ .Os }}-{{ .Arch }}'
   formats:
   - tar.gz
@@ -71,9 +72,9 @@ snapshot:
 changelog:
   disable: true
 
-# No GitHub release for CLI tags. The bucket is the distribution channel, and
-# goreleaser's view of the tag is the stripped "v0.3.0" — which would collide
-# with the jennah server's own v* releases.
+# Let release-jnh.yml create the GitHub Release via `gh release create` on the
+# real jnh-v* tag. GoReleaser's view of the tag is the stripped "v0.64.0", which
+# would collide with the jennah server's own v* tags if GoReleaser published it.
 release:
   disable: true
 
@@ -101,11 +102,11 @@ homebrew_casks:
     token: '{{ .Env.HOMEBREW_TAP_TOKEN }}'
   directory: Casks
   url:
-    # Formula downloads straight from the public bucket that the same CI step
-    # uploads to; the checksums goreleaser computes here are for these exact
-    # bytes, so the two must stay in one step.
-    template: 'https://storage.googleapis.com/jennah-cli-dist/cli/{{ .Env.CLI_TAG }}/{{ .ArtifactName }}'
-  homepage: "https://getjennah.alphaus.cloud/docs/"
+    # Cask downloads directly from the GitHub Release that release-jnh.yml
+    # publishes before pushing Casks/jnh.rb to the tap; the checksums goreleaser
+    # computes here are for those exact bytes.
+    template: 'https://github.com/alphauslabs/jennah/releases/download/{{ .Env.CLI_TAG }}/{{ .ArtifactName }}'
+  homepage: "https://github.com/alphauslabs/jennah"
   description: "Command-line client for Jennah."
   # The binaries are not signed or notarized, so Gatekeeper would quarantine
   # them on first run, so strip the attribute after install. This is a

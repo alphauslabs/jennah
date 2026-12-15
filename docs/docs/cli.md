@@ -15,13 +15,13 @@ The `jnh` CLI is designed for both interactive terminal use and automated script
 === "macOS / Linux"
 
     ```sh
-    curl -fsSL https://storage.googleapis.com/jennah-cli-dist/install.sh | bash
+    curl -fsSL https://raw.githubusercontent.com/alphauslabs/jennah/main/jnh/install.sh | bash
     ```
 
 === "Windows (PowerShell)"
 
     ```powershell
-    irm https://storage.googleapis.com/jennah-cli-dist/install.ps1 | iex
+    irm https://raw.githubusercontent.com/alphauslabs/jennah/main/jnh/install.ps1 | iex
     ```
 
 To upgrade `jnh` to the latest release:
