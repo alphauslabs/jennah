@@ -1,4 +1,5 @@
 [![default](https://github.com/alphauslabs/jennah/actions/workflows/default.yml/badge.svg)](https://github.com/alphauslabs/jennah/actions/workflows/default.yml)
+[![release-jnh](https://github.com/alphauslabs/jennah/actions/workflows/release-jnh.yml/badge.svg)](https://github.com/alphauslabs/jennah/actions/workflows/release-jnh.yml)
 
 ## Jennah
 
