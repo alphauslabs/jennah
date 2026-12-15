@@ -90,7 +90,7 @@ API services are accessible directly as stubs bound to the authenticated connect
 | `datasets`, `schema`, `data` | Datastore services | [Application datastore](datastore.md) management and queries |
 | `auth` | `AuthService` | Identity, organization members, API keys, and roles |
 | `approvals` | `ApprovalService` | [Operation approvals](approvals.md) workflow |
-| `billing`, `platform` | Platform services | Subscriptions and platform locations |
+| `billing`, `platform` | Platform services | Subscriptions (Jennah Cloud) and platform locations |
 
 To bind additional or newer gRPC stubs to the authenticated channel, pass the stub class to `client.stub(SomeServiceStub)`.
 
@@ -121,6 +121,9 @@ Credentials are resolved in the following order of precedence:
 When an access token expires during a request, the client automatically requests a renewed token and retries the call. The updated session is written back to `~/.config/jennah/credentials` to keep CLI commands and other client instances synchronized.
 
 `client.credential` returns metadata describing the active credential type and source without exposing sensitive secrets.
+
+!!! note "Endpoint resolution and self-hosting"
+    Stored CLI sessions record the HTTP gateway endpoint used by the CLI. `Client` and `AsyncClient` connect to `endpoint`, defaulting to `jennah-grpc.alphaus.cloud:443` over TLS. For a [self-hosted](self-hosting.md) deployment, pass `endpoint` explicitly, and set `insecure=True` for local plaintext development (for example, `Client(endpoint="localhost:8080", insecure=True)`).
 
 ## Error handling
 

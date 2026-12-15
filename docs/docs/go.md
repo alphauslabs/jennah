@@ -72,7 +72,7 @@ func main() {
 
 ## Services and stubs
 
-The client exposes all three layers of agent state: `Client.Agent(id)` provides access to agent memory operations (`Memory.Commit` and `Memory.Query` for the unified memory API, plus `Logs`, `Vectors`, and `Graph` for single-section operations), `Client.Datasets` manages the [application datastore](datastore.md), and `Client.Approvals` manages [human approvals and questions](approvals.md). Control-plane services (`Auth`, `Billing`, and `Platform`) are also available directly on the client.
+The client exposes all three layers of agent state: `Client.Agent(id)` provides access to agent memory operations (`Memory.Commit` and `Memory.Query` for the unified memory API, plus `Logs`, `Vectors`, and `Graph` for single-section operations), `Client.Datasets` manages the [application datastore](datastore.md), and `Client.Approvals` manages [human approvals and questions](approvals.md). Control-plane services (`Auth`, `Platform`, and Jennah Cloud `Billing`) are also available directly on the client.
 
 To invoke gRPC services directly without wrapper methods, instantiate generated stubs using `Client.Conn()`. The underlying connection manages authentication and token renewal for all stubs:
 
@@ -101,8 +101,8 @@ If no credentials can be resolved from any source, `NewClient` returns an error 
 
 Stored sessions reside in `~/.config/jennah/credentials` (respecting `XDG_CONFIG_HOME`) with owner-only file permissions (`0600`). Because the SDK shares this credential store with the `jnh` CLI, running `jnh login` authenticates SDK processes on the same machine.
 
-!!! note "Endpoint resolution"
-    Stored CLI sessions record the HTTP gateway endpoint used by the CLI. The Go SDK connects to `Config.Endpoint`, defaulting to `jennah-grpc.alphaus.cloud:443` when unspecified.
+!!! note "Endpoint resolution and self-hosting"
+    Stored CLI sessions record the HTTP gateway endpoint used by the CLI. The Go SDK connects to `Config.Endpoint`, defaulting to `jennah-grpc.alphaus.cloud:443` over TLS when unspecified. For a [self-hosted](self-hosting.md) deployment, set `Config.Endpoint` explicitly, and set `Config.Insecure: true` for local plaintext development (for example, `jennah.Config{Endpoint: "localhost:8080", Insecure: true}`).
 
 `Client.Credential()` returns credential type and source information without exposing sensitive values:
 

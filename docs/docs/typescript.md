@@ -69,7 +69,7 @@ API services are available directly on the client, bound to the authenticated co
 | `datasets`, `schema`, `data` | Datastore services | [Application datastore](datastore.md) management and queries |
 | `auth` | `AuthService` | Identity, organization members, API keys, and roles |
 | `approvals` | `ApprovalService` | [Operation approvals](approvals.md) workflow |
-| `billing`, `platform` | Platform services | Subscriptions and platform locations |
+| `billing`, `platform` | Platform services | Subscriptions (Jennah Cloud) and platform locations |
 
 Requests are plain objects matching generated message definitions, with message types exported from the generated modules (for example, `jennah-sdk-ts/gen/jennah/agent/v1/memory_pb`). Every method accepts an options object as its second argument, supporting `timeoutMs` and `signal` (an `AbortSignal`).
 
@@ -90,6 +90,9 @@ Credentials are resolved in the following order of precedence:
 When an access token expires during a request, the client automatically requests a renewed token and retries the call. The updated session is written back to `~/.config/jennah/credentials` to keep CLI commands and other client instances synchronized.
 
 `client.credential` returns metadata describing the active credential type and source without exposing secrets.
+
+!!! note "Endpoint resolution and self-hosting"
+    Stored CLI sessions record the HTTP gateway endpoint used by the CLI. `Client` and `Connection` connect to `endpoint`, defaulting to `jennah-grpc.alphaus.cloud:443` over TLS. For a [self-hosted](self-hosting.md) deployment, pass `endpoint` explicitly, and set `insecure: true` for local plaintext development (for example, `new Client({ endpoint: "localhost:8080", insecure: true })`).
 
 ### Serving many users
 
