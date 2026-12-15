@@ -19,6 +19,16 @@ dataPlane:
       database: "postgres"
       location: "US East (PostgreSQL)"
       embeddingDimensions: 3072
+      # Optional server-side embedding provider for PostgreSQL / YugabyteDB
+      # (required for memory query --text, managed vector commits, and memory:form).
+      # Supported embeddingProvider values: "openai_compatible" or "bedrock".
+      # Ensure embeddingDimensions matches the model's output width BEFORE running
+      # `jennah migrate` (for example, 1024 for bge-m3 or Titan v2, 3072 for text-embedding-3-large).
+      # embeddingProvider: "openai_compatible"
+      # embeddingBaseURL: "http://host.docker.internal:11434/v1" # or Ollama, TEI, agentgateway, OpenAI
+      # embeddingModel: "text-embedding-3-large"
+      # embeddingAPIKey: "env://OPENAI_API_KEY" # optional for keyless local/in-VPC endpoints
+      # embeddingSendDimensions: false # set true for Matryoshka models
       # Optional platform-default formation model (omit to leave memory:form
       # disabled unless an organization sets a BYO formation model).
       # Supported generativeProvider values: "openai_compatible", "bedrock",

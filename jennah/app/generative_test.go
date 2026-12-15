@@ -334,3 +334,114 @@ dataPlane:
 		}
 	}
 }
+
+func TestValidateEmbeddingConfigs(t *testing.T) {
+	const doc = `
+storage:
+  driver: "postgres"
+dataPlane:
+  defaultRegion: "us-east-1"
+  regions:
+    us-east-1:
+      database: "postgres"
+      embeddingDimensions: 1024
+      embeddingProvider: "openai_compatible"
+      embeddingBaseURL: "http://ollama:11434/v1"
+      embeddingModel: "bge-m3"
+      embeddingAPIKey: "env://EMBED_KEY"
+      embeddingSendDimensions: false
+    ap-northeast-1:
+      database: "postgres"
+      embeddingDimensions: 1024
+      embeddingProvider: "bedrock"
+      embeddingLocation: "ap-northeast-1"
+      embeddingModel: "amazon.titan-embed-text-v2:0"
+datastore:
+  defaultLocation: "us-east-1"
+  locations:
+    us-east-1:
+      databases: ["postgres"]
+      embeddingDimensions: 1024
+      embeddingProvider: "openai_compatible"
+      embeddingBaseURL: "http://ollama:11434/v1"
+      embeddingModel: "bge-m3"
+`
+	var cfg Config
+	if err := yaml.Unmarshal([]byte(doc), &cfg); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if err := cfg.ValidateEmbeddingConfigs(); err != nil {
+		t.Fatalf("valid embedding config rejected: %v", err)
+	}
+	if !cfg.DataPlane.Regions["us-east-1"].EmbeddingConfigured() || !cfg.Datastore.Locations["us-east-1"].EmbeddingConfigured() {
+		t.Fatal("EmbeddingConfigured() = false, want true")
+	}
+
+	bad := []struct {
+		name string
+		cfg  Config
+	}{
+		{
+			name: "postgres with spanner embeddingEndpoint",
+			cfg: Config{
+				Storage: &StorageConfig{Driver: "postgres"},
+				DataPlane: &DataPlaneConfig{
+					Regions: map[string]*RegionConfig{"us-east-1": {EmbeddingEndpoint: "gemini-embedding-001"}},
+				},
+			},
+		},
+		{
+			name: "both provider and endpoint",
+			cfg: Config{
+				DataPlane: &DataPlaneConfig{
+					Regions: map[string]*RegionConfig{"us-east-1": {
+						EmbeddingEndpoint: "//m",
+						EmbeddingProvider: "openai_compatible",
+						EmbeddingBaseURL:  "http://ollama:11434/v1",
+						EmbeddingModel:    "bge-m3",
+					}},
+				},
+			},
+		},
+		{
+			name: "openai missing baseURL",
+			cfg: Config{
+				DataPlane: &DataPlaneConfig{
+					Regions: map[string]*RegionConfig{"us-east-1": {
+						EmbeddingProvider: "openai_compatible",
+						EmbeddingModel:    "bge-m3",
+					}},
+				},
+			},
+		},
+		{
+			name: "bedrock missing location",
+			cfg: Config{
+				DataPlane: &DataPlaneConfig{
+					Regions: map[string]*RegionConfig{"us-east-1": {
+						EmbeddingProvider: "bedrock",
+						EmbeddingModel:    "amazon.titan-embed-text-v2:0",
+					}},
+				},
+			},
+		},
+		{
+			name: "bedrock with apiKey",
+			cfg: Config{
+				DataPlane: &DataPlaneConfig{
+					Regions: map[string]*RegionConfig{"us-east-1": {
+						EmbeddingProvider: "bedrock",
+						EmbeddingLocation: "us-east-1",
+						EmbeddingModel:    "amazon.titan-embed-text-v2:0",
+						EmbeddingAPIKey:   "env://X",
+					}},
+				},
+			},
+		},
+	}
+	for _, tc := range bad {
+		if err := tc.cfg.ValidateEmbeddingConfigs(); err == nil {
+			t.Errorf("%s: expected validation error, got nil", tc.name)
+		}
+	}
+}

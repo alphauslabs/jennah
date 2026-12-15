@@ -179,7 +179,7 @@ func geographyToProto(g app.Geography) platformpb.Geography {
 // managed embedding while its declarations were still checked against the default —
 // the published constraint and the enforced one must be the same number.
 func managedEmbeddingWidth(le *app.LocationEntry) int64 {
-	if le == nil || le.EmbeddingEndpoint == "" {
+	if le == nil || !le.EmbeddingConfigured() {
 		return 0
 	}
 	if le.EmbeddingDimensions > 0 {

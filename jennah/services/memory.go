@@ -136,7 +136,7 @@ func (s *memoryService) resolveTarget(ctx context.Context, scopeID string) (*sco
 		entID:      id.EnterpriseID,
 		dbPath:     rc.Database,
 		width:      w,
-		genEnabled: rc.EmbeddingEndpoint != "",
+		genEnabled: s.appdata.RegionEmbeddingReady(rc),
 		region:     regionName,
 		ns:         scopeNamespaceOf(a),
 	}, nil

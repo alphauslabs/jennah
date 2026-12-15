@@ -69,7 +69,7 @@ func (s *schemaService) DeclareTables(ctx context.Context, in *datastorepb.Decla
 	// all (verified live, §1.3), so it is refused here rather than at write time.
 	// Zero means no model is registered on this configuration.
 	var modelWidth int64
-	if entry := s.appdata.Config.Datastore.Locations[placement.Location]; entry != nil && entry.EmbeddingEndpoint != "" {
+	if entry := s.appdata.Config.Datastore.Locations[placement.Location]; entry != nil && s.appdata.LocationEmbeddingReady(entry) {
 		modelWidth = int64(entry.EmbeddingDimensions)
 		if modelWidth <= 0 {
 			modelWidth = agentstore.DefaultEmbeddingDimensions

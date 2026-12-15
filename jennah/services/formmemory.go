@@ -92,6 +92,15 @@ func (s *memoryService) prepareFormation(ctx context.Context, in *agentpb.FormMe
 		return nil, err
 	}
 
+	// Formation requires server-side embeddings for candidate recall and chunk
+	// commits. Refuse up front before invoking any extraction LLM when no
+	// embedding provider is configured on the active storage backend.
+	if s.appdata.Storage != nil && !rs.genEnabled {
+		return nil, status.Errorf(codes.FailedPrecondition,
+			"Memory formation is not available in region %q because no server-side embedding provider is configured. "+
+				"Configure embeddingProvider (or embeddingEndpoint on Spanner) before calling memory:form.", rs.region)
+	}
+
 	// The enterprise's OWN formation model, read strongly on every formation
 	// (add-byo-formation-model, design D6, D7). With one, the formation runs on it
 	// and on nothing else: none of the platform-model checks below apply, and no

@@ -272,7 +272,7 @@ func (s *memoryService) admitQueryScopes(ctx context.Context, routeScope string,
 	glog.Infof("QueryMemory: ent=%s scopes=%v region=%s", id.EnterpriseID, named, regionName)
 	return &resolvedScopes{
 		set: set, dbPath: rc.Database, entID: id.EnterpriseID,
-		width: width, genEnabled: rc.EmbeddingEndpoint != "",
+		width: width, genEnabled: s.appdata.RegionEmbeddingReady(rc),
 	}, nil
 }
 
@@ -369,6 +369,6 @@ func (s *memoryService) admitCommitScope(ctx context.Context, routeScope, target
 	glog.Infof("CommitMemory: ent=%s route=%s target=%s ns=%s region=%s", id.EnterpriseID, routeScope, target, ns, a.Region)
 	return &resolvedScopes{
 		set: set, dbPath: rc.Database, entID: id.EnterpriseID,
-		width: width, genEnabled: rc.EmbeddingEndpoint != "",
+		width: width, genEnabled: s.appdata.RegionEmbeddingReady(rc),
 	}, nil
 }

@@ -162,6 +162,9 @@ func run(ctx context.Context, done chan error) {
 		if err := config.ValidateGenerativeEndpoints(); err != nil {
 			return fmt.Errorf("invalid generative config: %w", err)
 		}
+		if err := config.ValidateEmbeddingConfigs(); err != nil {
+			return fmt.Errorf("invalid embedding config: %w", err)
+		}
 
 		// Same refusal for the other external inference this platform performs.
 		// Reranking ships stored chunk content to its endpoint, so a region-pinned
@@ -259,6 +262,8 @@ func run(ctx context.Context, done chan error) {
 		appdata.ApprovalStore = bundle.Approvals
 		appdata.QueryGate = querygate.New(bundle.QueryGate, nil)
 		appdata.WriteGate = querygate.NewGate(querygate.WriteSpec, bundle.WriteGate, nil)
+
+		wirePostgresEmbedders(ctx, appdata, bundle)
 
 		if appdata.Config.DataPlane != nil {
 			appdata.AgentStore = bundle.Agent
@@ -631,6 +636,9 @@ func wireAgentInference(ctx context.Context, appdata *app.Data) {
 		if err != nil {
 			glog.Errorf("memory formation: platform model unavailable (%v); default memory:form DISABLED "+
 				"(BYO formation models, memory:commit, and memory:query are unaffected)", err)
+		} else if appdata.StorageDriver() == jstorage.DriverPostgres && !appdata.AgentEmbedderReady {
+			glog.Warningf("memory formation: platform model wired (regions=%v), but no PostgreSQL embeddingProvider is configured; "+
+				"memory:form will be refused until embeddingProvider is configured", regions)
 		} else {
 			glog.Infof("memory formation: ready (regions=%v)", regions)
 		}

@@ -10,6 +10,7 @@ import (
 	"github.com/alphauslabs/jennah/pkg/cluster"
 	"github.com/alphauslabs/jennah/pkg/cognition"
 	"github.com/alphauslabs/jennah/pkg/dsstore"
+	"github.com/alphauslabs/jennah/pkg/embed"
 	"github.com/alphauslabs/jennah/pkg/gateway"
 	jstorage "github.com/alphauslabs/jennah/pkg/storage"
 	"github.com/golang/glog"
@@ -713,11 +714,16 @@ type RegionConfig struct {
 	Location string `yaml:"location"` // free-form human-readable location, e.g. "Tokyo, Japan"; published by ListLocations
 	// Geography is what kind of placement this region names; see Geography. Empty
 	// means undeclared, which publishes as unspecified rather than failing startup.
-	Geography           Geography `yaml:"geography"`
-	GcpInstanceConfig   string    `yaml:"gcpInstanceConfig"`   // for lazy CREATE INSTANCE (deferred)
-	EmbeddingLocation   string    `yaml:"embeddingLocation"`   // Vertex endpoint region (managed embedding)
-	EmbeddingEndpoint   string    `yaml:"embeddingEndpoint"`   // Vertex text-embedding endpoint for CREATE MODEL REMOTE
-	EmbeddingDimensions int       `yaml:"embeddingDimensions"` // output width N; must match the vector index width
+	Geography               Geography `yaml:"geography"`
+	GcpInstanceConfig       string    `yaml:"gcpInstanceConfig"`       // for lazy CREATE INSTANCE (deferred)
+	EmbeddingLocation       string    `yaml:"embeddingLocation"`       // Vertex location (Spanner) or AWS region (Bedrock)
+	EmbeddingEndpoint       string    `yaml:"embeddingEndpoint"`       // Vertex text-embedding endpoint for Spanner CREATE MODEL REMOTE
+	EmbeddingProvider       string    `yaml:"embeddingProvider"`       // PostgreSQL/YugabyteDB embedder: "openai_compatible" or "bedrock"
+	EmbeddingBaseURL        string    `yaml:"embeddingBaseURL"`        // OpenAI-compatible embeddings base URL (e.g. http://ollama:11434/v1)
+	EmbeddingModel          string    `yaml:"embeddingModel"`          // embedding model ID for openai_compatible or bedrock
+	EmbeddingAPIKey         string    `yaml:"embeddingAPIKey"`         // optional secret ref (env://, file://, aws-sm://, aws-ssm://, gcp-sm://) for openai_compatible
+	EmbeddingSendDimensions bool      `yaml:"embeddingSendDimensions"` // include "dimensions" in OpenAI-compatible request JSON (Matryoshka models)
+	EmbeddingDimensions     int       `yaml:"embeddingDimensions"`     // output width N; must match the vector index width
 	// GenerativeProvider selects the platform-default formation provider for this
 	// region: "" or "vertex" (default when generativeEndpoint is set),
 	// "openai_compatible" (agentgateway, vLLM, SGLang, Ollama, or OpenAI),
@@ -828,6 +834,17 @@ func EndpointLocation(endpoint string) string {
 		return ""
 	}
 	return m[1]
+}
+
+// EmbeddingConfigured reports whether this region configures managed
+// server-side embeddings (either via Spanner EmbeddingEndpoint or an external
+// EmbeddingProvider such as openai_compatible or bedrock).
+func (r *RegionConfig) EmbeddingConfigured() bool {
+	if r == nil {
+		return false
+	}
+	return strings.TrimSpace(r.EmbeddingEndpoint) != "" ||
+		strings.TrimSpace(r.EmbeddingProvider) != ""
 }
 
 // GenerativeConfigured reports whether this region can form memory. A region that
@@ -1403,14 +1420,114 @@ type LocationEntry struct {
 	// equivalents do for agent memory. When EmbeddingEndpoint is empty the shared
 	// model is not registered, so a vector column declaring a source column cannot
 	// be served here — caller-supplied vectors still work.
-	EmbeddingEndpoint   string `yaml:"embeddingEndpoint"`
-	EmbeddingDimensions int    `yaml:"embeddingDimensions"`
+	EmbeddingEndpoint       string `yaml:"embeddingEndpoint"`
+	EmbeddingProvider       string `yaml:"embeddingProvider"`
+	EmbeddingBaseURL        string `yaml:"embeddingBaseURL"`
+	EmbeddingModel          string `yaml:"embeddingModel"`
+	EmbeddingAPIKey         string `yaml:"embeddingAPIKey"`
+	EmbeddingSendDimensions bool   `yaml:"embeddingSendDimensions"`
+	EmbeddingLocation       string `yaml:"embeddingLocation"`
+	EmbeddingDimensions     int    `yaml:"embeddingDimensions"`
 	// Geography is what kind of placement this location names; see Geography. It is
 	// the field the create-a-dataset form needs to state the permanent trade it is
 	// asking the owner to make. Empty means undeclared, which publishes as
 	// unspecified: a client then lists the location without the trade rather than
 	// hiding a usable place.
 	Geography Geography `yaml:"geography"`
+}
+
+// EmbeddingConfigured reports whether this location configures managed
+// server-side embeddings (either via Spanner EmbeddingEndpoint or an external
+// EmbeddingProvider).
+func (l *LocationEntry) EmbeddingConfigured() bool {
+	if l == nil {
+		return false
+	}
+	return strings.TrimSpace(l.EmbeddingEndpoint) != "" ||
+		strings.TrimSpace(l.EmbeddingProvider) != ""
+}
+
+// ValidateEmbeddingConfigs validates embeddingProvider and embeddingEndpoint
+// settings across dataPlane.regions and datastore.locations at startup.
+func (c *Config) ValidateEmbeddingConfigs() error {
+	isPostgres := c.Storage != nil && strings.EqualFold(strings.TrimSpace(c.Storage.Driver), string(jstorage.DriverPostgres))
+
+	validateOne := func(scope, endpoint, provider, baseURL, location, model, apiKey string, dims int) error {
+		endpoint = strings.TrimSpace(endpoint)
+		provider = strings.TrimSpace(provider)
+		baseURL = strings.TrimSpace(baseURL)
+		location = strings.TrimSpace(location)
+		model = strings.TrimSpace(model)
+		apiKey = strings.TrimSpace(apiKey)
+
+		if dims < 0 {
+			return fmt.Errorf("%s: embeddingDimensions %d must be non-negative", scope, dims)
+		}
+		if provider == "" {
+			if baseURL != "" || model != "" || apiKey != "" {
+				return fmt.Errorf("%s sets embeddingBaseURL, embeddingModel, or embeddingAPIKey without embeddingProvider", scope)
+			}
+			if isPostgres && endpoint != "" {
+				return fmt.Errorf("%s sets embeddingEndpoint (Spanner ML.PREDICT only); on PostgreSQL use embeddingProvider (\"openai_compatible\" or \"bedrock\")", scope)
+			}
+			return nil
+		}
+		if endpoint != "" {
+			return fmt.Errorf("%s sets both embeddingProvider and embeddingEndpoint; use embeddingProvider on PostgreSQL or embeddingEndpoint on Spanner", scope)
+		}
+		p, err := embed.NormalizeProvider(provider)
+		if err != nil {
+			return fmt.Errorf("%s: %w", scope, err)
+		}
+		switch p {
+		case embed.ProviderOpenAICompatible:
+			if _, err := cognition.ValidateOpenAIBaseURL(baseURL); err != nil {
+				return fmt.Errorf("%s.embeddingBaseURL: %w", scope, err)
+			}
+			if model == "" {
+				return fmt.Errorf("%s sets embeddingProvider \"openai_compatible\" without embeddingModel", scope)
+			}
+		case embed.ProviderBedrock:
+			if baseURL != "" || apiKey != "" {
+				return fmt.Errorf("%s sets embeddingProvider %q and cannot set embeddingBaseURL or embeddingAPIKey", scope, embed.ProviderBedrock)
+			}
+			if location == "" {
+				return fmt.Errorf("%s sets embeddingProvider %q without embeddingLocation (AWS region)", scope, embed.ProviderBedrock)
+			}
+			if model == "" {
+				return fmt.Errorf("%s sets embeddingProvider %q without embeddingModel", scope, embed.ProviderBedrock)
+			}
+		}
+		return nil
+	}
+
+	if c.DataPlane != nil {
+		for _, id := range c.DataPlane.RegionIDs() {
+			rc := c.DataPlane.Regions[id]
+			if rc == nil {
+				continue
+			}
+			if err := validateOne(fmt.Sprintf("dataPlane.regions[%s]", id),
+				rc.EmbeddingEndpoint, rc.EmbeddingProvider, rc.EmbeddingBaseURL,
+				rc.EmbeddingLocation, rc.EmbeddingModel, rc.EmbeddingAPIKey, rc.EmbeddingDimensions); err != nil {
+				return err
+			}
+		}
+	}
+	if c.Datastore != nil {
+		for _, id := range c.Datastore.LocationIDs() {
+			le := c.Datastore.Locations[id]
+			if le == nil {
+				continue
+			}
+			if err := validateOne(fmt.Sprintf("datastore.locations[%s]", id),
+				le.EmbeddingEndpoint, le.EmbeddingProvider, le.EmbeddingBaseURL,
+				le.EmbeddingLocation, le.EmbeddingModel, le.EmbeddingAPIKey, le.EmbeddingDimensions); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // LocationIDs returns the configured location ids (the

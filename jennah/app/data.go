@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -206,6 +207,11 @@ type Data struct {
 	// plan plugin is registered.
 	Unmetered bool
 
+	// AgentEmbedderReady and DatasetEmbedderReady report whether a server-side
+	// embedder has been installed on the active PostgreSQL agent/dataset stores.
+	AgentEmbedderReady   bool
+	DatasetEmbedderReady bool
+
 	// Authority re-establishes a principal's authority for work the platform runs
 	// after its request has gone (add-remote-mcp: submitted formations), through
 	// the same interceptors the gRPC server chain runs. Built with that chain in
@@ -244,4 +250,28 @@ func (d *Data) StorageCapabilities() jstorage.Capabilities {
 	}
 	caps, _ := jstorage.CapabilitiesFor(jstorage.DriverSpanner)
 	return caps
+}
+
+// RegionEmbeddingReady reports whether server-side embeddings are actually
+// usable for rc on the active storage backend.
+func (d *Data) RegionEmbeddingReady(rc *RegionConfig) bool {
+	if rc == nil {
+		return false
+	}
+	if d != nil && d.Storage != nil && d.Storage.Driver == jstorage.DriverPostgres {
+		return strings.TrimSpace(rc.EmbeddingProvider) != "" && d.AgentEmbedderReady
+	}
+	return rc.EmbeddingConfigured()
+}
+
+// LocationEmbeddingReady reports whether server-side embeddings are actually
+// usable for le on the active storage backend.
+func (d *Data) LocationEmbeddingReady(le *LocationEntry) bool {
+	if le == nil {
+		return false
+	}
+	if d != nil && d.Storage != nil && d.Storage.Driver == jstorage.DriverPostgres {
+		return strings.TrimSpace(le.EmbeddingProvider) != "" && d.DatasetEmbedderReady
+	}
+	return le.EmbeddingConfigured()
 }

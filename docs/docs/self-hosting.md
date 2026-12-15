@@ -116,14 +116,45 @@ mail:
 
 Always point `consoleApprovalURL` at the public `/approvals/decide` route (not `/approvals`, which requires a signed-in session).
 
-## Memory formation models
+## Embeddings and memory formation models
 
-Self-hosted OSS deployments start with `memory:form` disabled by default (`memory:commit` and `memory:query` require no LLM).
+Self-hosted OSS deployments start with server-side embeddings and `memory:form` disabled by default (`memory:commit` for execution logs, knowledge graphs, and precomputed vectors works without any LLM or embedder).
 
-!!! note "Current PostgreSQL embedding limitation"
-    `memory:form` and text-only `memory:query` (`--text`, MCP `recall_memory`) require a server-side embedding provider. Today, server-side embeddings are wired only on Spanner deployments (via `embeddingEndpoint`). On PostgreSQL, `memory:commit` works for execution logs, knowledge graph nodes/edges, and chunks with caller-supplied vectors of width `embeddingDimensions`; server-side PostgreSQL embeddings (`embeddingProvider`) are next on the roadmap.
+### Server-side embeddings on PostgreSQL / YugabyteDB
 
-Where server-side embeddings are configured, you can enable `memory:form` in two ways:
+To enable `memory query --text`, managed vector commits (`memory:commit` without precomputed vectors), MCP `recall_memory`, and `memory:form` on PostgreSQL or YugabyteDB, configure `embeddingProvider` under `dataPlane.regions.<id>` (and optionally under `datastore.locations.<id>` for managed dataset vector columns). Ensure `embeddingDimensions` matches your model's output width before running `jennah migrate` (Jennah probes the model at startup and refuses to start on a dimension mismatch):
+
+- **OpenAI-compatible (`"openai_compatible"`):** Works with Ollama, Hugging Face TEI, vLLM, SGLang, `agentgateway`, OpenAI, and compatible `/v1/embeddings` servers:
+
+    ```yaml
+    dataPlane:
+      defaultRegion: "us-east-1"
+      regions:
+        us-east-1:
+          database: "postgres"
+          location: "US East (PostgreSQL)"
+          embeddingDimensions: 1024 # must match model output width before `jennah migrate`
+          embeddingProvider: "openai_compatible"
+          embeddingBaseURL: "http://ollama:11434/v1" # or TEI, agentgateway, https://api.openai.com/v1
+          embeddingModel: "bge-m3" # or "text-embedding-3-large" (with embeddingDimensions: 3072)
+          embeddingAPIKey: "env://OPENAI_API_KEY" # optional for keyless local/in-VPC endpoints
+          # embeddingSendDimensions: true # optional for Matryoshka models (e.g. text-embedding-3-*)
+    ```
+
+- **Amazon Bedrock (`"bedrock"`):** Uses ambient AWS IAM credentials (IRSA, EKS Pod Identity, ECS task role, or EC2 instance profile) with Titan Text Embeddings V1/V2 or Cohere Embed v3/v4:
+
+    ```yaml
+          embeddingDimensions: 1024
+          embeddingProvider: "bedrock"
+          embeddingLocation: "us-east-1"
+          embeddingModel: "amazon.titan-embed-text-v2:0" # or "cohere.embed-english-v3"
+    ```
+
+Do not set `embeddingEndpoint` on PostgreSQL configs (`embeddingEndpoint` is for Spanner `ML.PREDICT` only; startup validation rejects it on PostgreSQL).
+
+### Memory formation models
+
+Once server-side embeddings are configured (`embeddingProvider` on PostgreSQL or `embeddingEndpoint` on Spanner), you can enable `memory:form` in two ways (if no embedder is configured, `memory:form` fails fast before invoking any LLM):
 
 1. **Region-level platform default** in `dataPlane.regions.<id>`: applies automatically to every organization in that region without per-organization setup. Supported `generativeProvider` values are `"openai_compatible"`, `"bedrock"` (ambient AWS IAM role), `"anthropic"`, and `"vertex"` (the default when `generativeEndpoint` is set).
 

@@ -70,14 +70,14 @@ All ports bind to `127.0.0.1` only so default local credentials are never expose
 - **Self-hosted entitlements:** Pure OSS `jennah` (without commercial enterprise plugins) runs unmetered with full enterprise-tier capabilities (no 14-day trial expiry, datasets, custom roles, and BYO formation models enabled).
 
 ### Embeddings and Memory Formation
-- **Embeddings on PostgreSQL (current limitation):** No server-side embedding provider is wired for PostgreSQL yet (`embeddingEndpoint` is Spanner/Vertex `ML.PREDICT` only; do not set `embeddingEndpoint` on PostgreSQL configs).
-  - `dataPlane.regions.<id>.embeddingDimensions` (default `3072` in `config.example.yaml`) fixes the `vector(N)` width when `jennah migrate` runs.
-  - `memory:commit` writes execution `log` steps and `graph` nodes/edges immediately with no embeddings required.
-  - Committing `vectors` chunks on PostgreSQL requires supplying a precomputed `embedding` float array of length `embeddingDimensions` on each chunk.
-  - `memory:query` with caller-supplied vectors, graph traversals, log reads, and `inspect` work; text-only queries (`memory query --text` and MCP `recall_memory`) currently fail on PostgreSQL until a PostgreSQL embedder is wired.
-- **Memory formation (`memory:form`):** Disabled by default (`memory:commit` and `memory:query` require no LLM).
-  - **On PostgreSQL:** Even if you configure `generativeProvider` or a BYO formation model (`byoFormation.openAICompatible: true` is enabled in `config.example.yaml` so you can exercise the BYO UI and CLI), `memory:form` currently fails during candidate recall and commit because PostgreSQL does not yet have a server-side embedder.
-  - **On Spanner (with `embeddingEndpoint` configured):** `memory:form` works with either a region-level `generativeProvider` (`"openai_compatible"`, `"bedrock"`, `"anthropic"`, or `"vertex"`) or a per-organization BYO model (`jnh formation-model set`).
+- **Embeddings on PostgreSQL (`embeddingProvider`):** Disabled by default so `make dev-up` starts with zero external model dependencies.
+  - Without `embeddingProvider`: `memory:commit` works for execution `log` steps, `graph` nodes/edges, and `vectors` carrying a caller-supplied `embedding` float array of length `embeddingDimensions` (`3072` in `config.example.yaml`).
+  - To enable `memory query --text`, managed vector commits, MCP `recall_memory`, and `memory:form`: set `embeddingProvider` (`"openai_compatible"` for Ollama, Hugging Face TEI, vLLM, `agentgateway`, or OpenAI; or `"bedrock"` for Titan V2 / Cohere Embed via ambient AWS IAM) under `dataPlane.regions.<id>` (and optionally `datastore.locations.<id>`). Set `embeddingDimensions` to match the model's output width before `jennah migrate`; startup probes the embedder and fails loudly on a dimension mismatch.
+  - Do not set `embeddingEndpoint` on PostgreSQL (`embeddingEndpoint` is Spanner `ML.PREDICT` only and is rejected at startup on PostgreSQL).
+- **Memory formation (`memory:form`):** Disabled by default (`memory:commit` and `memory:query` require no LLM). Once `embeddingProvider` is configured, enable `memory:form` via either:
+  1. **Per-organization BYO model:** `byoFormation.openAICompatible: true` is already enabled in `config.example.yaml` (configure in Web Console **Settings -> Formation model -> OpenAI-compatible** or `jnh formation-model set --provider openai-compatible --url <url> --model <model> --no-api-key`).
+  2. **Region-level platform default:** Uncomment `generativeProvider`, `generativeBaseURL`, `generativeModel`, and optional `generativeAPIKey` under `dataPlane.regions.us-east-1` (`"openai_compatible"`, `"bedrock"`, `"anthropic"`, or `"vertex"`).
+  - If `embeddingProvider` is not configured, `memory:form` fails fast before invoking any LLM.
 
 ---
 
