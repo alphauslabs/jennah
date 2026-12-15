@@ -4,7 +4,7 @@ Use this guide when installing, configuring, verifying, or integrating Jennah (A
 
 ## 1. Local Quickstart (PostgreSQL 16+ and `agentgateway`)
 
-Start the full local stack (PostgreSQL 16+ with `pgvector`, schema migration, `jennah` gRPC on `:8080` and Envoy v3 `ext_authz` on `:8085`, `jennah-proxy` HTTP/JSON and `/mcp` on `:8090`, and `agentgateway` on `:3000`):
+Start the full local stack (PostgreSQL 16+ with `pgvector`, schema migration, `jennah` gRPC on `:8080` and Envoy v3 `ext_authz` on `:8085`, `jennah-proxy` HTTP/JSON and `/mcp` on `:8090`, `agentgateway` on `:3000`, and the Next.js Web Console on `http://localhost:3001`):
 
 ```bash
 cd deploy/postgres
@@ -18,10 +18,11 @@ cd deploy/postgres
 docker compose --profile mail up -d --build
 ```
 
-Verify containers are running:
+Verify containers and end-to-end wiring deterministically:
 
 ```bash
 docker compose ps
+./bin/jnh doctor --endpoint http://127.0.0.1:8090 --gateway http://127.0.0.1:3000 -o json
 ```
 
 ## 2. Building from Source

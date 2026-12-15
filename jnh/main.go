@@ -122,6 +122,7 @@ func init() {
 		subcmds.KeysCmd(),
 		subcmds.TeamCmd(),
 		subcmds.LocationsCmd(),
+		subcmds.DoctorCmd(),
 		subcmds.MCPCmd(),
 		subcmds.UpgradeCmd(),
 		subcmds.VersionCmd(),

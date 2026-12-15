@@ -68,6 +68,23 @@ services:
     ports:
       - "${AGENTGATEWAY_PORT:-3000}:3000"
 
+  jennah-console:
+    build:
+      context: ../../app
+      dockerfile: Dockerfile
+    depends_on:
+      - jennah
+      - jennah-proxy
+    environment:
+      BACKEND_BASE_URL: "http://jennah-proxy:8090"
+      BACKEND_PUBLIC_BASE_URL: "http://localhost:${JENNAH_PROXY_PORT:-8090}"
+      BACKEND_GRPC_ENDPOINT: "jennah:8080"
+      BACKEND_GRPC_INSECURE: "true"
+      UI_ORIGIN: "http://localhost:${JENNAH_CONSOLE_PORT:-3001}"
+      SESSION_SECRET: "${JENNAH_SESSION_SECRET:-jennah-local-dev-session-secret-change-in-prod}"
+    ports:
+      - "${JENNAH_CONSOLE_PORT:-3001}:8080"
+
   # Optional local SMTP inbox for testing approval emails without an external
   # provider. Start with: docker compose --profile mail up -d
   # Then uncomment the mail: block in config.example.yaml and open http://localhost:8025.

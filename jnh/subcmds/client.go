@@ -314,7 +314,31 @@ func (c *apiClient) authedProtoVia(ctx context.Context, hc *http.Client, method,
 // It replaces the retired GET /v1/regions: a region and a location are the same
 // kind of thing, and the platform now publishes both surfaces' places as one list.
 func (c *apiClient) listLocations(ctx context.Context, out *platformpb.ListLocationsResponse) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.endpoint+"/v1/locations", nil)
+	return c.getPublicProto(ctx, "/v1/locations", out)
+}
+
+func (c *apiClient) getCapabilities(ctx context.Context, out *platformpb.GetCapabilitiesResponse) error {
+	return c.getPublicProto(ctx, "/v1/capabilities", out)
+}
+
+func (c *apiClient) healthz(ctx context.Context) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.endpoint+"/healthz", nil)
+	if err != nil {
+		return err
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 300 {
+		return newAPIError(resp)
+	}
+	return nil
+}
+
+func (c *apiClient) getPublicProto(ctx context.Context, path string, out proto.Message) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.endpoint+path, nil)
 	if err != nil {
 		return err
 	}

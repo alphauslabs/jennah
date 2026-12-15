@@ -31,11 +31,19 @@ Everything runs on one transactional **PostgreSQL 16+** database (`pgvector`, `t
 
 ## Quickstart (PostgreSQL + `agentgateway`)
 
-Start PostgreSQL 16+ (`pgvector`), run migrations, and bring up `jennah` (`:8080` gRPC, `:8085` `ext_authz`), `jennah-proxy` (`:8090` HTTP/JSON and `/mcp`), and `agentgateway` (`:3000`):
+Start PostgreSQL 16+ (`pgvector`), run migrations, and bring up `jennah` (`:8080` gRPC, `:8085` `ext_authz`), `jennah-proxy` (`:8090` HTTP/JSON and `/mcp`), `agentgateway` (`:3000`), and the Next.js Web Console (`http://localhost:3001`):
 
 ```bash
 cd deploy/postgres
 docker compose up -d --build
+```
+
+Verify the stack with `jnh doctor` (after `make`):
+
+```bash
+./bin/jnh doctor \
+  --endpoint http://127.0.0.1:8090 \
+  --gateway http://127.0.0.1:3000
 ```
 
 To test outbound approval emails locally with [Mailpit](https://mailpit.axllent.org/) (web inbox on `http://localhost:8025`), uncomment the `mail:` SMTP block in `deploy/postgres/config.example.yaml` and run:

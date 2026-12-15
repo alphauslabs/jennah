@@ -210,7 +210,7 @@ export function loginRedirectURL(provider: Provider, cfg: AppConfig = getConfig(
     response_mode: "code",
     redirect_uri: callbackURL(cfg),
   });
-  return `${cfg.backendBaseURL}/auth/${provider}/login?${params.toString()}`;
+  return `${cfg.backendPublicBaseURL}/auth/${provider}/login?${params.toString()}`;
 }
 
 async function postJSON(path: string, body: unknown, bearer?: string): Promise<Response> {
@@ -273,7 +273,11 @@ type Services = typeof SERVICES;
 let sharedConnection: Connection | undefined;
 
 function connection(): Connection {
-  sharedConnection ??= new Connection({ endpoint: getConfig().backendGrpcEndpoint });
+  const cfg = getConfig();
+  sharedConnection ??= new Connection({
+    endpoint: cfg.backendGrpcEndpoint,
+    insecure: cfg.backendGrpcInsecure,
+  });
   return sharedConnection;
 }
 
