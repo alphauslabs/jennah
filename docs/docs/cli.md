@@ -15,13 +15,15 @@ The `jnh` CLI is designed for both interactive terminal use and automated script
 === "macOS / Linux"
 
     ```sh
-    curl -fsSL https://raw.githubusercontent.com/alphauslabs/jennah/main/jnh/install.sh | bash
+    BASE=https://raw.githubusercontent.com/alphauslabs/jennah/main/jnh
+    curl -fsSL "$BASE/install.sh" | bash
     ```
 
 === "Windows (PowerShell)"
 
     ```powershell
-    irm https://raw.githubusercontent.com/alphauslabs/jennah/main/jnh/install.ps1 | iex
+    $base = "https://raw.githubusercontent.com/alphauslabs/jennah/main/jnh"
+    irm "$base/install.ps1" | iex
     ```
 
 To upgrade `jnh` to the latest release:

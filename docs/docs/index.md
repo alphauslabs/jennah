@@ -110,13 +110,15 @@ The generated secret key (prefixed with `jennah_sk_`) is displayed only once upo
 === "macOS / Linux"
 
     ```sh
-    curl -fsSL https://raw.githubusercontent.com/alphauslabs/jennah/main/jnh/install.sh | bash
+    BASE=https://raw.githubusercontent.com/alphauslabs/jennah/main/jnh
+    curl -fsSL "$BASE/install.sh" | bash
     ```
 
 === "Windows (PowerShell)"
 
     ```powershell
-    irm https://raw.githubusercontent.com/alphauslabs/jennah/main/jnh/install.ps1 | iex
+    $base = "https://raw.githubusercontent.com/alphauslabs/jennah/main/jnh"
+    irm "$base/install.ps1" | iex
     ```
 
 ### Authentication and basic usage
