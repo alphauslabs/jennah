@@ -62,7 +62,7 @@ API keys are refused.`,
   jnh formation-model set --provider anthropic \
     --model claude-sonnet-5-5 --inference-geo us < anthropic-key.txt
   jnh formation-model set --provider openai-compatible \
-    --base-url http://localhost:11434/v1 --model qwen2.5:14b --no-api-key
+    --url http://localhost:11434/v1 --model qwen2.5:14b --no-api-key
   jnh formation-model get
   jnh formation-model check
   jnh formation-model remove`,
@@ -167,7 +167,7 @@ the same values; they never change.`,
 				}
 				if p == agentpb.FormationModelProvider_FORMATION_MODEL_PROVIDER_OPENAI_COMPATIBLE {
 					fmt.Fprintln(stdout, "Nothing to prepare for an OpenAI-compatible endpoint.")
-					note("\nrun `jnh formation-model set --provider openai-compatible --base-url <url> --model <model>`, with an optional API key on stdin or --no-api-key.")
+					note("\nrun `jnh formation-model set --provider openai-compatible --url <url> --model <model>`, with an optional API key on stdin or --no-api-key.")
 				}
 			})
 		},
@@ -214,22 +214,22 @@ OpenAI-compatible model to keep the stored key and change only the settings.`,
 			switch p {
 			case agentpb.FormationModelProvider_FORMATION_MODEL_PROVIDER_BEDROCK:
 				if region == "" || model == "" || project != "" || location != "" || inferenceGeo != "" || baseURL != "" || noAPIKey {
-					return refuse(ReasonConflictingFlags, "a bedrock model takes --region, --model, and optionally --role-arn (and not --project, --location, --inference-geo, --base-url, or --no-api-key)")
+					return refuse(ReasonConflictingFlags, "a bedrock model takes --region, --model, and optionally --role-arn (and not --project, --location, --inference-geo, --url, or --no-api-key)")
 				}
 				m.Bedrock = &agentpb.BedrockFormationModel{RoleArn: roleARN, Region: region, Model: model}
 			case agentpb.FormationModelProvider_FORMATION_MODEL_PROVIDER_ANTHROPIC:
 				if model == "" || roleARN != "" || region != "" || project != "" || location != "" || baseURL != "" || noAPIKey {
-					return refuse(ReasonConflictingFlags, "an anthropic model takes --model and optionally --inference-geo (and not --role-arn, --region, --project, --location, --base-url, or --no-api-key)")
+					return refuse(ReasonConflictingFlags, "an anthropic model takes --model and optionally --inference-geo (and not --role-arn, --region, --project, --location, --url, or --no-api-key)")
 				}
 				m.Anthropic = &agentpb.AnthropicFormationModel{Model: model, InferenceGeo: inferenceGeo}
 			case agentpb.FormationModelProvider_FORMATION_MODEL_PROVIDER_OPENAI_COMPATIBLE:
 				if baseURL == "" || model == "" || roleARN != "" || region != "" || project != "" || location != "" || inferenceGeo != "" {
-					return refuse(ReasonConflictingFlags, "an openai-compatible model takes --base-url and --model (and optionally --no-api-key, not --role-arn, --region, --project, --location, or --inference-geo)")
+					return refuse(ReasonConflictingFlags, "an openai-compatible model takes --url and --model (and optionally --no-api-key, not --role-arn, --region, --project, --location, or --inference-geo)")
 				}
 				m.OpenaiCompatible = &agentpb.OpenAICompatibleFormationModel{BaseUrl: baseURL, Model: model}
 			default:
 				if project == "" || location == "" || model == "" || roleARN != "" || region != "" || inferenceGeo != "" || baseURL != "" || noAPIKey {
-					return refuse(ReasonConflictingFlags, "a vertex model takes --project, --location and --model (and not --role-arn, --region, --inference-geo, --base-url, or --no-api-key)")
+					return refuse(ReasonConflictingFlags, "a vertex model takes --project, --location and --model (and not --role-arn, --region, --inference-geo, --url, or --no-api-key)")
 				}
 				m.Vertex = &agentpb.VertexFormationModel{Project: project, Location: location, Model: model}
 			}
@@ -276,7 +276,7 @@ OpenAI-compatible model to keep the stored key and change only the settings.`,
 	f.StringVar(&provider, "provider", "", "bedrock, anthropic, or openai-compatible (required)")
 	f.StringVar(&roleARN, "role-arn", "", "bedrock: IAM role to assume (omit to use ambient AWS IAM credentials on self-hosted AWS deployments)")
 	f.StringVar(&region, "region", "", "bedrock: the AWS region calls are sent to")
-	f.StringVar(&baseURL, "base-url", "", "openai-compatible: chat completions base URL (e.g. http://localhost:11434/v1 or https://api.openai.com/v1)")
+	f.StringVar(&baseURL, "url", "", "openai-compatible: chat completions base URL (e.g. http://localhost:11434/v1 or https://api.openai.com/v1)")
 	f.BoolVar(&noAPIKey, "no-api-key", false, "openai-compatible: skip reading an API key (for keyless local or in-VPC endpoints)")
 	f.StringVar(&project, "project", "", "vertex: the GCP project that serves the model")
 	f.StringVar(&location, "location", "", "vertex: the Vertex location, e.g. us-central1 or global")

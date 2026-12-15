@@ -399,7 +399,7 @@ func TestFormationModelOpenAICompatibleAndAmbientBedrock(t *testing.T) {
 		"PUT /v1/formation-model": {body: `{"model":{"provider":"FORMATION_MODEL_PROVIDER_OPENAI_COMPATIBLE","openaiCompatible":{"baseUrl":"http://localhost:11434/v1","model":"qwen2.5:14b"}}}`},
 	})
 	out, _, err = runFormationModel(t, oaiNoKey.URL, "set", "--provider", "openai-compatible",
-		"--base-url", "http://localhost:11434/v1", "--model", "qwen2.5:14b", "--no-api-key")
+		"--url", "http://localhost:11434/v1", "--model", "qwen2.5:14b", "--no-api-key")
 	if err != nil || !strings.Contains(out, "openai_compat:localhost:11434/qwen2.5:14b") {
 		t.Fatalf("openai-compatible keyless set: %q, %v", out, err)
 	}
@@ -413,7 +413,7 @@ func TestFormationModelOpenAICompatibleAndAmbientBedrock(t *testing.T) {
 	})
 	withStdin(t, cliTestKey+"\n")
 	out, errOut, err := runFormationModel(t, oaiKey.URL, "set", "--provider", "openai-compatible",
-		"--base-url", "https://api.openai.com/v1", "--model", "gpt-4o-mini")
+		"--url", "https://api.openai.com/v1", "--model", "gpt-4o-mini")
 	if err != nil || !strings.Contains(out, "openai_compat:api.openai.com/gpt-4o-mini") {
 		t.Fatalf("openai-compatible keyed set: %q, %v", out, err)
 	}
@@ -441,9 +441,9 @@ func TestFormationModelOpenAICompatibleAndAmbientBedrock(t *testing.T) {
 	// Bad openai-compatible flag combinations send nothing.
 	for _, args := range [][]string{
 		{"set", "--provider", "openai-compatible", "--model", "m"},
-		{"set", "--provider", "openai-compatible", "--base-url", "http://localhost:11434/v1"},
-		{"set", "--provider", "openai-compatible", "--base-url", "http://localhost:11434/v1", "--model", "m", "--region", "us-east-1"},
-		{"set", "--provider", "bedrock", "--region", "us-east-1", "--model", "m", "--base-url", "http://localhost:11434/v1"},
+		{"set", "--provider", "openai-compatible", "--url", "http://localhost:11434/v1"},
+		{"set", "--provider", "openai-compatible", "--url", "http://localhost:11434/v1", "--model", "m", "--region", "us-east-1"},
+		{"set", "--provider", "bedrock", "--region", "us-east-1", "--model", "m", "--url", "http://localhost:11434/v1"},
 		{"set", "--provider", "anthropic", "--model", "m", "--no-api-key"},
 	} {
 		srv := newFMServer(t, nil)

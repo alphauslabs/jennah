@@ -159,7 +159,7 @@ Enable `byoFormation.openAICompatible: true` in `config.yaml` on your self-hoste
 
     ```sh
     jnh formation-model set --provider openai-compatible \
-      --base-url http://localhost:11434/v1 \
+      --url http://localhost:11434/v1 \
       --model qwen2.5:14b --no-api-key
     ```
 
@@ -167,11 +167,11 @@ Enable `byoFormation.openAICompatible: true` in `config.yaml` on your self-hoste
 
     ```sh
     jnh formation-model set --provider openai-compatible \
-      --base-url https://api.openai.com/v1 \
+      --url https://api.openai.com/v1 \
       --model gpt-4o-mini < openai-key.txt
     ```
 
-    Send empty input on a subsequent `set` to keep the stored key while updating `--model`, `--base-url`, or settings.
+    Send empty input on a subsequent `set` to keep the stored key while updating `--model`, `--url`, or settings.
 
 ## Setting checks the model first
 
