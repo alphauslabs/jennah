@@ -71,7 +71,7 @@ External callers should use the canonical public API and semver-stable client SD
 
 ## Building and testing from source
 
-Prerequisites: Go 1.27+, Docker (for PostgreSQL 16+ and Spanner emulator tests), and Node.js 22+ (for the web console).
+Prerequisites: Go 1.27+, Docker (for PostgreSQL 16+, YugabyteDB, and Spanner emulator tests), and Node.js 22+ (for the web console).
 
 ```bash
 # Build all Go binaries into bin/ (CGO_ENABLED=0 by default)
@@ -80,7 +80,8 @@ make
 # Run unit and static guard tests
 go test ./...
 
-# Run PostgreSQL 16+ and pgvector conformance and E2E tests
+# Run PostgreSQL 16+ / YugabyteDB (YSQL) conformance and E2E tests
+# (for YugabyteDB, point TEST_POSTGRES_DSN at your YSQL port, e.g. :5433)
 TEST_POSTGRES_DSN=\
 "postgres://jennah:jennah@127.0.0.1:5432/jennah_test?sslmode=disable" \
   ./scripts/postgres-test.sh
