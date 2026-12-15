@@ -1,15 +1,13 @@
 # Bring your own formation model
 
-By default, [memory formation](forming.md) runs on the model Jennah provides, and
-its cost is counted in formation units. An organization on the Pro, Scale, Team, or
-Enterprise plan can run formation on **its own model** instead, in one of two ways:
+You can configure [memory formation](forming.md) to run on **your own model** instead of a platform default:
 
-- **Amazon Bedrock** (for example Claude Sonnet 5.5) in your AWS account.
+- **Amazon Bedrock** (for example Claude Sonnet 5.5) in your AWS account (via STS cross-account role assumption, or via the ambient pod/instance IAM role when `byoFormation.bedrockAllowAmbientCredentials: true` on self-hosted AWS VPC deployments).
 - **The Claude API**, with an API key from your Anthropic organization.
+- **OpenAI-compatible endpoints** (such as `agentgateway`, vLLM, SGLang, Ollama, or OpenAI) when `byoFormation.openAICompatible: true` on self-hosted deployments.
 
-With a formation model set, every formation for your organization runs on that
-model, across every location, and consumes **no formation units**: you pay AWS or
-Anthropic for the inference.
+!!! info "Enterprise / Jennah Cloud"
+    On hosted Jennah Cloud, bringing your own formation model is available on Pro, Scale, Team, and Enterprise plans, and formations on your own model consume 0 formation units.
 
 Only an interactively authenticated `root` or `admin` user can configure a custom formation model; API keys cannot modify this setting.
 
@@ -188,20 +186,12 @@ Removing the formation model is the only way back to Jennah's model:
 jnh formation-model remove
 ```
 
-## Billing
+## Token usage
 
-- A formation on your model consumes **0 formation units**, and its receipt
-  reports `formationUnits: 0`. It does not count toward your allowance or
-  overage.
-- Its token usage is still recorded. In [token usage](forming.md#token-usage)
-  grouped by model, it appears under a name like
-  `bedrock:ap-northeast-1/global.anthropic.claude-sonnet-5-5` or
-  `anthropic:us/claude-sonnet-5-5`, so you can reconcile it against your
-  provider's bill.
-- The billing page shows how many formations were sent to your model this
-  period, including any that failed there.
-- Formations on your model still count toward your plan's limit on formations in
-  progress, and the submission size limit still applies.
+Token usage for your formation model is recorded under [token usage](forming.md#token-usage) grouped by model (for example `bedrock:ap-northeast-1/global.anthropic.claude-sonnet-5-5` or `anthropic:us/claude-sonnet-5-5`), so you can reconcile it against your provider's usage.
+
+!!! info "Enterprise / Jennah Cloud"
+    On hosted Jennah Cloud, formations on your own model consume 0 formation units (not counted toward plan allowance or overage), while concurrency and submission size limits still apply.
 
 ## Where inference runs
 

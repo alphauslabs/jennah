@@ -362,27 +362,23 @@ Management-class operations are unavailable to an API key under any permission g
 
 Help text and command output reference variable names rather than their values, preventing accidental credential exposure in logs.
 
-## Enterprises and plan
+## Enterprises
 
-`jnh enterprise list` lists the enterprises you belong to, with your role in each, and marks the active one with `*`. `jnh enterprise switch <enterprise-id>` makes another of them active for the logged-in session. Switching is unavailable with an API key, because a key belongs to one enterprise.
-
-`jnh billing` shows the active enterprise's plan: its tier, the source that owns it, whether it is managed outside Jennah (and if so, the URL where it is managed), and the subscriptions bound to it. It also shows the formation units used against the allowance in the current window (the calendar month in UTC on a paid plan, the day in UTC on the free plan, the whole trial on a trial). On a plan that offers overage, it shows the overage units used, the overage multiple, the overage band in units, and whether overage is billed. Usage is reported in units only: no remaining count and no price. Run `jnh usage` for a breakdown of formations and tokens.
-
-On a plan billed for overage, formations past the allowance continue into an overage band equal to the multiple times the plan's monthly fee, in units, and are refused once the band is used. `jnh billing set-overage-cap <multiple>` changes the multiple, from 0 to 10 in steps of 0.5. The default is 2, and 0 turns overage off, so formations are refused at the allowance. The change applies to the next formation. Only a root or administrator signed in with `jnh login` can change it. An API key cannot change it, even one created by an administrator; the CLI refuses the command locally when an API key is in use.
+`jnh enterprise list` lists the enterprises you belong to, with your role in each, and marks the active one with `*`. `jnh enterprise switch <enterprise-id>` makes another of them active for the logged-in session. Switching is unavailable with an API key, because a key belongs to one enterprise. Run `jnh usage` for a breakdown of formations and tokens.
 
 ```bash
 jnh enterprise list
-jnh billing
-jnh billing -o json
-jnh billing set-overage-cap 4
-jnh billing set-overage-cap 0    # overage off
+jnh usage
 ```
+
+!!! info "Enterprise / Jennah Cloud"
+    On hosted Jennah Cloud and Jennah Enterprise deployments, `jnh billing` and `jnh billing set-overage-cap <multiple>` inspect the enterprise's commercial plan, AWS Marketplace subscriptions, and formation overage limit.
 
 ## Your own formation model
 
-`jnh formation-model` configures memory formation to use a model in your Amazon Bedrock account or on the Claude API. `prepare --provider bedrock` prints the AWS trust policy parameters, `set` validates the model with a test formation call before saving the configuration, `get` displays the current configuration, `check` re-runs the validation call against the saved model, and `remove` reverts to Jennah's default model.
+`jnh formation-model` configures memory formation to use a model in your Amazon Bedrock account, on the Claude API, or (on self-hosted OSS deployments) an OpenAI-compatible endpoint. `prepare --provider bedrock` prints the AWS trust policy parameters, `set` validates the model with a test formation call before saving the configuration, `get` displays the current configuration, `check` re-runs the validation call against the saved model, and `remove` reverts to the default model.
 For `--provider anthropic`, `set` reads the Claude API key from standard input or prompts interactively without echoing; `get` displays only the last four characters of the key.
-These commands require an interactive `root` or `admin` session via `jnh login` and are rejected locally when using an API key. `jnh billing` reports the total number of formations sent to your model during the current period, including failed attempts. See
+These commands require an interactive `root` or `admin` session via `jnh login` and are rejected locally when using an API key. See
 [Your own model](byo-model.md).
 
 ```bash

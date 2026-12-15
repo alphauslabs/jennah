@@ -589,7 +589,8 @@ Assigned approvers can view, wait on, list, and decide requests addressed to the
 
 ## Quotas and limits
 
-Enterprise limits govern concurrent pending requests and monthly notification email volume. Addressing approvers outside your enterprise is a tier-level grant.
+!!! info "Enterprise / Jennah Cloud"
+    On hosted Jennah Cloud, plan limits govern concurrent pending requests and monthly notification email volume, and addressing approvers outside your enterprise is a tier-level grant.
 
 Every request is also bounded:
 

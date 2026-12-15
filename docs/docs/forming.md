@@ -572,12 +572,12 @@ tokens to report in usage.
 | Bound | Behavior when exceeded |
 |---|---|
 | Turns per request (200) | `INVALID_ARGUMENT` |
-| Total input tokens | `INVALID_ARGUMENT`, naming your plan's cap (8,192 tokens on Free; 16,384 on the trial, Pro, Scale, and Team; 100,000 on Enterprise) |
+| Total input tokens | `INVALID_ARGUMENT`, naming the active submission token cap |
 | Candidates per formation (64) | Excess candidates dropped; `candidatesDropped` and `candidateCap` reported on receipt |
 | `formationKey` length (256 characters) | `INVALID_ARGUMENT` |
 | Model call time | `DEADLINE_EXCEEDED` naming the bound; nothing is written, the attempt uses its formation units; resend with the same `formationKey` |
-| Model call output (32,768 tokens per call on Free; bounded on every plan) | `ABORTED` naming the bound; nothing is written, the attempt uses its formation units; resend with the same `formationKey` |
-| Formation output per day (50,000 tokens on Free) | `RESOURCE_EXHAUSTED` naming the allowance and when it resets; a formation that reaches what is left stops with `ABORTED` as above |
+| Model call output | `ABORTED` naming the bound; nothing is written, the attempt uses its formation units; resend with the same `formationKey` |
+| Formation output allowance | `RESOURCE_EXHAUSTED` naming the allowance and when it resets; a formation that reaches what is left stops with `ABORTED` as above |
 | Formations in progress | `RESOURCE_EXHAUSTED` with a retry delay; nothing is spent; retry once the delay has passed |
 
 Submissions exceeding input bounds are rejected with `INVALID_ARGUMENT` rather
@@ -586,77 +586,24 @@ than truncated. Split large conversations across multiple requests.
 `candidatesDropped > 0` indicates that the conversation exceeded the candidate
 capacity for a single formation commit.
 
-Formation usage is metered separately from direct commit and query quotas.
-Exceeding the formation allowance returns `RESOURCE_EXHAUSTED`, stating the
-allowance and the units used, and naming whether it resets daily, monthly, or not
-before the trial ends. On a plan with [overage](#overage), formations continue past
-the allowance up to your overage limit instead. A formation started while units
-remain runs to completion and consumes its units, so usage can end slightly above
-the allowance.
+!!! info "Enterprise / Jennah Cloud"
+    On hosted Jennah Cloud, formation usage is metered in formation units against your plan's monthly or daily allowance, and AWS Marketplace Pro, Scale, and Team plans support configurable overage caps. Self-hosted OSS deployments running their own formation model are not billed formation units or overage.
 
-**Every formation that reaches the model uses its units**, whatever it produced:
+**Every formation that reaches the model uses its units** on metered plans, whatever it produced:
 one that stored memory, one that found nothing worth storing, and one that failed
 after the model was called (on its time or output bound, for example). A resend
 under the same `formationKey` that reaches the model uses units again. A resend
 answered from the stored receipt, a refusal at the allowance, and a submission
 refused for size make no model call and use nothing.
 
-## Overage
-
-On the Pro, Scale, and Team plans bought through AWS Marketplace, formations
-continue past the monthly allowance instead of being refused. Each formation unit
-past the allowance is billed as overage, at the per-unit price on the listing, on
-your monthly AWS bill.
-
-An enterprise is billable for overage while it holds an active AWS Marketplace
-subscription on a plan that includes overage. Every other enterprise is refused at
-its allowance, as described above: Free, the trial, a plan set up any other way,
-and a subscription awaiting renewal verification. A subscription that ends stops
-overage at the next formation; the overage already used is still billed.
-
-### The overage limit
-
-Overage stops at a hard limit: the allowance plus an overage band. The band is a
-multiple of the plan's monthly fee, counted in units, and the default multiple is
-2:
-
-| Plan | Allowance | Default overage band | Formations refused from |
-|---|---|---|---|
-| Pro | 550 / month | 992 units | 1,542 units |
-| Scale | 1,800 / month | 2,992 units | 4,792 units |
-| Team | 6,500 / month | 9,992 units | 16,492 units |
-
-A formation past the limit is refused with `RESOURCE_EXHAUSTED` and the reason
-`FORMATION_OVERAGE_LIMIT`, naming the limit and the units used. As with the
-allowance, a formation started below the limit runs to completion and is billed for
-all of its units.
-
-A **root** or **administrator** changes the multiple on the console's Billing page,
-from 0 to 10 in steps of 0.5:
-
-- A multiple of 0 turns overage off, so formations are refused at the allowance.
-- A change applies to the next formation, for the current month. Raising the
-  multiple admits formations straight away, without waiting for the next month or
-  a new sign-in.
-- Lowering it below what the month has used refuses the next formation. The overage
-  already used is still billed.
-- The multiple keeps its meaning across a plan change: 3 is 1,488 units on Pro and
-  4,488 on Scale.
-
-It cannot be granted by permission, and it cannot be changed with an API key,
-even one created by an administrator. An enterprise that is not billable can
-still set a multiple; it applies once the enterprise is billable.
-
-The billing state (`GET /v1/billing`) reports the month's allowance, units used,
-overage units, the multiple, the resulting band, and whether the enterprise is
-billable, in units only. Any member who can read the billing state sees them.
-
 ## Privacy and data handling
 
-**Inference routing:** Submitted conversation turns are sent to Google Vertex AI
-for processing. Jennah does not filter or redact input text; sensitive data (such
-as credentials or private identifiers) should be sanitized before calling
-`memory:form`.
+**Inference routing:** Submitted conversation turns are sent to your configured
+[formation model](byo-model.md) (Amazon Bedrock, Claude API, or an
+OpenAI-compatible endpoint on self-hosted deployments, or Google Vertex AI by
+default on Jennah Cloud). Jennah does not filter or redact input text; sensitive
+data (such as credentials or private identifiers) should be sanitized before
+calling `memory:form`.
 
 Direct commits (`memory:commit`) and queries (`memory:query`) stay in the
 workspace's region, but formation inference may be processed outside it.

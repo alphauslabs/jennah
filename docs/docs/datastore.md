@@ -4,10 +4,8 @@ The **application datastore** is the layer of agent state that holds the structu
 
 Because application tables and agent memory share one storage engine, SQL predicates, joins, and vector distance rankings execute at a single snapshot without cross-database synchronization or dual-write pipelines.
 
-The application datastore is included on the trial and on paid plans. It is not
-included on Free: a Free enterprise cannot create datasets, declare tables, or
-write rows, and receives `PERMISSION_DENIED` naming the `Datasets` entitlement.
-Datasets created during the trial stay readable, queryable, and deletable.
+!!! info "Enterprise / Jennah Cloud"
+    On hosted Jennah Cloud, the application datastore is included on the trial and paid plans, and is not included on Free (Free enterprises receive `PERMISSION_DENIED` naming the `Datasets` entitlement on writes; datasets created during the trial remain readable, queryable, and deletable). Self-hosted OSS deployments include the application datastore without plan gating.
 
 ## Datasets
 

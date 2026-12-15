@@ -43,47 +43,17 @@ When an agent prepares to take a side-effect action or needs human input to disa
 ## 1. Authentication and enterprise setup
 
 !!! tip "Jennah Cloud (hosted) vs. self-hosted OSS"
-    This section and the plans table below apply to **Jennah Cloud** (hosted SaaS). If you are running the open-source Apache 2.0 server in your own VPC or locally with Docker Compose (PostgreSQL 16+, YugabyteDB, or Google Cloud Spanner), see [Self-hosting](self-hosting.md) for setup, OIDC, SMTP, and `jennah bootstrap`.
+    If you are running the open-source Apache 2.0 server locally with Docker Compose or inside your own VPC (PostgreSQL 16+, YugabyteDB, or Google Cloud Spanner), see [Self-hosting](self-hosting.md) for setup, OIDC, SMTP, and `jennah bootstrap`. The hosted console button below targets **Jennah Cloud** (SaaS).
 
-Sign in with Google or GitHub. Your first sign-in creates an enterprise with your account as root administrator, and you can invite teammates later. The console and the `jnh` CLI use your sign-in session; SDK clients and agent runtimes use an API key created after sign-in.
+Sign in with Google, GitHub, or (on self-hosted deployments) your configured OIDC identity provider. Your first sign-in creates an enterprise with your account as root administrator, and you can invite teammates later. The console and the `jnh` CLI use your sign-in session; SDK clients and agent runtimes use an API key created after sign-in.
 
-[Open the console :material-open-in-new:](https://jennah-app.alphaus.cloud){ .md-button .md-button--primary }
+[Open Jennah Cloud console :material-open-in-new:](https://jennah-app.alphaus.cloud){ .md-button .md-button--primary }
 
-1. Authenticate with **Google** or **GitHub**.
+1. Authenticate with **Google**, **GitHub**, or **OIDC** (on self-hosted deployments).
 2. An enterprise workspace is provisioned automatically upon initial sign-in.
-3. New enterprises start with a **30-day trial** at Pro allowances. When the trial ends, the enterprise continues on the **Free** plan: nothing is paused and existing state stays in place.
 
-### Plans and limits (Jennah Cloud) { #plans-and-limits }
-
-Every allowance applies to the whole enterprise, not to a key or a member. Formation allowances are counted in [formation units](forming.md#formation-units).
-
-| | Free | Trial (30 days) | Pro | Scale | Team |
-|---|---|---|---|---|---|
-| Formation units | 10 per UTC day | 550 for the whole trial | 550 / month | 1,800 / month | 6,500 / month |
-| Formation overage | not available | not available | on AWS Marketplace plans, [up to a limit you set](forming.md#overage) | on AWS Marketplace plans, [up to a limit you set](forming.md#overage) | on AWS Marketplace plans, [up to a limit you set](forming.md#overage) |
-| Formations in progress | 1 | at least 8 | at least 8 | at least 16 | at least 32 |
-| Largest formation submission | 8,192 tokens | 16,384 tokens | 16,384 tokens | 16,384 tokens | 16,384 tokens |
-| Agent workspaces / subject scopes | 5 / 5 | 25 / 25 | 1,000 / 100,000 | 5,000 / 500,000 | 25,000 / unlimited |
-| Chunks per workspace or scope | 25,000 | 100,000 | 100,000 | 250,000 | 500,000 |
-| Formation output tokens | 50,000 per UTC day | no daily limit | no daily limit | no daily limit | no daily limit |
-| Memory and data queries | 1,000 per UTC day, 5 per second | 20,000 per UTC day, 20 per second | no daily limit | no daily limit | no daily limit |
-| Memory writes | 1,000 items per UTC day, 2 per second | 50,000 items per UTC day, 20 per second | no daily limit | no daily limit | no daily limit |
-| Largest memory item | 8,192 bytes (log steps 32,768) | no limit | no limit | no limit | no limit |
-| Application datastore | not included | included | included | included | included |
-| API keys / members | 5 / 5 | 5 / 5 | 25 / 25 | 50 / 50 | 100 / 100 |
-
-On **Free**:
-
-- A request past a limit is refused with `RESOURCE_EXHAUSTED` and a message naming the limit and when it resets. Nothing is charged as overage.
-- Formation runs at the model's default reasoning level, so extracted memory can differ from what the same conversation produced during the trial.
-- Formations run one at a time. A formation sent while another is in progress can be refused with `RESOURCE_EXHAUSTED` and a retry delay. The client SDKs do not retry this automatically, so retry it yourself once the delay has passed.
-- Each formation model call may produce up to 32,768 output tokens, the model's reasoning included, and formations may produce 50,000 output tokens a day in total. A formation that reaches what is left of the day's output stops, writes nothing, and still uses its formation units; the next one is refused until the allowance resets.
-- Memory writes (`memory:commit`, and superseding a chunk or an edge) count one item for each chunk, node, edge, log step, and supersession a request carries, including rewrites of items that already exist. A request that would pass the day's allowance is refused whole. The memory a formation writes does not count.
-- A chunk's raw content, a node's label and properties, an edge's relationship type and properties, and their metadata may total at most 8,192 bytes per item; a precomputed embedding does not count. A log step's thought process, tool used, tool input, and tool output, with its metadata, may total at most 32,768 bytes. A request carrying a larger item is refused whole with `INVALID_ARGUMENT` naming the item.
-- Each agent workspace and subject scope may hold at most 25,000 chunks, superseded chunks included, so a Free enterprise holds at most 250,000. A write that would add chunks past a scope's ceiling is refused whole with `RESOURCE_EXHAUSTED` naming the scope, its current count and the limit; rewriting chunks the scope already holds is not refused. See [the per-scope volume ceiling](scopes.md#the-per-scope-volume-ceiling).
-- Inspecting memory is limited by the per-second rate but does not count against the daily query allowance, and the queries a formation makes on its own do not count either.
-- Datasets created during the trial can still be read, queried, and deleted, but not written to, and no new datasets can be created.
-- A Free enterprise with **no activity for 90 days is permanently deleted**, with every agent workspace, its memory, its datasets, and its approval records. Owners and administrators are emailed 30 days and 7 days before, and any use of the account (a sign-in, or any request with one of its API keys) cancels the deletion.
+!!! info "Enterprise / Jennah Cloud"
+    On hosted Jennah Cloud, new enterprises start with a 30-day trial at Pro allowances and continue on the Free plan when the trial ends. Commercial plan tiers, overage billing, and Free-tier dormancy rules apply only to Jennah Cloud and Jennah Enterprise deployments.
 
 ### Generate an API key
 

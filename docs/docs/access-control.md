@@ -118,7 +118,7 @@ also what an API key created without scopes holds.
 | `iam.roles:manage` | **mgt** | no | Create, update, and delete custom roles |
 | `settings.enterprise:read` | data | no | Reserved; gates no operation today |
 | `settings.enterprise:update` | **mgt** | no | Rename the enterprise |
-| `billing.plan:read` | data | yes | Read the plan, source, and subscriptions |
+| `billing.plan:read` | data | yes | Read the plan, source, and subscriptions (Jennah Cloud / Enterprise) |
 | `billing.usage:read` | data | no | Read [formation token usage](forming.md#token-usage) |
 | `approval.requests:create` | data | no | Raise an [approval](approvals.md) and resend its notification |
 | `approval.requests:read` | data | no | Get, wait on, and list every approval in the enterprise (approvers need none for their own) |
@@ -140,13 +140,14 @@ curl -s https://jennah.alphaus.cloud/v1/permissions \
 ```
 
 !!! note "Ownership operations"
-    Transferring `root` ownership, binding paid subscriptions, setting the
-    [overage limit](forming.md#the-overage-limit), and configuring the
-    enterprise's [own formation model](byo-model.md) are authorized directly by the
-    caller's role (`root` or `admin`) rather than by a permission grant, and cannot
-    be delegated to custom roles or API keys. Similarly, deciding an
-    [approval](approvals.md) is authorized by the decision link or by matching a
-    listed approver on the request, rather than by an enterprise role.
+    Transferring `root` ownership, configuring the enterprise's
+    [own formation model](byo-model.md), and (on Jennah Cloud / Enterprise)
+    binding paid subscriptions or setting the formation overage limit are
+    authorized directly by the caller's role (`root` or `admin`) rather than by
+    a permission grant, and cannot be delegated to custom roles or API keys.
+    Similarly, deciding an [approval](approvals.md) is authorized by the
+    decision link or by matching a listed approver on the request, rather than
+    by an enterprise role.
 
 ## Custom roles
 

@@ -1,7 +1,7 @@
 # MCP server
 
-Jennah exposes agent memory, application datasets, approval requests and
-decisions, and managed agents over the
+Jennah exposes agent memory, application datasets, and approval requests and
+decisions over the
 [Model Context Protocol](https://modelcontextprotocol.io) (MCP). Compatible MCP
 hosts, such as Claude Code, Cursor, hosted agent runtimes, or custom agent
 loops, can read these resources through standard MCP tool calls, write to a
@@ -44,7 +44,6 @@ server grants access to everything the credential permits.
 | Datasets | [`list_datasets`](#list_datasets), [`describe_dataset`](#describe_dataset), [`query_rows`](#query_rows) | Always (read-only) |
 | Approvals | [`list_approvals`](#list_approvals), [`get_approval`](#get_approval) | Always |
 | | [`request_approval`](#request_approval) | With [approvers configured](#approvals) |
-| Managed agents | [`list_managed_agents`](#list_managed_agents), [`describe_managed_agent`](#describe_managed_agent) | Always |
 
 Every tool still needs the matching permission on the credential: memory tools
 need `agent.memory:read`, dataset tools `datastore.datasets:read`,
@@ -191,10 +190,9 @@ To ensure the host uses Jennah for memory:
 Reports what the connection can read and write: the memory scopes, datasets, and
 approvals accessible to the credential (up to 100 of each, with a truncation
 flag when more exist), the configured `memory` write scope, the configured
-approvers for `request_approval`, any managed agents with readable
-installations, and the available tools. It also indicates which capabilities are
-not configured and how to enable them. The server's initialization instructions
-direct the model to call this tool first.
+approvers for `request_approval`, and the available tools. It also indicates
+which capabilities are not configured and how to enable them. The server's
+initialization instructions direct the model to call this tool first.
 
 ### `recall_memory`
 
@@ -311,25 +309,6 @@ Requests are deduplicated using a key derived from the title, summary, payload,
 memory scope, and approval policy, so repeating an identical request returns the
 existing approval without sending duplicate notifications. When the `memory`
 scope is an agent workspace, the request is raised for that agent.
-
-### `list_managed_agents`
-
-Lists the managed agents operated by Jennah, such as the AWS Spend Guardrail,
-along with the installations whose datasets are accessible to the credential
-(for the guardrail, one per MSP and payer account).
-
-### `describe_managed_agent`
-
-Returns documentation for a managed agent by `id`, including its purpose,
-dataset naming conventions, how to query its current state, and event kind
-definitions. For the AWS Spend Guardrail, the current state is stored in the
-most recent `heartbeat` event in the payer organization's inbox, which can be
-queried with a single `query_rows` call:
-
-```
-query_rows  datasetId=guardrail.<msp>.<payer>.inbox  table=events
-            where=["kind=heartbeat"]  orderBy=["occurred_at:desc"]  limit=1
-```
 
 ## Approvals
 

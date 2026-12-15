@@ -38,7 +38,8 @@ jnh scopes create acme.user.u-4471 --kind subject --name "Dana Whitfield"
 
 The `--kind` flag is required. Scope IDs are unique across all scope kinds within an enterprise; attempting to create a subject using an existing agent ID (or vice versa) returns `ALREADY_EXISTS`.
 
-Each plan caps how many subject scopes an enterprise may hold, counted separately from agent workspaces (see [Plans and limits](index.md#plans-and-limits)). Creating a subject scope past the cap is refused with `RESOURCE_EXHAUSTED`.
+!!! info "Enterprise / Jennah Cloud"
+    On hosted Jennah Cloud, each commercial plan caps how many subject scopes an enterprise may hold (counted separately from agent workspaces); exceeding the cap returns `RESOURCE_EXHAUSTED`.
 
 From the console, open **Subjects** and use the create form at the foot of the page. The kind is implied by the surface rather than chosen in the form: **Subjects** creates subject scopes and **Agent memory** creates agent workspaces, and neither page offers a control that switches between them. Creating a subject also requires a subject selector that already covers the ID you choose, so a caller with no subject reach is refused a create the platform would reject anyway.
 
@@ -234,7 +235,7 @@ On every plan the ceiling equals the plan's scan budget (below), so searching on
 
 ### The per-query scan budget
 
-Plans define the maximum number of chunks a query's semantic section may scan across all requested scopes combined. The budget applies to queries naming two or more scopes. Free allows 25,000 chunks per query, paid plans allow at least 100,000, and larger plans allow up to 1,000,000 (see [Plans and limits](index.md#plans-and-limits)). At 100,000 chunks a semantic query spends about 0.9 s scanning (see [What a scan costs](#what-a-scan-costs)). The scan estimate uses each scope's recorded chunk volume, ignoring metadata filters and validity bounds.
+Multi-scope semantic queries are bounded by a per-query chunk scan budget across all requested scopes combined (for example, 25,000 chunks on Jennah Cloud Free, 100,000+ on paid plans, and up to 1,000,000 on larger plans). At 100,000 chunks a semantic query spends about 0.9 s scanning (see [What a scan costs](#what-a-scan-costs)). The scan estimate uses each scope's recorded chunk volume, ignoring metadata filters and validity bounds.
 
 Queries exceeding the scan budget are rejected rather than truncated or partially scanned.
 
