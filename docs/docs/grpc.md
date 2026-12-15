@@ -1,23 +1,26 @@
 # Connecting over gRPC
 
-Jennah publishes the API on two endpoints:
+Jennah publishes the API on two endpoints (shown below for Jennah Cloud and the default self-hosted Docker Compose stack):
 
-| Endpoint | Protocol | Use Case |
-|----------|----------|----------|
-| `jennah.alphaus.cloud` | HTTP/JSON | Console, browser sign-in flows, and HTTP clients |
-| `jennah-grpc.alphaus.cloud` | gRPC | SDK and automated integrations, authenticated with an API key or a signed-in session |
+| Protocol | Jennah Cloud | Self-hosted default | Use Case |
+|----------|--------------|---------------------|----------|
+| HTTP/JSON | `jennah.alphaus.cloud` | `localhost:8090` (`jennah-proxy`) | Console, browser sign-in flows, and HTTP clients |
+| gRPC | `jennah-grpc.alphaus.cloud` | `localhost:8080` (`jennah`) | SDK and automated integrations, authenticated with an API key or a signed-in session |
 
 Both endpoints route to the same underlying service and share the same authentication and authorization engine. A credential yields identical behavior and access rights regardless of which endpoint is used.
 
 ## Connect
 
 !!! tip "Using official SDKs"
-    The [Python SDK](python.md), [TypeScript SDK](typescript.md), and [Go SDK](go.md) connect to this endpoint by
+    The [Python SDK](python.md), [TypeScript SDK](typescript.md), and [Go SDK](go.md) connect to the gRPC endpoint by
     default, handle credential resolution, and manage token renewal
     automatically. This page describes connecting directly using generated stubs
     or command-line tools.
 
-The endpoint uses TLS on port 443. Standard TLS configuration is sufficient; custom certificates or plaintext ports are not required.
+Jennah Cloud serves gRPC over TLS on port 443 using standard root certificates.
+
+!!! note "Self-hosted deployments"
+    In the local [self-hosting](self-hosting.md) setup, `jennah` serves plaintext gRPC on `localhost:8080` (with gRPC reflection enabled). Use an insecure channel in local development (for example, `grpcurl -plaintext` or `grpc.insecure_channel("localhost:8080")`), and terminate TLS at your ingress or load balancer in production.
 
 === "Python (generated stubs)"
 
@@ -84,7 +87,7 @@ Access tokens obtained via sign-in expire after a fixed duration. When connectin
 
 **All services are available on this endpoint.** The gRPC endpoint exposes all registered server operations, subject to standard credential authorization rules.
 
-Enterprise administration tasks (such as inviting members, changing roles, minting keys, or transferring ownership) require a signed-in user access token. API key scopes cannot grant administrative permissions, so requests using an API key will be rejected over gRPC just as they are over HTTP.
+Organization (enterprise) administration tasks (such as inviting members, changing roles, minting keys, or transferring ownership) require a signed-in user access token. API key scopes cannot grant administrative permissions, so requests using an API key will be rejected over gRPC just as they are over HTTP.
 
 **Browsers do not support raw gRPC.** Web frontends and web applications must use the HTTP endpoint.
 
