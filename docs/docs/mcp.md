@@ -10,10 +10,11 @@ configured memory scope, and request human approval.
 You can connect using either of two transports, both of which expose the same
 tools:
 
-- **Remote HTTP endpoint** (`https://jennah.alphaus.cloud/mcp`): connects
-  directly over HTTPS without local installation. Supported by hosted agent
-  runtimes, the Anthropic and OpenAI APIs, Claude Code, Cursor, and custom
-  servers.
+- **Remote HTTP endpoint** (`/mcp` on `jennah-proxy`, for example
+  `https://jennah.alphaus.cloud/mcp` on Jennah Cloud or
+  `http://localhost:8090/mcp` locally): connects directly over HTTP/HTTPS
+  without local installation. Supported by hosted agent runtimes, the Anthropic
+  and OpenAI APIs, Claude Code, Cursor, and custom servers.
 - **`jnh mcp` CLI command**: runs a local stdio subprocess for hosts that only
   support local MCP servers (such as Claude Desktop), forwarding requests to the
   remote endpoint using your `jnh login` session or an API key.
@@ -59,6 +60,9 @@ URL:    https://jennah.alphaus.cloud/mcp?memory=support.bot-01
 Header: Authorization: Bearer jennah_sk_...
 ```
 
+!!! note "Self-hosted deployments"
+    In a [self-hosted](self-hosting.md) deployment, replace `https://jennah.alphaus.cloud/mcp` with your `jennah-proxy` URL (`http://localhost:8090/mcp` in the default Docker Compose stack, or `https://<your-proxy-host>/mcp` in production). For `jnh mcp`, pass `--endpoint` or set `JENNAH_ENDPOINT` in the server's `env` block.
+
 The query string is the connection's configuration:
 
 | Parameter | Meaning |
@@ -70,7 +74,8 @@ Unknown parameters are refused at connection rather than ignored. The endpoint
 uses MCP's streamable HTTP transport and is stateless across requests.
 
 In the console, **Connect via MCP** (on the
-[MCP page](https://jennah-app.alphaus.cloud/mcp) or an agent's page) generates
+[MCP page](https://jennah-app.alphaus.cloud/mcp), `/mcp` on a self-hosted
+console, or an agent's page) generates
 an API key scoped to your selection and displays the endpoint URL and
 authorization header. You can select which agent or subject memory scopes and
 datasets the host may read (by ID or selector, such as `support.*` or
@@ -347,7 +352,7 @@ Requirements:
   **Connect via MCP** includes these automatically when approvers are specified.
 - External approvers must be listed on the organization's
   [approver allowlist](approvals.md#who-may-be-asked).
-- Requests count toward the plan's
+- On Jennah Cloud, requests count toward the plan's
   [approval limits](approvals.md#quotas-and-limits).
 
 As with the [Approvals API](approvals.md#enforcement-model), Jennah records the
