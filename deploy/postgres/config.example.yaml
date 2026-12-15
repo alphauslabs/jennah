@@ -68,6 +68,9 @@ gateway:
 #   publicBaseURL: "https://jennah.internal.example.com"
 #   allowedAppOrigins:
 #     - "https://app.jennah.example.com"
+#   # PEM-encoded PKCS#8 Ed25519 private key (generate with:
+#   # `openssl genpkey -algorithm ed25519 -out jwt.pem`). Supports file://,
+#   # env://, aws-sm://, aws-ssm://, or gcp-sm://; share across all replicas.
 #   jwtSigningKey: "env://JENNAH_SIGNING_KEY_PEM"
 #   oidc:
 #     issuerURL: "https://idp.example.com/realms/main"

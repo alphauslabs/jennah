@@ -50,6 +50,12 @@ jnh doctor --gateway http://127.0.0.1:3000 --require-auth
 jnh whoami
 ```
 
+To enable interactive browser and `jnh login` sign-in (Google, GitHub, or generic OIDC), generate a PKCS#8 Ed25519 signing key and configure the `auth:` block in `deploy/postgres/config.example.yaml` (`auth.jwtSigningKey` accepts `file://`, `env://`, `aws-sm://`, `aws-ssm://`, or `gcp-sm://`, and must be shared across all replicas):
+
+```bash
+openssl genpkey -algorithm ed25519 -out jwt.pem
+```
+
 To test outbound approval emails locally with [Mailpit](https://mailpit.axllent.org/) (web inbox on `http://localhost:8025`), uncomment the `mail:` SMTP block in `deploy/postgres/config.example.yaml` and run:
 
 ```bash
