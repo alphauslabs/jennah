@@ -118,10 +118,11 @@ func (v ColumnValue) Native() any {
 }
 
 // spannerParamValue converts domain-typed write/predicate parameters into
-// Spanner-bindable values.
+// Spanner-bindable values. A JSON document's numbers are first put in the form
+// Spanner accepts (see spannerJSON).
 func spannerParamValue(v any) any {
 	if j, ok := v.(JSONValue); ok {
-		return spanner.NullJSON{Value: json.RawMessage(j), Valid: true}
+		return spanner.NullJSON{Value: json.RawMessage(spannerJSON(string(j))), Valid: true}
 	}
 	return v
 }

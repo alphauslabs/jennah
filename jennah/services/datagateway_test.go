@@ -323,6 +323,25 @@ func TestIdempotencyErrorsMapToDistinctCodes(t *testing.T) {
 	}
 }
 
+// A JSON value the backend refuses must reach the caller as InvalidArgument, not
+// dataErr's default Internal. The refusal is deterministic, and a sender that reads
+// Internal as transient retries the same document until its queue gives up on it.
+func TestInvalidJSONMapsToInvalidArgument(t *testing.T) {
+	err := dataErr("CommitData", "e1",
+		fmt.Errorf("%w: the number 1e400 cannot be stored as a double without losing precision", dsstore.ErrInvalidJSON))
+
+	if got := status.Code(err); got != codes.InvalidArgument {
+		t.Fatalf("code = %v, want InvalidArgument (err: %v)", got, err)
+	}
+	msg := status.Convert(err).Message()
+	if !strings.Contains(msg, "1e400") {
+		t.Errorf("message does not name the refused number: %q", msg)
+	}
+	if !strings.Contains(msg, "nothing was written") {
+		t.Errorf("message does not state that the commit wrote nothing: %q", msg)
+	}
+}
+
 // add-column-expressions §4.3 - an overflow must reach the caller as OutOfRange with
 // its cause intact, NOT as dataErr's default Internal.
 //

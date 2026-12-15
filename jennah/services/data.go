@@ -1042,6 +1042,10 @@ func dataErr(op, enterpriseID string, err error) error {
 	case errors.Is(err, dsstore.ErrColumnNotFound), errors.Is(err, dsstore.ErrInvalidQuery),
 		errors.Is(err, dsstore.ErrVectorRequired), errors.Is(err, dsstore.ErrInvalidIdempotencyKey):
 		return status.Errorf(codes.InvalidArgument, "%v", err)
+	case errors.Is(err, dsstore.ErrInvalidJSON):
+		// InvalidArgument, not the default Internal: the document is refused the same
+		// way on every attempt, and Internal tells a sender to retry it forever.
+		return status.Errorf(codes.InvalidArgument, "%v. The whole commit was refused and nothing was written.", err)
 	case errors.Is(err, dsstore.ErrArithmeticOverflow):
 		// OutOfRange, and NOT the default Internal. The request was well-formed and the
 		// platform is working correctly - a value simply hit its type's ceiling, which

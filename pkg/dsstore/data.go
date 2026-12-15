@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -84,6 +85,39 @@ type RowOp struct {
 // adds the table and the columns responsible, which Spanner's own message
 // ("int64 overflow: <a> + <b>") does not name.
 var ErrArithmeticOverflow = errors.New("arithmetic result exceeds the column's range")
+
+// ErrInvalidJSON is a JSON column value the backend refused to parse, most often
+// a number that cannot be stored as a double without losing precision. The whole
+// commit was refused and nothing was written.
+//
+// Classified because the service's default mapping is Internal, which a
+// retrying caller reads as transient. The refusal is deterministic: the same
+// document fails the same way on every attempt, so the caller must change it.
+var ErrInvalidJSON = errors.New("a JSON value could not be stored")
+
+// jsonNumberRe extracts the refused number from Spanner's JSON parse error. The
+// number is the caller's own data, so naming it discloses nothing.
+var jsonNumberRe = regexp.MustCompile(`Input number: (\S+) cannot round-trip`)
+
+// classifyJSON converts the backend's JSON parse refusal into ErrInvalidJSON.
+// The backend's message is not forwarded: it can echo generated SQL.
+func classifyJSON(err error) error {
+	if err == nil {
+		return nil
+	}
+	if c := spanner.ErrCode(err); c != codes.OutOfRange && c != codes.InvalidArgument {
+		return err
+	}
+	msg := err.Error()
+	if !strings.Contains(msg, "parsing JSON") && !strings.Contains(msg, "JSON literal") {
+		return err
+	}
+	if m := jsonNumberRe.FindStringSubmatch(msg); m != nil {
+		return fmt.Errorf("%w: the number %s cannot be stored as a double without losing precision; send it with at most 17 significant digits, or as a string",
+			ErrInvalidJSON, m[1])
+	}
+	return fmt.Errorf("%w: the backend refused to parse it", ErrInvalidJSON)
+}
 
 // ExprOp is the arithmetic a ColumnExpression applies.
 type ExprOp string
@@ -539,7 +573,7 @@ func (s *Store) CommitData(ctx context.Context, dbPath, enterpriseID, datasetID 
 		if spanner.ErrCode(err) == codes.AlreadyExists && !errors.Is(err, ErrRowExists) {
 			return nil, rowExistsAtCommit(ops, mutationInserts, err)
 		}
-		return nil, err
+		return nil, classifyJSON(err)
 	}
 	glog.Infof("[spanner] CommitData ent=%v ds=%v ops=%d truncated=%d latency=%v", enterpriseID, datasetID, len(ops), len(truncations), time.Since(start))
 	return &CommitReceipt{CommitTimestamp: ts, RowsByTable: counts, Truncations: truncations}, nil

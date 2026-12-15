@@ -30,6 +30,7 @@ var exportedErrors = map[string]error{
 	"ErrTablePending":          ErrTablePending,
 	"ErrSchemaChangeInFlight":  ErrSchemaChangeInFlight,
 	"ErrArithmeticOverflow":    ErrArithmeticOverflow,
+	"ErrInvalidJSON":           ErrInvalidJSON,
 	"ErrPreconditionFailed":    ErrPreconditionFailed,
 	"ErrRowExists":             ErrRowExists,
 	"ErrTruncated":             ErrTruncated,
