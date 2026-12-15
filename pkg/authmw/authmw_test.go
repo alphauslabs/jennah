@@ -386,12 +386,52 @@ func TestStreamGateWithNoAllowlistRefusesAll(t *testing.T) {
 
 func TestUnaryInterceptor_NilVerifierDisablesEnforcement(t *testing.T) {
 	iv := &invoker{interceptor: authmw.UnaryInterceptor(nil, nil)}
-	// Protected method, no token, but nil verifier => enforcement off.
+	// Protected method, no token, and neither verifier nor keys => enforcement off.
 	if err := iv.run(context.Background(), authpb.AuthService_WhoAmI_FullMethodName); err != nil {
-		t.Fatalf("nil verifier should disable enforcement, got %v", err)
+		t.Fatalf("nil verifier and keys should disable enforcement, got %v", err)
 	}
 	if !iv.called {
 		t.Fatal("handler should run when enforcement is disabled")
+	}
+}
+
+func TestUnaryInterceptor_APIKeyOnlyWithoutVerifier(t *testing.T) {
+	raw, hash, _, err := token.NewAPIKey()
+	if err != nil {
+		t.Fatalf("NewAPIKey: %v", err)
+	}
+	res := &fakeResolver{
+		byHash: map[string]*authstore.ResolvedAPIKey{
+			hash: {
+				KeyID:           "key-1",
+				EnterpriseID:    "ent-1",
+				CreatedByUserID: "usr-1",
+			},
+		},
+		touched: make(chan string, 1),
+	}
+
+	// Valid jennah_sk_ key succeeds even when JWT verifier is nil.
+	iv := &invoker{interceptor: authmw.UnaryInterceptor(nil, res)}
+	ctx := metadata.NewIncomingContext(context.Background(), metadata.Pairs("authorization", "Bearer "+raw))
+	if err := iv.run(ctx, authpb.AuthService_WhoAmI_FullMethodName); err != nil {
+		t.Fatalf("API key auth without verifier failed: %v", err)
+	}
+	if !iv.called || iv.gotID == nil || !iv.gotID.ViaAPIKey || iv.gotID.EnterpriseID != "ent-1" {
+		t.Fatalf("unexpected identity: called=%v id=%+v", iv.called, iv.gotID)
+	}
+
+	// Non-API-key JWT fails closed cleanly when verifier is nil.
+	iv2 := &invoker{interceptor: authmw.UnaryInterceptor(nil, res)}
+	jwtCtx := metadata.NewIncomingContext(context.Background(), metadata.Pairs("authorization", "Bearer eyJhbGciOiJFZERTQSJ9.e30.sig"))
+	if err := iv2.run(jwtCtx, authpb.AuthService_WhoAmI_FullMethodName); status.Code(err) != codes.Unauthenticated {
+		t.Fatalf("JWT without verifier: got %v, want Unauthenticated", err)
+	}
+
+	// Missing credential fails closed cleanly when keys resolver is wired.
+	iv3 := &invoker{interceptor: authmw.UnaryInterceptor(nil, res)}
+	if err := iv3.run(context.Background(), authpb.AuthService_WhoAmI_FullMethodName); status.Code(err) != codes.Unauthenticated {
+		t.Fatalf("missing bearer with keys resolver: got %v, want Unauthenticated", err)
 	}
 }
 

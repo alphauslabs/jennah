@@ -90,7 +90,7 @@ Exits 0 when all active checks pass, and non-zero if any check fails.`,
 
 func resolveDoctorEndpoint(cmd *cobra.Command) string {
 	endpoint := strings.TrimRight(strings.TrimSpace(params.Endpoint), "/")
-	if !cmd.Flags().Changed("endpoint") {
+	if !cmd.Flags().Changed("endpoint") && strings.TrimSpace(os.Getenv("JENNAH_ENDPOINT")) == "" && APIKey() == "" {
 		if creds, err := loadCredentials(); err == nil && strings.TrimSpace(creds.Endpoint) != "" {
 			endpoint = strings.TrimRight(strings.TrimSpace(creds.Endpoint), "/")
 		}

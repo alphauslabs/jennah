@@ -66,7 +66,9 @@ gateway:
 # Optional generic OIDC sign-in (Okta, Microsoft Entra ID, Keycloak, Cognito, or Auth0):
 # auth:
 #   publicBaseURL: "https://jennah.internal.example.com"
-#   signingKey: "env://JENNAH_SIGNING_KEY_PEM"
+#   allowedAppOrigins:
+#     - "https://app.jennah.example.com"
+#   jwtSigningKey: "env://JENNAH_SIGNING_KEY_PEM"
 #   oidc:
 #     issuerURL: "https://idp.example.com/realms/main"
 #     clientID: "jennah-web"
@@ -86,7 +88,7 @@ gateway:
 # mail:
 #   sender: "smtp"
 #   from: "Jennah <approvals@localhost.localdomain>"
-#   consoleApprovalURL: "http://localhost:3000/approvals"
+#   consoleApprovalURL: "http://localhost:3001/approvals"
 #   smtp:
 #     host: "mailpit"
 #     port: 1025

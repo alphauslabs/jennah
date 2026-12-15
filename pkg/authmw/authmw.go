@@ -161,14 +161,14 @@ var optionalAuthMethods = map[string]bool{
 // converge on an equivalent authctx.Identity, so downstream interceptors and
 // handlers never need to know which credential authenticated the call.
 //
-// Allowlisted methods pass through untouched. A nil verifier disables
-// enforcement entirely — this only happens when the service runs without an
-// auth config; run() fails fast if an auth config is present but the signer
-// can't be built, so nil never means a silently-broken key. A nil keys resolver
-// (no store wired) simply makes API-key auth unavailable.
+// Allowlisted methods pass through untouched. When both verifier and keys are
+// nil, enforcement is disabled (dev/no-store). When keys is non-nil without a
+// JWT verifier (self-hosted API-key-only mode via 'jennah bootstrap'), jennah_sk_
+// API keys authenticate normally while JWT tokens are rejected as unauthenticated.
+// A nil keys resolver (no store wired) makes API-key auth unavailable.
 func UnaryInterceptor(verifier *token.Signer, keys APIKeyResolver) grpc.UnaryServerInterceptor {
 	return func(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
-		if verifier == nil || unauthenticatedMethods[info.FullMethod] {
+		if (verifier == nil && keys == nil) || unauthenticatedMethods[info.FullMethod] {
 			return handler(ctx, req)
 		}
 		raw, err := bearerFromContext(ctx)
@@ -248,6 +248,9 @@ func recordActivity(keys APIKeyResolver, enterpriseID string) {
 
 // identityFromJWT verifies an access token and maps its claims to an Identity.
 func identityFromJWT(verifier *token.Signer, raw string) (*authctx.Identity, error) {
+	if verifier == nil {
+		return nil, status.Error(codes.Unauthenticated, "access token authentication is unavailable")
+	}
 	claims, err := verifier.Verify(raw)
 	if err != nil {
 		return nil, status.Error(codes.Unauthenticated, "invalid access token")

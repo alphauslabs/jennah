@@ -38,12 +38,16 @@ cd deploy/postgres
 docker compose up -d --build
 ```
 
-Verify the stack with `jnh doctor` (after `make`):
+Mint a local root account, enterprise, and API key (no external OAuth or OIDC provider needed for local testing), then verify the stack with `jnh`:
 
 ```bash
-./bin/jnh doctor \
-  --endpoint http://127.0.0.1:8090 \
-  --gateway http://127.0.0.1:3000
+export JENNAH_ENDPOINT=http://127.0.0.1:8090
+export JENNAH_API_KEY=$(
+  docker compose run --rm --no-deps jennah bootstrap \
+    --config /etc/jennah/config.yaml --raw
+)
+jnh doctor --gateway http://127.0.0.1:3000 --require-auth
+jnh whoami
 ```
 
 To test outbound approval emails locally with [Mailpit](https://mailpit.axllent.org/) (web inbox on `http://localhost:8025`), uncomment the `mail:` SMTP block in `deploy/postgres/config.example.yaml` and run:
@@ -57,7 +61,7 @@ docker compose --profile mail up -d --build
 
 | Directory | Purpose |
 | :--- | :--- |
-| `jennah/` | Main Go server (`run`, `migrate`, `testgrpc`, `beir`, `wire-smoke`, `approval-smoke`, `longmemeval`, and `locomo`). |
+| `jennah/` | Main Go server (`run`, `migrate`, `bootstrap`, `testgrpc`, `beir`, `wire-smoke`, `approval-smoke`, `longmemeval`, and `locomo`). |
 | `jennah-proxy/` | HTTP/JSON grpc-gateway and Remote MCP bridge (`:8090`). |
 | `jnh/` | Command-line client (`jnh mcp`, memory, datasets, approvals, keys, roles, and OIDC/social login). |
 | `app/` | Next.js web console with thin extension slots (`app/src/extensions/`). |

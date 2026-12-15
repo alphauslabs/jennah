@@ -185,8 +185,8 @@ func TestResolveStorageConfig_RepoConfigYAML(t *testing.T) {
 		t.Fatalf("read deploy/postgres/config.example.yaml: %v", err)
 	}
 	var cfg Config
-	if err := yaml.Unmarshal(b, &cfg); err != nil {
-		t.Fatalf("unmarshal deploy/postgres/config.example.yaml: %v", err)
+	if err := yaml.UnmarshalWithOptions(b, &cfg, yaml.DisallowUnknownField()); err != nil {
+		t.Fatalf("strict unmarshal deploy/postgres/config.example.yaml: %v", err)
 	}
 	sc, err := cfg.ResolveStorageConfig()
 	if err != nil {
@@ -197,6 +197,82 @@ func TestResolveStorageConfig_RepoConfigYAML(t *testing.T) {
 	}
 	if sc.Postgres.DSN == "" {
 		t.Fatal("expected non-empty Postgres DSN from deploy/postgres/config.example.yaml")
+	}
+}
+
+// TestRepoConfigYAML_CommentedBlocksUseKnownFields uncomments every commented
+// top-level example block (and commented gateway sub-entries) in
+// deploy/postgres/config.example.yaml and decodes each with
+// yaml.DisallowUnknownField() so config examples never drift from app.Config.
+func TestRepoConfigYAML_CommentedBlocksUseKnownFields(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("..", "..", "deploy", "postgres", "config.example.yaml"))
+	if err != nil {
+		t.Fatalf("read deploy/postgres/config.example.yaml: %v", err)
+	}
+	lines := strings.Split(string(b), "\n")
+
+	// Extract contiguous commented YAML blocks that start with `# <key>:` where
+	// <key> is a top-level Config section.
+	topKeys := map[string]bool{
+		"cluster:":      true,
+		"auth:":         true,
+		"byoFormation:": true,
+		"mail:":         true,
+	}
+	blocksChecked := 0
+	for i := 0; i < len(lines); i++ {
+		trimmed := strings.TrimPrefix(lines[i], "# ")
+		if !strings.HasPrefix(lines[i], "# ") || !topKeys[strings.TrimSpace(trimmed)] {
+			continue
+		}
+		var block []string
+		for ; i < len(lines); i++ {
+			if !strings.HasPrefix(lines[i], "# ") {
+				break
+			}
+			uncommented := strings.TrimPrefix(lines[i], "# ")
+			// Stop before another prose comment inside the same commented group.
+			if strings.HasPrefix(strings.TrimSpace(uncommented), "#") {
+				continue
+			}
+			block = append(block, uncommented)
+		}
+		doc := strings.Join(block, "\n")
+		var cfg Config
+		if err := yaml.UnmarshalWithOptions([]byte(doc), &cfg, yaml.DisallowUnknownField()); err != nil {
+			t.Fatalf("commented block starting with %q has unknown/invalid fields: %v\n%s", strings.TrimSpace(trimmed), err, doc)
+		}
+		blocksChecked++
+	}
+	if blocksChecked < 5 {
+		t.Fatalf("expected at least 5 commented example blocks (cluster, auth, byoFormation, 2x mail), checked %d", blocksChecked)
+	}
+
+	// Also validate the gateway block with its commented sharedSecret and policies
+	// uncommented.
+	var gwLines []string
+	inGateway := false
+	for _, line := range lines {
+		if line == "gateway:" {
+			inGateway = true
+		} else if inGateway && line == "" {
+			break
+		}
+		if !inGateway {
+			continue
+		}
+		if strings.HasPrefix(line, "  # ") {
+			gwLines = append(gwLines, "  "+strings.TrimPrefix(line, "  # "))
+		} else {
+			gwLines = append(gwLines, line)
+		}
+	}
+	var gwCfg Config
+	if err := yaml.UnmarshalWithOptions([]byte(strings.Join(gwLines, "\n")), &gwCfg, yaml.DisallowUnknownField()); err != nil {
+		t.Fatalf("uncommented gateway block has unknown/invalid fields: %v", err)
+	}
+	if gwCfg.Gateway == nil || gwCfg.Gateway.SharedSecret == "" || len(gwCfg.Gateway.Policies) == 0 {
+		t.Fatalf("expected gateway sharedSecret and policies to unmarshal, got %+v", gwCfg.Gateway)
 	}
 }
 

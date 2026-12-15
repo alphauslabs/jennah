@@ -45,6 +45,7 @@ func init() {
 	rootCmd.AddCommand(
 		subcmds.RunCmd(),
 		subcmds.MigrateCmd(),
+		subcmds.BootstrapCmd(),
 		subcmds.TestGrpcCmd(),
 		// BEIR-format retrieval benchmark, comparing vector-only against hybrid over
 		// one ingested corpus. Separate from longmemeval because the corpus model and

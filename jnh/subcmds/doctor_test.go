@@ -138,3 +138,52 @@ func TestDoctorRequireAuthFailsWithoutCredentials(t *testing.T) {
 		t.Errorf("expected auth fail, got %+v", report.Checks[3])
 	}
 }
+
+func TestResolveDoctorEndpointPrecedence(t *testing.T) {
+	cfgDir := t.TempDir()
+	t.Setenv("HOME", cfgDir)
+	t.Setenv("XDG_CONFIG_HOME", cfgDir)
+	prevEndpoint := params.Endpoint
+	prevKey := params.APIKey
+	t.Cleanup(func() {
+		params.Endpoint = prevEndpoint
+		params.APIKey = prevKey
+	})
+
+	if err := saveCredentials(&Credentials{}); err != nil {
+		t.Fatalf("saveCredentials(empty): %v", err)
+	}
+	stored := &Credentials{}
+	stored.Endpoint = "https://stored.example.com"
+	stored.AccessToken = "stored-tok"
+	if err := saveCredentials(stored); err != nil {
+		t.Fatalf("saveCredentials: %v", err)
+	}
+
+	cmd := DoctorCmd()
+	cmd.Flags().StringVar(&params.Endpoint, "endpoint", "", "")
+
+	// Without --endpoint, $JENNAH_ENDPOINT, or API key: falls back to stored login endpoint.
+	params.Endpoint = "https://default.example.com"
+	params.APIKey = ""
+	t.Setenv("JENNAH_ENDPOINT", "")
+	t.Setenv("JENNAH_API_KEY", "")
+	if got := resolveDoctorEndpoint(cmd); got != "https://stored.example.com" {
+		t.Fatalf("fallback to stored login = %q, want https://stored.example.com", got)
+	}
+
+	// With $JENNAH_ENDPOINT set: stored login must not overwrite params.Endpoint.
+	params.Endpoint = "http://127.0.0.1:8090"
+	t.Setenv("JENNAH_ENDPOINT", "http://127.0.0.1:8090")
+	if got := resolveDoctorEndpoint(cmd); got != "http://127.0.0.1:8090" {
+		t.Fatalf("with JENNAH_ENDPOINT = %q, want http://127.0.0.1:8090", got)
+	}
+
+	// With $JENNAH_API_KEY set: stored login must not overwrite params.Endpoint.
+	params.Endpoint = "https://default.example.com"
+	t.Setenv("JENNAH_ENDPOINT", "")
+	t.Setenv("JENNAH_API_KEY", "jennah_sk_test")
+	if got := resolveDoctorEndpoint(cmd); got != "https://default.example.com" {
+		t.Fatalf("with JENNAH_API_KEY = %q, want https://default.example.com", got)
+	}
+}
