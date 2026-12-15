@@ -1,0 +1,9 @@
+schema: spec-driven
+
+context: |
+  Jennah OSS (github.com/alphauslabs/jennah) is an Apache 2.0 AI Agent System
+  of Record and Governance Gateway written in Go (CGO_ENABLED=0 default) with a
+  Next.js Web Console (app/) and PostgreSQL 16+ / YugabyteDB / Cloud Spanner
+  dual-storage conformance suites.
+  Writing conventions: never use em-dashes or emojis, and always use the Oxford
+  comma in lists of three or more items.
