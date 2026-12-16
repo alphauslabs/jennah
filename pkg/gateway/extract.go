@@ -1,15 +1,18 @@
 package gateway
 
 import (
+	"bytes"
 	"encoding/json"
+	"io"
 	"net/url"
+	"sort"
 	"strings"
 
 	authv3 "github.com/envoyproxy/go-control-plane/envoy/service/auth/v3"
 )
 
-// Governance header names injected into upstream requests by ext_authz and
-// scrubbed from untrusted client requests to prevent header spoofing.
+// Governance headers ext_authz injects upstream. Client copies are ignored and
+// stripped; x-jennah-approval-id is the only one read from the client.
 const (
 	HeaderOrgID            = "x-jennah-org-id"
 	HeaderActorID          = "x-jennah-actor-id"
@@ -25,6 +28,14 @@ const (
 	HeaderGatewaySecret    = "x-jennah-gateway-secret"
 )
 
+// RequestInfo.Invalid reasons. Check denies these before any policy rule runs.
+const (
+	// A body was present but is not a JSON object, e.g. a truncated prefix.
+	InvalidBody = "unparseable_body"
+	// The path model and the body model differ.
+	InvalidModelMismatch = "model_mismatch"
+)
+
 // RequestInfo holds the normalized attributes extracted from an incoming Envoy
 // ext_authz HTTP request context.
 type RequestInfo struct {
@@ -36,10 +47,17 @@ type RequestInfo struct {
 	Model      string
 	MCPMethod  string
 	MCPTool    string
+	// Lowercase x-jennah-* names the client sent, stripped on allow.
+	ClientHeaders []string
+	// One of the Invalid* reasons, or empty when the request can be evaluated.
+	Invalid string
 }
 
 // ExtractRequest inspects an Envoy AttributeContext_HttpRequest and pulls out
 // the caller credential, optional approval ID, and target model or MCP tool.
+// The model comes from the path (Bedrock style) or the JSON body, never a client
+// header. An unparseable body or a path/body model mismatch marks the request
+// invalid: an empty model matches no rule and would fall to the default effect.
 func ExtractRequest(httpReq *authv3.AttributeContext_HttpRequest) RequestInfo {
 	if httpReq == nil {
 		return RequestInfo{}
@@ -57,19 +75,35 @@ func ExtractRequest(httpReq *authv3.AttributeContext_HttpRequest) RequestInfo {
 		Host:       httpReq.GetHost(),
 		AuthToken:  extractToken(headers),
 		ApprovalID: strings.TrimSpace(headers[HeaderApprovalID]),
-		Model:      strings.TrimSpace(headers[HeaderModel]),
 	}
+	for k := range headers {
+		if strings.HasPrefix(k, "x-jennah-") {
+			info.ClientHeaders = append(info.ClientHeaders, k)
+		}
+	}
+	sort.Strings(info.ClientHeaders)
 
-	if info.Model == "" {
-		info.Model = extractModelFromPath(cleanPath)
-	}
+	pathModel := extractModelFromPath(cleanPath)
+	info.Model = pathModel
 
 	body := httpReq.GetRawBody()
 	if len(body) == 0 && httpReq.GetBody() != "" {
 		body = []byte(httpReq.GetBody())
 	}
+	body = bytes.TrimSpace(body)
 	if len(body) > 0 {
-		extractFromJSONBody(body, &info)
+		bodyModel, ok := extractFromJSONBody(body, &info)
+		if !ok {
+			info.Invalid = InvalidBody
+			return info
+		}
+		if bodyModel != "" {
+			if pathModel != "" && bodyModel != pathModel {
+				info.Invalid = InvalidModelMismatch
+				return info
+			}
+			info.Model = bodyModel
+		}
 	}
 	return info
 }
@@ -129,30 +163,84 @@ func extractModelFromPath(p string) string {
 	return strings.TrimSpace(rest)
 }
 
-func extractFromJSONBody(body []byte, info *RequestInfo) {
-	var envelope struct {
-		Model   string          `json:"model"`
-		JSONRPC string          `json:"jsonrpc"`
-		Method  string          `json:"method"`
-		Params  json.RawMessage `json:"params"`
+// extractFromJSONBody fills the MCP fields of info from a JSON body and returns
+// the body's model field. ok is false unless the body is one JSON object with
+// unique top-level keys (see topLevelFields) and string-valued envelope fields.
+func extractFromJSONBody(body []byte, info *RequestInfo) (bodyModel string, ok bool) {
+	fields, ok := topLevelFields(body)
+	if !ok {
+		return "", false
 	}
-	if err := json.Unmarshal(body, &envelope); err != nil {
-		return
+	str := func(key string) (string, bool) {
+		raw, present := fields[key]
+		if !present {
+			return "", true
+		}
+		var s string
+		if json.Unmarshal(raw, &s) != nil {
+			return "", false
+		}
+		return strings.TrimSpace(s), true
 	}
-	if info.Model == "" && strings.TrimSpace(envelope.Model) != "" {
-		info.Model = strings.TrimSpace(envelope.Model)
+	model, ok := str("model")
+	if !ok {
+		return "", false
 	}
-	if envelope.JSONRPC == "2.0" || strings.HasPrefix(info.Path, "/mcp") {
-		if m := strings.TrimSpace(envelope.Method); m != "" {
-			info.MCPMethod = m
-			if m == "tools/call" && len(envelope.Params) > 0 {
-				var params struct {
-					Name string `json:"name"`
-				}
-				if json.Unmarshal(envelope.Params, &params) == nil {
-					info.MCPTool = strings.TrimSpace(params.Name)
-				}
+	jsonrpc, ok := str("jsonrpc")
+	if !ok {
+		return "", false
+	}
+	method, ok := str("method")
+	if !ok {
+		return "", false
+	}
+	if (jsonrpc == "2.0" || strings.HasPrefix(info.Path, "/mcp")) && method != "" {
+		info.MCPMethod = method
+		if method == "tools/call" && len(fields["params"]) > 0 {
+			var params struct {
+				Name string `json:"name"`
+			}
+			if json.Unmarshal(fields["params"], &params) == nil {
+				info.MCPTool = strings.TrimSpace(params.Name)
 			}
 		}
 	}
+	return model, true
+}
+
+// topLevelFields decodes body as one JSON object keyed exactly as written. A
+// non-object, a repeated key, or trailing content fails. encoding/json struct
+// decoding would match keys case-insensitively and keep the last duplicate,
+// while the provider reads the exact key, so the two could run different models.
+func topLevelFields(body []byte) (map[string]json.RawMessage, bool) {
+	dec := json.NewDecoder(bytes.NewReader(body))
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
+		return nil, false
+	}
+	fields := make(map[string]json.RawMessage)
+	for dec.More() {
+		tok, err := dec.Token()
+		if err != nil {
+			return nil, false
+		}
+		key, isString := tok.(string)
+		if !isString {
+			return nil, false
+		}
+		if _, dup := fields[key]; dup {
+			return nil, false
+		}
+		var raw json.RawMessage
+		if err := dec.Decode(&raw); err != nil {
+			return nil, false
+		}
+		fields[key] = raw
+	}
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('}') {
+		return nil, false
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return nil, false
+	}
+	return fields, true
 }
