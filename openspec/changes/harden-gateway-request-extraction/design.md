@@ -24,7 +24,7 @@ Alternative considered: deny only when at least one rule references `models` or 
 
 ### D3. Invalid requests are denied after authentication and before policy
 
-`Check` returns HTTP `400` with error type `invalid_request_error` and a message naming the reason, using gRPC code `InvalidArgument`. The denial is placed after `ResolveBearer` and the rate limiter so unauthenticated callers still get `401` and cannot probe body handling (the body is not parsed before then, D7), and before role lookup and policy evaluation so no rule ever sees an empty model from a cut body. The audit event carries `reason: unparseable_body` or `reason: model_mismatch`, and the denial is queued as a gateway store event like the other post-authentication denials.
+`Check` returns HTTP `400` with error type `invalid_request_error` and a message naming the reason, using gRPC code `InvalidArgument`. The denial is placed after `ResolveBearer` and the rate limiter so unauthenticated callers still get `401` and cannot probe body handling (the body is not parsed before authentication, D7), and before role lookup and policy evaluation so no rule ever sees an empty model from a cut body. The audit event carries `reason: unparseable_body` or `reason: model_mismatch`, and the denial is queued as a gateway store event like the other post-authentication denials.
 
 ### D4. Every client `x-jennah-*` header is stripped
 
@@ -38,9 +38,9 @@ Both `includeRequestBody` blocks in `deploy/postgres/agentgateway.example.yaml` 
 
 `runExtAuthzGrpc` passes `grpc.MaxRecvMsgSize(8 << 20)`. grpc-go's default receive limit is exactly 4 MiB, the same as the example `maxRequestBytes`, so a complete body near the cap plus headers and attributes would be refused as `ResourceExhausted`, which `agentgateway` turns into an unaudited `failureMode: deny`.
 
-### D7. The body is parsed only after authentication and rate limiting
+### D7. The body is parsed only after authentication
 
-`ExtractRequest` reads the method, path, host, credential, approval ID, client `x-jennah-*` header names, and the path model. `ParseBody` fills the body model, MCP method, MCP tool, and `Invalid`, and `Check` calls it only after `ResolveBearer` and `allowRate` succeed. An unauthenticated or rate-limited caller therefore never makes the server walk a 4 MiB body.
+`ExtractRequest` reads the method, path, host, credential, approval ID, client `x-jennah-*` header names, and the path model. `ParseBody` fills the body model, MCP method, MCP tool, and `Invalid`, and `Check` calls it after `ResolveBearer` succeeds and before `allowRate`. An unauthenticated caller therefore never makes the server walk a 4 MiB body, while a rate-limited denial still records the model and tool it was throttled on. A throttled caller holds a valid credential, so the parse cost it can cause is bounded by its own key.
 
 ## Risks / Trade-offs
 

@@ -46,7 +46,7 @@ When `gateway.requireAuth` is true, `ext_authz` and `OTLPReceiver` SHALL require
 - **THEN** the response includes `control_plane_endpoint = "https://jennah-gw.alphaus.cloud"`
 
 ### Requirement: Request model extraction supports Gemini and Vertex native URL paths
-When `x-jennah-model` is absent and no Bedrock `/model/<id>/...` path matches, request extraction SHALL parse plural `/models/<model>:<action>` URL paths (such as Vertex AI and Gemini native `generateContent` and `streamGenerateContent` endpoints), strip the `:<action>` suffix, and URL-unescape the model identifier before policy evaluation.
+When no Bedrock `/model/<id>/...` path matches, request extraction SHALL parse plural `/models/<model>:<action>` URL paths (such as Vertex AI and Gemini native `generateContent` and `streamGenerateContent` endpoints), strip the `:<action>` suffix, and URL-unescape the model identifier before policy evaluation. A model resolved from such a path is held to the same path and body agreement rule as a Bedrock path model; a client header is never a model source.
 
 #### Scenario: Vertex AI Gemini streaming call matches model policy
 - **WHEN** an agent sends a request to `/vertex/v1/projects/p/locations/global/publishers/google/models/gemini-2.5-flash:streamGenerateContent` with no `"model"` field in the JSON body
