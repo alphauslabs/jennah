@@ -10,7 +10,7 @@
 
 ### D1. The model is resolved from the path or the body, never from a client header
 
-`ExtractRequest` reads `x-jennah-approval-id` and nothing else under the `x-jennah-` prefix. The model is `extractModelFromPath` (the Bedrock `/model/<id>/...` form here; `add-hybrid-gateway` extends the same function for `/models/<model>:<action>` paths) or the body's `model` field. When both are present they must be equal; otherwise `RequestInfo.Invalid` is `model_mismatch` and `Model` keeps the path value for the audit line.
+`ExtractRequest` reads `x-jennah-approval-id` and nothing else under the `x-jennah-` prefix. The model is `extractModelFromPath` (the Bedrock `/model/<id>/...` form here; `add-hybrid-gateway` extends the same function for `/models/<model>:<action>` paths) or the body's `model` field. When both are present they must name the same model; otherwise `RequestInfo.Invalid` is `model_mismatch` and `Model` keeps the path value for the audit line. For the Bedrock form the comparison is byte-exact. A path form added by a later change defines how a body value maps to its path identifier (for example the Gemini convention of `models/<id>` in the body), so a client following the provider's documented body shape is never rejected.
 
 Alternative considered: keep the header as a fallback when both path and body are empty. Rejected, because no component sets that header before the check, and a fallback keeps the spoof open for any route with no path model and no JSON body.
 
