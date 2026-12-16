@@ -1,0 +1,18 @@
+#!/usr/bin/env sh
+# Pre-commit hook: scan staged changes for secrets with gitleaks.
+# Activated via: make hooks (sets git config core.hooksPath .githooks).
+set -eu
+
+GITLEAKS_MODULE="github.com/zricethezav/gitleaks/v8@v8.30.1"
+REPO_ROOT="$(git rev-parse --show-toplevel)"
+CONFIG="$REPO_ROOT/.gitleaks.toml"
+
+if command -v gitleaks >/dev/null 2>&1; then
+  exec gitleaks git --staged --redact --verbose --config "$CONFIG" "$REPO_ROOT"
+elif command -v go >/dev/null 2>&1; then
+  exec go run "$GITLEAKS_MODULE" git --staged --redact --verbose --config "$CONFIG" "$REPO_ROOT"
+else
+  echo "pre-commit: gitleaks not found in PATH (and go is unavailable as fallback)." >&2
+  echo "Install gitleaks (for example: brew install gitleaks) and retry." >&2
+  exit 1
+fi

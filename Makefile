@@ -16,7 +16,7 @@ BASE = $(CURDIR)
 BINS = $(sort $(patsubst %/,%,$(dir $(shell grep -rl --include='*.go' '^package main' $(BASE) 2> /dev/null | grep -v '/vendor/' | grep -v '/examples/'))))
 BINS := $(filter-out bin vendor,$(notdir $(BINS)))
 
-.PHONY: all clean test test-emulator emulator-up emulator-down dev-up dev-down dev-clean docs $(BINS)
+.PHONY: all clean test test-emulator emulator-up emulator-down dev-up dev-down dev-clean docs hooks secrets $(BINS)
 all: $(BINS)
 
 # Build the MkDocs site into docs/site/. Source lives in docs/; run
@@ -54,6 +54,17 @@ dev-down:
 
 dev-clean:
 	@$(BASE)/scripts/dev-down.sh --volumes
+
+hooks:
+	git config core.hooksPath .githooks
+	@echo "git hooks enabled (core.hooksPath=.githooks)"
+
+secrets:
+	@if command -v gitleaks >/dev/null 2>&1; then \
+		gitleaks git --redact --verbose --config .gitleaks.toml .; \
+	else \
+		go run github.com/zricethezav/gitleaks/v8@v8.30.1 git --redact --verbose --config .gitleaks.toml .; \
+	fi
 
 $(BINS):| $(BASE)/bin
 	@CGO_ENABLED=$(CGO_ENABLED) GO111MODULE=on go build -v -trimpath -ldflags "$(LDFLAGS_$@)" -o $(BASE)/bin/$@ ./$@

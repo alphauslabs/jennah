@@ -1,0 +1,93 @@
+title = "jennah gitleaks config"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "jennah-api-key"
+description = "Jennah API key"
+regex = '''(jennah_sk_[A-Za-z0-9_-]{16,})'''
+secretGroup = 1
+keywords = ["jennah_sk_"]
+
+[[rules]]
+id = "jennah-gateway-token"
+description = "Jennah remote gateway token"
+regex = '''(jennah_gw_[A-Za-z0-9_-]{16,})'''
+secretGroup = 1
+keywords = ["jennah_gw_"]
+
+[[rules]]
+id = "ripple-msp-id"
+description = "Ripple MSP or Wave company identifier"
+regex = '''(?:^|[^A-Za-z0-9])(MSP-[A-Za-z0-9]*[0-9A-Z][A-Za-z0-9_-]*|msp-[a-z0-9]*[0-9][a-z0-9_-]{4,})\b'''
+secretGroup = 1
+keywords = ["msp-"]
+
+[[rules]]
+id = "ripple-billing-group-id"
+description = "Ripple billing group identifier"
+regex = '''\b((?:BILL|Bill|bill)-[0-9]{4,}(?:-[0-9A-Za-z]+)*)\b'''
+secretGroup = 1
+keywords = ["bill-"]
+
+[[rules]]
+id = "ripple-child-billing-group-id"
+description = "Ripple child billing group identifier"
+regex = '''\b(CBG_[A-Za-z0-9]{6,})\b'''
+secretGroup = 1
+keywords = ["cbg_"]
+
+[[rules]]
+id = "ripple-account-group-id"
+description = "Ripple account group identifier"
+regex = '''\b(acctgrp-[0-9a-fA-F-]{8,})\b'''
+secretGroup = 1
+keywords = ["acctgrp-"]
+
+[[allowlists]]
+description = "Synthetic Jennah API key fixtures used in unit tests"
+condition = "AND"
+paths = [
+  '''^jnh/main_test\.go$''',
+  '''^pkg/gateway/extauthz_test\.go$''',
+  '''^pkg/gateway/extauthz_dynamic_test\.go$''',
+]
+regexes = [
+  '''jennah_sk_(?:l_supersecretvalue|gateway_test_secret_1234567890|testkey_budget_[12])''',
+]
+
+[[allowlists]]
+description = "Non-secret test identifiers and synthetic fixtures"
+condition = "AND"
+paths = [
+  '''^jennah/services/formationmodel_anthropic_test\.go$''',
+  '''^pkg/mailer/templates/approval_test\.go$''',
+]
+regexes = [
+  '''m[13]\.AnthropicKeyHint''',
+  '''jennah_apr_abc123''',
+]
+
+[[allowlists]]
+description = "Example idempotency keys, formation keys, and UUIDs in documentation"
+condition = "AND"
+paths = [
+  '''^docs/docs/datastore-rows\.md$''',
+  '''^docs/docs/forming\.md$''',
+]
+regexes = [
+  '''charge-invoice-4021''',
+  '''conversation-8817-turn-42''',
+  '''25678126-312d-4804-abee-f0adf163acbc''',
+]
+
+[[allowlists]]
+description = "Historical Ripple MSP ID comment from initial OSS split commit (removed in HEAD)"
+condition = "AND"
+commits = [
+  "21cf04d0698e1c02314db05109dd18428eaf64bd",
+]
+paths = [
+  '''^jennah/app/config\.go$''',
+]

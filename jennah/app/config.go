@@ -1419,7 +1419,7 @@ type RippleConfig struct {
 	// pkg/auth/publickeys.go; a Ripple key rotation is a config push.
 	PublicKey string `yaml:"publicKey"`
 	// AllowedOrgs lists the Ripple org (MSP) ids that may sign in, e.g.
-	// "MSP-5aa311904d5d6". authd's password grant does not tie a client to an
+	// "MSP-example". authd's password grant does not tie a client to an
 	// org, so this is what keeps other Ripple orgs out. Empty admits no org.
 	AllowedOrgs []string `yaml:"allowedOrgs"`
 }
