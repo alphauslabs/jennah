@@ -3,7 +3,7 @@ import type { Identity } from "@/lib/backend";
 import type { Capabilities } from "@/lib/perms";
 import { consoleExtensions, type ExtensionNavIcon, type ExtensionNavItem } from "@/extensions";
 
-type CoreNav = "llm-proxy" | "agents" | "subjects" | "datasets" | "approvals" | "team" | "settings";
+type CoreNav = "agent-gateway" | "agents" | "subjects" | "datasets" | "approvals" | "team" | "settings";
 type Nav = CoreNav | (string & {});
 
 // AppShell is the authenticated console chrome: a left menu (Agents, Datasets,
@@ -45,8 +45,10 @@ export default function AppShell({
     id.memberships.find((m) => m.enterpriseId === activeEnterprise)
       ?.enterpriseName || activeEnterprise;
 
-  const navAfterProxy = consoleExtensions.navItems.filter(
-    (item) => item.placement === "after-llm-proxy" && item.visible?.(caps) !== false,
+  const navAfterGateway = consoleExtensions.navItems.filter(
+    (item) =>
+      (item.placement === "after-agent-gateway" || item.placement === "after-llm-proxy") &&
+      item.visible?.(caps) !== false,
   );
   const navBeforeSettings = consoleExtensions.navItems.filter(
     (item) => item.placement === "before-settings" && item.visible?.(caps) !== false,
@@ -66,11 +68,11 @@ export default function AppShell({
           </div>
 
           <nav className="sidebar-nav">
-            <Link className={navClass(active === "llm-proxy")} href="/">
-              <NavIcon of="llm-proxy" />
+            <Link className={navClass(active === "agent-gateway")} href="/">
+              <NavIcon of="agent-gateway" />
               Agent gateway
             </Link>
-            {navAfterProxy.map((item) => (
+            {navAfterGateway.map((item) => (
               <ExtensionNavLink key={item.id} item={item} active={active === item.id} />
             ))}
             <Link className={navClass(active === "agents")} href="/memories">
@@ -218,7 +220,7 @@ function NavIcon({ of }: { of: NavGlyph }) {
 
 function navPath(of: NavGlyph) {
   switch (of) {
-    case "llm-proxy": // opposing arrows: requests and responses routed through a proxy
+    case "agent-gateway": // opposing arrows: requests and responses routed through a gateway
       return (
         <>
           <path d="M16 4l4 4-4 4" />

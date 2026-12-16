@@ -4,12 +4,12 @@ import { getConfig } from "@/lib/config";
 import * as backend from "@/lib/backend";
 import { windowSinceIso, type GatewayStatus } from "@/lib/gateway";
 import AppShell from "@/components/AppShell";
-import LlmProxy from "@/components/LlmProxy";
+import AgentGateway from "@/components/AgentGateway";
 import { consoleExtensions } from "@/extensions";
 
 export const dynamic = "force-dynamic";
 
-export default async function LlmProxyPage() {
+export default async function AgentGatewayPage() {
   const { session, id } = await requireIdentity("/");
   const token = session.accessToken ?? "";
   const active = session.activeEnterpriseId || id.activeEnterpriseId;
@@ -22,7 +22,7 @@ export default async function LlmProxyPage() {
 
   if (!hasAnyGatewayRead) {
     return (
-      <AppShell active="llm-proxy" id={id} activeEnterprise={active} caps={caps}>
+      <AppShell active="agent-gateway" id={id} activeEnterprise={active} caps={caps}>
         <header className="page-head">
           <h1>Agent gateway</h1>
           <p className="muted">
@@ -65,7 +65,7 @@ export default async function LlmProxyPage() {
   if (!status.enabled) {
     const DisabledCard = consoleExtensions.gatewayDisabledCard;
     return (
-      <AppShell active="llm-proxy" id={id} activeEnterprise={active} caps={caps}>
+      <AppShell active="agent-gateway" id={id} activeEnterprise={active} caps={caps}>
         <header className="page-head">
           <h1>Agent gateway</h1>
           <p className="muted">
@@ -122,7 +122,7 @@ export default async function LlmProxyPage() {
   ]);
 
   return (
-    <AppShell active="llm-proxy" id={id} activeEnterprise={active} caps={caps}>
+    <AppShell active="agent-gateway" id={id} activeEnterprise={active} caps={caps}>
       <header className="page-head">
         <h1>Agent gateway</h1>
         <p className="muted">
@@ -130,7 +130,7 @@ export default async function LlmProxyPage() {
         </p>
       </header>
 
-      <LlmProxy
+      <AgentGateway
         status={status}
         initialUsage={usage}
         initialPolicies={policyList.policies}

@@ -37,7 +37,7 @@ interface Props {
 
 type Tab = "overview" | "policies" | "budgets" | "connect";
 
-export default function LlmProxy(props: Props) {
+export default function AgentGateway(props: Props) {
   const defaultTab: Tab = props.canReadEvents
     ? "overview"
     : props.canReadPolicies
