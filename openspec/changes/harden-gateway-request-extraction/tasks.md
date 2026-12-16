@@ -13,7 +13,7 @@
 
 - [ ] 2.1 Deny invalid requests with HTTP `400` (`invalid_request_error`) after authentication and rate limiting, before role lookup and policy evaluation, with an audit event carrying the reason (design D3)
 - [ ] 2.2 Strip every client `x-jennah-*` header that Jennah does not inject (design D4)
-- [ ] 2.3 `jennah/subcmds/run.go`: `grpc.MaxRecvMsgSize(8 << 20)` on the ext_authz server (design D6)
+- [ ] 2.3 `jennah/subcmds/run.go`: `grpc.MaxRecvMsgSize(8 << 20)` on the ext_authz server and on the separate OTLP server in `runOTLPGrpc` (design D6)
 
 ## 3. Tests (`pkg/gateway/extauthz_test.go`)
 

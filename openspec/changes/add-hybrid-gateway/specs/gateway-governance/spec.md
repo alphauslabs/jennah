@@ -67,6 +67,10 @@ When no Bedrock `/model/<id>/...` path matches, request extraction SHALL parse p
 - **WHEN** an agent sends a request to `/vertex/v1/projects/p/locations/global/publishers/google/models/gemini-2.5-flash:streamGenerateContent` with no `"model"` field in the JSON body
 - **THEN** `ext_authz` extracts `model = "gemini-2.5-flash"` and evaluates enterprise `models` policy patterns against it
 
+#### Scenario: Vertex path model disagrees with the body model
+- **WHEN** an agent sends a request to `/vertex/v1/projects/p/locations/global/publishers/google/models/allowed-model:generateContent` with body `{"model":"denied-model"}`
+- **THEN** `ext_authz` rejects the request with HTTP `400` and `invalid_request_error` before evaluating any policy rule, and records an audit event with reason `model_mismatch`
+
 #### Scenario: Bedrock singular model path continues to work
 - **WHEN** an agent sends a request to `/bedrock/model/anthropic.claude-sonnet-4/converse`
 - **THEN** `ext_authz` extracts `model = "anthropic.claude-sonnet-4"`

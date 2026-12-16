@@ -13,7 +13,7 @@
 ## 3. Control-Plane Auth, Tenant Binding, and Gemini Path Extraction (`pkg/gateway`)
 
 - [ ] 3.1 Implement `GatewayAuthenticator` in `pkg/gateway` returning `(EnterpriseID, TokenID)` and supporting operator `SharedSecret`, per-enterprise `jennah_gw_` tokens (with 15s LRU cache, immediate invalidation on revoke, and async coalesced `TouchToken`), and fail-closed `RequireAuth` mode. Wire it into both `Server` (`ext_authz`) and `OTLPReceiver` (`Export`), enforcing `403 enterprise_mismatch` on cross-enterprise `ext_authz` calls, rejecting mismatched `x-jennah-org-id` spans in OTLP ingestion, and stamping `GatewayTokenID` server-side on OTLP events and `ext_authz` denials. Verify with unit tests covering valid same-enterprise attribution, anti-spoofing, cross-enterprise rejection, revoked token rejection, `RequireAuth` with empty `SharedSecret`, and multi-tenant `SharedSecret` compatibility.
-- [ ] 3.2 Extend `extractModelFromPath` in `pkg/gateway/extract.go` to parse Vertex AI and Gemini native `/models/<model>:<action>` paths (stripping `:<action>` and URL-unescaping) while keeping Bedrock `/model/<id>/...` intact. Verify with unit tests covering Vertex Gemini `generateContent`, `streamGenerateContent`, URL-encoded model IDs, and Bedrock paths.
+- [ ] 3.2 Extend `extractModelFromPath` in `pkg/gateway/extract.go` to parse Vertex AI and Gemini native `/models/<model>:<action>` paths (stripping `:<action>` and URL-unescaping) while keeping Bedrock `/model/<id>/...` intact. Verify with unit tests covering Vertex Gemini `generateContent`, `streamGenerateContent`, URL-encoded model IDs, Bedrock paths, and a Vertex path model that disagrees with the body model (`400`, `model_mismatch`).
 
 ## 4. Entitlements, Service Wiring, Config, and CLI
 

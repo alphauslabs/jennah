@@ -38,6 +38,8 @@ Both `includeRequestBody` blocks in `deploy/postgres/agentgateway.example.yaml` 
 
 `runExtAuthzGrpc` passes `grpc.MaxRecvMsgSize(8 << 20)`. grpc-go's default receive limit is exactly 4 MiB, the same as the example `maxRequestBytes`, so a complete body near the cap plus headers and attributes would be refused as `ResourceExhausted`, which `agentgateway` turns into an unaudited `failureMode: deny`.
 
+The OTLP `TraceService` shares that server when `otlpAddr` is empty or equal to `extAuthzAddr`, so it accepts 8 MiB exports too, and `runOTLPGrpc` gets the same option so a separate OTLP listener behaves the same. grpc-go decodes a message before the handler checks the shared secret, as it does today at 4 MiB; the limit doubles the bytes an unauthenticated caller can make the server read per call, and nothing else. Accepted as a trade-off: a deployment that exposes the port publicly (`add-hybrid-gateway`) relies on `requireAuth` and network policy, not on the frame size.
+
 ### D7. The body is parsed only after authentication
 
 `ExtractRequest` reads the method, path, host, credential, approval ID, client `x-jennah-*` header names, and the path model. `ParseBody` fills the body model, MCP method, MCP tool, and `Invalid`, and `Check` calls it after `ResolveBearer` succeeds and before `allowRate`. An unauthenticated caller therefore never makes the server walk a 4 MiB body, while a rate-limited denial still records the model and tool it was throttled on. A throttled caller holds a valid credential, so the parse cost it can cause is bounded by its own key.
@@ -46,4 +48,5 @@ Both `includeRequestBody` blocks in `deploy/postgres/agentgateway.example.yaml` 
 
 - **Oversize prompts.** Operators who keep a small `maxRequestBytes` will see edge rejections for long prompts or image-bearing bodies instead of silent default-effect evaluation. The comment in the example configuration and `SECURITY.md` state the behaviour.
 - **JSON-RPC batches.** A JSON array body does not parse into the envelope and is now rejected. `jennah-proxy` does not accept batches, so the MCP route loses nothing.
+- **8 MiB frames for OTLP.** Unauthenticated callers can make the gRPC server decode 8 MiB per export call instead of 4 MiB before the secret check rejects them (D6).
 - **Strict bodies.** A repeated top-level key, content after the object, or a non-string `model` is now `400`. Well-formed SDK clients send none of these.
