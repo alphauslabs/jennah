@@ -12,24 +12,31 @@ Everything runs on one transactional **PostgreSQL 16+** database (`pgvector`, `t
 ## Architecture
 
 ```text
- [Agents / IDEs / Apps]
-           |  OpenAI / Anthropic / MCP
-           v
-+----------------------+    gRPC ext_authz (:8085)    +----------------------------+
-|     agentgateway     | ---------------------------> |   Jennah Control Plane     |
-|  (Rust Data Plane)   |                              |  - RBAC & Scoped API Keys  |
-|  - LLM Routing       |                              |  - Unified Memory & Graph  |
-|  - MCP Federation    |                              |  - Datasets & Schemas      |
-+----------+-----------+                              |  - Ed25519 Human Approvals |
-           |                                          |  - SMTP / SES Mailers      |
-           v                                          +--------------+-------------+
-  [AWS Bedrock / LLMs]                                               |
-  [jennah-proxy /mcp ]                                               v
-                                                      +----------------------------+
-                                                      | PostgreSQL 16+ (pgvector)  |
-                                                      | YugabyteDB (YSQL)          |
-                                                      | Google Cloud Spanner       |
-                                                      +----------------------------+
+┌─────────────────────────────────────────────────────────────────┐
+│ Agents, IDEs, apps, jnh CLI, and Web Console                    │
+│ LLM / MCP requests, memory, datasets, approvals, and governance │
+└────────────────┬───────────────────────────────┬────────────────┘
+                 │ LLM & MCP traffic             │ HTTP/JSON & /mcp
+                 ▼                               ▼
+┌────────────────┴──────────────┐ ┌──────────────┴────────────────┐
+│ agentgateway (data plane)     │ │ jennah-proxy (:8090)          │
+│ LLM routing, MCP federation   │ │ REST gateway and MCP server   │
+└───────┬───────────────┬───────┘ └──────────────┬────────────────┘
+        │ allowed       │ ext_authz & OTLP       │ gRPC (:8080)
+        │ upstream      │ (:8085)                │
+        ▼               ▼                        ▼
+┌───────┴───────┐ ┌─────┴────────────────────────┴────────────────┐
+│ Upstream LLMs │ │ Jennah control plane (:8080 gRPC, :8085 gw)   │
+│ Bedrock,      │ │   RBAC, OIDC, and scoped API keys             │
+│ Vertex,       │ │   Gateway policies, budgets, and OTLP audit   │
+│ OpenAI, MCP   │ │   Memory, datasets, and Ed25519 approvals     │
+└───────────────┘ └──────────────────────┬────────────────────────┘
+                                         │ transactional SQL
+                                         ▼
+                  ┌──────────────────────┴────────────────────────┐
+                  │ PostgreSQL 16+ (pgvector), YugabyteDB (YSQL), │
+                  │ or Google Cloud Spanner                       │
+                  └───────────────────────────────────────────────┘
 ```
 
 ## Quickstart (PostgreSQL + `agentgateway`)
