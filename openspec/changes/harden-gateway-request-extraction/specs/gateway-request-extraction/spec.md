@@ -46,8 +46,8 @@ When a request carries a non-empty body that is not a single JSON object with un
 On an allowed request, `ext_authz` SHALL overwrite every `x-jennah-*` header it injects and SHALL remove every other `x-jennah-*` header the client sent. `x-jennah-approval-id` is the only client-supplied `x-jennah-*` header the check reads, and it is not forwarded.
 
 #### Scenario: Forged governance headers on an allowed request
-- **WHEN** an allowed request carries `x-jennah-role: root`, `x-jennah-policy-id: forged`, and `x-jennah-extra: forged`
-- **THEN** the upstream receives the role and policy ID that Jennah resolved, and `x-jennah-extra` is listed in the headers to remove
+- **WHEN** an allowed request carries `x-jennah-role: root`, `x-jennah-policy-id: forged`, `x-jennah-extra: forged`, and `x-jennah-approval-id: apr-1`
+- **THEN** the upstream receives the role and policy ID that Jennah resolved, and `x-jennah-extra` and `x-jennah-approval-id` are listed in the headers to remove
 
 ### Requirement: The example proxy configuration forwards complete bodies
 `deploy/postgres/agentgateway.example.yaml` SHALL set `allowPartialMessage: false` on every `ext_authz` route that includes the request body, and SHALL document how to size `maxRequestBytes`.
