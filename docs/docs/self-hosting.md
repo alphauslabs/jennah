@@ -32,7 +32,7 @@ jnh login --endpoint http://localhost:8090 --provider oidc
 
 ### Headless bootstrap (API-key-only mode)
 
-`make dev-up` automatically prints a bootstrapped `JENNAH_API_KEY`. For CI pipelines, scripts, or minting an additional local root user, enterprise, and `jennah_sk_` API key without configuring an OAuth or OIDC provider, run `jennah bootstrap` (substitute `./bin/jnh` if you built from source):
+`make dev-up` automatically prints a bootstrapped `JENNAH_API_KEY`. For CI pipelines, scripts, or minting an additional `jennah_sk_` API key without configuring an OAuth or OIDC provider, run `jennah bootstrap` and verify with `jnh` (substitute `./bin/jnh` for `jnh` if you built from source):
 
 ```sh
 export JENNAH_ENDPOINT=http://127.0.0.1:8090

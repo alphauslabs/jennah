@@ -82,9 +82,9 @@ API_KEY="$(
 JNH_BIN="jnh"
 JNH_HINT=""
 if ! command -v jnh >/dev/null 2>&1; then
-  JNH_BIN="./bin/jnh"
-  if [ ! -x "$ROOT_DIR/bin/jnh" ]; then
-    JNH_HINT=$'\n  # Build ./bin/jnh from source first if `jnh` is not installed on PATH:\n  make'
+  JNH_BIN="${ROOT_DIR}/bin/jnh"
+  if [ ! -x "${ROOT_DIR}/bin/jnh" ]; then
+    JNH_HINT=$'\n  # Build jnh from source first if `jnh` is not installed on PATH:\n  make -C "'"${ROOT_DIR}"'" jnh'
   fi
 fi
 
