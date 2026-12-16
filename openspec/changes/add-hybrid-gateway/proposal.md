@@ -6,7 +6,7 @@ Jennah `v0.6.0` supports Tier 2 gateway governance (`ext_authz`, OTLP/gRPC telem
 
 ## What Changes
 
-- **Per-enterprise gateway tokens (`jennah_gw_`)**: Add SHA-256-hashed, enterprise-bound gateway tokens stored in `GatewayTokens` (Cloud Spanner) and `gateway_tokens` (PostgreSQL), managed through `GatewayService` (`CreateGatewayToken`, `ListGatewayTokens`, and `RevokeGatewayToken`), `jnh gateway tokens`, and the Web Console.
+- **Per-enterprise gateway tokens (`jennah_gw_`) and event attribution**: Add SHA-256-hashed, enterprise-bound gateway tokens stored in `GatewayTokens` (Cloud Spanner) and `gateway_tokens` (PostgreSQL), managed through `GatewayService` (`CreateGatewayToken`, `ListGatewayTokens`, and `RevokeGatewayToken`), `jnh gateway tokens`, and the Web Console. Stamp the authenticated token's `gateway_token_id` server-side onto `GatewayEvents` (OTLP events and `ext_authz` denials) and allow filtering `ListGatewayEvents` by `gateway_token_id` so multi-gateway enterprises can attribute and filter traffic per gateway.
 - **Tenant-bound `ext_authz` and OTLP/gRPC authentication**: Extend `ext_authz` and `OTLPReceiver` to accept per-enterprise `jennah_gw_` tokens in `x-jennah-gateway-secret` alongside the existing operator `gateway.sharedSecret`. When a call authenticates via a per-enterprise token, `ext_authz` rejects caller credentials from any other enterprise (`403 enterprise_mismatch`) and OTLP ingestion rejects spans whose `x-jennah-org-id` does not match the token's enterprise.
 - **Fail-closed remote auth mode and public control-plane endpoint**: Add `gateway.requireAuth` (refusing unauthenticated `ext_authz` and OTLP calls even when `sharedSecret` is empty) and `gateway.publicControlPlaneURL` (returned in `GetGatewayStatusResponse.control_plane_endpoint` so clients can copy ready-to-run `agentgateway.yaml` snippets).
 - **Gemini and Vertex native path model extraction**: Extend `pkg/gateway/extract.go` to parse plural `/models/<model>:<action>` URL paths (such as `/v1/projects/.../publishers/google/models/gemini-2.5-flash:streamGenerateContent`) so `google.golang.org/genai` agents can be governed by `models` policies without custom headers.
@@ -27,11 +27,11 @@ None. All requirements extend existing capabilities.
 
 ### Modified Capabilities
 
-- `gateway-governance`: Add per-enterprise `jennah_gw_` gateway tokens, strict tenant binding on `ext_authz` and OTLP/gRPC, fail-closed `gateway.requireAuth`, `control_plane_endpoint` status reporting, Gemini `/models/<id>:<action>` path extraction, and `GatewayGovernance` entitlement gating.
-- `web-console`: Add remote `agentgateway` token management and setup snippet rendering on `/`, and entitlement-aware plan gating for hosted deployments when `gateway.enabled` is true.
+- `gateway-governance`: Add per-enterprise `jennah_gw_` gateway tokens, strict tenant binding on `ext_authz` and OTLP/gRPC, server-side `gateway_token_id` attribution and filtering on audit events, fail-closed `gateway.requireAuth`, `control_plane_endpoint` status reporting, Gemini `/models/<id>:<action>` path extraction, and `GatewayGovernance` entitlement gating.
+- `web-console`: Add remote `agentgateway` token management, setup snippet rendering, and per-gateway traffic attribution/filtering on `/`, plus entitlement-aware plan gating for hosted deployments when `gateway.enabled` is true.
 
 ## Impact
 
-- **Proto & SDKs (`alphauslabs/jennah-api`, `jennah-sdk-{go,ts,py}`)**: Additive RPCs (`CreateGatewayToken`, `ListGatewayTokens`, `RevokeGatewayToken`) and `control_plane_endpoint` field on `GetGatewayStatusResponse` (minor version bump `v0.84.0`, backward-compatible).
+- **Proto & SDKs (`alphauslabs/jennah-api`, `jennah-sdk-{go,ts,py}`)**: Additive RPCs (`CreateGatewayToken`, `ListGatewayTokens`, `RevokeGatewayToken`), `control_plane_endpoint` on `GetGatewayStatusResponse`, and `gateway_token_id` on `GatewayEvent` and `ListGatewayEventsRequest` (minor version bump `v0.84.0`, backward-compatible).
 - **OSS backend & storage (`alphauslabs/jennah`)**: New `GatewayTokens` / `gateway_tokens` DDL and conformance tests across PostgreSQL and Cloud Spanner, `pkg/gateway` auth/extraction updates, `pkg/entitlements` + `pkg/entitlemw` capability binding, `jennah/services/gateway.go`, `jennah/app/config.go`, `jnh/subcmds/gateway.go`, and `app/` console components and API routes.
 - **Hosted deployment (`alphauslabs/jennah-enterprise`)**: `lb-mig.sh` third H2C backend (`jennah-gw.alphaus.cloud` -> `:8085`), `config.yaml` `gateway:` block, one-time `jennah migrate` on Spanner `mainDB`, and `app-overlay/src/extensions/enterprise.tsx` plan-aware copy.

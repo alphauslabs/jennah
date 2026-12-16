@@ -34,6 +34,21 @@ Both `ext_authz` and `OTLPReceiver` SHALL accept an active `jennah_gw_` token in
 - **WHEN** a local or operator-managed `agentgateway` presents the configured `gateway.sharedSecret`
 - **THEN** `ext_authz` and `OTLPReceiver` authorize and ingest traffic for any enterprise as before
 
+### Requirement: Gateway audit events record and filter by originating gateway token
+When an `ext_authz` denial or OTLP span arrives authenticated by a `jennah_gw_` token, Jennah SHALL stamp that token's `token_id` as `gateway_token_id` on the persisted `gateway_events` row directly from the authenticated credential, ignoring any client-supplied span attribute. `ListGatewayEvents` SHALL support filtering by `gateway_token_id`. Calls authenticated by `gateway.sharedSecret` or unauthenticated local development SHALL record an empty `gateway_token_id`.
+
+#### Scenario: Multi-gateway enterprise attributes and filters events per gateway
+- **WHEN** `ent-a` runs two remote gateways (`tok-aws` and `tok-gcp`), each exports OTLP spans and triggers an `ext_authz` denial, and an admin calls `ListGatewayEvents` with `gateway_token_id = "tok-aws"`
+- **THEN** persisted events carry their respective `gateway_token_id` values and the filtered query returns only events originating from `tok-aws`
+
+#### Scenario: Span attributes cannot spoof another gateway token ID
+- **WHEN** a gateway authenticated with `tok-aws` exports an OTLP span containing attribute `x-jennah-gateway-id: tok-gcp`
+- **THEN** Jennah stamps `gateway_token_id = "tok-aws"` on the stored event
+
+#### Scenario: Operator shared secret leaves gateway_token_id empty
+- **WHEN** a local `agentgateway` authenticates with `gateway.sharedSecret` and exports an OTLP span
+- **THEN** the stored event records `gateway_token_id = ""`
+
 ### Requirement: Gateway control plane supports fail-closed remote authentication and endpoint discovery
 When `gateway.requireAuth` is true, `ext_authz` and `OTLPReceiver` SHALL require either a valid `gateway.sharedSecret` or an active `jennah_gw_` token, rejecting missing or invalid credentials with gRPC `Unauthenticated` even when `gateway.sharedSecret` is empty. `GetGatewayStatus` SHALL return the configured `gateway.publicControlPlaneURL` as `control_plane_endpoint`.
 

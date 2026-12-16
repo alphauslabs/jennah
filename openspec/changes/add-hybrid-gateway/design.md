@@ -23,21 +23,22 @@ Today `jennah` exposes Envoy v3 `ext_authz` and OTLP/gRPC `TraceService` on `:80
 **Decision:** Introduce a dedicated token prefix `jennah_gw_` (32 random bytes, base64url, SHA-256 hex stored in `token_hash`) in a new `GatewayTokens` (Spanner) / `gateway_tokens` (PostgreSQL) table owned by `pkg/gatewaystore`.
 - Columns: `(enterprise_id, token_id)` PK, `name`, `token_hash` (unique index on `token_hash` for O(1) lookup), `last4`, `created_by`, `created_at`, `last_used_at`, `revoked_at`.
 - Coalesce `last_used_at` updates (at most once per 5 minutes per token, asynchronously, non-blocking on the hot path) matching `authstore` API key touch coalescing.
+- Add an additive nullable `GatewayTokenId STRING(128)` column to Cloud Spanner `GatewayEvents` and `gateway_token_id TEXT NOT NULL DEFAULT ''` to PostgreSQL `gateway_events` (both via idempotent `ALTER TABLE ... ADD COLUMN IF NOT EXISTS` statements alongside `CREATE TABLE IF NOT EXISTS` so existing databases migrate cleanly), and support filtering by `GatewayTokenID` in `EventFilter` / `ListEvents`.
 
 **Alternatives considered:**
 - *Reusing `jennah_sk_` API keys with a special scope:* Rejected because API keys carry caller identity (`user_id`, RBAC role) and could be confused with agent credentials, whereas a gateway token identifies a *data-plane proxy* bound only to an enterprise and must never be accepted by public `AuthService`/`MemoryService` RPCs.
 
 ### D2: Unified `GatewayAuthenticator` shared by `ext_authz` and `OTLPReceiver`
 **Decision:** Add a small `GatewayAuthenticator` helper in `pkg/gateway` holding `SharedSecret`, `RequireAuth`, `Store` (or `TokenLookup` interface), and a bounded LRU cache (default 4096 entries, 15s TTL) keyed by SHA-256 hash.
-- `Authenticate(ctx) (boundEnterpriseID string, err error)`:
+- `Authenticate(ctx) (GatewayAuthResult{EnterpriseID, TokenID string}, err error)`:
   1. Read `x-jennah-gateway-secret` from incoming gRPC metadata.
-  2. If `SharedSecret != ""` and constant-time equals presented secret: return `("", nil)` (operator multi-tenant mode).
-  3. If presented secret starts with `jennah_gw_` and `TokenLookup != nil`: check LRU cache, else look up `GetTokenByHash(ctx, hash)` in `gatewaystore`. If missing or `revoked_at` is set, return `codes.Unauthenticated`. Otherwise cache and return `(tok.EnterpriseID, nil)`.
+  2. If `SharedSecret != ""` and constant-time equals presented secret: return `(GatewayAuthResult{}, nil)` (operator multi-tenant mode).
+  3. If presented secret starts with `jennah_gw_` and `TokenLookup != nil`: check LRU cache, else look up `GetTokenByHash(ctx, hash)` in `gatewaystore`. If missing or `revoked_at` is set, return `codes.Unauthenticated`. Otherwise cache and return `(GatewayAuthResult{EnterpriseID: tok.EnterpriseID, TokenID: tok.TokenID}, nil)`.
   4. If `RequireAuth` or `SharedSecret != ""`: return `codes.Unauthenticated`.
-  5. Otherwise (local dev, neither `RequireAuth` nor `SharedSecret` set): return `("", nil)`.
-- Enforcement:
-  - In `ext_authz`: if `boundEnterpriseID != ""` and `id.EnterpriseID != boundEnterpriseID`, return HTTP `403` with error type `"enterprise_mismatch"` (do not evaluate `id.EnterpriseID`'s policies or budgets; record a warning log).
-  - In `OTLPReceiver`: if `boundEnterpriseID != ""` and span `orgID != boundEnterpriseID`, increment `rejected` (`PartialSuccess.RejectedSpans`), log a warning, and skip `RecordEvent`.
+  5. Otherwise (local dev, neither `RequireAuth` nor `SharedSecret` set): return `(GatewayAuthResult{}, nil)`.
+- Enforcement and attribution:
+  - In `ext_authz`: if `auth.EnterpriseID != ""` and `id.EnterpriseID != auth.EnterpriseID`, return HTTP `403` with error type `"enterprise_mismatch"` (do not evaluate `id.EnterpriseID`'s policies or budgets; record a warning log). On any recorded denial (`enqueueDenial`), stamp `ev.GatewayTokenID = auth.TokenID` server-side.
+  - In `OTLPReceiver`: if `auth.EnterpriseID != ""` and span `orgID != auth.EnterpriseID`, increment `rejected` (`PartialSuccess.RejectedSpans`), log a warning, and skip `RecordEvent`. For accepted spans, stamp `ev.GatewayTokenID = auth.TokenID` server-side (never trusting client-supplied span attributes).
 
 **Alternatives considered:**
 - *Separate gRPC header for per-enterprise tokens:* Rejected because `agentgateway` already configures `x-jennah-gateway-secret` on both `extAuthz` and `tracing`; reusing the same header means identical `agentgateway.yaml` structure across self-hosted and hybrid setups.
@@ -64,8 +65,9 @@ Today `jennah` exposes Envoy v3 `ext_authz` and OTLP/gRPC `TraceService` on `:80
 - `jennah-enterprise/config.yaml`: set `gateway.enabled: true`, `gateway.extAuthzAddr: ":8085"`, `gateway.requireAuth: true`, `gateway.publicControlPlaneURL: "https://jennah-gw.alphaus.cloud"`, `gateway.defaultEffect: "allow"`, `gateway.eventRetentionDays: 90`, and leave `sharedSecret` empty (or set from Secret Manager only if an internal Alphaus gateway uses it).
 
 ### D6: Console Remote Gateways UX
-**Decision:** Add a **Remote gateways** card inside `app/src/components/LlmProxy.tsx` (and Next.js API routes `app/src/app/api/gateway/tokens/route.ts` and `[tokenId]/route.ts`):
+**Decision:** Add a **Remote gateways** card inside `app/src/components/AgentGateway.tsx` (and Next.js API routes `app/src/app/api/gateway/tokens/route.ts` and `[tokenId]/route.ts`):
 - Lists active and revoked tokens (name, `jennah_gw_...<last4>`, created, last used, status).
+- Traffic log resolves `event.gatewayTokenId` to the token's display name (falling back to the ID or `"local"` when empty) and exposes a gateway filter dropdown when tokens exist.
 - Admin form to mint a token, showing the raw secret once in a copyable banner.
 - Copyable `agentgateway.yaml` snippet pre-filled with `status.controlPlaneEndpoint` (defaulting to `http://jennah:8085` when unset in local Compose).
 - On hosted Jennah Cloud (`app/src/app/page.tsx` + `app-overlay/src/extensions/enterprise.tsx`), check whether the active enterprise's tier grants `GatewayGovernance` (from `WhoAmI` / entitlement state, matching `FormationModel.tsx`). Unentitled tiers see the plan notice with `billingHref`; entitled tiers see the live Agent gateway dashboard and Remote gateways panel.
