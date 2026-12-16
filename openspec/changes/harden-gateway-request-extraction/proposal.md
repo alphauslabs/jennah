@@ -15,7 +15,7 @@ Both were reproduced with unit tests on `main` at `e67dcf19` and reported to the
 - **Fail closed on an unparseable body.** A present body that is not a single JSON object with unique top-level keys marks the request invalid, as does a `model`, `jsonrpc`, or `method` value that is not a string. For `tools/call`, `params` is held to the same rule and its `name` must be a string. Keys are matched exactly as written, so Go's decoder and the provider's or MCP server's never disagree on which model or tool a body names. `Check` denies invalid requests with HTTP `400` (`invalid_request_error`) after authentication and rate limiting and before any policy rule, and records the denial as an audit event with the reason (`unparseable_body` or `model_mismatch`).
 - **Strip every client `x-jennah-*` header.** The allow response removes each `x-jennah-*` header the client sent that Jennah does not set itself, so the `SECURITY.md` invariant becomes true as written.
 - **Example proxy configuration.** `deploy/postgres/agentgateway.example.yaml` sets `allowPartialMessage: false` and raises `maxRequestBytes` to 4 MiB on both routes, so an oversize body is rejected at the edge instead of being truncated.
-- **ext_authz receive limit.** The ext_authz gRPC server accepts messages up to 8 MiB, so a complete 4 MiB body plus headers is not refused by grpc-go's default 4 MiB limit.
+- **gRPC receive limit.** The ext_authz gRPC server, the OTLP trace service it hosts, and the separate OTLP listener all accept messages up to 8 MiB, so a complete 4 MiB body plus headers is not refused by grpc-go's default 4 MiB limit and both OTLP paths share one limit.
 - **Documentation.** `SECURITY.md` describes the header and body handling the code performs.
 
 ## Non-Goals
