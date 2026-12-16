@@ -41,6 +41,9 @@ Your application code must check the approval status (e.g., via `:wait`) before 
 
 Automatic gating of tool calls belongs in an execution engine that can pause steps. The Approvals API handles the decision requests and resolutions.
 
+!!! warning "Gateway policies with `requireApproval`"
+    Self-hosted deployments can require an approval in a gateway policy, but the gateway does not yet check that the approval matches the request. See the [known limitation](self-hosting.md#llm-and-mcp-governance-agentgateway) before using it for sensitive actions.
+
 Application pattern (the credential needs `approval.requests:create` to raise the
 request and `approval.requests:read` to wait on it):
 
