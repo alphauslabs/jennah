@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: The target model is resolved from the request path or body only
-`ext_authz` SHALL resolve the target model of a proxied request from the Bedrock-style request path or from the `model` field of the JSON request body, matched exactly as written without case folding, and SHALL NOT read it from any client-supplied header. When both the path and the body name a model, the two values SHALL be equal; otherwise the request SHALL be treated as invalid. The target MCP tool SHALL be resolved from `params.name` of a `tools/call` body, matched exactly as written.
+`ext_authz` SHALL resolve the target model from a recognized model path (the Bedrock `/model/<id>/...` form here; other changes may add forms) or from the body's `model` field, matched exactly as written, and SHALL NOT read it from any client header. A path model and a body model that differ SHALL make the request invalid. The MCP tool SHALL come from `params.name` of a `tools/call` body, matched exactly as written.
 
 #### Scenario: Client header names an allowed model while the body names a denied one
 - **WHEN** a request to `/v1/chat/completions` carries header `x-jennah-model: allowed-cheap-model` and body `{"model":"denied-expensive-model"}` under a policy that allows only `allowed-cheap-model`
