@@ -2,12 +2,22 @@
 
 Thank you for your interest in Jennah.
 
-## Issue-First Policy
+## Issue-First and Spec-Driven Workflow
 
-Before opening a pull request for a new feature or architectural change, please open a GitHub Issue or Discussion first to align on design and scope.
+Before implementing a new feature, API addition, or architectural change, please align on scope and design first:
 
-- **Bug fixes and documentation improvements:** Small, well-tested fixes are welcome directly via PR with reproduction steps and tests.
-- **New features:** Please discuss in an issue before implementing. Unsolicited feature PRs without prior issue alignment may be closed without review to protect maintainer bandwidth.
+- **Bug fixes and documentation improvements:** Small, well-tested fixes are welcome directly via pull request with reproduction steps and tests. They do not require an OpenSpec change.
+- **New features and behavior changes:** Open a GitHub Issue, Discussion, or spec-only pull request first using [OpenSpec](https://github.com/Fission-AI/OpenSpec) (`openspec/changes/<change-name>/` with `proposal.md`, delta `specs/`, `design.md`, and `tasks.md`). Unsolicited feature PRs without prior alignment may be closed without review to protect maintainer bandwidth.
+
+Validate OpenSpec artifacts strictly before opening or updating a PR:
+
+```bash
+# Validate a specific change strictly
+openspec validate "<change-name>" --strict
+
+# Validate main specs when syncing or archiving
+openspec validate --specs --strict
+```
 
 ## AI-Assisted Contributions
 
@@ -15,11 +25,23 @@ Contributions written with coding agents or LLMs are welcome provided that:
 
 1. You disclose AI assistance in the PR description.
 2. You understand every line in the diff and have verified the behavior locally.
-3. All required tests and formatting checks pass before requesting review.
+3. All required tests, formatting checks, and secret scans pass before requesting review.
+
+## Secret Scanning
+
+This repository scans for leaked credentials and internal identifiers with `gitleaks` (`.gitleaks.toml`). Enable the local pre-commit hook once per clone:
+
+```bash
+# Enable .githooks/pre-commit to scan staged changes before commit
+make hooks
+
+# Run the full-history secret scan (same check as CI)
+make secrets
+```
 
 ## Local Development Checks
 
-Format Go files with `goimports -w` (fallback: `go fmt ./...`) before building and testing:
+Format Go files with `goimports -w` (fallback: `go fmt ./...`) before building and testing. The `main` branch is protected by a ruleset requiring pull request review and all six CI checks (`build`, `test-postgres`, `test-spanner`, `test-app`, `test-docs`, and `secrets`):
 
 ```bash
 # Build all Go binaries
@@ -36,8 +58,14 @@ TEST_POSTGRES_DSN=\
 # Run Cloud Spanner emulator conformance suite
 ./scripts/spanner-emulator.sh
 
-# Run Web Console tests and TypeScript check
-cd app && npm ci && npm test && npx next typegen && npx tsc --noEmit
+# Run Web Console tests, type checks, and production build
+cd app && npm ci && npm test && npx next typegen && npx tsc --noEmit && npm run build
+
+# Validate MkDocs documentation when editing docs/
+make docs
+
+# Scan git history for secrets
+make secrets
 ```
 
 ## License
