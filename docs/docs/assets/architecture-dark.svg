@@ -1,0 +1,165 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 694" width="1040" height="694" role="img" aria-labelledby="arch-title arch-desc">
+  <title id="arch-title">Jennah architecture</title>
+  <desc id="arch-desc">Clients send LLM and MCP calls to agentgateway on port 3000. For each call, agentgateway asks the Jennah control plane on port 8085 for an ext_authz decision, forwards allowed calls to models, MCP servers, or the Jennah MCP server in jennah-proxy, then exports OTLP spans to Jennah for audit. Clients also reach Jennah through jennah-proxy on port 8090 (REST and MCP) or directly over gRPC on port 8080. Jennah stores state in PostgreSQL 16+, YugabyteDB, or Google Cloud Spanner, and can optionally call models for embeddings and memory formation.</desc>
+
+  <!-- The light and dark files differ only in this style block. -->
+  <style>
+    text { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif; font-size: 12.5px; fill: #c5cfe2; }
+    .mono { font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace; }
+    .mid { text-anchor: middle; }
+    .title { font-size: 15px; font-weight: 700; fill: #f1f4fa; }
+    .sub { font-size: 13px; font-weight: 650; fill: #f1f4fa; }
+    .muted { fill: #9ea8bd; }
+    .label { font-size: 12px; font-weight: 600; }
+    .gold-text { fill: #e0c15f; }
+    .frame { fill: #151822; stroke: #2c3345; }
+    .card { fill: #1b202d; stroke: #343c50; stroke-width: 1.25; }
+    .chip { fill: #272d3e; stroke: #3a4359; }
+    .pill { fill: #1b202d; stroke: #343c50; }
+    .gold-pill { fill: #322b19; stroke: #7d682a; }
+    .hero { fill: #24221c; stroke: #e0c15f; stroke-width: 1.75; }
+    .hero-card { fill: #1a1d26; stroke: #7d682a; }
+    .store { fill: #1f2432; stroke: #343c50; stroke-width: 1.25; }
+    .icon { fill: none; stroke: #c5d4ee; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+    .gold-icon { fill: none; stroke: #e0c15f; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+    .flow { fill: none; stroke: #7d8aa3; stroke-width: 1.6; }
+    .optional { stroke-dasharray: 4 3; }
+    .gov { fill: none; stroke: #e0c15f; stroke-width: 1.8; }
+    .head { fill: #7d8aa3; }
+    .gov-head { fill: #e0c15f; }
+    .step { fill: #c5d4ee; }
+    .gov-step { fill: #e0c15f; }
+    .step-num { font-size: 10.5px; font-weight: 700; text-anchor: middle; fill: #1b202d; }
+  </style>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M 1 1.5 L 8.5 5 L 1 8.5 z" class="head" /></marker>
+    <marker id="arrow-gov" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M 1 1.5 L 8.5 5 L 1 8.5 z" class="gov-head" /></marker>
+  </defs>
+
+  <!-- Frame -->
+  <rect x="12" y="12" width="1016" height="670" rx="16" class="frame" />
+
+  <!-- Clients -->
+  <rect x="48" y="36" width="944" height="88" rx="12" class="card" />
+  <g transform="translate(68, 50)" class="icon"><rect x="1" y="2" width="16" height="12" rx="2.5" /><path d="M 5 6 L 7.5 8.2 L 5 10.4 M 9.5 10.6 H 13" /></g>
+  <text x="95" y="64" class="title">Clients</text>
+  <rect x="68" y="80" width="168" height="30" rx="7" class="chip" />
+  <text x="152" y="99.5" class="label mid">AI agents</text>
+  <rect x="252" y="80" width="168" height="30" rx="7" class="chip" />
+  <text x="336" y="99.5" class="label mid">IDEs</text>
+  <rect x="436" y="80" width="168" height="30" rx="7" class="chip" />
+  <text x="520" y="99.5" class="label mid mono">jnh CLI</text>
+  <rect x="620" y="80" width="168" height="30" rx="7" class="chip" />
+  <text x="704" y="99.5" class="label mid">Web Console</text>
+  <rect x="804" y="80" width="168" height="30" rx="7" class="chip" />
+  <text x="888" y="99.5" class="label mid">Apps &amp; SDKs</text>
+
+  <!-- Client traffic -->
+  <path d="M 244 124 V 187" class="flow" marker-end="url(#arrow)" />
+  <rect x="170.0" y="142" width="148" height="24" rx="12" class="pill" /><circle cx="183.0" cy="154" r="8" class="step" /><text x="183.0" y="157.8" class="step-num">1</text><text x="253" y="158" class="label mid">LLM &amp; MCP calls</text>
+  <path d="M 704 124 V 187" class="flow" marker-end="url(#arrow)" />
+  <rect x="648.0" y="142" width="112" height="24" rx="12" class="pill" /><text x="704" y="158" class="label mid">REST &amp; /mcp</text>
+  <path d="M 936 124 V 331" class="flow" marker-end="url(#arrow)" />
+  <rect x="905.0" y="216" width="62" height="24" rx="12" class="pill" /><text x="936" y="232" class="label mid">gRPC</text>
+
+  <!-- agentgateway -->
+  <rect x="48" y="192" width="480" height="76" rx="12" class="card" />
+  <g transform="translate(68, 208)" class="icon"><path d="M 9 1.5 L 16 4.5 V 9.5 C 16 13.8 12.9 16.7 9 18 C 5.1 16.7 2 13.8 2 9.5 V 4.5 Z" /><path d="M 6.5 9.8 L 8.3 11.6 L 12 7.8" /></g>
+  <text x="96" y="223" class="title mono">agentgateway</text>
+  <text x="96" y="248" class="muted">Data plane: LLM routing &amp; MCP federation</text>
+  <rect x="454" y="206" width="58" height="24" rx="12" class="chip" />
+  <text x="483" y="222" class="label mono mid">:3000</text>
+
+  <!-- jennah-proxy -->
+  <rect x="632" y="192" width="252" height="76" rx="12" class="card" />
+  <g transform="translate(650, 209)" class="icon"><path d="M 3 6 H 15 M 12 3 L 15 6 L 12 9 M 15 13 H 3 M 6 10 L 3 13 L 6 16" /></g>
+  <text x="677" y="223" class="title mono">jennah-proxy</text>
+  <text x="677" y="248" class="muted">REST &amp; remote MCP</text>
+  <rect x="810" y="206" width="58" height="24" rx="12" class="chip" />
+  <text x="839" y="222" class="label mono mid">:8090</text>
+
+  <!-- Gateway and proxy traffic -->
+  <path d="M 528 230 H 627" class="flow" marker-end="url(#arrow)" />
+  <rect x="543.0" y="218" width="66" height="24" rx="12" class="pill" /><circle cx="556.0" cy="230" r="8" class="step" /><text x="556.0" y="233.8" class="step-num">3</text><text x="585" y="234" class="label mid mono">/mcp</text>
+  <path d="M 148 268 V 331" class="flow" marker-end="url(#arrow)" />
+  <rect x="85.0" y="289" width="126" height="24" rx="12" class="pill" /><circle cx="98.0" cy="301" r="8" class="step" /><text x="98.0" y="304.8" class="step-num">3</text><text x="157" y="305" class="label mid">Allowed calls</text>
+  <path d="M 388 273 V 331" class="gov" marker-start="url(#arrow-gov)" marker-end="url(#arrow-gov)" />
+  <rect x="332.0" y="289" width="112" height="24" rx="12" class="gold-pill" /><circle cx="345.0" cy="301" r="8" class="gov-step" /><text x="345.0" y="304.8" class="step-num">2</text><text x="397" y="305" class="label mid gold-text mono">ext_authz</text>
+  <path d="M 506 268 V 331" class="gov" marker-end="url(#arrow-gov)" />
+  <rect x="450.0" y="289" width="112" height="24" rx="12" class="gold-pill" /><circle cx="463.0" cy="301" r="8" class="gov-step" /><text x="463.0" y="304.8" class="step-num">4</text><text x="515" y="305" class="label mid gold-text">OTLP spans</text>
+  <path d="M 762 268 V 331" class="flow" marker-end="url(#arrow)" />
+  <rect x="731.0" y="289" width="62" height="24" rx="12" class="pill" /><text x="762" y="305" class="label mid">gRPC</text>
+
+  <!-- Upstream models and MCP servers -->
+  <rect x="48" y="336" width="200" height="172" rx="12" class="card" />
+  <g transform="translate(64, 350)" class="icon"><path d="M 5.5 14.5 H 14.2 C 16 14.5 17.5 13.1 17.5 11.3 C 17.5 9.6 16.2 8.2 14.5 8.1 C 14 5.5 11.7 3.5 9 3.5 C 6.2 3.5 3.9 5.6 3.5 8.3 C 2.1 8.7 1 10 1 11.5 C 1 13.2 2.4 14.5 4.2 14.5 Z" /></g>
+  <text x="90" y="365" class="title">Models &amp; tools</text>
+  <rect x="64" y="380" width="168" height="25" rx="6" class="chip" />
+  <text x="148" y="397" class="label mid">Amazon Bedrock</text>
+  <rect x="64" y="410" width="168" height="25" rx="6" class="chip" />
+  <text x="148" y="427" class="label mid">Google Vertex AI</text>
+  <rect x="64" y="440" width="168" height="25" rx="6" class="chip" />
+  <text x="148" y="457" class="label mid">OpenAI</text>
+  <rect x="64" y="470" width="168" height="25" rx="6" class="chip" />
+  <text x="148" y="487" class="label mid">MCP servers</text>
+
+  <!-- Jennah control plane -->
+  <rect x="344" y="336" width="648" height="172" rx="12" class="hero" />
+  <g transform="translate(362, 350)" class="gold-icon"><circle cx="9" cy="9" r="4.5" /><path d="M 9 1 V 4.5 M 9 13.5 V 17 M 1 9 H 4.5 M 13.5 9 H 17" /></g>
+  <text x="390" y="364" class="title">Jennah control plane</text>
+  <rect x="714" y="347" width="108" height="24" rx="12" class="gold-pill" />
+  <text x="768" y="363" class="label mono mid gold-text">:8080 gRPC</text>
+  <rect x="832" y="347" width="144" height="24" rx="12" class="gold-pill" />
+  <text x="904" y="363" class="label mono mid gold-text">:8085 governance</text>
+  <rect x="360" y="386" width="196" height="106" rx="8" class="hero-card" />
+  <g transform="translate(374, 401)" class="gold-icon"><circle cx="4.5" cy="8" r="3.2" /><path d="M 7.7 8 H 14.5 M 12 8 V 10.5 M 14.5 8 V 10" /></g>
+  <text x="398" y="414" class="sub">Identity &amp; access</text>
+  <text x="374" y="447" class="muted">RBAC &amp; OIDC</text>
+  <text x="374" y="470" class="muted">Scoped API keys</text>
+  <rect x="570" y="386" width="196" height="106" rx="8" class="hero-card" />
+  <g transform="translate(584, 401)" class="gold-icon"><path d="M 7 1.5 L 12.5 3.8 V 7.5 C 12.5 10.8 10.1 13.1 7 14.2 C 3.9 13.1 1.5 10.8 1.5 7.5 V 3.8 Z" /></g>
+  <text x="608" y="414" class="sub">Governance</text>
+  <text x="584" y="447" class="muted">Policies, budgets &amp; audit</text>
+  <text x="584" y="470" class="muted">Ed25519 approvals</text>
+  <rect x="780" y="386" width="196" height="106" rx="8" class="hero-card" />
+  <g transform="translate(794, 401)" class="gold-icon"><ellipse cx="7" cy="4" rx="5.5" ry="2.2" /><path d="M 1.5 4 V 12 C 1.5 13.2 4 14.2 7 14.2 C 10 14.2 12.5 13.2 12.5 12 V 4 M 1.5 8 C 1.5 9.2 4 10.2 7 10.2 C 10 10.2 12.5 9.2 12.5 8" /></g>
+  <text x="818" y="414" class="sub">System of record</text>
+  <text x="794" y="447" class="muted">Agent memory</text>
+  <text x="794" y="470" class="muted">Application datasets</text>
+
+  <!-- Optional model calls made by Jennah -->
+  <path d="M 344 440 H 253" class="flow optional" marker-end="url(#arrow)" />
+  <text x="296" y="416" class="muted mid">Embeddings,</text>
+  <text x="296" y="431" class="muted mid">formation</text>
+
+  <!-- Storage -->
+  <path d="M 668 508 V 543" class="flow" marker-end="url(#arrow)" />
+  <rect x="344" y="548" width="648" height="84" rx="12" class="store" />
+  <g transform="translate(362, 560)" class="icon"><ellipse cx="7" cy="4" rx="5.5" ry="2.2" /><path d="M 1.5 4 V 12 C 1.5 13.2 4 14.2 7 14.2 C 10 14.2 12.5 13.2 12.5 12 V 4 M 1.5 8 C 1.5 9.2 4 10.2 7 10.2 C 10 10.2 12.5 9.2 12.5 8" /></g>
+  <text x="386" y="573" class="title">Transactional SQL storage</text>
+  <text x="976" y="573" class="muted" text-anchor="end">Vectors, full text, bi-temporal graph</text>
+  <rect x="360" y="588" width="220" height="30" rx="7" class="card" />
+  <text x="470.0" y="607.5" class="label mid">PostgreSQL 16+ (pgvector)</text>
+  <rect x="590" y="588" width="176" height="30" rx="7" class="card" />
+  <text x="678.0" y="607.5" class="label mid">YugabyteDB (YSQL)</text>
+  <rect x="776" y="588" width="200" height="30" rx="7" class="card" />
+  <text x="876.0" y="607.5" class="label mid">Google Cloud Spanner</text>
+
+  <!-- Legend -->
+  <path d="M 64 566 H 94" class="flow" marker-end="url(#arrow)" />
+  <text x="106" y="570">Request path</text>
+  <path d="M 64 590 H 94" class="gov" marker-end="url(#arrow-gov)" />
+  <text x="106" y="594">Governance</text>
+  <path d="M 64 614 H 94" class="flow optional" marker-end="url(#arrow)" />
+  <text x="106" y="618">Optional</text>
+
+  <!-- Governed call, step by step -->
+  <circle cx="64" cy="657" r="8" class="step" /><text x="64" y="660.8" class="step-num">1</text>
+  <text x="79" y="661">Agent calls the gateway</text>
+  <circle cx="272" cy="657" r="8" class="gov-step" /><text x="272" y="660.8" class="step-num">2</text>
+  <text x="287" y="661">Jennah allows or denies</text>
+  <circle cx="480" cy="657" r="8" class="step" /><text x="480" y="660.8" class="step-num">3</text>
+  <text x="495" y="661">Gateway forwards allowed calls</text>
+  <circle cx="736" cy="657" r="8" class="gov-step" /><text x="736" y="660.8" class="step-num">4</text>
+  <text x="751" y="661">Gateway exports spans for audit</text>
+</svg>
