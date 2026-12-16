@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   budgetPercent,
   budgetState,
@@ -47,6 +47,9 @@ export default function LlmProxy(props: Props) {
         : "connect";
 
   const [tab, setTab] = useState<Tab>(defaultTab);
+  const [autoRefresh, setAutoRefresh] = useState(true);
+  const [lastRefreshed, setLastRefreshed] = useState<string>("");
+  const [pagedEvents, setPagedEvents] = useState(false);
   const [range, setRange] = useState<GatewayWindowRange>("24h");
   const [usage, setUsage] = useState<GatewayUsage | null>(props.initialUsage);
   const [usageLoading, setUsageLoading] = useState(false);
@@ -87,6 +90,72 @@ export default function LlmProxy(props: Props) {
   const [bgtSaving, setBgtSaving] = useState(false);
   const [bgtError, setBgtError] = useState("");
 
+  const refreshLive = useCallback(async () => {
+    const tasks: Promise<void>[] = [];
+    if (tab === "overview" && props.canReadEvents) {
+      const since = windowSinceIso(range);
+      tasks.push(
+        fetch(`/api/gateway/usage?since=${encodeURIComponent(since)}`)
+          .then(async (res) => {
+            if (res.ok) setUsage((await res.json()) as GatewayUsage);
+          })
+          .catch(() => {}),
+      );
+      if (!pagedEvents) {
+        const qs = new URLSearchParams();
+        qs.set("pageSize", "50");
+        if (filterOutcome) qs.set("outcome", filterOutcome);
+        if (filterModel.trim()) qs.set("model", filterModel.trim());
+        if (filterKeyId.trim()) qs.set("keyId", filterKeyId.trim());
+        tasks.push(
+          fetch(`/api/gateway/events?${qs.toString()}`)
+            .then(async (res) => {
+              if (res.ok) {
+                const page = (await res.json()) as { events: GatewayEvent[]; nextPageToken: string };
+                setEvents(page.events);
+                setNextPageToken(page.nextPageToken || "");
+              }
+            })
+            .catch(() => {}),
+        );
+      }
+    } else if (tab === "budgets" && props.canReadBudgets) {
+      tasks.push(
+        fetch("/api/gateway/budgets")
+          .then(async (res) => {
+            if (res.ok) {
+              const data = (await res.json()) as { budgets: GatewayBudget[] };
+              setBudgets(data.budgets ?? []);
+            }
+          })
+          .catch(() => {}),
+      );
+    }
+    if (tasks.length > 0) {
+      await Promise.all(tasks);
+      setLastRefreshed(new Date().toISOString().slice(11, 19) + " UTC");
+    }
+  }, [tab, range, pagedEvents, filterOutcome, filterModel, filterKeyId, props.canReadEvents, props.canReadBudgets]);
+
+  useEffect(() => {
+    if (!autoRefresh) return;
+    if (tab !== "overview" && tab !== "budgets") return;
+
+    const tick = () => {
+      if (typeof document !== "undefined" && document.hidden) return;
+      void refreshLive();
+    };
+    const id = setInterval(tick, 10_000);
+    const onVis = () => {
+      if (!document.hidden) void refreshLive();
+    };
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      clearInterval(id);
+      document.removeEventListener("visibilitychange", onVis);
+    };
+  }, [autoRefresh, tab, refreshLive]);
+
   async function loadRange(nextRange: GatewayWindowRange) {
     setRange(nextRange);
     if (!props.canReadEvents) return;
@@ -117,6 +186,7 @@ export default function LlmProxy(props: Props) {
         const page = (await res.json()) as { events: GatewayEvent[]; nextPageToken: string };
         setEvents(append ? [...events, ...page.events] : page.events);
         setNextPageToken(page.nextPageToken || "");
+        setPagedEvents(append);
       }
     } finally {
       setEventsLoading(false);
@@ -363,7 +433,27 @@ const client = new Anthropic({
               <strong>{props.status.otlpEnabled ? "active" : "off"}</strong> &middot; Retention:{" "}
               <strong>{props.status.eventRetentionDays}d</strong>
             </div>
-            <div style={{ display: "flex", gap: 6 }}>
+            <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+              {lastRefreshed && (
+                <span className="muted" style={{ fontSize: 12 }}>
+                  Updated {lastRefreshed}
+                </span>
+              )}
+              <button
+                type="button"
+                className={`btn small${autoRefresh ? " is-on" : ""}`}
+                onClick={() => setAutoRefresh((v) => !v)}
+              >
+                Auto-refresh: {autoRefresh ? "10s" : "off"}
+              </button>
+              <button
+                type="button"
+                className="btn small"
+                disabled={usageLoading || eventsLoading}
+                onClick={() => void refreshLive()}
+              >
+                Refresh
+              </button>
               {(["24h", "7d", "30d"] as const).map((r) => (
                 <button
                   key={r}
