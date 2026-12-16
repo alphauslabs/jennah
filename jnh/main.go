@@ -119,6 +119,7 @@ func init() {
 		subcmds.UsageCmd(),
 		subcmds.ApprovalsCmd(),
 		subcmds.DatasetsCmd(),
+		subcmds.GatewayCmd(),
 		subcmds.KeysCmd(),
 		subcmds.TeamCmd(),
 		subcmds.LocationsCmd(),

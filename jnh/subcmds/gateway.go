@@ -1,0 +1,694 @@
+package subcmds
+
+import (
+	"context"
+	"fmt"
+	"math"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+
+	gatewaypb "github.com/alphauslabs/jennah-sdk-go/jennah/gateway/v1"
+	"github.com/alphauslabs/jennah/jnh/params"
+	"github.com/spf13/cobra"
+)
+
+// GatewayCmd manages enterprise LLM and MCP gateway policies, budgets, and
+// audit/usage telemetry.
+func GatewayCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "gateway",
+		Short: "Manage LLM and MCP gateway policies, budgets, and traffic telemetry",
+	}
+	cmd.AddCommand(
+		gatewayStatusCmd(),
+		gatewayPoliciesCmd(),
+		gatewayBudgetsCmd(),
+		gatewayEventsCmd(),
+		gatewayUsageCmd(),
+	)
+	return cmd
+}
+
+func (c *apiClient) getGatewayStatus(ctx context.Context, accessToken string, out *gatewaypb.GetGatewayStatusResponse) (int, error) {
+	return c.authedProto(ctx, http.MethodGet, "/v1/gateway/status", accessToken, nil, out)
+}
+
+func (c *apiClient) listGatewayPolicies(ctx context.Context, accessToken string, out *gatewaypb.ListGatewayPoliciesResponse) (int, error) {
+	return c.authedProto(ctx, http.MethodGet, "/v1/gateway/policies", accessToken, nil, out)
+}
+
+func (c *apiClient) upsertGatewayPolicy(ctx context.Context, accessToken, id string, in *gatewaypb.UpsertGatewayPolicyRequest, out *gatewaypb.UpsertGatewayPolicyResponse) (int, error) {
+	return c.authedProto(ctx, http.MethodPut, "/v1/gateway/policies/"+url.PathEscape(id), accessToken, in, out)
+}
+
+func (c *apiClient) deleteGatewayPolicy(ctx context.Context, accessToken, id string, out *gatewaypb.DeleteGatewayPolicyResponse) (int, error) {
+	return c.authedProto(ctx, http.MethodDelete, "/v1/gateway/policies/"+url.PathEscape(id), accessToken, nil, out)
+}
+
+func (c *apiClient) listGatewayBudgets(ctx context.Context, accessToken string, out *gatewaypb.ListGatewayBudgetsResponse) (int, error) {
+	return c.authedProto(ctx, http.MethodGet, "/v1/gateway/budgets", accessToken, nil, out)
+}
+
+func (c *apiClient) upsertGatewayBudget(ctx context.Context, accessToken, id string, in *gatewaypb.UpsertGatewayBudgetRequest, out *gatewaypb.UpsertGatewayBudgetResponse) (int, error) {
+	return c.authedProto(ctx, http.MethodPut, "/v1/gateway/budgets/"+url.PathEscape(id), accessToken, in, out)
+}
+
+func (c *apiClient) deleteGatewayBudget(ctx context.Context, accessToken, id string, out *gatewaypb.DeleteGatewayBudgetResponse) (int, error) {
+	return c.authedProto(ctx, http.MethodDelete, "/v1/gateway/budgets/"+url.PathEscape(id), accessToken, nil, out)
+}
+
+func (c *apiClient) listGatewayEvents(ctx context.Context, accessToken string, q url.Values, out *gatewaypb.ListGatewayEventsResponse) (int, error) {
+	return c.authedProto(ctx, http.MethodGet, withQuery("/v1/gateway/events", q), accessToken, nil, out)
+}
+
+func (c *apiClient) getGatewayUsage(ctx context.Context, accessToken string, q url.Values, out *gatewaypb.GetGatewayUsageResponse) (int, error) {
+	return c.authedProto(ctx, http.MethodGet, withQuery("/v1/gateway/usage", q), accessToken, nil, out)
+}
+
+func gatewayStatusCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "status",
+		Short: "Show deployment gateway governance status and defaults",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			ctx := cmd.Context()
+			cl, creds, err := session()
+			if err != nil {
+				return err
+			}
+			var out gatewaypb.GetGatewayStatusResponse
+			if err := withRefresh(ctx, cl, creds, func(tok string) (int, error) {
+				return cl.getGatewayStatus(ctx, tok, &out)
+			}); err != nil {
+				return err
+			}
+			return printRecord(gatewayStatusView, &out, &out)
+		},
+	}
+}
+
+func gatewayPoliciesCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "policies",
+		Short: "Manage enterprise gateway allow/deny policies",
+	}
+	cmd.AddCommand(
+		gatewayPoliciesListCmd(),
+		gatewayPoliciesSetCmd(),
+		gatewayPoliciesDeleteCmd(),
+	)
+	return cmd
+}
+
+func gatewayPoliciesListCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "list",
+		Short: "List ordered enterprise and operator-enforced gateway policies",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			ctx := cmd.Context()
+			cl, creds, err := session()
+			if err != nil {
+				return err
+			}
+			var out gatewaypb.ListGatewayPoliciesResponse
+			if err := withRefresh(ctx, cl, creds, func(tok string) (int, error) {
+				return cl.listGatewayPolicies(ctx, tok, &out)
+			}); err != nil {
+				return err
+			}
+			all := make([]*gatewaypb.GatewayPolicy, 0, len(out.GetOperatorPolicies())+len(out.GetPolicies()))
+			all = append(all, out.GetOperatorPolicies()...)
+			all = append(all, out.GetPolicies()...)
+			return printListing(gatewayPolicyView, all, &out, listNotes{empty: "No gateway policies configured."})
+		},
+	}
+}
+
+func gatewayPoliciesSetCmd() *cobra.Command {
+	var (
+		effect          string
+		priority        int32
+		enabled         bool
+		description     string
+		roles           []string
+		keyIDs          []string
+		models          []string
+		mcpTools        []string
+		paths           []string
+		requireApproval bool
+		captureDataset  string
+		captureBodies   bool
+	)
+	cmd := &cobra.Command{
+		Use:   "set <policy-id>",
+		Short: "Create or replace an enterprise gateway policy",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			eff, err := parseGatewayEffectFlag(effect)
+			if err != nil {
+				return err
+			}
+			pid := strings.TrimSpace(args[0])
+			req := &gatewaypb.UpsertGatewayPolicyRequest{
+				PolicyId:        pid,
+				Priority:        priority,
+				Enabled:         enabled,
+				Effect:          eff,
+				Description:     description,
+				Roles:           roles,
+				KeyIds:          keyIDs,
+				Models:          models,
+				McpTools:        mcpTools,
+				Paths:           paths,
+				RequireApproval: requireApproval,
+				CaptureDataset:  captureDataset,
+				CaptureBodies:   captureBodies,
+			}
+			if params.DryRun {
+				return printDryRun(http.MethodPut, "/v1/gateway/policies/"+url.PathEscape(pid), req)
+			}
+			ctx := cmd.Context()
+			cl, creds, err := session()
+			if err != nil {
+				return err
+			}
+			var out gatewaypb.UpsertGatewayPolicyResponse
+			if err := withRefresh(ctx, cl, creds, func(tok string) (int, error) {
+				return cl.upsertGatewayPolicy(ctx, tok, pid, req, &out)
+			}); err != nil {
+				return err
+			}
+			return printRecord(gatewayPolicyView, out.GetPolicy(), &out)
+		},
+	}
+	f := cmd.Flags()
+	f.StringVar(&effect, "effect", "allow", "policy effect: allow or deny")
+	f.Int32Var(&priority, "priority", 100, "evaluation priority (lower runs first)")
+	f.BoolVar(&enabled, "enabled", true, "whether the policy is active")
+	f.StringVar(&description, "description", "", "human-readable description")
+	f.StringSliceVar(&roles, "roles", nil, "caller roles to match (comma-separated or repeatable)")
+	f.StringSliceVar(&keyIDs, "key-ids", nil, "API key IDs to match (comma-separated or repeatable)")
+	f.StringSliceVar(&models, "models", nil, "model glob patterns to match (for example, *opus*)")
+	f.StringSliceVar(&mcpTools, "mcp-tools", nil, "MCP tool glob patterns to match")
+	f.StringSliceVar(&paths, "paths", nil, "request path glob patterns to match")
+	f.BoolVar(&requireApproval, "require-approval", false, "require an approved x-jennah-approval-id header")
+	f.StringVar(&captureDataset, "capture-dataset", "", "optional enterprise dataset ID for trace capture")
+	f.BoolVar(&captureBodies, "capture-bodies", false, "also capture prompt and response text (requires --capture-dataset)")
+	return cmd
+}
+
+func gatewayPoliciesDeleteCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "delete <policy-id>",
+		Short: "Delete an enterprise gateway policy",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			pid := strings.TrimSpace(args[0])
+			if params.DryRun {
+				return printDryRun(http.MethodDelete, "/v1/gateway/policies/"+url.PathEscape(pid), nil)
+			}
+			ctx := cmd.Context()
+			cl, creds, err := session()
+			if err != nil {
+				return err
+			}
+			var out gatewaypb.DeleteGatewayPolicyResponse
+			if err := withRefresh(ctx, cl, creds, func(tok string) (int, error) {
+				return cl.deleteGatewayPolicy(ctx, tok, pid, &out)
+			}); err != nil {
+				return err
+			}
+			return printReceipt(&out, func() {
+				if out.GetDeleted() {
+					fmt.Fprintf(stdout, "Deleted gateway policy %s.\n", pid)
+				} else {
+					fmt.Fprintf(stdout, "Gateway policy %s was not found.\n", pid)
+				}
+			})
+		},
+	}
+}
+
+func gatewayBudgetsCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "budgets",
+		Short: "Manage enterprise and API-key token and USD budgets",
+	}
+	cmd.AddCommand(
+		gatewayBudgetsListCmd(),
+		gatewayBudgetsSetCmd(),
+		gatewayBudgetsDeleteCmd(),
+	)
+	return cmd
+}
+
+func gatewayBudgetsListCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "list",
+		Short: "List gateway budgets and current UTC window usage",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			ctx := cmd.Context()
+			cl, creds, err := session()
+			if err != nil {
+				return err
+			}
+			var out gatewaypb.ListGatewayBudgetsResponse
+			if err := withRefresh(ctx, cl, creds, func(tok string) (int, error) {
+				return cl.listGatewayBudgets(ctx, tok, &out)
+			}); err != nil {
+				return err
+			}
+			return printListing(gatewayBudgetView, out.GetBudgets(), &out, listNotes{empty: "No gateway budgets configured."})
+		},
+	}
+}
+
+func gatewayBudgetsSetCmd() *cobra.Command {
+	var (
+		scope     string
+		keyID     string
+		period    string
+		maxTokens int64
+		maxUSD    float64
+		enabled   bool
+	)
+	cmd := &cobra.Command{
+		Use:   "set <budget-id>",
+		Short: "Create or replace a gateway token or USD budget",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			sk, err := parseGatewayScopeFlag(scope)
+			if err != nil {
+				return err
+			}
+			per, err := parseGatewayPeriodFlag(period)
+			if err != nil {
+				return err
+			}
+			if maxUSD < 0 {
+				return fmt.Errorf("--max-usd must be non-negative")
+			}
+			bid := strings.TrimSpace(args[0])
+			req := &gatewaypb.UpsertGatewayBudgetRequest{
+				BudgetId:     bid,
+				ScopeKind:    sk,
+				ScopeId:      strings.TrimSpace(keyID),
+				Period:       per,
+				MaxTokens:    maxTokens,
+				MaxUsdMicros: int64(math.Round(maxUSD * 1_000_000)),
+				Enabled:      enabled,
+			}
+			if params.DryRun {
+				return printDryRun(http.MethodPut, "/v1/gateway/budgets/"+url.PathEscape(bid), req)
+			}
+			ctx := cmd.Context()
+			cl, creds, err := session()
+			if err != nil {
+				return err
+			}
+			var out gatewaypb.UpsertGatewayBudgetResponse
+			if err := withRefresh(ctx, cl, creds, func(tok string) (int, error) {
+				return cl.upsertGatewayBudget(ctx, tok, bid, req, &out)
+			}); err != nil {
+				return err
+			}
+			return printRecord(gatewayBudgetView, out.GetBudget(), &out)
+		},
+	}
+	f := cmd.Flags()
+	f.StringVar(&scope, "scope", "enterprise", "budget scope: enterprise or api_key")
+	f.StringVar(&keyID, "key-id", "", "API key ID (required when --scope=api_key)")
+	f.StringVar(&period, "period", "daily", "UTC window period: daily or monthly")
+	f.Int64Var(&maxTokens, "max-tokens", 0, "maximum total tokens in the UTC window (0 for no token cap)")
+	f.Float64Var(&maxUSD, "max-usd", 0, "maximum USD spend in the UTC window (0 for no USD cap)")
+	f.BoolVar(&enabled, "enabled", true, "whether the budget is active")
+	return cmd
+}
+
+func gatewayBudgetsDeleteCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "delete <budget-id>",
+		Short: "Delete a gateway budget",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			bid := strings.TrimSpace(args[0])
+			if params.DryRun {
+				return printDryRun(http.MethodDelete, "/v1/gateway/budgets/"+url.PathEscape(bid), nil)
+			}
+			ctx := cmd.Context()
+			cl, creds, err := session()
+			if err != nil {
+				return err
+			}
+			var out gatewaypb.DeleteGatewayBudgetResponse
+			if err := withRefresh(ctx, cl, creds, func(tok string) (int, error) {
+				return cl.deleteGatewayBudget(ctx, tok, bid, &out)
+			}); err != nil {
+				return err
+			}
+			return printReceipt(&out, func() {
+				if out.GetDeleted() {
+					fmt.Fprintf(stdout, "Deleted gateway budget %s.\n", bid)
+				} else {
+					fmt.Fprintf(stdout, "Gateway budget %s was not found.\n", bid)
+				}
+			})
+		},
+	}
+}
+
+func gatewayEventsCmd() *cobra.Command {
+	var (
+		limit     int32
+		pageToken string
+		outcome   string
+		model     string
+		mcpTool   string
+		keyID     string
+		since     string
+		until     string
+	)
+	cmd := &cobra.Command{
+		Use:   "events",
+		Short: "List governed gateway audit events newest first",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			q := url.Values{}
+			if limit > 0 {
+				q.Set("pageSize", strconv.Itoa(int(limit)))
+			}
+			if pageToken != "" {
+				q.Set("pageToken", pageToken)
+			}
+			if outcome != "" {
+				o, err := parseGatewayOutcomeFlag(outcome)
+				if err != nil {
+					return err
+				}
+				q.Set("outcome", o.String())
+			}
+			if model != "" {
+				q.Set("model", model)
+			}
+			if mcpTool != "" {
+				q.Set("mcpTool", mcpTool)
+			}
+			if keyID != "" {
+				q.Set("keyId", keyID)
+			}
+			now := time.Now().UTC()
+			if since != "" {
+				t, err := parseGatewayTimeFlag("--since", since, now)
+				if err != nil {
+					return err
+				}
+				q.Set("since", t.Format(time.RFC3339Nano))
+			}
+			if until != "" {
+				t, err := parseGatewayTimeFlag("--until", until, now)
+				if err != nil {
+					return err
+				}
+				q.Set("until", t.Format(time.RFC3339Nano))
+			}
+
+			ctx := cmd.Context()
+			cl, creds, err := session()
+			if err != nil {
+				return err
+			}
+			var out gatewaypb.ListGatewayEventsResponse
+			if err := withRefresh(ctx, cl, creds, func(tok string) (int, error) {
+				return cl.listGatewayEvents(ctx, tok, q, &out)
+			}); err != nil {
+				return err
+			}
+			var notes listNotes
+			notes.empty = "No gateway events found."
+			if out.GetNextPageToken() != "" {
+				notes.footer = fmt.Sprintf("Next page: --page-token %s", out.GetNextPageToken())
+			}
+			return printListing(gatewayEventView, out.GetEvents(), &out, notes)
+		},
+	}
+	f := cmd.Flags()
+	f.Int32Var(&limit, "limit", 50, "maximum events to return per page (1-200)")
+	f.StringVar(&pageToken, "page-token", "", "cursor returned by a previous page")
+	f.StringVar(&outcome, "outcome", "", "filter by outcome: allow, deny, or error")
+	f.StringVar(&model, "model", "", "filter by exact model name")
+	f.StringVar(&mcpTool, "mcp-tool", "", "filter by exact MCP tool name")
+	f.StringVar(&keyID, "key-id", "", "filter by API key ID")
+	f.StringVar(&since, "since", "", "inclusive start time (duration like 24h, 7d, or RFC3339)")
+	f.StringVar(&until, "until", "", "exclusive end time (duration or RFC3339)")
+	return cmd
+}
+
+func gatewayUsageCmd() *cobra.Command {
+	var since, until string
+	cmd := &cobra.Command{
+		Use:   "usage",
+		Short: "Show aggregated gateway request, token, and USD spend totals",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			q := url.Values{}
+			now := time.Now().UTC()
+			if since != "" {
+				t, err := parseGatewayTimeFlag("--since", since, now)
+				if err != nil {
+					return err
+				}
+				q.Set("since", t.Format(time.RFC3339Nano))
+			}
+			if until != "" {
+				t, err := parseGatewayTimeFlag("--until", until, now)
+				if err != nil {
+					return err
+				}
+				q.Set("until", t.Format(time.RFC3339Nano))
+			}
+			ctx := cmd.Context()
+			cl, creds, err := session()
+			if err != nil {
+				return err
+			}
+			var out gatewaypb.GetGatewayUsageResponse
+			if err := withRefresh(ctx, cl, creds, func(tok string) (int, error) {
+				return cl.getGatewayUsage(ctx, tok, q, &out)
+			}); err != nil {
+				return err
+			}
+			return printRecord(gatewayUsageView, &out, &out)
+		},
+	}
+	f := cmd.Flags()
+	f.StringVar(&since, "since", "24h", "inclusive start time (duration like 24h, 7d, 30d, or RFC3339)")
+	f.StringVar(&until, "until", "", "exclusive end time (default now)")
+	return cmd
+}
+
+func parseGatewayEffectFlag(raw string) (gatewaypb.GatewayEffect, error) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "allow":
+		return gatewaypb.GatewayEffect_GATEWAY_EFFECT_ALLOW, nil
+	case "deny":
+		return gatewaypb.GatewayEffect_GATEWAY_EFFECT_DENY, nil
+	default:
+		return 0, fmt.Errorf("--effect must be allow or deny, got %q", raw)
+	}
+}
+
+func parseGatewayScopeFlag(raw string) (gatewaypb.GatewayBudgetScope, error) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "enterprise":
+		return gatewaypb.GatewayBudgetScope_GATEWAY_BUDGET_SCOPE_ENTERPRISE, nil
+	case "api_key", "apikey", "key":
+		return gatewaypb.GatewayBudgetScope_GATEWAY_BUDGET_SCOPE_API_KEY, nil
+	default:
+		return 0, fmt.Errorf("--scope must be enterprise or api_key, got %q", raw)
+	}
+}
+
+func parseGatewayPeriodFlag(raw string) (gatewaypb.GatewayBudgetPeriod, error) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "daily":
+		return gatewaypb.GatewayBudgetPeriod_GATEWAY_BUDGET_PERIOD_DAILY, nil
+	case "monthly":
+		return gatewaypb.GatewayBudgetPeriod_GATEWAY_BUDGET_PERIOD_MONTHLY, nil
+	default:
+		return 0, fmt.Errorf("--period must be daily or monthly, got %q", raw)
+	}
+}
+
+func parseGatewayOutcomeFlag(raw string) (gatewaypb.GatewayOutcome, error) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "allow":
+		return gatewaypb.GatewayOutcome_GATEWAY_OUTCOME_ALLOW, nil
+	case "deny":
+		return gatewaypb.GatewayOutcome_GATEWAY_OUTCOME_DENY, nil
+	case "error":
+		return gatewaypb.GatewayOutcome_GATEWAY_OUTCOME_ERROR, nil
+	default:
+		return 0, fmt.Errorf("--outcome must be allow, deny, or error, got %q", raw)
+	}
+}
+
+func parseGatewayTimeFlag(flag, raw string, now time.Time) (time.Time, error) {
+	s := strings.TrimSpace(raw)
+	if t, err := time.Parse(time.RFC3339, s); err == nil {
+		return t.UTC(), nil
+	}
+	if strings.HasSuffix(s, "d") {
+		if days, err := strconv.Atoi(strings.TrimSuffix(s, "d")); err == nil && days > 0 {
+			return now.Add(-time.Duration(days) * 24 * time.Hour), nil
+		}
+	}
+	if d, err := time.ParseDuration(s); err == nil && d > 0 {
+		return now.Add(-d), nil
+	}
+	return time.Time{}, fmt.Errorf("%s %q must be a positive duration (e.g. 24h, 7d) or RFC3339 timestamp", flag, raw)
+}
+
+func formatUSDMicros(micros int64) string {
+	return fmt.Sprintf("$%.4f", float64(micros)/1_000_000)
+}
+
+func shortGatewayEffect(e gatewaypb.GatewayEffect) string {
+	switch e {
+	case gatewaypb.GatewayEffect_GATEWAY_EFFECT_ALLOW:
+		return "allow"
+	case gatewaypb.GatewayEffect_GATEWAY_EFFECT_DENY:
+		return "deny"
+	default:
+		return "-"
+	}
+}
+
+func shortGatewayOutcome(o gatewaypb.GatewayOutcome) string {
+	switch o {
+	case gatewaypb.GatewayOutcome_GATEWAY_OUTCOME_ALLOW:
+		return "allow"
+	case gatewaypb.GatewayOutcome_GATEWAY_OUTCOME_DENY:
+		return "deny"
+	case gatewaypb.GatewayOutcome_GATEWAY_OUTCOME_ERROR:
+		return "error"
+	default:
+		return "-"
+	}
+}
+
+var gatewayStatusView = view[*gatewaypb.GetGatewayStatusResponse]{
+	cols: []column[*gatewaypb.GetGatewayStatusResponse]{
+		{name: "enabled", header: "ENABLED", value: func(r *gatewaypb.GetGatewayStatusResponse) string { return strconv.FormatBool(r.GetEnabled()) }},
+		{name: "otlpEnabled", header: "OTLP", value: func(r *gatewaypb.GetGatewayStatusResponse) string { return strconv.FormatBool(r.GetOtlpEnabled()) }},
+		{name: "defaultEffect", header: "DEFAULT EFFECT", value: func(r *gatewaypb.GetGatewayStatusResponse) string { return shortGatewayEffect(r.GetDefaultEffect()) }},
+		{name: "maxRequestsPerMinute", header: "MAX RPM", value: func(r *gatewaypb.GetGatewayStatusResponse) string {
+			if r.GetMaxRequestsPerMinute() <= 0 {
+				return "unlimited"
+			}
+			return strconv.FormatInt(int64(r.GetMaxRequestsPerMinute()), 10)
+		}},
+		{name: "operatorPolicyCount", header: "OPERATOR RULES", value: func(r *gatewaypb.GetGatewayStatusResponse) string {
+			return strconv.FormatInt(int64(r.GetOperatorPolicyCount()), 10)
+		}},
+		{name: "eventRetentionDays", header: "RETENTION DAYS", value: func(r *gatewaypb.GetGatewayStatusResponse) string {
+			return strconv.FormatInt(int64(r.GetEventRetentionDays()), 10)
+		}},
+	},
+}
+
+var gatewayPolicyView = view[*gatewaypb.GatewayPolicy]{
+	id: "policyId",
+	cols: []column[*gatewaypb.GatewayPolicy]{
+		{name: "policyId", header: "POLICY ID", value: func(p *gatewaypb.GatewayPolicy) string { return p.GetPolicyId() }},
+		{name: "priority", header: "PRIORITY", value: func(p *gatewaypb.GatewayPolicy) string { return strconv.FormatInt(int64(p.GetPriority()), 10) }},
+		{name: "effect", header: "EFFECT", value: func(p *gatewaypb.GatewayPolicy) string { return shortGatewayEffect(p.GetEffect()) }},
+		{name: "enabled", header: "ENABLED", value: func(p *gatewaypb.GatewayPolicy) string { return strconv.FormatBool(p.GetEnabled()) }},
+		{name: "source", header: "SOURCE", value: func(p *gatewaypb.GatewayPolicy) string {
+			if p.GetOperatorEnforced() {
+				return "operator"
+			}
+			return "enterprise"
+		}},
+		{name: "models", header: "MODELS", value: func(p *gatewaypb.GatewayPolicy) string { return dashIfEmpty(strings.Join(p.GetModels(), ",")) }},
+		{name: "paths", header: "PATHS", value: func(p *gatewaypb.GatewayPolicy) string { return dashIfEmpty(strings.Join(p.GetPaths(), ",")) }},
+	},
+}
+
+var gatewayBudgetView = view[*gatewaypb.GatewayBudget]{
+	id: "budgetId",
+	cols: []column[*gatewaypb.GatewayBudget]{
+		{name: "budgetId", header: "BUDGET ID", value: func(b *gatewaypb.GatewayBudget) string { return b.GetBudgetId() }},
+		{name: "scope", header: "SCOPE", value: func(b *gatewaypb.GatewayBudget) string {
+			if b.GetScopeKind() == gatewaypb.GatewayBudgetScope_GATEWAY_BUDGET_SCOPE_API_KEY {
+				return "api_key:" + b.GetScopeId()
+			}
+			return "enterprise"
+		}},
+		{name: "period", header: "PERIOD", value: func(b *gatewaypb.GatewayBudget) string {
+			if b.GetPeriod() == gatewaypb.GatewayBudgetPeriod_GATEWAY_BUDGET_PERIOD_MONTHLY {
+				return "monthly"
+			}
+			return "daily"
+		}},
+		{name: "tokens", header: "TOKENS", value: func(b *gatewaypb.GatewayBudget) string {
+			used := b.GetCurrentUsage().GetTotalTokens()
+			if b.GetMaxTokens() <= 0 {
+				return strconv.FormatInt(used, 10)
+			}
+			return fmt.Sprintf("%d / %d", used, b.GetMaxTokens())
+		}},
+		{name: "usd", header: "USD", value: func(b *gatewaypb.GatewayBudget) string {
+			used := formatUSDMicros(b.GetCurrentUsage().GetUsdMicros())
+			if b.GetMaxUsdMicros() <= 0 {
+				return used
+			}
+			return fmt.Sprintf("%s / %s", used, formatUSDMicros(b.GetMaxUsdMicros()))
+		}},
+		{name: "enabled", header: "ENABLED", value: func(b *gatewaypb.GatewayBudget) string { return strconv.FormatBool(b.GetEnabled()) }},
+	},
+}
+
+var gatewayEventView = view[*gatewaypb.GatewayEvent]{
+	id: "eventId",
+	cols: []column[*gatewaypb.GatewayEvent]{
+		{name: "occurredAt", header: "TIME", value: func(e *gatewaypb.GatewayEvent) string {
+			if e.GetOccurredAt() == nil {
+				return "-"
+			}
+			return e.GetOccurredAt().AsTime().UTC().Format(time.RFC3339)
+		}},
+		{name: "outcome", header: "OUTCOME", value: func(e *gatewaypb.GatewayEvent) string { return shortGatewayOutcome(e.GetOutcome()) }},
+		{name: "model", header: "MODEL / TOOL", value: func(e *gatewaypb.GatewayEvent) string {
+			if e.GetModel() != "" {
+				return e.GetModel()
+			}
+			return dashIfEmpty(e.GetMcpTool())
+		}},
+		{name: "httpStatus", header: "HTTP", value: func(e *gatewaypb.GatewayEvent) string { return strconv.FormatInt(int64(e.GetHttpStatus()), 10) }},
+		{name: "tokens", header: "TOKENS", value: func(e *gatewaypb.GatewayEvent) string {
+			return strconv.FormatInt(e.GetInputTokens()+e.GetOutputTokens(), 10)
+		}},
+		{name: "usd", header: "USD", value: func(e *gatewaypb.GatewayEvent) string { return formatUSDMicros(e.GetUsdMicros()) }},
+		{name: "policyId", header: "POLICY", value: func(e *gatewaypb.GatewayEvent) string { return dashIfEmpty(e.GetPolicyId()) }},
+	},
+}
+
+var gatewayUsageView = view[*gatewaypb.GetGatewayUsageResponse]{
+	cols: []column[*gatewaypb.GetGatewayUsageResponse]{
+		{name: "totalRequests", header: "REQUESTS", value: func(r *gatewaypb.GetGatewayUsageResponse) string { return strconv.FormatInt(r.GetTotalRequests(), 10) }},
+		{name: "allowedRequests", header: "ALLOWED", value: func(r *gatewaypb.GetGatewayUsageResponse) string {
+			return strconv.FormatInt(r.GetAllowedRequests(), 10)
+		}},
+		{name: "deniedRequests", header: "DENIED", value: func(r *gatewaypb.GetGatewayUsageResponse) string { return strconv.FormatInt(r.GetDeniedRequests(), 10) }},
+		{name: "totalTokens", header: "TOKENS", value: func(r *gatewaypb.GetGatewayUsageResponse) string { return strconv.FormatInt(r.GetTotalTokens(), 10) }},
+		{name: "usd", header: "ESTIMATED USD", value: func(r *gatewaypb.GetGatewayUsageResponse) string { return formatUSDMicros(r.GetUsdMicros()) }},
+		{name: "unpricedRequests", header: "UNPRICED", value: func(r *gatewaypb.GetGatewayUsageResponse) string {
+			return strconv.FormatInt(r.GetUnpricedRequests(), 10)
+		}},
+	},
+}

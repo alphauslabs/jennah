@@ -180,17 +180,21 @@ func (c *Config) ResolveCluster(driver jstorage.Driver, flagLockTable, flagLockN
 	}, nil
 }
 
-// GatewayConfig configures Jennah's Tier 1 agentgateway integration (Envoy v3
-// ext_authz gRPC server) on a dedicated internal listener.
+// GatewayConfig configures Jennah's agentgateway governance integration (Envoy
+// v3 ext_authz gRPC server, native OTLP/gRPC TraceService receiver, pricing
+// overrides, and optional S3 immutable audit sink).
 type GatewayConfig struct {
-	// Enabled turns on the dedicated ext_authz gRPC listener. Default false.
+	// Enabled turns on the dedicated ext_authz + OTLP gRPC listener. Default false.
 	Enabled bool `yaml:"enabled"`
 	// ExtAuthzAddr is the TCP listen address for envoy.service.auth.v3.Authorization
-	// (default ":8085").
+	// (and TraceService when otlpAddr is empty). Default ":8085".
 	ExtAuthzAddr string `yaml:"extAuthzAddr"`
+	// OTLPAddr is an optional separate TCP listen address for OTLP/gRPC
+	// TraceService (for example, ":4317"). Empty shares ExtAuthzAddr.
+	OTLPAddr string `yaml:"otlpAddr"`
 	// SharedSecret is an optional secret reference (env://, file://, aws-sm://,
 	// aws-ssm://, or gcp-sm://) that agentgateway must send in gRPC metadata
-	// header x-jennah-gateway-secret on Check calls.
+	// header x-jennah-gateway-secret on Check and OTLP Export calls.
 	SharedSecret string `yaml:"sharedSecret"`
 	// DefaultEffect is "allow" (default) or "deny" when no rule matches.
 	DefaultEffect string `yaml:"defaultEffect"`
@@ -203,33 +207,78 @@ type GatewayConfig struct {
 	StripAuthExcludePaths []string `yaml:"stripAuthExcludePaths"`
 	// MaxRequestsPerMinute limits gateway requests per enterprise (0 = unlimited).
 	MaxRequestsPerMinute int `yaml:"maxRequestsPerMinute"`
-	// Policies lists ordered allow/deny and approval-gate rules. First match wins.
+	// PolicyCacheTTL bounds how long per-enterprise DB policies and budgets stay
+	// cached in ext_authz (Go duration, default "5s").
+	PolicyCacheTTL string `yaml:"policyCacheTTL"`
+	// EventRetentionDays sets audit event TTL in days (default 90).
+	EventRetentionDays int `yaml:"eventRetentionDays"`
+	// Policies lists ordered static allow/deny and approval-gate rules.
 	Policies []GatewayPolicyConfig `yaml:"policies"`
+	// ModelPricing overrides or extends the built-in micro-USD pricing table.
+	ModelPricing []GatewayModelPriceConfig `yaml:"modelPricing"`
+	// AuditS3 optionally batches gzipped JSONL audit events to S3 using ambient
+	// AWS SDK v2 credentials. Nil disables S3 export.
+	AuditS3 *GatewayAuditS3Config `yaml:"auditS3"`
 }
 
 // GatewayPolicyConfig is one YAML policy rule for pkg/gateway.
 type GatewayPolicyConfig struct {
-	ID              string   `yaml:"id"`
-	Effect          string   `yaml:"effect"`
-	EnterpriseIDs   []string `yaml:"enterpriseIDs"`
-	Roles           []string `yaml:"roles"`
-	KeyIDs          []string `yaml:"keyIDs"`
-	Models          []string `yaml:"models"`
-	MCPTools        []string `yaml:"mcpTools"`
-	Paths           []string `yaml:"paths"`
-	RequireApproval bool     `yaml:"requireApproval"`
-	CaptureDataset  string   `yaml:"captureDataset"`
+	ID               string   `yaml:"id"`
+	Effect           string   `yaml:"effect"`
+	Description      string   `yaml:"description"`
+	EnterpriseIDs    []string `yaml:"enterpriseIDs"`
+	Roles            []string `yaml:"roles"`
+	KeyIDs           []string `yaml:"keyIDs"`
+	Models           []string `yaml:"models"`
+	MCPTools         []string `yaml:"mcpTools"`
+	Paths            []string `yaml:"paths"`
+	RequireApproval  bool     `yaml:"requireApproval"`
+	CaptureDataset   string   `yaml:"captureDataset"`
+	CaptureBodies    bool     `yaml:"captureBodies"`
+	OperatorEnforced bool     `yaml:"operatorEnforced"`
+}
+
+// GatewayModelPriceConfig declares micro-USD per 1M token rates for a model
+// name or '*' glob pattern.
+type GatewayModelPriceConfig struct {
+	Pattern                string `yaml:"pattern"`
+	InputMicrosPer1M       int64  `yaml:"inputMicrosPer1M"`
+	OutputMicrosPer1M      int64  `yaml:"outputMicrosPer1M"`
+	CachedInputMicrosPer1M int64  `yaml:"cachedInputMicrosPer1M"`
+}
+
+// GatewayAuditS3Config configures optional gzipped JSONL audit batching to S3.
+type GatewayAuditS3Config struct {
+	Bucket        string `yaml:"bucket"`
+	Prefix        string `yaml:"prefix"`
+	Region        string `yaml:"region"`
+	FlushInterval string `yaml:"flushInterval"`
+	MaxBatchSize  int    `yaml:"maxBatchSize"`
+}
+
+// ResolvedGatewayAuditS3Config is the validated form of GatewayAuditS3Config.
+type ResolvedGatewayAuditS3Config struct {
+	Bucket        string
+	Prefix        string
+	Region        string
+	FlushInterval time.Duration
+	MaxBatchSize  int
 }
 
 // ResolvedGatewayConfig is the validated, defaulted form of GatewayConfig.
 type ResolvedGatewayConfig struct {
 	Enabled               bool
 	ExtAuthzAddr          string
+	OTLPAddr              string
 	SharedSecret          string
 	Policy                gateway.PolicySet
 	StripAuthHeaders      bool
 	StripAuthExcludePaths []string
 	MaxRequestsPerMinute  int
+	PolicyCacheTTL        time.Duration
+	EventRetentionDays    int
+	ModelPricing          []GatewayModelPriceConfig
+	AuditS3               *ResolvedGatewayAuditS3Config
 }
 
 // ResolveGateway validates and defaults the gateway configuration.
@@ -249,25 +298,96 @@ func (c *Config) ResolveGateway() (ResolvedGatewayConfig, error) {
 	if g.MaxRequestsPerMinute < 0 {
 		return ResolvedGatewayConfig{}, fmt.Errorf("gateway.maxRequestsPerMinute %d must be non-negative", g.MaxRequestsPerMinute)
 	}
+	if g.EventRetentionDays < 0 {
+		return ResolvedGatewayConfig{}, fmt.Errorf("gateway.eventRetentionDays %d must be non-negative", g.EventRetentionDays)
+	}
+	retentionDays := g.EventRetentionDays
+	if retentionDays == 0 {
+		retentionDays = 90
+	}
+	cacheTTL := 5 * time.Second
+	if raw := strings.TrimSpace(g.PolicyCacheTTL); raw != "" {
+		d, err := time.ParseDuration(raw)
+		if err != nil || d <= 0 {
+			return ResolvedGatewayConfig{}, fmt.Errorf("gateway.policyCacheTTL %q must be a positive Go duration", raw)
+		}
+		cacheTTL = d
+	}
+
 	rules := make([]gateway.Rule, 0, len(g.Policies))
 	for i, r := range g.Policies {
 		eff, err := gateway.ParseEffect(r.Effect)
 		if err != nil {
 			return ResolvedGatewayConfig{}, fmt.Errorf("gateway.policies[%d].effect: %w", i, err)
 		}
+		captureDS := strings.TrimSpace(r.CaptureDataset)
+		if r.CaptureBodies && captureDS == "" {
+			return ResolvedGatewayConfig{}, fmt.Errorf("gateway.policies[%d]: captureBodies requires captureDataset", i)
+		}
 		rules = append(rules, gateway.Rule{
-			ID:              strings.TrimSpace(r.ID),
-			Effect:          eff,
-			EnterpriseIDs:   r.EnterpriseIDs,
-			Roles:           r.Roles,
-			KeyIDs:          r.KeyIDs,
-			Models:          r.Models,
-			MCPTools:        r.MCPTools,
-			Paths:           r.Paths,
-			RequireApproval: r.RequireApproval,
-			CaptureDataset:  strings.TrimSpace(r.CaptureDataset),
+			ID:               strings.TrimSpace(r.ID),
+			Effect:           eff,
+			Description:      strings.TrimSpace(r.Description),
+			EnterpriseIDs:    r.EnterpriseIDs,
+			Roles:            r.Roles,
+			KeyIDs:           r.KeyIDs,
+			Models:           r.Models,
+			MCPTools:         r.MCPTools,
+			Paths:            r.Paths,
+			RequireApproval:  r.RequireApproval,
+			CaptureDataset:   captureDS,
+			CaptureBodies:    r.CaptureBodies,
+			OperatorEnforced: r.OperatorEnforced,
 		})
 	}
+
+	pricing := make([]GatewayModelPriceConfig, 0, len(g.ModelPricing))
+	for i, p := range g.ModelPricing {
+		pat := strings.TrimSpace(p.Pattern)
+		if pat == "" {
+			return ResolvedGatewayConfig{}, fmt.Errorf("gateway.modelPricing[%d].pattern is required", i)
+		}
+		if p.InputMicrosPer1M < 0 || p.OutputMicrosPer1M < 0 || p.CachedInputMicrosPer1M < 0 {
+			return ResolvedGatewayConfig{}, fmt.Errorf("gateway.modelPricing[%d]: rates must be non-negative", i)
+		}
+		pricing = append(pricing, GatewayModelPriceConfig{
+			Pattern:                pat,
+			InputMicrosPer1M:       p.InputMicrosPer1M,
+			OutputMicrosPer1M:      p.OutputMicrosPer1M,
+			CachedInputMicrosPer1M: p.CachedInputMicrosPer1M,
+		})
+	}
+
+	var auditS3 *ResolvedGatewayAuditS3Config
+	if g.AuditS3 != nil {
+		bucket := strings.TrimSpace(g.AuditS3.Bucket)
+		if bucket == "" {
+			return ResolvedGatewayConfig{}, fmt.Errorf("gateway.auditS3.bucket is required")
+		}
+		flush := 30 * time.Second
+		if raw := strings.TrimSpace(g.AuditS3.FlushInterval); raw != "" {
+			d, err := time.ParseDuration(raw)
+			if err != nil || d <= 0 {
+				return ResolvedGatewayConfig{}, fmt.Errorf("gateway.auditS3.flushInterval %q must be a positive Go duration", raw)
+			}
+			flush = d
+		}
+		batch := g.AuditS3.MaxBatchSize
+		if batch < 0 {
+			return ResolvedGatewayConfig{}, fmt.Errorf("gateway.auditS3.maxBatchSize %d must be non-negative", batch)
+		}
+		if batch == 0 {
+			batch = 500
+		}
+		auditS3 = &ResolvedGatewayAuditS3Config{
+			Bucket:        bucket,
+			Prefix:        strings.Trim(strings.TrimSpace(g.AuditS3.Prefix), "/"),
+			Region:        strings.TrimSpace(g.AuditS3.Region),
+			FlushInterval: flush,
+			MaxBatchSize:  batch,
+		}
+	}
+
 	stripAuth := true
 	if g.StripAuthHeaders != nil {
 		stripAuth = *g.StripAuthHeaders
@@ -279,6 +399,7 @@ func (c *Config) ResolveGateway() (ResolvedGatewayConfig, error) {
 	return ResolvedGatewayConfig{
 		Enabled:      true,
 		ExtAuthzAddr: addr,
+		OTLPAddr:     strings.TrimSpace(g.OTLPAddr),
 		SharedSecret: strings.TrimSpace(g.SharedSecret),
 		Policy: gateway.PolicySet{
 			DefaultEffect: defEffect,
@@ -287,6 +408,10 @@ func (c *Config) ResolveGateway() (ResolvedGatewayConfig, error) {
 		StripAuthHeaders:      stripAuth,
 		StripAuthExcludePaths: excludes,
 		MaxRequestsPerMinute:  g.MaxRequestsPerMinute,
+		PolicyCacheTTL:        cacheTTL,
+		EventRetentionDays:    retentionDays,
+		ModelPricing:          pricing,
+		AuditS3:               auditS3,
 	}, nil
 }
 

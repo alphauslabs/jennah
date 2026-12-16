@@ -15,6 +15,7 @@ import (
 	authpg "github.com/alphauslabs/jennah/pkg/authstore/postgres"
 	"github.com/alphauslabs/jennah/pkg/dsstore"
 	dspg "github.com/alphauslabs/jennah/pkg/dsstore/postgres"
+	gatewaypg "github.com/alphauslabs/jennah/pkg/gatewaystore/postgres"
 	lifecyclepg "github.com/alphauslabs/jennah/pkg/lifecycle/postgres"
 	"github.com/alphauslabs/jennah/pkg/querygate"
 	querygatepg "github.com/alphauslabs/jennah/pkg/querygate/postgres"
@@ -131,6 +132,7 @@ func OpenWithPool(pool *pgxpool.Pool, opts Options) (*storage.Bundle, error) {
 	agentSt := agentpg.New(pool, poolFn)
 	dsSt := dspg.New(pool, poolFn)
 	apprSt := approvalspg.New(pool)
+	gwSt := gatewaypg.New(pool)
 	lcSt := lifecyclepg.New(pool)
 	qgSt := querygatepg.New(pool, "")
 	wgSt := querygatepg.New(pool, querygate.WriteCountsTable)
@@ -145,6 +147,7 @@ func OpenWithPool(pool *pgxpool.Pool, opts Options) (*storage.Bundle, error) {
 	b.Agent = agentSt
 	b.Datasets = dsSt
 	b.Approvals = apprSt
+	b.Gateway = gwSt
 	b.Lifecycle = lcSt
 	b.QueryGate = qgSt
 	b.WriteGate = wgSt
@@ -190,6 +193,11 @@ func OpenWithPool(pool *pgxpool.Pool, opts Options) (*storage.Bundle, error) {
 		} else {
 			stats.DatasetTableRows = n
 		}
+		if n, err := gwSt.SweepExpiredEvents(ctx, now); err != nil && !isUndefinedTable(err) {
+			errs = append(errs, fmt.Errorf("gateway_events: %w", err))
+		} else {
+			stats.GatewayEvents = n
+		}
 
 		return stats, errors.Join(errs...)
 	}
@@ -206,6 +214,7 @@ func ControlPlaneDDL() []string {
 	ddl = append(ddl, dspg.ControlPlaneDDL...)
 	ddl = append(ddl, lifecyclepg.ControlPlaneDDL...)
 	ddl = append(ddl, approvalspg.ControlPlaneDDL...)
+	ddl = append(ddl, gatewaypg.ControlPlaneDDL...)
 	ddl = append(ddl, querygatepg.ControlPlaneDDL...)
 	return ddl
 }

@@ -1,0 +1,1028 @@
+"use client";
+
+import { useState } from "react";
+import {
+  budgetPercent,
+  budgetState,
+  formatTokenCount,
+  formatUsdMicros,
+  parseCommaPatterns,
+  windowSinceIso,
+  type GatewayBudget,
+  type GatewayBudgetPeriod,
+  type GatewayBudgetScope,
+  type GatewayEffect,
+  type GatewayEvent,
+  type GatewayPolicy,
+  type GatewayStatus,
+  type GatewayUsage,
+  type GatewayWindowRange,
+} from "@/lib/gateway";
+
+interface Props {
+  status: GatewayStatus;
+  initialUsage: GatewayUsage | null;
+  initialPolicies: GatewayPolicy[];
+  initialOperatorPolicies: GatewayPolicy[];
+  initialBudgets: GatewayBudget[];
+  initialEvents: GatewayEvent[];
+  initialNextPageToken: string;
+  gatewayPublicURL: string;
+  canReadPolicies: boolean;
+  canManagePolicies: boolean;
+  canReadBudgets: boolean;
+  canManageBudgets: boolean;
+  canReadEvents: boolean;
+}
+
+type Tab = "overview" | "policies" | "budgets" | "connect";
+
+export default function LlmProxy(props: Props) {
+  const defaultTab: Tab = props.canReadEvents
+    ? "overview"
+    : props.canReadPolicies
+      ? "policies"
+      : props.canReadBudgets
+        ? "budgets"
+        : "connect";
+
+  const [tab, setTab] = useState<Tab>(defaultTab);
+  const [range, setRange] = useState<GatewayWindowRange>("24h");
+  const [usage, setUsage] = useState<GatewayUsage | null>(props.initialUsage);
+  const [usageLoading, setUsageLoading] = useState(false);
+
+  const [events, setEvents] = useState<GatewayEvent[]>(props.initialEvents);
+  const [nextPageToken, setNextPageToken] = useState(props.initialNextPageToken);
+  const [eventsLoading, setEventsLoading] = useState(false);
+  const [filterOutcome, setFilterOutcome] = useState("");
+  const [filterModel, setFilterModel] = useState("");
+  const [filterKeyId, setFilterKeyId] = useState("");
+
+  const [policies, setPolicies] = useState<GatewayPolicy[]>(props.initialPolicies);
+  const [operatorPolicies] = useState<GatewayPolicy[]>(props.initialOperatorPolicies);
+  const [polId, setPolId] = useState("");
+  const [polPriority, setPolPriority] = useState("100");
+  const [polEffect, setPolEffect] = useState<GatewayEffect>("deny");
+  const [polEnabled, setPolEnabled] = useState(true);
+  const [polDescription, setPolDescription] = useState("");
+  const [polModels, setPolModels] = useState("");
+  const [polRoles, setPolRoles] = useState("");
+  const [polKeyIds, setPolKeyIds] = useState("");
+  const [polMcpTools, setPolMcpTools] = useState("");
+  const [polPaths, setPolPaths] = useState("");
+  const [polRequireApproval, setPolRequireApproval] = useState(false);
+  const [polCaptureDataset, setPolCaptureDataset] = useState("");
+  const [polCaptureBodies, setPolCaptureBodies] = useState(false);
+  const [polSaving, setPolSaving] = useState(false);
+  const [polError, setPolError] = useState("");
+
+  const [budgets, setBudgets] = useState<GatewayBudget[]>(props.initialBudgets);
+  const [bgtId, setBgtId] = useState("");
+  const [bgtScope, setBgtScope] = useState<GatewayBudgetScope>("enterprise");
+  const [bgtScopeId, setBgtScopeId] = useState("");
+  const [bgtPeriod, setBgtPeriod] = useState<GatewayBudgetPeriod>("daily");
+  const [bgtMaxTokens, setBgtMaxTokens] = useState("");
+  const [bgtMaxUsd, setBgtMaxUsd] = useState("");
+  const [bgtEnabled, setBgtEnabled] = useState(true);
+  const [bgtSaving, setBgtSaving] = useState(false);
+  const [bgtError, setBgtError] = useState("");
+
+  async function loadRange(nextRange: GatewayWindowRange) {
+    setRange(nextRange);
+    if (!props.canReadEvents) return;
+    setUsageLoading(true);
+    try {
+      const since = windowSinceIso(nextRange);
+      const res = await fetch(`/api/gateway/usage?since=${encodeURIComponent(since)}`);
+      if (res.ok) {
+        setUsage((await res.json()) as GatewayUsage);
+      }
+    } finally {
+      setUsageLoading(false);
+    }
+  }
+
+  async function fetchEvents(append: boolean) {
+    if (!props.canReadEvents) return;
+    setEventsLoading(true);
+    try {
+      const qs = new URLSearchParams();
+      qs.set("pageSize", "50");
+      if (append && nextPageToken) qs.set("pageToken", nextPageToken);
+      if (filterOutcome) qs.set("outcome", filterOutcome);
+      if (filterModel.trim()) qs.set("model", filterModel.trim());
+      if (filterKeyId.trim()) qs.set("keyId", filterKeyId.trim());
+      const res = await fetch(`/api/gateway/events?${qs.toString()}`);
+      if (res.ok) {
+        const page = (await res.json()) as { events: GatewayEvent[]; nextPageToken: string };
+        setEvents(append ? [...events, ...page.events] : page.events);
+        setNextPageToken(page.nextPageToken || "");
+      }
+    } finally {
+      setEventsLoading(false);
+    }
+  }
+
+  async function refreshPolicies() {
+    const res = await fetch("/api/gateway/policies");
+    if (res.ok) {
+      const data = (await res.json()) as { policies: GatewayPolicy[] };
+      setPolicies(data.policies ?? []);
+    }
+  }
+
+  function editPolicy(p: GatewayPolicy) {
+    setPolId(p.policyId);
+    setPolPriority(String(p.priority));
+    setPolEffect(p.effect);
+    setPolEnabled(p.enabled);
+    setPolDescription(p.description);
+    setPolModels(p.models.join(", "));
+    setPolRoles(p.roles.join(", "));
+    setPolKeyIds(p.keyIds.join(", "));
+    setPolMcpTools(p.mcpTools.join(", "));
+    setPolPaths(p.paths.join(", "));
+    setPolRequireApproval(p.requireApproval);
+    setPolCaptureDataset(p.captureDataset);
+    setPolCaptureBodies(p.captureBodies);
+    setPolError("");
+  }
+
+  async function savePolicy(e: React.FormEvent) {
+    e.preventDefault();
+    setPolError("");
+    setPolSaving(true);
+    try {
+      const res = await fetch("/api/gateway/policies", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          policyId: polId.trim(),
+          priority: Number(polPriority) || 100,
+          enabled: polEnabled,
+          effect: polEffect,
+          description: polDescription.trim(),
+          roles: parseCommaPatterns(polRoles),
+          keyIds: parseCommaPatterns(polKeyIds),
+          models: parseCommaPatterns(polModels),
+          mcpTools: parseCommaPatterns(polMcpTools),
+          paths: parseCommaPatterns(polPaths),
+          requireApproval: polRequireApproval,
+          captureDataset: polCaptureDataset.trim(),
+          captureBodies: polCaptureBodies,
+        }),
+      });
+      if (!res.ok) {
+        const err = (await res.json().catch(() => ({}))) as { message?: string; error?: string };
+        setPolError(err.message || err.error || "Failed to save policy.");
+        return;
+      }
+      setPolId("");
+      setPolDescription("");
+      setPolModels("");
+      setPolRoles("");
+      setPolKeyIds("");
+      setPolMcpTools("");
+      setPolPaths("");
+      setPolRequireApproval(false);
+      setPolCaptureDataset("");
+      setPolCaptureBodies(false);
+      await refreshPolicies();
+    } finally {
+      setPolSaving(false);
+    }
+  }
+
+  async function togglePolicy(p: GatewayPolicy) {
+    setPolError("");
+    const res = await fetch("/api/gateway/policies", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...p, enabled: !p.enabled }),
+    });
+    if (!res.ok) {
+      setPolError("Failed to toggle policy.");
+      return;
+    }
+    await refreshPolicies();
+  }
+
+  async function removePolicy(policyId: string) {
+    setPolError("");
+    const res = await fetch(`/api/gateway/policies?policyId=${encodeURIComponent(policyId)}`, {
+      method: "DELETE",
+    });
+    if (!res.ok) {
+      setPolError("Failed to delete policy.");
+      return;
+    }
+    await refreshPolicies();
+  }
+
+  async function refreshBudgets() {
+    const res = await fetch("/api/gateway/budgets");
+    if (res.ok) {
+      const data = (await res.json()) as { budgets: GatewayBudget[] };
+      setBudgets(data.budgets ?? []);
+    }
+  }
+
+  function editBudget(b: GatewayBudget) {
+    setBgtId(b.budgetId);
+    setBgtScope(b.scopeKind);
+    setBgtScopeId(b.scopeId);
+    setBgtPeriod(b.period);
+    setBgtMaxTokens(b.maxTokens > 0 ? String(b.maxTokens) : "");
+    setBgtMaxUsd(b.maxUsdMicros > 0 ? String(b.maxUsdMicros / 1_000_000) : "");
+    setBgtEnabled(b.enabled);
+    setBgtError("");
+  }
+
+  async function saveBudget(e: React.FormEvent) {
+    e.preventDefault();
+    setBgtError("");
+    setBgtSaving(true);
+    try {
+      const maxTokens = Number(bgtMaxTokens) || 0;
+      const maxUsdNum = Number(bgtMaxUsd) || 0;
+      const maxUsdMicros = Math.round(maxUsdNum * 1_000_000);
+      const res = await fetch("/api/gateway/budgets", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          budgetId: bgtId.trim(),
+          scopeKind: bgtScope,
+          scopeId: bgtScope === "api_key" ? bgtScopeId.trim() : "",
+          period: bgtPeriod,
+          maxTokens,
+          maxUsdMicros,
+          enabled: bgtEnabled,
+        }),
+      });
+      if (!res.ok) {
+        const err = (await res.json().catch(() => ({}))) as { message?: string; error?: string };
+        setBgtError(err.message || err.error || "Failed to save budget.");
+        return;
+      }
+      setBgtId("");
+      setBgtScopeId("");
+      setBgtMaxTokens("");
+      setBgtMaxUsd("");
+      await refreshBudgets();
+    } finally {
+      setBgtSaving(false);
+    }
+  }
+
+  async function removeBudget(budgetId: string) {
+    setBgtError("");
+    const res = await fetch(`/api/gateway/budgets?budgetId=${encodeURIComponent(budgetId)}`, {
+      method: "DELETE",
+    });
+    if (!res.ok) {
+      setBgtError("Failed to delete budget.");
+      return;
+    }
+    await refreshBudgets();
+  }
+
+  const curlSnippet = `curl -s ${props.gatewayPublicURL}/v1/chat/completions \\
+  -H "Authorization: Bearer $JENNAH_API_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "model": "gpt-4o-mini",
+    "messages": [{"role": "user", "content": "Hello via Jennah LLM proxy"}]
+  }'`;
+
+  const openaiSnippet = `import OpenAI from "openai";
+
+const client = new OpenAI({
+  apiKey: process.env.JENNAH_API_KEY,
+  baseURL: "${props.gatewayPublicURL}/v1",
+});`;
+
+  const anthropicSnippet = `import Anthropic from "@anthropic-ai/sdk";
+
+const client = new Anthropic({
+  apiKey: process.env.JENNAH_API_KEY,
+  baseURL: "${props.gatewayPublicURL}",
+});`;
+
+  return (
+    <div>
+      <div className="gw-tabs" role="tablist" aria-label="LLM proxy sections">
+        {props.canReadEvents && (
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === "overview"}
+            className={`btn small${tab === "overview" ? " is-on" : ""}`}
+            onClick={() => setTab("overview")}
+          >
+            Overview &amp; Traffic
+          </button>
+        )}
+        {props.canReadPolicies && (
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === "policies"}
+            className={`btn small${tab === "policies" ? " is-on" : ""}`}
+            onClick={() => setTab("policies")}
+          >
+            Policies ({policies.length + operatorPolicies.length})
+          </button>
+        )}
+        {props.canReadBudgets && (
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === "budgets"}
+            className={`btn small${tab === "budgets" ? " is-on" : ""}`}
+            onClick={() => setTab("budgets")}
+          >
+            Budgets ({budgets.length})
+          </button>
+        )}
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "connect"}
+          className={`btn small${tab === "connect" ? " is-on" : ""}`}
+          onClick={() => setTab("connect")}
+        >
+          Connect
+        </button>
+      </div>
+
+      {tab === "overview" && props.canReadEvents && (
+        <div>
+          <div className="gw-filters" style={{ justifyContent: "space-between" }}>
+            <div className="muted" style={{ fontSize: 13 }}>
+              Default effect: <strong>{props.status.defaultEffect}</strong> &middot; OTLP ingestion:{" "}
+              <strong>{props.status.otlpEnabled ? "active" : "off"}</strong> &middot; Retention:{" "}
+              <strong>{props.status.eventRetentionDays}d</strong>
+            </div>
+            <div style={{ display: "flex", gap: 6 }}>
+              {(["24h", "7d", "30d"] as const).map((r) => (
+                <button
+                  key={r}
+                  type="button"
+                  className={`btn small${range === r ? " is-on" : ""}`}
+                  disabled={usageLoading}
+                  onClick={() => loadRange(r)}
+                >
+                  {r}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="gw-kpi-grid">
+            <div className="gw-kpi">
+              <div className="gw-kpi-label">Total requests</div>
+              <div className="gw-kpi-value">{(usage?.totalRequests ?? 0).toLocaleString("en-US")}</div>
+              <div className="gw-kpi-sub">
+                {(usage?.allowedRequests ?? 0).toLocaleString("en-US")} allowed,{" "}
+                {(usage?.errorRequests ?? 0).toLocaleString("en-US")} errors
+              </div>
+            </div>
+            <div className="gw-kpi">
+              <div className="gw-kpi-label">Blocked requests</div>
+              <div className="gw-kpi-value">{(usage?.deniedRequests ?? 0).toLocaleString("en-US")}</div>
+              <div className="gw-kpi-sub">Policy, approval, or budget denials</div>
+            </div>
+            <div className="gw-kpi">
+              <div className="gw-kpi-label">Total tokens</div>
+              <div className="gw-kpi-value">{formatTokenCount(usage?.totalTokens ?? 0)}</div>
+              <div className="gw-kpi-sub">
+                {formatTokenCount(usage?.inputTokens ?? 0)} in / {formatTokenCount(usage?.outputTokens ?? 0)} out
+              </div>
+            </div>
+            <div className="gw-kpi">
+              <div className="gw-kpi-label">Estimated USD spend</div>
+              <div className="gw-kpi-value">{formatUsdMicros(usage?.usdMicros ?? 0)}</div>
+              <div className="gw-kpi-sub">
+                {usage && usage.unpricedRequests > 0
+                  ? `${usage.unpricedRequests} unpriced model call(s)`
+                  : "From configured pricing table"}
+              </div>
+            </div>
+          </div>
+
+          {usage && usage.byModel.length > 0 && (
+            <section className="card">
+              <h2>Top models ({range})</h2>
+              <div className="gw-table-wrap">
+                <table className="gw-table">
+                  <thead>
+                    <tr>
+                      <th>Model</th>
+                      <th>Requests</th>
+                      <th>Input tokens</th>
+                      <th>Output tokens</th>
+                      <th>Estimated USD</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {usage.byModel.map((m) => (
+                      <tr key={m.model}>
+                        <td><code>{m.model}</code></td>
+                        <td>{m.requestCount.toLocaleString("en-US")}</td>
+                        <td>{formatTokenCount(m.inputTokens)}</td>
+                        <td>{formatTokenCount(m.outputTokens)}</td>
+                        <td>
+                          {formatUsdMicros(m.usdMicros)}
+                          {m.hasUnpriced && (
+                            <span className="gw-pill gw-pill-muted" style={{ marginLeft: 6 }}>
+                              unpriced
+                            </span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          )}
+
+          <section className="card">
+            <h2>Recent traffic</h2>
+            <div className="gw-filters">
+              <select
+                className="gw-select"
+                aria-label="Filter by outcome"
+                value={filterOutcome}
+                onChange={(e) => setFilterOutcome(e.target.value)}
+              >
+                <option value="">All outcomes</option>
+                <option value="allow">Allow</option>
+                <option value="deny">Deny</option>
+                <option value="error">Error</option>
+              </select>
+              <input
+                className="gw-input"
+                placeholder="Model (exact)"
+                value={filterModel}
+                onChange={(e) => setFilterModel(e.target.value)}
+              />
+              <input
+                className="gw-input"
+                placeholder="API key ID"
+                value={filterKeyId}
+                onChange={(e) => setFilterKeyId(e.target.value)}
+              />
+              <button
+                type="button"
+                className="btn small primary"
+                disabled={eventsLoading}
+                onClick={() => fetchEvents(false)}
+              >
+                {eventsLoading ? "Loading..." : "Apply"}
+              </button>
+            </div>
+
+            {events.length === 0 ? (
+              <p className="muted" style={{ marginBottom: 0 }}>
+                No gateway traffic recorded yet. Send an LLM or MCP request through agentgateway to see live telemetry here.
+              </p>
+            ) : (
+              <div className="gw-table-wrap">
+                <table className="gw-table">
+                  <thead>
+                    <tr>
+                      <th>Time (UTC)</th>
+                      <th>Outcome</th>
+                      <th>Model / Tool</th>
+                      <th>Policy / Reason</th>
+                      <th>HTTP</th>
+                      <th>Tokens</th>
+                      <th>USD</th>
+                      <th>Latency</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {events.map((ev) => (
+                      <tr key={ev.eventId}>
+                        <td style={{ whiteSpace: "nowrap" }}>
+                          {ev.occurredAt ? ev.occurredAt.replace("T", " ").slice(0, 19) : "-"}
+                        </td>
+                        <td>
+                          <span className={`gw-pill gw-pill-${ev.outcome}`}>{ev.outcome}</span>
+                        </td>
+                        <td>
+                          <code>{ev.model || ev.mcpTool || ev.path || "-"}</code>
+                        </td>
+                        <td>
+                          {ev.policyId && <code>{ev.policyId}</code>}
+                          {ev.reason && <div className="muted" style={{ fontSize: 12 }}>{ev.reason}</div>}
+                        </td>
+                        <td>{ev.httpStatus || "-"}</td>
+                        <td>{formatTokenCount(ev.inputTokens + ev.outputTokens)}</td>
+                        <td>
+                          {ev.pricingStatus === "unpriced"
+                            ? "unpriced"
+                            : ev.pricingStatus === "priced"
+                              ? formatUsdMicros(ev.usdMicros)
+                              : "-"}
+                        </td>
+                        <td>{ev.latencyMs > 0 ? `${ev.latencyMs}ms` : "-"}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            {nextPageToken && (
+              <div style={{ marginTop: 12 }}>
+                <button
+                  type="button"
+                  className="btn small"
+                  disabled={eventsLoading}
+                  onClick={() => fetchEvents(true)}
+                >
+                  {eventsLoading ? "Loading..." : "Load more"}
+                </button>
+              </div>
+            )}
+          </section>
+        </div>
+      )}
+
+      {tab === "policies" && props.canReadPolicies && (
+        <div>
+          {operatorPolicies.length > 0 && (
+            <section className="card">
+              <h2>Operator guardrails (read-only)</h2>
+              <p className="muted" style={{ marginTop: 0, fontSize: 13 }}>
+                Configured in deployment YAML with <code>operatorEnforced: true</code>. Evaluated ahead of all enterprise rules.
+              </p>
+              <div className="gw-table-wrap">
+                <table className="gw-table">
+                  <thead>
+                    <tr>
+                      <th>Policy ID</th>
+                      <th>Effect</th>
+                      <th>Scope</th>
+                      <th>Models / Tools / Paths</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {operatorPolicies.map((p) => (
+                      <tr key={p.policyId}>
+                        <td>
+                          <code>{p.policyId}</code>{" "}
+                          <span className="gw-pill gw-pill-operator">Operator guardrail</span>
+                        </td>
+                        <td>
+                          <span className={`gw-pill gw-pill-${p.effect}`}>{p.effect}</span>
+                        </td>
+                        <td>{p.description || "Deployment-wide"}</td>
+                        <td>
+                          <code>
+                            {[...p.models, ...p.mcpTools, ...p.paths].join(", ") || "*"}
+                          </code>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          )}
+
+          <section className="card">
+            <h2>Enterprise policies</h2>
+            {polError && <div className="gw-error">{polError}</div>}
+            {policies.length === 0 ? (
+              <p className="muted">
+                No enterprise policies yet. Requests fall through to deployment defaults ({props.status.defaultEffect}).
+              </p>
+            ) : (
+              <div className="gw-table-wrap" style={{ marginBottom: 16 }}>
+                <table className="gw-table">
+                  <thead>
+                    <tr>
+                      <th>Priority</th>
+                      <th>Policy ID</th>
+                      <th>Effect</th>
+                      <th>Matchers</th>
+                      <th>Options</th>
+                      <th>Status</th>
+                      {props.canManagePolicies && <th>Actions</th>}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {policies.map((p) => (
+                      <tr key={p.policyId}>
+                        <td>{p.priority}</td>
+                        <td>
+                          <code>{p.policyId}</code>
+                          {p.description && <div className="muted" style={{ fontSize: 12 }}>{p.description}</div>}
+                        </td>
+                        <td>
+                          <span className={`gw-pill gw-pill-${p.effect}`}>{p.effect}</span>
+                        </td>
+                        <td style={{ fontSize: 12.5 }}>
+                          {p.models.length > 0 && <div>models: <code>{p.models.join(", ")}</code></div>}
+                          {p.mcpTools.length > 0 && <div>tools: <code>{p.mcpTools.join(", ")}</code></div>}
+                          {p.paths.length > 0 && <div>paths: <code>{p.paths.join(", ")}</code></div>}
+                          {p.roles.length > 0 && <div>roles: <code>{p.roles.join(", ")}</code></div>}
+                          {p.keyIds.length > 0 && <div>keys: <code>{p.keyIds.join(", ")}</code></div>}
+                          {p.models.length === 0 &&
+                            p.mcpTools.length === 0 &&
+                            p.paths.length === 0 &&
+                            p.roles.length === 0 &&
+                            p.keyIds.length === 0 && <span className="muted">all requests</span>}
+                        </td>
+                        <td style={{ fontSize: 12.5 }}>
+                          {p.requireApproval && <div>approval required</div>}
+                          {p.captureDataset && (
+                            <div>
+                              capture: <code>{p.captureDataset}</code>
+                              {p.captureBodies ? " (with bodies)" : " (metadata only)"}
+                            </div>
+                          )}
+                          {!p.requireApproval && !p.captureDataset && <span className="muted">-</span>}
+                        </td>
+                        <td>
+                          <span className={`gw-pill ${p.enabled ? "gw-pill-allow" : "gw-pill-muted"}`}>
+                            {p.enabled ? "enabled" : "disabled"}
+                          </span>
+                        </td>
+                        {props.canManagePolicies && (
+                          <td style={{ whiteSpace: "nowrap" }}>
+                            <button type="button" className="btn small" onClick={() => editPolicy(p)}>
+                              Edit
+                            </button>{" "}
+                            <button type="button" className="btn small" onClick={() => togglePolicy(p)}>
+                              {p.enabled ? "Disable" : "Enable"}
+                            </button>{" "}
+                            <button type="button" className="btn small danger" onClick={() => removePolicy(p.policyId)}>
+                              Delete
+                            </button>
+                          </td>
+                        )}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            {props.canManagePolicies && (
+              <form onSubmit={savePolicy}>
+                <h3 style={{ fontSize: 14, marginBottom: 10 }}>Create or update policy</h3>
+                <div className="gw-form-grid">
+                  <div className="gw-field">
+                    <label htmlFor="pol-id">Policy ID</label>
+                    <input
+                      id="pol-id"
+                      className="gw-input"
+                      required
+                      placeholder="deny-expensive-models"
+                      value={polId}
+                      onChange={(e) => setPolId(e.target.value)}
+                    />
+                  </div>
+                  <div className="gw-field">
+                    <label htmlFor="pol-effect">Effect</label>
+                    <select
+                      id="pol-effect"
+                      className="gw-select"
+                      value={polEffect}
+                      onChange={(e) => setPolEffect(e.target.value as GatewayEffect)}
+                    >
+                      <option value="deny">Deny</option>
+                      <option value="allow">Allow</option>
+                    </select>
+                  </div>
+                  <div className="gw-field">
+                    <label htmlFor="pol-priority">Priority (lower runs first)</label>
+                    <input
+                      id="pol-priority"
+                      type="number"
+                      className="gw-input"
+                      value={polPriority}
+                      onChange={(e) => setPolPriority(e.target.value)}
+                    />
+                  </div>
+                  <div className="gw-field">
+                    <label htmlFor="pol-desc">Description</label>
+                    <input
+                      id="pol-desc"
+                      className="gw-input"
+                      placeholder="Block Opus models on dev keys"
+                      value={polDescription}
+                      onChange={(e) => setPolDescription(e.target.value)}
+                    />
+                  </div>
+                  <div className="gw-field">
+                    <label htmlFor="pol-models">Model globs (comma-separated)</label>
+                    <input
+                      id="pol-models"
+                      className="gw-input"
+                      placeholder="*opus*, gpt-4o*"
+                      value={polModels}
+                      onChange={(e) => setPolModels(e.target.value)}
+                    />
+                  </div>
+                  <div className="gw-field">
+                    <label htmlFor="pol-mcp">MCP tool globs (comma-separated)</label>
+                    <input
+                      id="pol-mcp"
+                      className="gw-input"
+                      placeholder="datasets:*, memory:write"
+                      value={polMcpTools}
+                      onChange={(e) => setPolMcpTools(e.target.value)}
+                    />
+                  </div>
+                  <div className="gw-field">
+                    <label htmlFor="pol-paths">Path globs (comma-separated)</label>
+                    <input
+                      id="pol-paths"
+                      className="gw-input"
+                      placeholder="/v1/chat/*, /mcp"
+                      value={polPaths}
+                      onChange={(e) => setPolPaths(e.target.value)}
+                    />
+                  </div>
+                  <div className="gw-field">
+                    <label htmlFor="pol-roles">Roles (comma-separated)</label>
+                    <input
+                      id="pol-roles"
+                      className="gw-input"
+                      placeholder="member, admin"
+                      value={polRoles}
+                      onChange={(e) => setPolRoles(e.target.value)}
+                    />
+                  </div>
+                  <div className="gw-field">
+                    <label htmlFor="pol-keys">API key IDs (comma-separated)</label>
+                    <input
+                      id="pol-keys"
+                      className="gw-input"
+                      placeholder="key-123"
+                      value={polKeyIds}
+                      onChange={(e) => setPolKeyIds(e.target.value)}
+                    />
+                  </div>
+                  <div className="gw-field">
+                    <label htmlFor="pol-ds">Capture dataset ID (optional)</label>
+                    <input
+                      id="pol-ds"
+                      className="gw-input"
+                      placeholder="llm-traces"
+                      value={polCaptureDataset}
+                      onChange={(e) => {
+                        setPolCaptureDataset(e.target.value);
+                        if (!e.target.value.trim()) setPolCaptureBodies(false);
+                      }}
+                    />
+                  </div>
+                </div>
+
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 16, marginBottom: 12, fontSize: 13.5 }}>
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={polEnabled}
+                      onChange={(e) => setPolEnabled(e.target.checked)}
+                    />{" "}
+                    Enabled
+                  </label>
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={polRequireApproval}
+                      onChange={(e) => setPolRequireApproval(e.target.checked)}
+                    />{" "}
+                    Require human approval
+                  </label>
+                  <label>
+                    <input
+                      type="checkbox"
+                      disabled={!polCaptureDataset.trim()}
+                      checked={polCaptureBodies}
+                      onChange={(e) => setPolCaptureBodies(e.target.checked)}
+                    />{" "}
+                    Capture prompt and response text
+                  </label>
+                </div>
+
+                {polCaptureBodies && (
+                  <div className="gw-notice">
+                    {props.status.bodyRedactionActive
+                      ? "Prompt and response text will pass through the deployment's active redact.Scrubber before being stored in your enterprise dataset."
+                      : "Disclosure: no secrets or PII detector is currently active on this deployment (redact.None). Enabling body capture stores raw prompt and response text in your enterprise dataset."}
+                  </div>
+                )}
+
+                <button type="submit" className="btn primary small" disabled={polSaving}>
+                  {polSaving ? "Saving..." : "Save policy"}
+                </button>
+              </form>
+            )}
+          </section>
+        </div>
+      )}
+
+      {tab === "budgets" && props.canReadBudgets && (
+        <div>
+          {bgtError && <div className="gw-error">{bgtError}</div>}
+
+          {budgets.length > 0 ? (
+            <div className="gw-budget-grid">
+              {budgets.map((b) => {
+                const tokPct = budgetPercent(b.currentUsage.totalTokens, b.maxTokens);
+                const tokState = budgetState(b.currentUsage.totalTokens, b.maxTokens);
+                const usdPct = budgetPercent(b.currentUsage.usdMicros, b.maxUsdMicros);
+                const usdState = budgetState(b.currentUsage.usdMicros, b.maxUsdMicros);
+                return (
+                  <div key={b.budgetId} className="gw-budget-card">
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
+                      <strong><code>{b.budgetId}</code></strong>
+                      <span className={`gw-pill ${b.enabled ? "gw-pill-allow" : "gw-pill-muted"}`}>
+                        {b.period} &middot; {b.enabled ? "active" : "paused"}
+                      </span>
+                    </div>
+                    <div className="muted" style={{ fontSize: 12.5, marginBottom: 10 }}>
+                      Scope: {b.scopeKind === "api_key" ? `API key ${b.scopeId}` : "Entire enterprise"}
+                    </div>
+
+                    {b.maxTokens > 0 && (
+                      <div>
+                        <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12.5 }}>
+                          <span>Tokens</span>
+                          <span>
+                            {formatTokenCount(b.currentUsage.totalTokens)} / {formatTokenCount(b.maxTokens)} ({tokPct}%)
+                          </span>
+                        </div>
+                        <div className="gw-bar-track">
+                          <div
+                            className={`gw-bar-fill${tokState === "ok" ? "" : ` ${tokState}`}`}
+                            style={{ width: `${tokPct}%` }}
+                          />
+                        </div>
+                      </div>
+                    )}
+
+                    {b.maxUsdMicros > 0 && (
+                      <div>
+                        <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12.5 }}>
+                          <span>USD spend</span>
+                          <span>
+                            {formatUsdMicros(b.currentUsage.usdMicros)} / {formatUsdMicros(b.maxUsdMicros)} ({usdPct}%)
+                          </span>
+                        </div>
+                        <div className="gw-bar-track">
+                          <div
+                            className={`gw-bar-fill${usdState === "ok" ? "" : ` ${usdState}`}`}
+                            style={{ width: `${usdPct}%` }}
+                          />
+                        </div>
+                      </div>
+                    )}
+
+                    {props.canManageBudgets && (
+                      <div style={{ marginTop: 10, display: "flex", gap: 6 }}>
+                        <button type="button" className="btn small" onClick={() => editBudget(b)}>
+                          Edit
+                        </button>
+                        <button type="button" className="btn small danger" onClick={() => removeBudget(b.budgetId)}>
+                          Delete
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <section className="card">
+              <p className="muted" style={{ margin: 0 }}>
+                No token or USD budgets configured yet. Add a daily or monthly cap below to enforce fail-closed HTTP 429 limits on ext_authz.
+              </p>
+            </section>
+          )}
+
+          {props.canManageBudgets && (
+            <section className="card">
+              <h2>Create or update budget</h2>
+              <form onSubmit={saveBudget}>
+                <div className="gw-form-grid">
+                  <div className="gw-field">
+                    <label htmlFor="bgt-id">Budget ID</label>
+                    <input
+                      id="bgt-id"
+                      className="gw-input"
+                      required
+                      placeholder="ent-daily-cap"
+                      value={bgtId}
+                      onChange={(e) => setBgtId(e.target.value)}
+                    />
+                  </div>
+                  <div className="gw-field">
+                    <label htmlFor="bgt-scope">Scope</label>
+                    <select
+                      id="bgt-scope"
+                      className="gw-select"
+                      value={bgtScope}
+                      onChange={(e) => setBgtScope(e.target.value as GatewayBudgetScope)}
+                    >
+                      <option value="enterprise">Enterprise-wide</option>
+                      <option value="api_key">Single API key</option>
+                    </select>
+                  </div>
+                  {bgtScope === "api_key" && (
+                    <div className="gw-field">
+                      <label htmlFor="bgt-scope-id">API key ID</label>
+                      <input
+                        id="bgt-scope-id"
+                        className="gw-input"
+                        required
+                        placeholder="key-id"
+                        value={bgtScopeId}
+                        onChange={(e) => setBgtScopeId(e.target.value)}
+                      />
+                    </div>
+                  )}
+                  <div className="gw-field">
+                    <label htmlFor="bgt-period">UTC window</label>
+                    <select
+                      id="bgt-period"
+                      className="gw-select"
+                      value={bgtPeriod}
+                      onChange={(e) => setBgtPeriod(e.target.value as GatewayBudgetPeriod)}
+                    >
+                      <option value="daily">Daily (UTC midnight reset)</option>
+                      <option value="monthly">Monthly (UTC 1st reset)</option>
+                    </select>
+                  </div>
+                  <div className="gw-field">
+                    <label htmlFor="bgt-tokens">Max tokens (optional)</label>
+                    <input
+                      id="bgt-tokens"
+                      type="number"
+                      min="0"
+                      className="gw-input"
+                      placeholder="1000000"
+                      value={bgtMaxTokens}
+                      onChange={(e) => setBgtMaxTokens(e.target.value)}
+                    />
+                  </div>
+                  <div className="gw-field">
+                    <label htmlFor="bgt-usd">Max USD spend (optional)</label>
+                    <input
+                      id="bgt-usd"
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      className="gw-input"
+                      placeholder="50.00"
+                      value={bgtMaxUsd}
+                      onChange={(e) => setBgtMaxUsd(e.target.value)}
+                    />
+                  </div>
+                </div>
+                <div style={{ marginBottom: 12, fontSize: 13.5 }}>
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={bgtEnabled}
+                      onChange={(e) => setBgtEnabled(e.target.checked)}
+                    />{" "}
+                    Enabled
+                  </label>
+                </div>
+                <button type="submit" className="btn primary small" disabled={bgtSaving}>
+                  {bgtSaving ? "Saving..." : "Save budget"}
+                </button>
+              </form>
+            </section>
+          )}
+        </div>
+      )}
+
+      {tab === "connect" && (
+        <section className="card">
+          <h2>Connect to agentgateway</h2>
+          <p className="muted" style={{ marginTop: 0 }}>
+            Point your OpenAI, Anthropic, or MCP client at <code>{props.gatewayPublicURL}</code> and authenticate with a Jennah API key (<code>jennah_sk_...</code>).
+          </p>
+
+          <h3 style={{ fontSize: 14, marginBottom: 4 }}>curl</h3>
+          <pre className="gw-code">{curlSnippet}</pre>
+
+          <h3 style={{ fontSize: 14, marginBottom: 4 }}>OpenAI SDK (TypeScript)</h3>
+          <pre className="gw-code">{openaiSnippet}</pre>
+
+          <h3 style={{ fontSize: 14, marginBottom: 4 }}>Anthropic SDK (TypeScript)</h3>
+          <pre className="gw-code">{anthropicSnippet}</pre>
+        </section>
+      )}
+    </div>
+  );
+}

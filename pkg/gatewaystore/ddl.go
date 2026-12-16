@@ -1,0 +1,90 @@
+package gatewaystore
+
+// ControlPlaneDDL defines the Cloud Spanner control-plane schema for gateway
+// governance policies, budgets, UTC usage rollups, and audit events. Every
+// statement is idempotent (IF NOT EXISTS) so migrations can be re-run safely.
+var ControlPlaneDDL = []string{
+	`CREATE TABLE IF NOT EXISTS GatewayPolicies (
+		EnterpriseId    STRING(64)          NOT NULL,
+		PolicyId        STRING(128)         NOT NULL,
+		Priority        INT64               NOT NULL,
+		Enabled         BOOL                NOT NULL,
+		Effect          STRING(16)          NOT NULL,
+		Description     STRING(MAX),
+		Roles           ARRAY<STRING(MAX)>,
+		KeyIds          ARRAY<STRING(MAX)>,
+		Models          ARRAY<STRING(MAX)>,
+		McpTools        ARRAY<STRING(MAX)>,
+		Paths           ARRAY<STRING(MAX)>,
+		RequireApproval BOOL                NOT NULL,
+		CaptureDataset  STRING(128),
+		CaptureBodies   BOOL                NOT NULL,
+		CreatedBy       STRING(128),
+		CreatedAt       TIMESTAMP           NOT NULL,
+		UpdatedAt       TIMESTAMP           NOT NULL,
+	) PRIMARY KEY (EnterpriseId, PolicyId)`,
+
+	`CREATE TABLE IF NOT EXISTS GatewayBudgets (
+		EnterpriseId STRING(64)  NOT NULL,
+		BudgetId     STRING(128) NOT NULL,
+		ScopeKind    STRING(16)  NOT NULL,
+		ScopeId      STRING(128) NOT NULL,
+		Period       STRING(16)  NOT NULL,
+		MaxTokens    INT64,
+		MaxUsdMicros INT64,
+		Enabled      BOOL        NOT NULL,
+		CreatedAt    TIMESTAMP   NOT NULL,
+		UpdatedAt    TIMESTAMP   NOT NULL,
+	) PRIMARY KEY (EnterpriseId, BudgetId)`,
+
+	`CREATE UNIQUE INDEX IF NOT EXISTS GatewayBudgetsByTarget
+		ON GatewayBudgets (EnterpriseId, ScopeKind, ScopeId, Period)`,
+
+	`CREATE TABLE IF NOT EXISTS GatewayBudgetUsage (
+		EnterpriseId STRING(64)  NOT NULL,
+		ScopeKind    STRING(16)  NOT NULL,
+		ScopeId      STRING(128) NOT NULL,
+		Period       STRING(16)  NOT NULL,
+		WindowStart  TIMESTAMP   NOT NULL,
+		InputTokens  INT64       NOT NULL,
+		OutputTokens INT64       NOT NULL,
+		CachedTokens INT64       NOT NULL,
+		TotalTokens  INT64       NOT NULL,
+		UsdMicros    INT64       NOT NULL,
+		RequestCount INT64       NOT NULL,
+		UpdatedAt    TIMESTAMP   NOT NULL,
+	) PRIMARY KEY (EnterpriseId, ScopeKind, ScopeId, Period, WindowStart)`,
+
+	`CREATE TABLE IF NOT EXISTS GatewayEvents (
+		EnterpriseId   STRING(64)  NOT NULL,
+		OccurredAt     TIMESTAMP   NOT NULL,
+		EventId        STRING(64)  NOT NULL,
+		TraceId        STRING(64),
+		SpanId         STRING(32),
+		ActorId        STRING(128),
+		AuthType       STRING(32),
+		KeyId          STRING(128),
+		Role           STRING(64),
+		Method         STRING(16),
+		Path           STRING(MAX),
+		Model          STRING(256),
+		McpMethod      STRING(128),
+		McpTool        STRING(256),
+		PolicyId       STRING(128),
+		Outcome        STRING(16)  NOT NULL,
+		Reason         STRING(128),
+		HttpStatus     INT64       NOT NULL,
+		LatencyMs      INT64       NOT NULL,
+		InputTokens    INT64       NOT NULL,
+		OutputTokens   INT64       NOT NULL,
+		CachedTokens   INT64       NOT NULL,
+		UsdMicros      INT64       NOT NULL,
+		PricingStatus  STRING(16)  NOT NULL,
+		CaptureDataset STRING(128),
+		ExpiresAt      TIMESTAMP   NOT NULL,
+	) PRIMARY KEY (EnterpriseId, OccurredAt DESC, EventId DESC),
+	  ROW DELETION POLICY (OLDER_THAN(ExpiresAt, INTERVAL 0 DAY))`,
+
+	`CREATE UNIQUE NULL_FILTERED INDEX IF NOT EXISTS GatewayEventsByTraceSpan
+		ON GatewayEvents (EnterpriseId, TraceId, SpanId)`,
+}

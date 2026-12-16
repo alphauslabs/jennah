@@ -20,6 +20,7 @@ import (
 	authpb "github.com/alphauslabs/jennah-sdk-go/jennah/auth/v1"
 	billingpb "github.com/alphauslabs/jennah-sdk-go/jennah/billing/v1"
 	datastorepb "github.com/alphauslabs/jennah-sdk-go/jennah/datastore/v1"
+	gatewaypb "github.com/alphauslabs/jennah-sdk-go/jennah/gateway/v1"
 	platformpb "github.com/alphauslabs/jennah-sdk-go/jennah/platform/v1"
 	"github.com/alphauslabs/jennah/internal"
 	"github.com/alphauslabs/jennah/jennah/app"
@@ -42,10 +43,12 @@ import (
 	"github.com/alphauslabs/jennah/pkg/entitlemw"
 	"github.com/alphauslabs/jennah/pkg/extension"
 	"github.com/alphauslabs/jennah/pkg/gateway"
+	"github.com/alphauslabs/jennah/pkg/gatewaystore"
 	"github.com/alphauslabs/jennah/pkg/logmw"
 	"github.com/alphauslabs/jennah/pkg/oauth"
 	"github.com/alphauslabs/jennah/pkg/querygate"
 	"github.com/alphauslabs/jennah/pkg/reauth"
+	"github.com/alphauslabs/jennah/pkg/redact"
 	"github.com/alphauslabs/jennah/pkg/reranker"
 	"github.com/alphauslabs/jennah/pkg/secrets"
 	_ "github.com/alphauslabs/jennah/pkg/secrets/aws"
@@ -58,6 +61,7 @@ import (
 	yaml "github.com/goccy/go-yaml"
 	"github.com/golang/glog"
 	"github.com/spf13/cobra"
+	coltracepb "go.opentelemetry.io/proto/otlp/collector/trace/v1"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/health"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
@@ -260,6 +264,7 @@ func run(ctx context.Context, done chan error) {
 
 		appdata.AuthStore = bundle.Auth
 		appdata.ApprovalStore = bundle.Approvals
+		appdata.GatewayStore = bundle.Gateway
 		appdata.QueryGate = querygate.New(bundle.QueryGate, nil)
 		appdata.WriteGate = querygate.NewGate(querygate.WriteSpec, bundle.WriteGate, nil)
 
@@ -356,6 +361,8 @@ func run(ctx context.Context, done chan error) {
 
 		// Human approvals (add-human-approvals).
 		appdata.ApprovalStore = approvals.New(appdata.SpannerClient)
+		// Gateway governance policies, budgets, and audit events.
+		appdata.GatewayStore = gatewaystore.New(appdata.SpannerClient)
 
 		// Agent-workspace data layer: the control-plane AgentDirectory in MainDB plus
 		// per-enterprise data-plane schemas provisioned via the database admin client.
@@ -531,10 +538,6 @@ func run(ctx context.Context, done chan error) {
 		appdata.Unmetered = true
 	}
 
-	doneGrpc := make(chan error, 1)
-	go runGrpc(ctx, appdata, "8080", doneGrpc)
-	waitChans = append(waitChans, doneGrpc)
-
 	gwCfg, err := appdata.Config.ResolveGateway()
 	if err != nil {
 		glog.Fatalf("gateway config error: %v", err)
@@ -553,19 +556,77 @@ func run(ctx context.Context, done chan error) {
 			StripAuthHeaders:      gwCfg.StripAuthHeaders,
 			StripAuthExcludePaths: gwCfg.StripAuthExcludePaths,
 			MaxRequestsPerMinute:  gwCfg.MaxRequestsPerMinute,
+			PolicyCacheTTL:        gwCfg.PolicyCacheTTL,
+			EventRetentionDays:    gwCfg.EventRetentionDays,
 			Signer:                appdata.TokenSigner,
 			Keys:                  appdata.AuthStore,
 			Roles:                 appdata.AuthStore,
 			Approvals:             appdata.ApprovalStore,
+			Store:                 appdata.GatewayStore,
 			Extensions:            appdata.Extensions,
 		})
 		if err != nil {
 			glog.Fatalf("gateway ext_authz init failed: %v", err)
 		}
-		doneExtAuthz := make(chan error, 1)
-		go runExtAuthzGrpc(ctx, gwCfg.ExtAuthzAddr, gwSrv, doneExtAuthz)
-		waitChans = append(waitChans, doneExtAuthz)
+		defer gwSrv.Close()
+		appdata.GatewayServer = gwSrv
+
+		pricingOverrides := make([]gateway.ModelPrice, 0, len(gwCfg.ModelPricing))
+		for _, p := range gwCfg.ModelPricing {
+			pricingOverrides = append(pricingOverrides, gateway.ModelPrice{
+				Pattern:                p.Pattern,
+				InputMicrosPer1M:       p.InputMicrosPer1M,
+				OutputMicrosPer1M:      p.OutputMicrosPer1M,
+				CachedInputMicrosPer1M: p.CachedInputMicrosPer1M,
+			})
+		}
+
+		var s3Sink *gateway.S3AuditSink
+		if gwCfg.AuditS3 != nil {
+			s3Sink, err = gateway.NewS3AuditSink(ctx, gateway.AuditS3Config{
+				Bucket:        gwCfg.AuditS3.Bucket,
+				Prefix:        gwCfg.AuditS3.Prefix,
+				Region:        gwCfg.AuditS3.Region,
+				FlushInterval: gwCfg.AuditS3.FlushInterval,
+				MaxBatchSize:  gwCfg.AuditS3.MaxBatchSize,
+			})
+			if err != nil {
+				glog.Fatalf("gateway auditS3 init failed: %v", err)
+			}
+			defer s3Sink.Close()
+		}
+
+		capturer := gateway.NewDatasetCapturer(appdata.DatasetStore, redact.None{})
+		otlpRec := gateway.NewOTLPReceiver(gateway.OTLPConfig{
+			SharedSecret:       gwCfg.SharedSecret,
+			Store:              appdata.GatewayStore,
+			Pricing:            gateway.NewPricingTable(pricingOverrides),
+			Capturer:           capturer,
+			S3Sink:             s3Sink,
+			OnUsageUpdated:     gwSrv.InvalidateEnterprise,
+			EventRetentionDays: gwCfg.EventRetentionDays,
+		})
+		appdata.GatewayOTLPEnabled = true
+		appdata.GatewayBodyRedaction = capturer.RedactionActive()
+
+		if gwCfg.OTLPAddr == "" || gwCfg.OTLPAddr == gwCfg.ExtAuthzAddr {
+			doneExtAuthz := make(chan error, 1)
+			go runExtAuthzGrpc(ctx, gwCfg.ExtAuthzAddr, gwSrv, otlpRec, doneExtAuthz)
+			waitChans = append(waitChans, doneExtAuthz)
+		} else {
+			doneExtAuthz := make(chan error, 1)
+			go runExtAuthzGrpc(ctx, gwCfg.ExtAuthzAddr, gwSrv, nil, doneExtAuthz)
+			waitChans = append(waitChans, doneExtAuthz)
+
+			doneOTLP := make(chan error, 1)
+			go runOTLPGrpc(ctx, gwCfg.OTLPAddr, otlpRec, doneOTLP)
+			waitChans = append(waitChans, doneOTLP)
+		}
 	}
+
+	doneGrpc := make(chan error, 1)
+	go runGrpc(ctx, appdata, "8080", doneGrpc)
+	waitChans = append(waitChans, doneGrpc)
 
 	if clusterCfg.Backend != cluster.BackendNone {
 		// Setup internal heartbeat and leader-active broadcaster for clustered
@@ -861,7 +922,7 @@ func unaryInterceptors(appdata *app.Data) []grpc.UnaryServerInterceptor {
 
 // runGrpc starts the jennah/auth/v1 gRPC server, blocking until ctx is cancelled.
 // It signals completion (or a startup error) through done.
-func runExtAuthzGrpc(ctx context.Context, addr string, srv authv3.AuthorizationServer, done chan error) {
+func runExtAuthzGrpc(ctx context.Context, addr string, srv authv3.AuthorizationServer, otlp coltracepb.TraceServiceServer, done chan error) {
 	defer func() { done <- nil }()
 	lis, err := net.Listen("tcp", addr)
 	if err != nil {
@@ -872,6 +933,10 @@ func runExtAuthzGrpc(ctx context.Context, addr string, srv authv3.AuthorizationS
 	hs := health.NewServer()
 	hs.SetServingStatus("", healthpb.HealthCheckResponse_SERVING)
 	hs.SetServingStatus(authv3.Authorization_ServiceDesc.ServiceName, healthpb.HealthCheckResponse_SERVING)
+	if otlp != nil {
+		coltracepb.RegisterTraceServiceServer(gs, otlp)
+		hs.SetServingStatus(coltracepb.TraceService_ServiceDesc.ServiceName, healthpb.HealthCheckResponse_SERVING)
+	}
 	healthpb.RegisterHealthServer(gs, hs)
 
 	go func() {
@@ -879,9 +944,37 @@ func runExtAuthzGrpc(ctx context.Context, addr string, srv authv3.AuthorizationS
 		hs.SetServingStatus("", healthpb.HealthCheckResponse_NOT_SERVING)
 		gs.GracefulStop()
 	}()
-	glog.Infof("gateway ext_authz gRPC listening on %s", addr)
+	if otlp != nil {
+		glog.Infof("gateway ext_authz + OTLP/gRPC TraceService listening on %s", addr)
+	} else {
+		glog.Infof("gateway ext_authz gRPC listening on %s", addr)
+	}
 	if err := gs.Serve(lis); err != nil {
 		glog.Errorf("gateway ext_authz Serve failed: %v", err)
+	}
+}
+
+func runOTLPGrpc(ctx context.Context, addr string, otlp coltracepb.TraceServiceServer, done chan error) {
+	defer func() { done <- nil }()
+	lis, err := net.Listen("tcp", addr)
+	if err != nil {
+		glog.Fatalf("gateway OTLP listen %s failed: %v", addr, err)
+	}
+	gs := grpc.NewServer()
+	coltracepb.RegisterTraceServiceServer(gs, otlp)
+	hs := health.NewServer()
+	hs.SetServingStatus("", healthpb.HealthCheckResponse_SERVING)
+	hs.SetServingStatus(coltracepb.TraceService_ServiceDesc.ServiceName, healthpb.HealthCheckResponse_SERVING)
+	healthpb.RegisterHealthServer(gs, hs)
+
+	go func() {
+		<-ctx.Done()
+		hs.SetServingStatus("", healthpb.HealthCheckResponse_NOT_SERVING)
+		gs.GracefulStop()
+	}()
+	glog.Infof("gateway OTLP/gRPC TraceService listening on %s", addr)
+	if err := gs.Serve(lis); err != nil {
+		glog.Errorf("gateway OTLP Serve failed: %v", err)
 	}
 }
 
@@ -962,6 +1055,7 @@ func ServiceDescs() []*grpc.ServiceDesc {
 		// two of this service's methods are on the unauthenticated allowlist — the
 		// last surface that should be governed conditionally.
 		&approvalpb.ApprovalService_ServiceDesc,
+		&gatewaypb.GatewayService_ServiceDesc,
 	}
 }
 
@@ -1047,6 +1141,7 @@ func registerServices(gs *grpc.Server, ctx context.Context, appdata *app.Data) {
 		// Human approvals. A nil ApprovalStore (no control-plane config) is how every
 		// RPC answers FailedPrecondition rather than half-working.
 		approvalpb.ApprovalService_ServiceDesc.ServiceName: services.NewApproval(ctx, appdata),
+		gatewaypb.GatewayService_ServiceDesc.ServiceName:   services.NewGateway(ctx, appdata),
 	}
 	descs := ServiceDescs()
 	if len(impls) != len(descs) {

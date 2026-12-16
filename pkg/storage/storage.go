@@ -21,6 +21,7 @@ import (
 	"github.com/alphauslabs/jennah/pkg/approvals"
 	"github.com/alphauslabs/jennah/pkg/authstore"
 	"github.com/alphauslabs/jennah/pkg/dsstore"
+	"github.com/alphauslabs/jennah/pkg/gatewaystore"
 	"github.com/alphauslabs/jennah/pkg/lifecycle"
 	"github.com/alphauslabs/jennah/pkg/querygate"
 )
@@ -180,13 +181,14 @@ type TTLSweepStats struct {
 	FormationTokens   int64
 	DatasetCommitKeys int64
 	DatasetTableRows  int64
+	GatewayEvents     int64
 }
 
 // Total returns the sum of all expired rows collected in one sweep pass.
 func (s TTLSweepStats) Total() int64 {
 	return s.QueryGateRows + s.WriteGateRows + s.ApprovalSends +
 		s.AgentFormations + s.FormationUsage + s.FormationTokens +
-		s.DatasetCommitKeys + s.DatasetTableRows
+		s.DatasetCommitKeys + s.DatasetTableRows + s.GatewayEvents
 }
 
 // Bundle holds the active storage driver identity, declared capabilities,
@@ -198,6 +200,7 @@ type Bundle struct {
 	Agent        agentstore.Backend
 	Datasets     dsstore.Backend
 	Approvals    approvals.Backend
+	Gateway      gatewaystore.Backend
 	Lifecycle    lifecycle.Backend
 	QueryGate    querygate.Store
 	WriteGate    querygate.Store

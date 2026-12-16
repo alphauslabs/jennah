@@ -127,6 +127,15 @@ const (
 	ApprovalRequestsCancel  Permission = "approval.requests:cancel"
 	ApprovalApproversRead   Permission = "approval.approvers:read"
 	ApprovalApproversManage Permission = "approval.approvers:manage"
+
+	// gateway group: LLM and MCP governance via agentgateway ext_authz and OTLP.
+	// Manage permissions are management-class so API keys can never modify
+	// policies or budgets.
+	GatewayPoliciesRead   Permission = "gateway.policies:read"
+	GatewayPoliciesManage Permission = "gateway.policies:manage"
+	GatewayBudgetsRead    Permission = "gateway.budgets:read"
+	GatewayBudgetsManage  Permission = "gateway.budgets:manage"
+	GatewayEventsRead     Permission = "gateway.events:read"
 )
 
 // catalog maps each valid permission to whether it is management-class.
@@ -221,6 +230,16 @@ var catalog = map[Permission]bool{
 	// a compromised or careless agent turns the platform into an unbranded phishing
 	// and spam channel. Only a human administrator adds an address.
 	ApprovalApproversManage: true,
+
+	// Gateway governance reads are data-plane so custom roles or reporting keys
+	// may inspect policies, budgets, and audit events when explicitly granted.
+	// Manage permissions are management-class so a compromised API key can never
+	// weaken its own gateway guardrails or raise its own budget caps.
+	GatewayPoliciesRead:   false,
+	GatewayPoliciesManage: true,
+	GatewayBudgetsRead:    false,
+	GatewayBudgetsManage:  true,
+	GatewayEventsRead:     false,
 }
 
 // Parse splits p into its group, resource, and action and reports whether it is

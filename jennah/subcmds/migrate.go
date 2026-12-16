@@ -18,6 +18,7 @@ import (
 	"github.com/alphauslabs/jennah/pkg/authz"
 	"github.com/alphauslabs/jennah/pkg/cpcache"
 	"github.com/alphauslabs/jennah/pkg/dsstore"
+	"github.com/alphauslabs/jennah/pkg/gatewaystore"
 	"github.com/alphauslabs/jennah/pkg/lifecycle"
 	"github.com/alphauslabs/jennah/pkg/querygate"
 	jstorage "github.com/alphauslabs/jennah/pkg/storage"
@@ -96,6 +97,7 @@ whose mainDB names the new instance).`,
 			// allowlist is meaningless without the enterprise it hangs off. A database
 			// carrying one and not the other is not a shape worth being able to reach.
 			ddl = append(ddl, approvals.ControlPlaneDDL...)
+			ddl = append(ddl, gatewaystore.ControlPlaneDDL...)
 			ddl = append(ddl, querygate.ControlPlaneDDL...)
 			for _, p := range registeredPlugins() {
 				if p.ControlPlaneDDL != nil {

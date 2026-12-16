@@ -1,0 +1,104 @@
+// Package postgres implements gatewaystore.Backend over PostgreSQL 16+.
+package postgres
+
+// ControlPlaneDDL defines the gateway governance control-plane schema in
+// PostgreSQL. Every statement is idempotent (IF NOT EXISTS) so migrations can
+// be re-run safely ahead of binary rollouts.
+var ControlPlaneDDL = []string{
+	`CREATE TABLE IF NOT EXISTS gateway_policies (
+		enterprise_id    TEXT        NOT NULL,
+		policy_id        TEXT        NOT NULL,
+		priority         INTEGER     NOT NULL DEFAULT 100,
+		enabled          BOOLEAN     NOT NULL DEFAULT TRUE,
+		effect           TEXT        NOT NULL,
+		description      TEXT        NOT NULL DEFAULT '',
+		roles            TEXT[]      NOT NULL DEFAULT '{}',
+		key_ids          TEXT[]      NOT NULL DEFAULT '{}',
+		models           TEXT[]      NOT NULL DEFAULT '{}',
+		mcp_tools        TEXT[]      NOT NULL DEFAULT '{}',
+		paths            TEXT[]      NOT NULL DEFAULT '{}',
+		require_approval BOOLEAN     NOT NULL DEFAULT FALSE,
+		capture_dataset  TEXT        NOT NULL DEFAULT '',
+		capture_bodies   BOOLEAN     NOT NULL DEFAULT FALSE,
+		created_by       TEXT        NOT NULL DEFAULT '',
+		created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+		updated_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+		PRIMARY KEY (enterprise_id, policy_id)
+	)`,
+
+	`CREATE INDEX IF NOT EXISTS idx_gateway_policies_order
+		ON gateway_policies (enterprise_id, priority ASC, policy_id ASC)`,
+
+	`CREATE TABLE IF NOT EXISTS gateway_budgets (
+		enterprise_id  TEXT        NOT NULL,
+		budget_id      TEXT        NOT NULL,
+		scope_kind     TEXT        NOT NULL,
+		scope_id       TEXT        NOT NULL DEFAULT '',
+		period         TEXT        NOT NULL,
+		max_tokens     BIGINT,
+		max_usd_micros BIGINT,
+		enabled        BOOLEAN     NOT NULL DEFAULT TRUE,
+		created_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+		updated_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+		PRIMARY KEY (enterprise_id, budget_id)
+	)`,
+
+	`CREATE UNIQUE INDEX IF NOT EXISTS idx_gateway_budgets_target
+		ON gateway_budgets (enterprise_id, scope_kind, scope_id, period)`,
+
+	`CREATE TABLE IF NOT EXISTS gateway_budget_usage (
+		enterprise_id TEXT        NOT NULL,
+		scope_kind    TEXT        NOT NULL,
+		scope_id      TEXT        NOT NULL,
+		period        TEXT        NOT NULL,
+		window_start  TIMESTAMPTZ NOT NULL,
+		input_tokens  BIGINT      NOT NULL DEFAULT 0,
+		output_tokens BIGINT      NOT NULL DEFAULT 0,
+		cached_tokens BIGINT      NOT NULL DEFAULT 0,
+		total_tokens  BIGINT      NOT NULL DEFAULT 0,
+		usd_micros    BIGINT      NOT NULL DEFAULT 0,
+		request_count BIGINT      NOT NULL DEFAULT 0,
+		updated_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+		PRIMARY KEY (enterprise_id, scope_kind, scope_id, period, window_start)
+	)`,
+
+	`CREATE TABLE IF NOT EXISTS gateway_events (
+		enterprise_id   TEXT        NOT NULL,
+		event_id        TEXT        NOT NULL,
+		occurred_at     TIMESTAMPTZ NOT NULL,
+		trace_id        TEXT        NOT NULL DEFAULT '',
+		span_id         TEXT        NOT NULL DEFAULT '',
+		actor_id        TEXT        NOT NULL DEFAULT '',
+		auth_type       TEXT        NOT NULL DEFAULT '',
+		key_id          TEXT        NOT NULL DEFAULT '',
+		role            TEXT        NOT NULL DEFAULT '',
+		method          TEXT        NOT NULL DEFAULT '',
+		path            TEXT        NOT NULL DEFAULT '',
+		model           TEXT        NOT NULL DEFAULT '',
+		mcp_method      TEXT        NOT NULL DEFAULT '',
+		mcp_tool        TEXT        NOT NULL DEFAULT '',
+		policy_id       TEXT        NOT NULL DEFAULT '',
+		outcome         TEXT        NOT NULL,
+		reason          TEXT        NOT NULL DEFAULT '',
+		http_status     INTEGER     NOT NULL DEFAULT 0,
+		latency_ms      INTEGER     NOT NULL DEFAULT 0,
+		input_tokens    BIGINT      NOT NULL DEFAULT 0,
+		output_tokens   BIGINT      NOT NULL DEFAULT 0,
+		cached_tokens   BIGINT      NOT NULL DEFAULT 0,
+		usd_micros      BIGINT      NOT NULL DEFAULT 0,
+		pricing_status  TEXT        NOT NULL DEFAULT 'na',
+		capture_dataset TEXT        NOT NULL DEFAULT '',
+		expires_at      TIMESTAMPTZ NOT NULL,
+		PRIMARY KEY (enterprise_id, event_id)
+	)`,
+
+	`CREATE INDEX IF NOT EXISTS idx_gateway_events_order
+		ON gateway_events (enterprise_id, occurred_at DESC, event_id DESC)`,
+
+	`CREATE UNIQUE INDEX IF NOT EXISTS idx_gateway_events_trace_span
+		ON gateway_events (enterprise_id, trace_id, span_id)
+		WHERE trace_id <> '' AND span_id <> ''`,
+
+	`CREATE INDEX IF NOT EXISTS idx_gateway_events_expires_at
+		ON gateway_events (expires_at)`,
+}

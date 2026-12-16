@@ -6,6 +6,7 @@ import (
 	authpb "github.com/alphauslabs/jennah-sdk-go/jennah/auth/v1"
 	billingpb "github.com/alphauslabs/jennah-sdk-go/jennah/billing/v1"
 	datastorepb "github.com/alphauslabs/jennah-sdk-go/jennah/datastore/v1"
+	gatewaypb "github.com/alphauslabs/jennah-sdk-go/jennah/gateway/v1"
 	platformpb "github.com/alphauslabs/jennah-sdk-go/jennah/platform/v1"
 )
 
@@ -173,6 +174,19 @@ var methodPermissions = map[string]Permission{
 	approvalpb.ApprovalService_ListApprovers_FullMethodName:  ApprovalApproversRead,
 	approvalpb.ApprovalService_AddApprover_FullMethodName:    ApprovalApproversManage,
 	approvalpb.ApprovalService_RemoveApprover_FullMethodName: ApprovalApproversManage,
+
+	// GatewayService: LLM and MCP governance policies, budgets, and audit events.
+	// Upsert and Delete methods require management-class permissions, which are
+	// refused unconditionally for API-key callers.
+	gatewaypb.GatewayService_GetGatewayStatus_FullMethodName:    GatewayPoliciesRead,
+	gatewaypb.GatewayService_ListGatewayPolicies_FullMethodName: GatewayPoliciesRead,
+	gatewaypb.GatewayService_UpsertGatewayPolicy_FullMethodName: GatewayPoliciesManage,
+	gatewaypb.GatewayService_DeleteGatewayPolicy_FullMethodName: GatewayPoliciesManage,
+	gatewaypb.GatewayService_ListGatewayBudgets_FullMethodName:  GatewayBudgetsRead,
+	gatewaypb.GatewayService_UpsertGatewayBudget_FullMethodName: GatewayBudgetsManage,
+	gatewaypb.GatewayService_DeleteGatewayBudget_FullMethodName: GatewayBudgetsManage,
+	gatewaypb.GatewayService_ListGatewayEvents_FullMethodName:   GatewayEventsRead,
+	gatewaypb.GatewayService_GetGatewayUsage_FullMethodName:     GatewayEventsRead,
 }
 
 // noPermissionMethods are authenticated methods that require NO catalog

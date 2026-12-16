@@ -60,6 +60,12 @@ export const PERMISSIONS = {
   approvalsCancel: "approval.requests:cancel", // CancelApproval
   approversRead: "approval.approvers:read", // ListApprovers
   approversManage: "approval.approvers:manage", // AddApprover / RemoveApprover
+  // Gateway governance (agentgateway ext_authz and OTLP telemetry).
+  gatewayPoliciesRead: "gateway.policies:read", // GetGatewayStatus / ListGatewayPolicies
+  gatewayPoliciesManage: "gateway.policies:manage", // Upsert / DeleteGatewayPolicy
+  gatewayBudgetsRead: "gateway.budgets:read", // ListGatewayBudgets
+  gatewayBudgetsManage: "gateway.budgets:manage", // Upsert / DeleteGatewayBudget
+  gatewayEventsRead: "gateway.events:read", // ListGatewayEvents / GetGatewayUsage
 } as const;
 
 // Capabilities is what the caller may do in the active enterprise, one flag per
@@ -136,6 +142,12 @@ export interface Capabilities {
   // vocabulary is shown without an editing affordance rather than hidden.
   readVocabulary: boolean;
   manageVocabulary: boolean;
+  // Gateway governance capabilities (LLM proxy page).
+  readGatewayPolicies: boolean;
+  manageGatewayPolicies: boolean;
+  readGatewayBudgets: boolean;
+  manageGatewayBudgets: boolean;
+  readGatewayEvents: boolean;
 }
 
 // capabilitiesFor resolves capabilities from the caller's effective permissions,
@@ -180,6 +192,11 @@ export function capabilitiesFor(permissions: string[], role: string): Capabiliti
       cancelApprovals: has(PERMISSIONS.approvalsCancel),
       readApprovers: has(PERMISSIONS.approversRead),
       manageApprovers: has(PERMISSIONS.approversManage),
+      readGatewayPolicies: has(PERMISSIONS.gatewayPoliciesRead),
+      manageGatewayPolicies: has(PERMISSIONS.gatewayPoliciesManage),
+      readGatewayBudgets: has(PERMISSIONS.gatewayBudgetsRead),
+      manageGatewayBudgets: has(PERMISSIONS.gatewayBudgetsManage),
+      readGatewayEvents: has(PERMISSIONS.gatewayEventsRead),
     };
   }
   const admin = role === "ROLE_ROOT" || role === "ROLE_ADMIN";
@@ -259,5 +276,10 @@ export function capabilitiesFor(permissions: string[], role: string): Capabiliti
     // admin-only here preserves what a member could see, which was nothing.
     readVocabulary: admin,
     manageVocabulary: admin,
+    readGatewayPolicies: admin,
+    manageGatewayPolicies: admin,
+    readGatewayBudgets: admin,
+    manageGatewayBudgets: admin,
+    readGatewayEvents: admin,
   };
 }

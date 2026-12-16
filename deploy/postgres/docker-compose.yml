@@ -112,6 +112,7 @@ services:
       OIDC_LABEL: "Local SSO (Dex)"
       GOOGLE_ENABLED: "${GOOGLE_ENABLED:-false}"
       GITHUB_ENABLED: "${GITHUB_ENABLED:-false}"
+      GATEWAY_PUBLIC_URL: "http://localhost:${AGENTGATEWAY_PORT:-3000}"
     ports:
       - "127.0.0.1:${JENNAH_CONSOLE_PORT:-3001}:8080"
 

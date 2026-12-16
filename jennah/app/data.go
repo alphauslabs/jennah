@@ -18,6 +18,8 @@ import (
 	"github.com/alphauslabs/jennah/pkg/cpcache"
 	"github.com/alphauslabs/jennah/pkg/dsstore"
 	"github.com/alphauslabs/jennah/pkg/extension"
+	"github.com/alphauslabs/jennah/pkg/gateway"
+	"github.com/alphauslabs/jennah/pkg/gatewaystore"
 	"github.com/alphauslabs/jennah/pkg/mailer"
 	"github.com/alphauslabs/jennah/pkg/oauth"
 	"github.com/alphauslabs/jennah/pkg/querygate"
@@ -168,6 +170,20 @@ type Data struct {
 	// Nil when the deployment has no control-plane config, which causes
 	// ApprovalService RPCs to report FailedPrecondition.
 	ApprovalStore approvals.Backend
+
+	// GatewayStore is the control-plane store for enterprise LLM/MCP gateway
+	// policies, token and USD budgets, usage rollups, and audit events.
+	GatewayStore gatewaystore.Backend
+
+	// GatewayServer is the live ext_authz server when gateway.enabled is true,
+	// used by GatewayService to invalidate per-enterprise policy/budget caches
+	// immediately after admin mutations.
+	GatewayServer *gateway.Server
+
+	// GatewayOTLPEnabled and GatewayBodyRedaction report the active OTLP
+	// receiver and redact.Scrubber status for GetGatewayStatus.
+	GatewayOTLPEnabled   bool
+	GatewayBodyRedaction bool
 
 	// Mailer is the platform's outbound mail path. NEVER nil once run() has built
 	// it: an unconfigured deployment holds the logging implementation, so no caller

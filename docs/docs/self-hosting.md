@@ -4,7 +4,7 @@ Jennah is open source under the Apache 2.0 license ([`alphauslabs/jennah`](https
 
 ## Supported storage backends
 
-All six control-plane and data-plane stores implement shared interfaces verified by one conformance suite:
+All seven control-plane and data-plane stores implement shared interfaces verified by one conformance suite:
 
 | Backend | `storage.driver` | Notes |
 |---|---|---|
@@ -224,3 +224,11 @@ Single-node deployments default to `cluster.backend: "none"`. For multi-node hig
 
 - **AWS EC2 ASG / EKS (`hedge-cb`):** Uses `hedge-cb` + `spindle-cb` + AWS ClockBound 3.0 backed by PostgreSQL or Aurora DSQL. Build with `CGO_ENABLED=1` and `libclockbound` installed.
 - **GCP / Cloud Spanner (`hedge`):** Uses `hedge/v3` backed by Spanner lock tables.
+
+## LLM and MCP governance (`agentgateway`)
+
+When `gateway.enabled: true` is set in `config.yaml`, Jennah serves both Envoy v3 `ext_authz` (`Authorization/Check`) and native OTLP/gRPC `TraceService` (`Export`) on `gateway.extAuthzAddr` (default `:8085`; set `gateway.otlpAddr` to bind OTLP on a separate port).
+
+- **Dynamic policies:** Manage priority-ordered allow/deny rules per enterprise in the Web Console (`/` **LLM proxy**) or via `jnh gateway policies set`. Static YAML rules with `operatorEnforced: true` always run first as read-only guardrails.
+- **Fail-closed budgets:** Configure UTC daily or monthly token and USD spend caps (enterprise-wide or per API key) via Console `/` or `jnh gateway budgets set`. Exhausted caps return HTTP `429` (`budget_exceeded`).
+- **Telemetry and cost attribution:** `agentgateway` exports OTLP/gRPC spans straight to `jennah:8085` (zero extra collector containers required; place an OpenTelemetry Collector in front if you also want to fan out to Jaeger or Datadog). Jennah computes deterministic micro-USD spend from its built-in pricing table merged with `gateway.modelPricing`, optionally writes scrubbed traces into an enterprise `captureDataset`, and optionally batches gzipped JSONL audit files to S3 via `gateway.auditS3`.

@@ -25,6 +25,8 @@ export interface AppConfig {
   // configured on the jennah backend).
   oidcEnabled: boolean;
   oidcLabel: string;
+  // Optional public agentgateway base URL rendered in the LLM proxy Connect tab.
+  gatewayPublicURL: string;
 }
 
 function required(name: string): string {
@@ -53,6 +55,7 @@ export function getConfig(): AppConfig {
     githubEnabled: providers.githubEnabled,
     oidcEnabled: providers.oidcEnabled,
     oidcLabel: providers.oidcLabel,
+    gatewayPublicURL: (process.env.GATEWAY_PUBLIC_URL || "http://localhost:3000").replace(/\/$/, ""),
   };
 }
 

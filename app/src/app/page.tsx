@@ -1,30 +1,144 @@
 import { requireIdentity } from "@/lib/guard";
 import { capabilitiesFor } from "@/lib/perms";
+import { getConfig } from "@/lib/config";
+import * as backend from "@/lib/backend";
+import { windowSinceIso, type GatewayStatus } from "@/lib/gateway";
 import AppShell from "@/components/AppShell";
+import LlmProxy from "@/components/LlmProxy";
 
 export const dynamic = "force-dynamic";
 
 export default async function LlmProxyPage() {
   const { session, id } = await requireIdentity("/");
+  const token = session.accessToken ?? "";
   const active = session.activeEnterpriseId || id.activeEnterpriseId;
   const membership = id.memberships.find((m) => m.enterpriseId === active);
   const caps = capabilitiesFor(id.permissions, membership?.role ?? "ROLE_MEMBER");
+  const cfg = getConfig();
+
+  const hasAnyGatewayRead =
+    caps.readGatewayPolicies || caps.readGatewayBudgets || caps.readGatewayEvents;
+
+  if (!hasAnyGatewayRead) {
+    return (
+      <AppShell active="llm-proxy" id={id} activeEnterprise={active} caps={caps}>
+        <header className="page-head">
+          <h1>LLM proxy</h1>
+          <p className="muted">
+            Govern LLM and MCP traffic with per-enterprise policies, token and USD budgets, and OTLP audit trails.
+          </p>
+        </header>
+        <section className="card">
+          <h2>Permissions required</h2>
+          <p className="muted" style={{ marginBottom: 0 }}>
+            Your active role does not hold <code>gateway.policies:read</code>,{" "}
+            <code>gateway.budgets:read</code>, or <code>gateway.events:read</code>. Ask an enterprise
+            administrator to grant gateway read permissions to inspect LLM proxy governance.
+          </p>
+        </section>
+      </AppShell>
+    );
+  }
+
+  let status: GatewayStatus = {
+    enabled: false,
+    otlpEnabled: false,
+    defaultEffect: "allow",
+    maxRequestsPerMinute: 0,
+    operatorPolicyCount: 0,
+    eventRetentionDays: 90,
+    bodyRedactionActive: false,
+    operatorPolicies: [],
+  };
+
+  if (caps.readGatewayPolicies) {
+    try {
+      status = await backend.getGatewayStatus(token);
+    } catch {
+      // Treat unreachable/unimplemented GatewayService on older backends as disabled.
+    }
+  } else {
+    status.enabled = true;
+  }
+
+  if (!status.enabled) {
+    return (
+      <AppShell active="llm-proxy" id={id} activeEnterprise={active} caps={caps}>
+        <header className="page-head">
+          <h1>LLM proxy</h1>
+          <p className="muted">
+            Route and govern LLM and MCP requests across your enterprise through agentgateway.
+          </p>
+        </header>
+        <section className="card">
+          <h2>Enable agentgateway on this deployment</h2>
+          <p className="muted">
+            Gateway governance is currently disabled on this Jennah backend (<code>gateway.enabled: false</code>).
+            To activate dynamic policies, token and USD budgets, and live OTLP traffic telemetry, enable{" "}
+            <code>gateway:</code> in <code>config.yaml</code> and run <code>agentgateway</code> in front of
+            your LLM providers.
+          </p>
+          <pre className="gw-code">{`gateway:
+  enabled: true
+  extAuthzAddr: ":8085"
+  defaultEffect: allow
+  eventRetentionDays: 90`}</pre>
+          <p className="muted" style={{ marginBottom: 0 }}>
+            See the self-hosting guide (<code>deploy/postgres/README.md</code>) for the ready-to-run{" "}
+            <code>agentgateway</code> Docker Compose setup.
+          </p>
+        </section>
+      </AppShell>
+    );
+  }
+
+  const [usage, policyList, budgets, eventPage] = await Promise.all([
+    caps.readGatewayEvents
+      ? backend.getGatewayUsage(token, { since: windowSinceIso("24h") }).catch(() => null)
+      : Promise.resolve(null),
+    caps.readGatewayPolicies
+      ? backend.listGatewayPolicies(token).catch(() => ({
+          policies: [],
+          operatorPolicies: status.operatorPolicies,
+          defaultEffect: status.defaultEffect,
+        }))
+      : Promise.resolve({
+          policies: [],
+          operatorPolicies: status.operatorPolicies,
+          defaultEffect: status.defaultEffect,
+        }),
+    caps.readGatewayBudgets
+      ? backend.listGatewayBudgets(token).catch(() => [])
+      : Promise.resolve([]),
+    caps.readGatewayEvents
+      ? backend.listGatewayEvents(token, { pageSize: 50 }).catch(() => ({ events: [], nextPageToken: "" }))
+      : Promise.resolve({ events: [], nextPageToken: "" }),
+  ]);
 
   return (
     <AppShell active="llm-proxy" id={id} activeEnterprise={active} caps={caps}>
       <header className="page-head">
         <h1>LLM proxy</h1>
         <p className="muted">
-          Route and monitor LLM requests across your enterprise.
+          Monitor governed LLM and MCP traffic, manage priority-ordered policies, and enforce token and USD budgets.
         </p>
       </header>
 
-      <section className="card catalog-soon">
-        <h2>Coming soon</h2>
-        <p className="muted" style={{ marginBottom: 0 }}>
-          LLM proxy is currently in development and will be available here soon.
-        </p>
-      </section>
+      <LlmProxy
+        status={status}
+        initialUsage={usage}
+        initialPolicies={policyList.policies}
+        initialOperatorPolicies={policyList.operatorPolicies}
+        initialBudgets={budgets}
+        initialEvents={eventPage.events}
+        initialNextPageToken={eventPage.nextPageToken}
+        gatewayPublicURL={cfg.gatewayPublicURL}
+        canReadPolicies={caps.readGatewayPolicies}
+        canManagePolicies={caps.manageGatewayPolicies}
+        canReadBudgets={caps.readGatewayBudgets}
+        canManageBudgets={caps.manageGatewayBudgets}
+        canReadEvents={caps.readGatewayEvents}
+      />
     </AppShell>
   );
 }

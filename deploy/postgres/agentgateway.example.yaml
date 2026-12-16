@@ -1,6 +1,25 @@
-# Example Tier 1 agentgateway configuration fronting AWS Bedrock and Jennah remote MCP
-# while delegating authentication, model/tool RBAC, rate limits, and approval checks
-# to Jennah's Envoy v3 ext_authz gRPC server (jennah:8085).
+# Example agentgateway v1.8.1 configuration fronting AWS Bedrock and Jennah
+# remote MCP while delegating authentication, dynamic policies, budgets, and
+# approval checks to Jennah's Envoy v3 ext_authz gRPC server (jennah:8085), and
+# exporting OTLP/gRPC spans directly back to Jennah's TraceService receiver on
+# the same internal port (jennah:8085).
+frontendPolicies:
+  tracing:
+    host: jennah:8085
+    protocol: grpc
+    randomSampling: true
+    attributes:
+      x-jennah-org-id: "extauthz.org_id"
+      x-jennah-actor-id: "extauthz.actor_id"
+      x-jennah-auth-type: "extauthz.auth_type"
+      x-jennah-key-id: "extauthz.key_id"
+      x-jennah-role: "extauthz.role"
+      x-jennah-policy-id: "extauthz.policy_id"
+      x-jennah-model: "extauthz.model"
+      x-jennah-mcp-tool: "extauthz.mcp_tool"
+      x-jennah-capture-dataset: "extauthz.capture_dataset"
+      x-jennah-capture-bodies: "extauthz.capture_bodies"
+
 binds:
 - port: 3000
   listeners:

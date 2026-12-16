@@ -61,19 +61,26 @@ datastore:
 #   groupSyncInterval: "10s"
 #   ensureTable: true
 
-# Tier 1 agentgateway Envoy v3 ext_authz server on a dedicated internal port.
+# Agentgateway Envoy v3 ext_authz and native OTLP/gRPC TraceService listener.
 # Set sharedSecret in production (for example, "env://JENNAH_GATEWAY_SHARED_SECRET")
 # and restrict :8085 to the gateway security group or pod network policy.
 gateway:
   enabled: true
   extAuthzAddr: ":8085"
+  # otlpAddr: ":4317" # optional separate OTLP/gRPC port (defaults to sharing extAuthzAddr)
   # sharedSecret: "env://JENNAH_GATEWAY_SHARED_SECRET"
   defaultEffect: "allow" # or "deny" for strict model/tool allowlisting
   stripAuthHeaders: true
   stripAuthExcludePaths:
     - "/mcp"
   maxRequestsPerMinute: 600
+  policyCacheTTL: "5s"
+  eventRetentionDays: 90
   # policies:
+  #   - id: "operator-block-admin"
+  #     effect: "deny"
+  #     paths: ["/v1/admin/*"]
+  #     operatorEnforced: true
   #   - id: "approve-opus"
   #     effect: "allow"
   #     models: ["*claude-opus*"]
@@ -82,6 +89,18 @@ gateway:
   #     effect: "allow"
   #     models: ["*claude-sonnet*", "anthropic.claude-*"]
   #     captureDataset: "prod-llm-traces"
+  #     captureBodies: false
+  # modelPricing:
+  #   - pattern: "custom-vllm-*"
+  #     inputMicrosPer1M: 50000
+  #     outputMicrosPer1M: 100000
+  #     cachedInputMicrosPer1M: 10000
+  # auditS3:
+  #   bucket: "my-jennah-gateway-audit-bucket"
+  #   prefix: "gateway-audit"
+  #   region: "us-east-1"
+  #   flushInterval: "30s"
+  #   maxBatchSize: 500
 
 # Generic OIDC sign-in (pre-wired to the bundled local Dex IdP in Docker Compose).
 # Local credentials: dev@localhost / dev.

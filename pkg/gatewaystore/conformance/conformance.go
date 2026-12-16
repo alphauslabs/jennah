@@ -1,0 +1,436 @@
+// Package conformance runs the backend-neutral behavioral suite shared by the
+// PostgreSQL and Cloud Spanner implementations of gatewaystore.Backend.
+package conformance
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/alphauslabs/jennah/pkg/gatewaystore"
+)
+
+// Env supplies a fresh, empty gatewaystore.Backend for one subtest.
+type Env struct {
+	Store gatewaystore.Backend
+}
+
+// Run executes every conformance subtest against the backend created by newEnv.
+func Run(t *testing.T, newEnv func(t *testing.T) Env) {
+	t.Helper()
+	t.Run("PoliciesCRUDAndIsolation", func(t *testing.T) { testPolicies(t, newEnv(t)) })
+	t.Run("BudgetsCRUDAndConflicts", func(t *testing.T) { testBudgets(t, newEnv(t)) })
+	t.Run("EventsDedupAndBudgetUsage", func(t *testing.T) { testEventsAndBudgetUsage(t, newEnv(t)) })
+	t.Run("ListEventsPaginationAndFilters", func(t *testing.T) { testListEvents(t, newEnv(t)) })
+	t.Run("GetUsageAggregation", func(t *testing.T) { testGetUsage(t, newEnv(t)) })
+}
+
+func testPolicies(t *testing.T, env Env) {
+	ctx := context.Background()
+	st := env.Store
+
+	// Upsert out of order to verify ordering by priority ASC, policy_id ASC.
+	pB, err := st.UpsertPolicy(ctx, gatewaystore.Policy{
+		EnterpriseID: "ent-a",
+		PolicyID:     "rule-b",
+		Priority:     20,
+		Enabled:      true,
+		Effect:       gatewaystore.EffectAllow,
+		Description:  "allow sonnet",
+		Models:       []string{"*sonnet*"},
+		CreatedBy:    "u-admin",
+	})
+	if err != nil {
+		t.Fatalf("UpsertPolicy rule-b: %v", err)
+	}
+	if pB.CreatedAt.IsZero() || pB.UpdatedAt.IsZero() {
+		t.Fatalf("timestamps not populated: %+v", pB)
+	}
+
+	_, err = st.UpsertPolicy(ctx, gatewaystore.Policy{
+		EnterpriseID:   "ent-a",
+		PolicyID:       "rule-a",
+		Priority:       10,
+		Enabled:        true,
+		Effect:         gatewaystore.EffectDeny,
+		Models:         []string{"*opus*"},
+		CaptureDataset: "llm-traces",
+		CaptureBodies:  false,
+	})
+	if err != nil {
+		t.Fatalf("UpsertPolicy rule-a: %v", err)
+	}
+
+	_, err = st.UpsertPolicy(ctx, gatewaystore.Policy{
+		EnterpriseID: "ent-a",
+		PolicyID:     "rule-a0",
+		Priority:     10,
+		Enabled:      false,
+		Effect:       gatewaystore.EffectAllow,
+		Paths:        []string{"/v1/chat/*"},
+	})
+	if err != nil {
+		t.Fatalf("UpsertPolicy rule-a0: %v", err)
+	}
+
+	// Enterprise B must remain isolated.
+	_, err = st.UpsertPolicy(ctx, gatewaystore.Policy{
+		EnterpriseID: "ent-b",
+		PolicyID:     "rule-other",
+		Priority:     1,
+		Enabled:      true,
+		Effect:       gatewaystore.EffectDeny,
+	})
+	if err != nil {
+		t.Fatalf("UpsertPolicy ent-b: %v", err)
+	}
+
+	list, err := st.ListPolicies(ctx, "ent-a")
+	if err != nil {
+		t.Fatalf("ListPolicies: %v", err)
+	}
+	if len(list) != 3 {
+		t.Fatalf("len(list) = %d, want 3", len(list))
+	}
+	wantOrder := []string{"rule-a", "rule-a0", "rule-b"}
+	for i, w := range wantOrder {
+		if list[i].PolicyID != w {
+			t.Fatalf("list[%d].PolicyID = %q, want %q", i, list[i].PolicyID, w)
+		}
+	}
+
+	// Update preserves created_at and created_by when omitted.
+	updated, err := st.UpsertPolicy(ctx, gatewaystore.Policy{
+		EnterpriseID: "ent-a",
+		PolicyID:     "rule-b",
+		Priority:     5,
+		Enabled:      true,
+		Effect:       gatewaystore.EffectDeny,
+		Models:       []string{"*haiku*"},
+	})
+	if err != nil {
+		t.Fatalf("UpsertPolicy update: %v", err)
+	}
+	if updated.Priority != 5 || updated.Effect != gatewaystore.EffectDeny || updated.CreatedBy != "u-admin" {
+		t.Fatalf("unexpected updated policy: %+v", updated)
+	}
+	if !updated.CreatedAt.Equal(pB.CreatedAt) {
+		t.Fatalf("CreatedAt changed on update: got %v want %v", updated.CreatedAt, pB.CreatedAt)
+	}
+
+	// Delete across enterprise must not remove ent-b's rule.
+	delWrong, err := st.DeletePolicy(ctx, "ent-a", "rule-other")
+	if err != nil || delWrong {
+		t.Fatalf("cross-enterprise delete = (%v, %v), want (false, nil)", delWrong, err)
+	}
+	delOK, err := st.DeletePolicy(ctx, "ent-a", "rule-a0")
+	if err != nil || !delOK {
+		t.Fatalf("DeletePolicy rule-a0 = (%v, %v), want (true, nil)", delOK, err)
+	}
+	delAgain, err := st.DeletePolicy(ctx, "ent-a", "rule-a0")
+	if err != nil || delAgain {
+		t.Fatalf("second DeletePolicy = (%v, %v), want (false, nil)", delAgain, err)
+	}
+
+	// Invalid policies are rejected.
+	if _, err := st.UpsertPolicy(ctx, gatewaystore.Policy{
+		EnterpriseID:  "ent-a",
+		PolicyID:      "bad-capture",
+		Effect:        gatewaystore.EffectAllow,
+		CaptureBodies: true,
+	}); !errors.Is(err, gatewaystore.ErrInvalidRule) {
+		t.Fatalf("expected ErrInvalidRule for capture_bodies without dataset, got %v", err)
+	}
+}
+
+func testBudgets(t *testing.T, env Env) {
+	ctx := context.Background()
+	st := env.Store
+	now := time.Date(2026, 12, 15, 14, 0, 0, 0, time.UTC)
+
+	b1, err := st.UpsertBudget(ctx, gatewaystore.Budget{
+		EnterpriseID: "ent-bgt",
+		BudgetID:     "ent-daily",
+		ScopeKind:    gatewaystore.ScopeEnterprise,
+		Period:       gatewaystore.PeriodDaily,
+		MaxTokens:    100000,
+		MaxUSDMicros: 5_000_000,
+		Enabled:      true,
+	})
+	if err != nil {
+		t.Fatalf("UpsertBudget ent-daily: %v", err)
+	}
+	if b1.MaxTokens != 100000 || b1.MaxUSDMicros != 5_000_000 {
+		t.Fatalf("unexpected budget: %+v", b1)
+	}
+
+	// Duplicate target+period with a different budget_id must return ErrBudgetConflict.
+	_, err = st.UpsertBudget(ctx, gatewaystore.Budget{
+		EnterpriseID: "ent-bgt",
+		BudgetID:     "ent-daily-dup",
+		ScopeKind:    gatewaystore.ScopeEnterprise,
+		Period:       gatewaystore.PeriodDaily,
+		MaxTokens:    200000,
+		Enabled:      true,
+	})
+	if !errors.Is(err, gatewaystore.ErrBudgetConflict) {
+		t.Fatalf("expected ErrBudgetConflict, got %v", err)
+	}
+
+	// Same budget_id updates in place cleanly.
+	b1Upd, err := st.UpsertBudget(ctx, gatewaystore.Budget{
+		EnterpriseID: "ent-bgt",
+		BudgetID:     "ent-daily",
+		ScopeKind:    gatewaystore.ScopeEnterprise,
+		Period:       gatewaystore.PeriodDaily,
+		MaxTokens:    250000,
+		Enabled:      true,
+	})
+	if err != nil {
+		t.Fatalf("UpsertBudget update: %v", err)
+	}
+	if b1Upd.MaxTokens != 250000 || b1Upd.MaxUSDMicros != 0 {
+		t.Fatalf("unexpected updated budget: %+v", b1Upd)
+	}
+
+	// API-key budget for the same period is distinct.
+	_, err = st.UpsertBudget(ctx, gatewaystore.Budget{
+		EnterpriseID: "ent-bgt",
+		BudgetID:     "key-1-daily",
+		ScopeKind:    gatewaystore.ScopeAPIKey,
+		ScopeID:      "key-1",
+		Period:       gatewaystore.PeriodDaily,
+		MaxUSDMicros: 1_000_000,
+		Enabled:      true,
+	})
+	if err != nil {
+		t.Fatalf("UpsertBudget key-1-daily: %v", err)
+	}
+
+	list, err := st.ListBudgets(ctx, "ent-bgt", now)
+	if err != nil {
+		t.Fatalf("ListBudgets: %v", err)
+	}
+	if len(list) != 2 {
+		t.Fatalf("len(list) = %d, want 2", len(list))
+	}
+	if list[0].Usage.TotalTokens != 0 || list[0].Usage.RequestCount != 0 {
+		t.Fatalf("expected zero usage on fresh budget, got %+v", list[0].Usage)
+	}
+
+	delOK, err := st.DeleteBudget(ctx, "ent-bgt", "key-1-daily")
+	if err != nil || !delOK {
+		t.Fatalf("DeleteBudget = (%v, %v), want (true, nil)", delOK, err)
+	}
+	delMissing, err := st.DeleteBudget(ctx, "ent-bgt", "key-1-daily")
+	if err != nil || delMissing {
+		t.Fatalf("second DeleteBudget = (%v, %v), want (false, nil)", delMissing, err)
+	}
+}
+
+func testEventsAndBudgetUsage(t *testing.T, env Env) {
+	ctx := context.Background()
+	st := env.Store
+	ts := time.Date(2026, 12, 15, 15, 30, 0, 0, time.UTC)
+
+	for _, b := range []gatewaystore.Budget{
+		{
+			EnterpriseID: "ent-u",
+			BudgetID:     "b-ent-daily",
+			ScopeKind:    gatewaystore.ScopeEnterprise,
+			Period:       gatewaystore.PeriodDaily,
+			MaxTokens:    10000,
+			Enabled:      true,
+		},
+		{
+			EnterpriseID: "ent-u",
+			BudgetID:     "b-ent-monthly",
+			ScopeKind:    gatewaystore.ScopeEnterprise,
+			Period:       gatewaystore.PeriodMonthly,
+			MaxUSDMicros: 50_000_000,
+			Enabled:      true,
+		},
+		{
+			EnterpriseID: "ent-u",
+			BudgetID:     "b-key-daily",
+			ScopeKind:    gatewaystore.ScopeAPIKey,
+			ScopeID:      "key-1",
+			Period:       gatewaystore.PeriodDaily,
+			MaxTokens:    5000,
+			Enabled:      true,
+		},
+	} {
+		if _, err := st.UpsertBudget(ctx, b); err != nil {
+			t.Fatalf("UpsertBudget %s: %v", b.BudgetID, err)
+		}
+	}
+
+	ev := gatewaystore.Event{
+		EnterpriseID:  "ent-u",
+		EventID:       "ev-1",
+		OccurredAt:    ts,
+		TraceID:       "trace-aaa",
+		SpanID:        "span-111",
+		KeyID:         "key-1",
+		Model:         "gpt-4o-mini",
+		Outcome:       gatewaystore.OutcomeAllow,
+		HTTPStatus:    200,
+		LatencyMS:     420,
+		InputTokens:   1000,
+		OutputTokens:  500,
+		CachedTokens:  200,
+		USDMicros:     450,
+		PricingStatus: gatewaystore.PricingPriced,
+	}
+	ins1, err := st.RecordEvent(ctx, ev, true)
+	if err != nil || !ins1 {
+		t.Fatalf("first RecordEvent = (%v, %v), want (true, nil)", ins1, err)
+	}
+
+	// Retry with same (trace_id, span_id) and a different event_id must deduplicate
+	// and must not double-count budget usage.
+	retry := ev
+	retry.EventID = "ev-1-retry"
+	ins2, err := st.RecordEvent(ctx, retry, true)
+	if err != nil || ins2 {
+		t.Fatalf("retry RecordEvent = (%v, %v), want (false, nil)", ins2, err)
+	}
+
+	// Denied event without budget increment must still persist in gateway_events
+	// without changing budget usage counters.
+	deny := gatewaystore.Event{
+		EnterpriseID:  "ent-u",
+		EventID:       "ev-deny-1",
+		OccurredAt:    ts.Add(time.Second),
+		KeyID:         "key-1",
+		Model:         "claude-opus-4",
+		Outcome:       gatewaystore.OutcomeDeny,
+		Reason:        "policy_denied",
+		HTTPStatus:    403,
+		PricingStatus: gatewaystore.PricingNotApplicable,
+	}
+	ins3, err := st.RecordEvent(ctx, deny, false)
+	if err != nil || !ins3 {
+		t.Fatalf("deny RecordEvent = (%v, %v), want (true, nil)", ins3, err)
+	}
+
+	budgets, err := st.ListBudgets(ctx, "ent-u", ts)
+	if err != nil {
+		t.Fatalf("ListBudgets: %v", err)
+	}
+	byID := map[string]gatewaystore.BudgetWithUsage{}
+	for _, b := range budgets {
+		byID[b.Budget.BudgetID] = b
+	}
+	for _, id := range []string{"b-ent-daily", "b-ent-monthly", "b-key-daily"} {
+		u := byID[id].Usage
+		if u.TotalTokens != 1500 || u.InputTokens != 1000 || u.OutputTokens != 500 || u.CachedTokens != 200 || u.USDMicros != 450 || u.RequestCount != 1 {
+			t.Fatalf("budget %s usage = %+v, want 1500 total tokens / 450 micros / 1 req", id, u)
+		}
+	}
+}
+
+func testListEvents(t *testing.T, env Env) {
+	ctx := context.Background()
+	st := env.Store
+	base := time.Date(2026, 12, 15, 10, 0, 0, 0, time.UTC)
+
+	seed := []gatewaystore.Event{
+		{EnterpriseID: "ent-p", EventID: "e1", OccurredAt: base.Add(1 * time.Minute), KeyID: "k1", Model: "gpt-4o", Outcome: gatewaystore.OutcomeAllow, HTTPStatus: 200},
+		{EnterpriseID: "ent-p", EventID: "e2", OccurredAt: base.Add(2 * time.Minute), KeyID: "k2", Model: "claude-sonnet", Outcome: gatewaystore.OutcomeDeny, Reason: "policy_denied", HTTPStatus: 403},
+		{EnterpriseID: "ent-p", EventID: "e3", OccurredAt: base.Add(3 * time.Minute), KeyID: "k1", MCPTool: "list_agents", Outcome: gatewaystore.OutcomeAllow, HTTPStatus: 200},
+		{EnterpriseID: "ent-p", EventID: "e4", OccurredAt: base.Add(3 * time.Minute), KeyID: "k1", Model: "gpt-4o", Outcome: gatewaystore.OutcomeAllow, HTTPStatus: 200},
+		{EnterpriseID: "ent-other", EventID: "e-other", OccurredAt: base.Add(4 * time.Minute), KeyID: "k1", Model: "gpt-4o", Outcome: gatewaystore.OutcomeAllow, HTTPStatus: 200},
+	}
+	for _, ev := range seed {
+		if _, err := st.RecordEvent(ctx, ev, false); err != nil {
+			t.Fatalf("seed %s: %v", ev.EventID, err)
+		}
+	}
+
+	// Keyset pagination newest first (e4, e3, e2, e1) with page size 2.
+	p1, err := st.ListEvents(ctx, "ent-p", gatewaystore.EventFilter{PageSize: 2})
+	if err != nil {
+		t.Fatalf("ListEvents p1: %v", err)
+	}
+	if len(p1.Events) != 2 || p1.Events[0].EventID != "e4" || p1.Events[1].EventID != "e3" || p1.NextPageToken == "" {
+		t.Fatalf("p1 = %+v, want [e4 e3] with next token", p1)
+	}
+	p2, err := st.ListEvents(ctx, "ent-p", gatewaystore.EventFilter{PageSize: 2, PageToken: p1.NextPageToken})
+	if err != nil {
+		t.Fatalf("ListEvents p2: %v", err)
+	}
+	if len(p2.Events) != 2 || p2.Events[0].EventID != "e2" || p2.Events[1].EventID != "e1" || p2.NextPageToken != "" {
+		t.Fatalf("p2 = %+v, want [e2 e1] with empty next token", p2)
+	}
+
+	// Filter by outcome, model, mcp_tool, key_id, and time range.
+	byOutcome, err := st.ListEvents(ctx, "ent-p", gatewaystore.EventFilter{Outcome: gatewaystore.OutcomeDeny})
+	if err != nil || len(byOutcome.Events) != 1 || byOutcome.Events[0].EventID != "e2" {
+		t.Fatalf("filter outcome = (%+v, %v), want [e2]", byOutcome.Events, err)
+	}
+	byMCP, err := st.ListEvents(ctx, "ent-p", gatewaystore.EventFilter{MCPTool: "list_agents"})
+	if err != nil || len(byMCP.Events) != 1 || byMCP.Events[0].EventID != "e3" {
+		t.Fatalf("filter mcp_tool = (%+v, %v), want [e3]", byMCP.Events, err)
+	}
+	byWindow, err := st.ListEvents(ctx, "ent-p", gatewaystore.EventFilter{
+		Since: base.Add(2 * time.Minute),
+		Until: base.Add(3 * time.Minute),
+	})
+	if err != nil || len(byWindow.Events) != 1 || byWindow.Events[0].EventID != "e2" {
+		t.Fatalf("filter since/until = (%+v, %v), want [e2]", byWindow.Events, err)
+	}
+}
+
+func testGetUsage(t *testing.T, env Env) {
+	ctx := context.Background()
+	st := env.Store
+	base := time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC)
+
+	events := []gatewaystore.Event{
+		{
+			EnterpriseID: "ent-sum", EventID: "u1", OccurredAt: base.Add(1 * time.Minute),
+			KeyID: "k1", Model: "claude-sonnet", Outcome: gatewaystore.OutcomeAllow,
+			InputTokens: 1000, OutputTokens: 500, USDMicros: 10500, PricingStatus: gatewaystore.PricingPriced,
+		},
+		{
+			EnterpriseID: "ent-sum", EventID: "u2", OccurredAt: base.Add(2 * time.Minute),
+			KeyID: "k1", Model: "custom-vllm", Outcome: gatewaystore.OutcomeAllow,
+			InputTokens: 400, OutputTokens: 100, USDMicros: 0, PricingStatus: gatewaystore.PricingUnpriced,
+		},
+		{
+			EnterpriseID: "ent-sum", EventID: "u3", OccurredAt: base.Add(3 * time.Minute),
+			KeyID: "k2", Model: "claude-sonnet", Outcome: gatewaystore.OutcomeDeny,
+			Reason: "budget_exceeded", PricingStatus: gatewaystore.PricingNotApplicable,
+		},
+		// Outside window: must be excluded.
+		{
+			EnterpriseID: "ent-sum", EventID: "u-old", OccurredAt: base.Add(-48 * time.Hour),
+			KeyID: "k1", Model: "claude-sonnet", Outcome: gatewaystore.OutcomeAllow,
+			InputTokens: 99999, OutputTokens: 99999, USDMicros: 999999, PricingStatus: gatewaystore.PricingPriced,
+		},
+	}
+	for _, ev := range events {
+		if _, err := st.RecordEvent(ctx, ev, false); err != nil {
+			t.Fatalf("seed %s: %v", ev.EventID, err)
+		}
+	}
+
+	sum, err := st.GetUsage(ctx, "ent-sum", base, base.Add(time.Hour))
+	if err != nil {
+		t.Fatalf("GetUsage: %v", err)
+	}
+	if sum.TotalRequests != 3 || sum.AllowedRequests != 2 || sum.DeniedRequests != 1 || sum.ErrorRequests != 0 {
+		t.Fatalf("request counts = %+v", sum)
+	}
+	if sum.InputTokens != 1400 || sum.OutputTokens != 600 || sum.TotalTokens != 2000 || sum.USDMicros != 10500 || sum.UnpricedRequests != 1 {
+		t.Fatalf("token/usd totals = %+v", sum)
+	}
+	if len(sum.ByModel) != 2 || sum.ByModel[0].Model != "claude-sonnet" || sum.ByModel[1].Model != "custom-vllm" || !sum.ByModel[1].HasUnpriced {
+		t.Fatalf("ByModel = %+v", sum.ByModel)
+	}
+	if len(sum.ByKey) != 2 || sum.ByKey[0].KeyID != "k1" || sum.ByKey[0].TotalTokens != 2000 {
+		t.Fatalf("ByKey = %+v", sum.ByKey)
+	}
+}

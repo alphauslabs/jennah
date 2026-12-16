@@ -1,0 +1,366 @@
+// Package gatewaystore defines the dual-storage control-plane store for
+// enterprise LLM and MCP gateway governance policies, token and USD budgets,
+// UTC budget usage rollups, and governed gateway audit events.
+//
+// The package root holds the backend-neutral domain types, Backend interface,
+// validation helpers, keyset cursor encoding, and Cloud Spanner implementation.
+// Package pkg/gatewaystore/postgres provides the PostgreSQL 16+ implementation.
+package gatewaystore
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+)
+
+// DefaultEventRetentionDays is the default audit event retention window when
+// gateway.eventRetentionDays is unset.
+const DefaultEventRetentionDays = 90
+
+// DefaultListEventsPageSize and MaxListEventsPageSize bound ListEvents pages.
+const (
+	DefaultListEventsPageSize = 50
+	MaxListEventsPageSize     = 200
+)
+
+// Effect is the outcome of a gateway policy rule or fallback default.
+type Effect string
+
+const (
+	EffectAllow Effect = "allow"
+	EffectDeny  Effect = "deny"
+)
+
+// BudgetScope selects whether a budget applies to an entire enterprise or one
+// API key.
+type BudgetScope string
+
+const (
+	ScopeEnterprise BudgetScope = "enterprise"
+	ScopeAPIKey     BudgetScope = "api_key"
+)
+
+// BudgetPeriod selects the fixed UTC accumulation window for a budget.
+type BudgetPeriod string
+
+const (
+	PeriodDaily   BudgetPeriod = "daily"
+	PeriodMonthly BudgetPeriod = "monthly"
+)
+
+// Outcome is the final disposition recorded for a governed gateway event.
+type Outcome string
+
+const (
+	OutcomeAllow Outcome = "allow"
+	OutcomeDeny  Outcome = "deny"
+	OutcomeError Outcome = "error"
+)
+
+// PricingStatus records whether USD cost attribution matched a pricing entry.
+type PricingStatus string
+
+const (
+	PricingPriced        PricingStatus = "priced"
+	PricingUnpriced      PricingStatus = "unpriced"
+	PricingNotApplicable PricingStatus = "na"
+)
+
+// Typed sentinel errors returned by Backend implementations.
+var (
+	ErrPolicyNotFound = errors.New("gatewaystore: policy not found")
+	ErrBudgetNotFound = errors.New("gatewaystore: budget not found")
+	ErrBudgetConflict = errors.New("gatewaystore: budget already exists for target and period")
+	ErrInvalidRule    = errors.New("gatewaystore: invalid gateway rule or budget")
+)
+
+// Policy is one ordered enterprise governance rule stored in the control plane.
+type Policy struct {
+	EnterpriseID    string
+	PolicyID        string
+	Priority        int32
+	Enabled         bool
+	Effect          Effect
+	Description     string
+	Roles           []string
+	KeyIDs          []string
+	Models          []string
+	MCPTools        []string
+	Paths           []string
+	RequireApproval bool
+	CaptureDataset  string
+	CaptureBodies   bool
+	CreatedBy       string
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
+}
+
+// Budget is one token and/or micro-USD spend cap enforced fail-closed by
+// ext_authz. Zero for MaxTokens or MaxUSDMicros means no cap on that dimension.
+type Budget struct {
+	EnterpriseID string
+	BudgetID     string
+	ScopeKind    BudgetScope
+	ScopeID      string
+	Period       BudgetPeriod
+	MaxTokens    int64
+	MaxUSDMicros int64
+	Enabled      bool
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
+}
+
+// BudgetUsage holds accumulated usage for one target in one fixed UTC window.
+type BudgetUsage struct {
+	EnterpriseID string
+	ScopeKind    BudgetScope
+	ScopeID      string
+	Period       BudgetPeriod
+	WindowStart  time.Time
+	InputTokens  int64
+	OutputTokens int64
+	CachedTokens int64
+	TotalTokens  int64
+	USDMicros    int64
+	RequestCount int64
+	UpdatedAt    time.Time
+}
+
+// BudgetWithUsage pairs a configured Budget with its active UTC window usage.
+type BudgetWithUsage struct {
+	Budget Budget
+	Usage  BudgetUsage
+}
+
+// Event is one governed LLM or MCP request recorded from OTLP ingestion or an
+// ext_authz denial.
+type Event struct {
+	EnterpriseID   string
+	EventID        string
+	OccurredAt     time.Time
+	TraceID        string
+	SpanID         string
+	ActorID        string
+	AuthType       string
+	KeyID          string
+	Role           string
+	Method         string
+	Path           string
+	Model          string
+	MCPMethod      string
+	MCPTool        string
+	PolicyID       string
+	Outcome        Outcome
+	Reason         string
+	HTTPStatus     int32
+	LatencyMS      int32
+	InputTokens    int64
+	OutputTokens   int64
+	CachedTokens   int64
+	USDMicros      int64
+	PricingStatus  PricingStatus
+	CaptureDataset string
+	ExpiresAt      time.Time
+}
+
+// EventFilter narrows ListEvents queries.
+type EventFilter struct {
+	PageSize  int
+	PageToken string
+	Outcome   Outcome
+	Model     string
+	MCPTool   string
+	KeyID     string
+	Since     time.Time
+	Until     time.Time
+}
+
+// EventPage is one newest-first page returned by ListEvents.
+type EventPage struct {
+	Events        []Event
+	NextPageToken string
+}
+
+// ModelUsage summarizes gateway usage for one model in a time window.
+type ModelUsage struct {
+	Model        string
+	RequestCount int64
+	InputTokens  int64
+	OutputTokens int64
+	CachedTokens int64
+	USDMicros    int64
+	HasUnpriced  bool
+}
+
+// KeyUsage summarizes gateway usage for one API key in a time window.
+type KeyUsage struct {
+	KeyID        string
+	RequestCount int64
+	TotalTokens  int64
+	USDMicros    int64
+}
+
+// UsageSummary aggregates request counts, tokens, and USD spend over a window.
+type UsageSummary struct {
+	Since            time.Time
+	Until            time.Time
+	TotalRequests    int64
+	AllowedRequests  int64
+	DeniedRequests   int64
+	ErrorRequests    int64
+	InputTokens      int64
+	OutputTokens     int64
+	CachedTokens     int64
+	TotalTokens      int64
+	USDMicros        int64
+	UnpricedRequests int64
+	ByModel          []ModelUsage
+	ByKey            []KeyUsage
+}
+
+// Backend is the storage contract implemented by Cloud Spanner (this package)
+// and PostgreSQL (pkg/gatewaystore/postgres).
+type Backend interface {
+	ListPolicies(ctx context.Context, enterpriseID string) ([]Policy, error)
+	UpsertPolicy(ctx context.Context, p Policy) (Policy, error)
+	DeletePolicy(ctx context.Context, enterpriseID, policyID string) (bool, error)
+
+	ListBudgets(ctx context.Context, enterpriseID string, now time.Time) ([]BudgetWithUsage, error)
+	UpsertBudget(ctx context.Context, b Budget) (Budget, error)
+	DeleteBudget(ctx context.Context, enterpriseID, budgetID string) (bool, error)
+
+	// RecordEvent persists one gateway audit event. When ev.TraceID and
+	// ev.SpanID are both non-empty, duplicate (enterprise_id, trace_id, span_id)
+	// retries are ignored atomically and return (false, nil). When inserted is
+	// true and incrementBudgets is true, matching UTC daily and monthly
+	// enterprise (and API-key, when ev.KeyID is non-empty) budget usage counters
+	// are incremented in the same transaction.
+	RecordEvent(ctx context.Context, ev Event, incrementBudgets bool) (inserted bool, err error)
+
+	ListEvents(ctx context.Context, enterpriseID string, filter EventFilter) (EventPage, error)
+	GetUsage(ctx context.Context, enterpriseID string, since, until time.Time) (UsageSummary, error)
+	SweepExpiredEvents(ctx context.Context, now time.Time) (int64, error)
+}
+
+// WindowStart returns the UTC start timestamp for period containing t.
+func WindowStart(t time.Time, period BudgetPeriod) time.Time {
+	u := t.UTC()
+	switch period {
+	case PeriodMonthly:
+		return time.Date(u.Year(), u.Month(), 1, 0, 0, 0, 0, time.UTC)
+	default:
+		return time.Date(u.Year(), u.Month(), u.Day(), 0, 0, 0, 0, time.UTC)
+	}
+}
+
+// ValidatePolicy checks that p carries valid identifiers and enum values.
+func ValidatePolicy(p Policy) error {
+	if strings.TrimSpace(p.EnterpriseID) == "" {
+		return fmt.Errorf("%w: enterprise_id is required", ErrInvalidRule)
+	}
+	if strings.TrimSpace(p.PolicyID) == "" {
+		return fmt.Errorf("%w: policy_id is required", ErrInvalidRule)
+	}
+	if len(p.PolicyID) > 128 {
+		return fmt.Errorf("%w: policy_id must be at most 128 characters", ErrInvalidRule)
+	}
+	if p.Effect != EffectAllow && p.Effect != EffectDeny {
+		return fmt.Errorf("%w: effect must be allow or deny, got %q", ErrInvalidRule, p.Effect)
+	}
+	if p.CaptureBodies && strings.TrimSpace(p.CaptureDataset) == "" {
+		return fmt.Errorf("%w: capture_bodies requires capture_dataset", ErrInvalidRule)
+	}
+	return nil
+}
+
+// ValidateBudget checks that b carries valid identifiers, scope, period, and
+// at least one positive cap.
+func ValidateBudget(b Budget) error {
+	if strings.TrimSpace(b.EnterpriseID) == "" {
+		return fmt.Errorf("%w: enterprise_id is required", ErrInvalidRule)
+	}
+	if strings.TrimSpace(b.BudgetID) == "" {
+		return fmt.Errorf("%w: budget_id is required", ErrInvalidRule)
+	}
+	if len(b.BudgetID) > 128 {
+		return fmt.Errorf("%w: budget_id must be at most 128 characters", ErrInvalidRule)
+	}
+	switch b.ScopeKind {
+	case ScopeEnterprise:
+		if strings.TrimSpace(b.ScopeID) != "" {
+			return fmt.Errorf("%w: scope_id must be empty for enterprise scope", ErrInvalidRule)
+		}
+	case ScopeAPIKey:
+		if strings.TrimSpace(b.ScopeID) == "" {
+			return fmt.Errorf("%w: scope_id is required for api_key scope", ErrInvalidRule)
+		}
+	default:
+		return fmt.Errorf("%w: scope_kind must be enterprise or api_key, got %q", ErrInvalidRule, b.ScopeKind)
+	}
+	if b.Period != PeriodDaily && b.Period != PeriodMonthly {
+		return fmt.Errorf("%w: period must be daily or monthly, got %q", ErrInvalidRule, b.Period)
+	}
+	if b.MaxTokens < 0 || b.MaxUSDMicros < 0 {
+		return fmt.Errorf("%w: max_tokens and max_usd_micros must be non-negative", ErrInvalidRule)
+	}
+	if b.MaxTokens == 0 && b.MaxUSDMicros == 0 {
+		return fmt.Errorf("%w: at least one of max_tokens or max_usd_micros must be positive", ErrInvalidRule)
+	}
+	return nil
+}
+
+type eventCursor struct {
+	OccurredAt int64  `json:"t"`
+	EventID    string `json:"i"`
+}
+
+// EncodeEventCursor serializes the newest-first keyset cursor for ListEvents.
+func EncodeEventCursor(occurredAt time.Time, eventID string) string {
+	b, _ := json.Marshal(eventCursor{
+		OccurredAt: occurredAt.UTC().UnixMicro(),
+		EventID:    eventID,
+	})
+	return base64.RawURLEncoding.EncodeToString(b)
+}
+
+// DecodeEventCursor parses a cursor previously produced by EncodeEventCursor.
+func DecodeEventCursor(tok string) (time.Time, string, error) {
+	if tok == "" {
+		return time.Time{}, "", nil
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(tok)
+	if err != nil {
+		return time.Time{}, "", fmt.Errorf("%w: invalid page_token", ErrInvalidRule)
+	}
+	var c eventCursor
+	if err := json.Unmarshal(raw, &c); err != nil || c.EventID == "" {
+		return time.Time{}, "", fmt.Errorf("%w: invalid page_token", ErrInvalidRule)
+	}
+	return time.UnixMicro(c.OccurredAt).UTC(), c.EventID, nil
+}
+
+// NormalizePageSize clamps a requested page size into [1, MaxListEventsPageSize].
+func NormalizePageSize(n int) int {
+	if n <= 0 {
+		return DefaultListEventsPageSize
+	}
+	if n > MaxListEventsPageSize {
+		return MaxListEventsPageSize
+	}
+	return n
+}
+
+// NormalizeStringSlice returns a non-nil copy of ss with trimmed non-empty items.
+func NormalizeStringSlice(ss []string) []string {
+	out := make([]string, 0, len(ss))
+	for _, s := range ss {
+		if t := strings.TrimSpace(s); t != "" {
+			out = append(out, t)
+		}
+	}
+	return out
+}

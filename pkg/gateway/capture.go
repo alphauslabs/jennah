@@ -1,0 +1,110 @@
+package gateway
+
+import (
+	"context"
+
+	"github.com/alphauslabs/jennah/pkg/dsstore"
+	"github.com/alphauslabs/jennah/pkg/gatewaystore"
+	"github.com/alphauslabs/jennah/pkg/redact"
+	"github.com/golang/glog"
+)
+
+// CaptureTableName is the required logical table name inside an enterprise's
+// captureDataset where governed gateway traces are persisted.
+const CaptureTableName = "gateway_traces"
+
+// DatasetCapturer writes opt-in governed gateway traces into the caller
+// enterprise's own Jennah Dataset, passing any captured prompt or response text
+// through Scrubber first.
+type DatasetCapturer struct {
+	Datasets dsstore.Backend
+	Scrubber redact.Scrubber
+}
+
+// NewDatasetCapturer builds a DatasetCapturer. Passing a nil scrubber defaults
+// explicitly to redact.None{} so unredacted paths remain greppable.
+func NewDatasetCapturer(ds dsstore.Backend, scrubber redact.Scrubber) *DatasetCapturer {
+	if scrubber == nil {
+		scrubber = redact.None{}
+	}
+	return &DatasetCapturer{
+		Datasets: ds,
+		Scrubber: scrubber,
+	}
+}
+
+// RedactionActive reports whether a non-noop redact.Scrubber is configured.
+func (c *DatasetCapturer) RedactionActive() bool {
+	if c == nil || c.Scrubber == nil {
+		return false
+	}
+	_, isNone := c.Scrubber.(redact.None)
+	return !isNone
+}
+
+// Capture persists one trace row into <ev.CaptureDataset>.gateway_traces scoped
+// strictly to ev.EnterpriseID. Prompt and response text are omitted unless
+// captureBodies is true. Missing datasets, missing gateway_traces tables, or
+// dataset write errors are logged and never fail OTLP ingestion.
+func (c *DatasetCapturer) Capture(ctx context.Context, ev gatewaystore.Event, captureBodies bool, promptText, responseText string) {
+	if c == nil || c.Datasets == nil || ev.CaptureDataset == "" || ev.EnterpriseID == "" {
+		return
+	}
+
+	placement, err := c.Datasets.Resolve(ctx, ev.EnterpriseID, ev.CaptureDataset)
+	if err != nil || placement == nil {
+		glog.Warningf("gateway capture: dataset %q not found in enterprise %s (skipping): %v",
+			ev.CaptureDataset, ev.EnterpriseID, err)
+		return
+	}
+
+	tbl, err := c.Datasets.GetTable(ctx, ev.EnterpriseID, ev.CaptureDataset, CaptureTableName)
+	if err != nil || tbl == nil || tbl.Status != dsstore.SchemaReady {
+		glog.Warningf("gateway capture: table %s.%s not ready in enterprise %s (skipping): %v",
+			ev.CaptureDataset, CaptureTableName, ev.EnterpriseID, err)
+		return
+	}
+
+	var scrubbedPrompt, scrubbedResp string
+	var redactionCount int64
+	scrubber := c.Scrubber
+	if scrubber == nil {
+		scrubber = redact.None{}
+	}
+	if captureBodies {
+		var n1, n2 int
+		scrubbedPrompt, n1 = scrubber.Scrub(promptText)
+		scrubbedResp, n2 = scrubber.Scrub(responseText)
+		redactionCount = int64(n1 + n2)
+	}
+
+	row := map[string]any{
+		"event_id":        ev.EventID,
+		"occurred_at":     ev.OccurredAt.UTC(),
+		"trace_id":        ev.TraceID,
+		"actor_id":        ev.ActorID,
+		"key_id":          ev.KeyID,
+		"model":           ev.Model,
+		"policy_id":       ev.PolicyID,
+		"http_status":     int64(ev.HTTPStatus),
+		"latency_ms":      int64(ev.LatencyMS),
+		"input_tokens":    ev.InputTokens,
+		"output_tokens":   ev.OutputTokens,
+		"usd_micros":      ev.USDMicros,
+		"prompt_text":     scrubbedPrompt,
+		"response_text":   scrubbedResp,
+		"redaction_count": redactionCount,
+	}
+
+	ops := []dsstore.RowOp{{
+		Table: CaptureTableName,
+		Type:  dsstore.OpUpsert,
+		Row:   row,
+	}}
+	res := dsstore.NewResolver([]*dsstore.Table{tbl})
+	idemKey := "gw-trace-" + ev.EventID
+	if _, err := c.Datasets.CommitData(ctx, placement.Database, ev.EnterpriseID, ev.CaptureDataset, res, ops, false, idemKey); err != nil {
+		glog.Warningf("gateway capture: commit to %s.%s failed for enterprise %s: %v",
+			ev.CaptureDataset, CaptureTableName, ev.EnterpriseID, err)
+	}
+}

@@ -6,17 +6,20 @@ import (
 	"encoding/json"
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/alphauslabs/jennah/pkg/approvals"
 	"github.com/alphauslabs/jennah/pkg/authctx"
 	"github.com/alphauslabs/jennah/pkg/authmw"
 	"github.com/alphauslabs/jennah/pkg/extension"
+	"github.com/alphauslabs/jennah/pkg/gatewaystore"
 	"github.com/alphauslabs/jennah/pkg/token"
 	corev3 "github.com/envoyproxy/go-control-plane/envoy/config/core/v3"
 	authv3 "github.com/envoyproxy/go-control-plane/envoy/service/auth/v3"
 	typev3 "github.com/envoyproxy/go-control-plane/envoy/type/v3"
 	"github.com/golang/glog"
+	"github.com/google/uuid"
 	"github.com/hashicorp/golang-lru/simplelru"
 	"golang.org/x/time/rate"
 	rpcstatus "google.golang.org/genproto/googleapis/rpc/status"
@@ -26,7 +29,12 @@ import (
 	"google.golang.org/protobuf/types/known/structpb"
 )
 
-const defaultRateLimiterCacheSize = 4096
+const (
+	defaultRateLimiterCacheSize = 4096
+	defaultEnterpriseCacheSize  = 4096
+	defaultPolicyCacheTTL       = 5 * time.Second
+	defaultDenialQueueSize      = 1024
+)
 
 // RoleLookup resolves a caller's active membership role in an enterprise.
 // authstore.Backend satisfies this interface.
@@ -45,7 +53,7 @@ type Config struct {
 	// SharedSecret, when non-empty, requires callers of ext_authz Check to send
 	// the matching value in gRPC metadata key x-jennah-gateway-secret.
 	SharedSecret string
-	// Policy holds the ordered allow/deny and approval-gate rules.
+	// Policy holds the static ordered allow/deny and approval-gate rules.
 	Policy PolicySet
 	// StripAuthHeaders removes incoming authorization and x-api-key headers from
 	// upstream requests so Jennah credentials never leak to model providers.
@@ -55,14 +63,30 @@ type Config struct {
 	StripAuthExcludePaths []string
 	// MaxRequestsPerMinute caps requests per minute per enterprise (0 = unlimited).
 	MaxRequestsPerMinute int
+	// PolicyCacheTTL bounds how long per-enterprise DB policies and budget usage
+	// snapshots stay cached in memory (default 5s).
+	PolicyCacheTTL time.Duration
+	// EventRetentionDays controls ExpiresAt stamped on denied audit events
+	// (default 90 days).
+	EventRetentionDays int
+	// DenialQueueSize bounds the async non-blocking queue that persists denied
+	// ext_authz decisions into Store (default 1024).
+	DenialQueueSize int
 
 	// Dependencies.
 	Signer     *token.Signer
 	Keys       authmw.APIKeyResolver
 	Roles      RoleLookup
 	Approvals  ApprovalLookup
+	Store      gatewaystore.Backend
 	Extensions *extension.Registry
 	Now        func() time.Time
+}
+
+type enterpriseSnapshot struct {
+	loadedAt time.Time
+	policies []Rule
+	budgets  []gatewaystore.BudgetWithUsage
 }
 
 // Server implements envoy.service.auth.v3.AuthorizationServer for agentgateway.
@@ -72,6 +96,14 @@ type Server struct {
 	cfg       Config
 	limiterMu sync.Mutex
 	limiters  *simplelru.LRU
+
+	cacheMu  sync.Mutex
+	entCache *simplelru.LRU
+
+	denials        chan gatewaystore.Event
+	denialDone     chan struct{}
+	closeOnce      sync.Once
+	droppedDenials atomic.Int64
 }
 
 var _ authv3.AuthorizationServer = (*Server)(nil)
@@ -81,6 +113,15 @@ func NewServer(cfg Config) (*Server, error) {
 	if cfg.Now == nil {
 		cfg.Now = time.Now
 	}
+	if cfg.PolicyCacheTTL <= 0 {
+		cfg.PolicyCacheTTL = defaultPolicyCacheTTL
+	}
+	if cfg.EventRetentionDays <= 0 {
+		cfg.EventRetentionDays = gatewaystore.DefaultEventRetentionDays
+	}
+	if cfg.DenialQueueSize <= 0 {
+		cfg.DenialQueueSize = defaultDenialQueueSize
+	}
 	var lru *simplelru.LRU
 	if cfg.MaxRequestsPerMinute > 0 {
 		var err error
@@ -89,10 +130,52 @@ func NewServer(cfg Config) (*Server, error) {
 			return nil, fmt.Errorf("gateway: rate limiter cache: %w", err)
 		}
 	}
-	return &Server{
+	entLRU, err := simplelru.NewLRU(defaultEnterpriseCacheSize, nil)
+	if err != nil {
+		return nil, fmt.Errorf("gateway: enterprise policy cache: %w", err)
+	}
+	s := &Server{
 		cfg:      cfg,
 		limiters: lru,
-	}, nil
+		entCache: entLRU,
+	}
+	if cfg.Store != nil {
+		s.denials = make(chan gatewaystore.Event, cfg.DenialQueueSize)
+		s.denialDone = make(chan struct{})
+		go s.runDenialWorker()
+	}
+	return s, nil
+}
+
+// Close stops the background denial-logging worker and drains queued events.
+// Safe to call multiple times.
+func (s *Server) Close() {
+	if s == nil {
+		return
+	}
+	s.closeOnce.Do(func() {
+		if s.denials != nil {
+			close(s.denials)
+			<-s.denialDone
+		}
+	})
+}
+
+// DroppedDenials returns the number of denied ext_authz audit events dropped
+// because the async writer queue was full.
+func (s *Server) DroppedDenials() int64 {
+	return s.droppedDenials.Load()
+}
+
+// InvalidateEnterprise evicts enterpriseID's cached policies and budget usage
+// immediately so mutations take effect on the very next Check call.
+func (s *Server) InvalidateEnterprise(enterpriseID string) {
+	if s == nil || s.entCache == nil || enterpriseID == "" {
+		return
+	}
+	s.cacheMu.Lock()
+	s.entCache.Remove(enterpriseID)
+	s.cacheMu.Unlock()
 }
 
 // Check evaluates one proxied HTTP/LLM/MCP request from agentgateway.
@@ -106,24 +189,36 @@ func (s *Server) Check(ctx context.Context, req *authv3.CheckRequest) (*authv3.C
 
 	if info.AuthToken == "" {
 		s.emitAudit(ctx, nil, info, "deny", "missing_credentials", "")
-		return deniedResponse(codes.Unauthenticated, typev3.StatusCode_Unauthorized, "authentication_error", "Missing bearer token or API key.", "", false), nil
+		return deniedResponse(codes.Unauthenticated, typev3.StatusCode_Unauthorized, "authentication_error", "Missing bearer token or API key.", "", "", false), nil
 	}
 
 	id, err := authmw.ResolveBearer(ctx, s.cfg.Signer, s.cfg.Keys, info.AuthToken)
 	if err != nil {
 		s.emitAudit(ctx, nil, info, "deny", "invalid_credentials", "")
-		return deniedResponse(codes.Unauthenticated, typev3.StatusCode_Unauthorized, "authentication_error", "Invalid or expired Jennah credential.", "", false), nil
+		return deniedResponse(codes.Unauthenticated, typev3.StatusCode_Unauthorized, "authentication_error", "Invalid or expired Jennah credential.", "", "", false), nil
 	}
 
 	if !s.allowRate(id.EnterpriseID) {
 		s.emitAudit(ctx, id, info, "deny", "rate_limited", "")
-		return deniedResponse(codes.ResourceExhausted, typev3.StatusCode_TooManyRequests, "rate_limit_error", "Enterprise gateway request rate limit exceeded.", "", false), nil
+		s.enqueueDenial(id, "", info, "", "rate_limited", int32(typev3.StatusCode_TooManyRequests))
+		return deniedResponse(codes.ResourceExhausted, typev3.StatusCode_TooManyRequests, "rate_limit_error", "Enterprise gateway request rate limit exceeded.", "", "", false), nil
 	}
 
 	var role string
 	if s.cfg.Roles != nil && id.UserID != "" && id.EnterpriseID != "" {
 		if r, rerr := s.cfg.Roles.RoleFor(ctx, id.UserID, id.EnterpriseID); rerr == nil {
 			role = r
+		}
+	}
+
+	var snap *enterpriseSnapshot
+	if s.cfg.Store != nil {
+		snap, err = s.loadEnterpriseSnapshot(ctx, id.EnterpriseID)
+		if err != nil {
+			// Fail closed whenever the configured policy/budget store is unreachable.
+			glog.Errorf("gateway ext_authz: store lookup failed for enterprise %s: %v", id.EnterpriseID, err)
+			s.emitAudit(ctx, id, info, "deny", "gateway_store_unavailable", "")
+			return deniedResponse(codes.Unavailable, typev3.StatusCode_ServiceUnavailable, "gateway_store_unavailable", "Gateway policy store is temporarily unavailable.", "", "", false), nil
 		}
 	}
 
@@ -139,10 +234,15 @@ func (s *Server) Check(ctx context.Context, req *authv3.CheckRequest) (*authv3.C
 		MCPMethod:    info.MCPMethod,
 		MCPTool:      info.MCPTool,
 	}
-	dec := s.cfg.Policy.Evaluate(pIn)
+	var entRules []Rule
+	if snap != nil {
+		entRules = snap.policies
+	}
+	dec := s.cfg.Policy.EvaluateWithDynamic(pIn, entRules)
 	if !dec.Allowed {
 		s.emitAudit(ctx, id, info, "deny", dec.Reason, dec.PolicyID)
-		return deniedResponse(codes.PermissionDenied, typev3.StatusCode_Forbidden, "policy_denied", dec.Reason, dec.PolicyID, false), nil
+		s.enqueueDenial(id, role, info, dec.PolicyID, "policy_denied", int32(typev3.StatusCode_Forbidden))
+		return deniedResponse(codes.PermissionDenied, typev3.StatusCode_Forbidden, "policy_denied", dec.Reason, dec.PolicyID, "", false), nil
 	}
 
 	if s.cfg.Extensions != nil {
@@ -164,19 +264,163 @@ func (s *Server) Check(ctx context.Context, req *authv3.CheckRequest) (*authv3.C
 				reason = "denied by extension policy evaluator"
 			}
 			s.emitAudit(ctx, id, info, "deny", reason, dec.PolicyID)
-			return deniedResponse(codes.PermissionDenied, typev3.StatusCode_Forbidden, "policy_denied", reason, dec.PolicyID, false), nil
+			s.enqueueDenial(id, role, info, dec.PolicyID, reason, int32(typev3.StatusCode_Forbidden))
+			return deniedResponse(codes.PermissionDenied, typev3.StatusCode_Forbidden, "policy_denied", reason, dec.PolicyID, "", false), nil
 		}
 	}
 
 	if dec.RequireApproval {
 		if ok, reason := s.verifyApproval(ctx, id.EnterpriseID, info.ApprovalID); !ok {
 			s.emitAudit(ctx, id, info, "deny", reason, dec.PolicyID)
-			return deniedResponse(codes.PermissionDenied, typev3.StatusCode_Forbidden, "approval_required", reason, dec.PolicyID, true), nil
+			s.enqueueDenial(id, role, info, dec.PolicyID, "approval_required", int32(typev3.StatusCode_Forbidden))
+			return deniedResponse(codes.PermissionDenied, typev3.StatusCode_Forbidden, "approval_required", reason, dec.PolicyID, "", true), nil
+		}
+	}
+
+	// Fail-closed token and USD budget check before forwarding upstream.
+	if snap != nil {
+		if exceeded, msg := checkBudgets(snap.budgets, id); exceeded != nil {
+			s.emitAudit(ctx, id, info, "deny", "budget_exceeded", dec.PolicyID)
+			s.enqueueDenial(id, role, info, dec.PolicyID, "budget_exceeded", int32(typev3.StatusCode_TooManyRequests))
+			return deniedResponse(codes.ResourceExhausted, typev3.StatusCode_TooManyRequests, "budget_exceeded", msg, dec.PolicyID, exceeded.BudgetID, false), nil
 		}
 	}
 
 	s.emitAudit(ctx, id, info, "allow", "", dec.PolicyID)
 	return s.allowResponse(id, role, info, dec), nil
+}
+
+func (s *Server) loadEnterpriseSnapshot(ctx context.Context, enterpriseID string) (*enterpriseSnapshot, error) {
+	now := s.cfg.Now().UTC()
+	s.cacheMu.Lock()
+	if v, ok := s.entCache.Get(enterpriseID); ok {
+		snap := v.(*enterpriseSnapshot)
+		if now.Sub(snap.loadedAt) < s.cfg.PolicyCacheTTL {
+			s.cacheMu.Unlock()
+			return snap, nil
+		}
+	}
+	s.cacheMu.Unlock()
+
+	policies, err := s.cfg.Store.ListPolicies(ctx, enterpriseID)
+	if err != nil {
+		return nil, err
+	}
+	budgets, err := s.cfg.Store.ListBudgets(ctx, enterpriseID, now)
+	if err != nil {
+		return nil, err
+	}
+
+	rules := make([]Rule, 0, len(policies))
+	for _, p := range policies {
+		if !p.Enabled {
+			continue
+		}
+		eff := EffectAllow
+		if p.Effect == gatewaystore.EffectDeny {
+			eff = EffectDeny
+		}
+		rules = append(rules, Rule{
+			ID:              p.PolicyID,
+			Effect:          eff,
+			Description:     p.Description,
+			Roles:           p.Roles,
+			KeyIDs:          p.KeyIDs,
+			Models:          p.Models,
+			MCPTools:        p.MCPTools,
+			Paths:           p.Paths,
+			RequireApproval: p.RequireApproval,
+			CaptureDataset:  p.CaptureDataset,
+			CaptureBodies:   p.CaptureBodies,
+		})
+	}
+
+	snap := &enterpriseSnapshot{
+		loadedAt: now,
+		policies: rules,
+		budgets:  budgets,
+	}
+	s.cacheMu.Lock()
+	s.entCache.Add(enterpriseID, snap)
+	s.cacheMu.Unlock()
+	return snap, nil
+}
+
+func checkBudgets(budgets []gatewaystore.BudgetWithUsage, id *authctx.Identity) (*gatewaystore.Budget, string) {
+	for i := range budgets {
+		bw := &budgets[i]
+		b := &bw.Budget
+		if !b.Enabled {
+			continue
+		}
+		switch b.ScopeKind {
+		case gatewaystore.ScopeEnterprise:
+			// Matches every caller in the enterprise.
+		case gatewaystore.ScopeAPIKey:
+			if !id.ViaAPIKey || id.APIKeyID != b.ScopeID {
+				continue
+			}
+		default:
+			continue
+		}
+		if b.MaxTokens > 0 && bw.Usage.TotalTokens >= b.MaxTokens {
+			return b, fmt.Sprintf("Gateway %s %s token budget %q exhausted (%d / %d tokens).",
+				b.ScopeKind, b.Period, b.BudgetID, bw.Usage.TotalTokens, b.MaxTokens)
+		}
+		if b.MaxUSDMicros > 0 && bw.Usage.USDMicros >= b.MaxUSDMicros {
+			return b, fmt.Sprintf("Gateway %s %s USD budget %q exhausted ($%.4f / $%.4f).",
+				b.ScopeKind, b.Period, b.BudgetID, float64(bw.Usage.USDMicros)/1e6, float64(b.MaxUSDMicros)/1e6)
+		}
+	}
+	return nil, ""
+}
+
+func (s *Server) enqueueDenial(id *authctx.Identity, role string, info RequestInfo, policyID, reason string, httpStatus int32) {
+	if s.denials == nil || id == nil || id.EnterpriseID == "" {
+		return
+	}
+	now := s.cfg.Now().UTC()
+	authType := "jwt"
+	if id.ViaAPIKey {
+		authType = "api_key"
+	}
+	ev := gatewaystore.Event{
+		EnterpriseID:  id.EnterpriseID,
+		EventID:       uuid.NewString(),
+		OccurredAt:    now,
+		ActorID:       id.UserID,
+		AuthType:      authType,
+		KeyID:         id.APIKeyID,
+		Role:          role,
+		Method:        info.Method,
+		Path:          info.Path,
+		Model:         info.Model,
+		MCPMethod:     info.MCPMethod,
+		MCPTool:       info.MCPTool,
+		PolicyID:      policyID,
+		Outcome:       gatewaystore.OutcomeDeny,
+		Reason:        reason,
+		HTTPStatus:    httpStatus,
+		PricingStatus: gatewaystore.PricingNotApplicable,
+		ExpiresAt:     now.Add(time.Duration(s.cfg.EventRetentionDays) * 24 * time.Hour),
+	}
+	select {
+	case s.denials <- ev:
+	default:
+		s.droppedDenials.Add(1)
+		glog.Warningf("gateway ext_authz: denial audit queue full; dropped event for enterprise %s", id.EnterpriseID)
+	}
+}
+
+func (s *Server) runDenialWorker() {
+	defer close(s.denialDone)
+	for ev := range s.denials {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		if _, err := s.cfg.Store.RecordEvent(ctx, ev, false); err != nil {
+			glog.Warningf("gateway ext_authz: record denial event failed for enterprise %s: %v", ev.EnterpriseID, err)
+		}
+		cancel()
+	}
 }
 
 func (s *Server) verifySharedSecret(ctx context.Context) error {
@@ -293,6 +537,7 @@ func (s *Server) allowResponse(id *authctx.Identity, role string, info RequestIn
 		"model":           info.Model,
 		"mcp_tool":        info.MCPTool,
 		"capture_dataset": dec.CaptureDataset,
+		"capture_bodies":  dec.CaptureBodies,
 	})
 
 	return &authv3.CheckResponse{
@@ -314,13 +559,16 @@ func setHeader(key, value string) *corev3.HeaderValueOption {
 	}
 }
 
-func deniedResponse(grpcCode codes.Code, httpStatus typev3.StatusCode, errType, msg, policyID string, approvalRequired bool) *authv3.CheckResponse {
+func deniedResponse(grpcCode codes.Code, httpStatus typev3.StatusCode, errType, msg, policyID, budgetID string, approvalRequired bool) *authv3.CheckResponse {
 	errObj := map[string]any{
 		"type":    errType,
 		"message": msg,
 	}
 	if policyID != "" {
 		errObj["policy_id"] = policyID
+	}
+	if budgetID != "" {
+		errObj["budget_id"] = budgetID
 	}
 	bodyBytes, _ := json.Marshal(map[string]any{"error": errObj})
 	hdrs := []*corev3.HeaderValueOption{

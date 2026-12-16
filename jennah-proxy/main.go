@@ -16,6 +16,7 @@ import (
 	authpb "github.com/alphauslabs/jennah-sdk-go/jennah/auth/v1"
 	billingpb "github.com/alphauslabs/jennah-sdk-go/jennah/billing/v1"
 	datastorepb "github.com/alphauslabs/jennah-sdk-go/jennah/datastore/v1"
+	gatewaypb "github.com/alphauslabs/jennah-sdk-go/jennah/gateway/v1"
 	platformpb "github.com/alphauslabs/jennah-sdk-go/jennah/platform/v1"
 	"github.com/golang/glog"
 	"github.com/grpc-ecosystem/grpc-gateway/v2/runtime"
@@ -136,6 +137,12 @@ func run() error {
 	// feature, it is an approver holding a link that 404s — and the request then
 	// expires fail-closed into a denial nobody chose.
 	if err := approvalpb.RegisterApprovalServiceHandler(ctx, gwMux, conn); err != nil {
+		return err
+	}
+	// Gateway governance REST routes (/v1/gateway/*): policies, budgets, events,
+	// usage, and deployment status. Registered unconditionally so an unconfigured
+	// deployment returns GetGatewayStatus(enabled=false) rather than 404.
+	if err := gatewaypb.RegisterGatewayServiceHandler(ctx, gwMux, conn); err != nil {
 		return err
 	}
 

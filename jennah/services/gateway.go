@@ -1,0 +1,599 @@
+package services
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"time"
+
+	gatewaypb "github.com/alphauslabs/jennah-sdk-go/jennah/gateway/v1"
+	"github.com/alphauslabs/jennah/jennah/app"
+	"github.com/alphauslabs/jennah/pkg/authctx"
+	"github.com/alphauslabs/jennah/pkg/gateway"
+	"github.com/alphauslabs/jennah/pkg/gatewaystore"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/timestamppb"
+)
+
+type gatewayService struct {
+	gatewaypb.UnimplementedGatewayServiceServer
+	appdata *app.Data
+}
+
+// NewGateway constructs the gRPC GatewayService implementation.
+func NewGateway(_ context.Context, appdata *app.Data) gatewaypb.GatewayServiceServer {
+	return &gatewayService{appdata: appdata}
+}
+
+func (s *gatewayService) requireStore() (gatewaystore.Backend, error) {
+	if s.appdata == nil || s.appdata.GatewayStore == nil {
+		return nil, status.Error(codes.FailedPrecondition, "Gateway governance storage is not configured on this deployment.")
+	}
+	return s.appdata.GatewayStore, nil
+}
+
+func (s *gatewayService) resolvedConfig() app.ResolvedGatewayConfig {
+	if s.appdata == nil {
+		return app.ResolvedGatewayConfig{}
+	}
+	resolved, err := s.appdata.Config.ResolveGateway()
+	if err != nil {
+		return app.ResolvedGatewayConfig{}
+	}
+	return resolved
+}
+
+func (s *gatewayService) operatorPolicies(cfg app.ResolvedGatewayConfig) []*gatewaypb.GatewayPolicy {
+	var out []*gatewaypb.GatewayPolicy
+	for i, r := range cfg.Policy.Rules {
+		if !r.OperatorEnforced {
+			continue
+		}
+		id := r.ID
+		if id == "" {
+			id = "operator-rule"
+		}
+		out = append(out, &gatewaypb.GatewayPolicy{
+			PolicyId:         id,
+			Priority:         int32(i + 1),
+			Enabled:          true,
+			Effect:           effectToProto(gatewaystore.Effect(r.Effect)),
+			Description:      r.Description,
+			Roles:            r.Roles,
+			KeyIds:           r.KeyIDs,
+			Models:           r.Models,
+			McpTools:         r.MCPTools,
+			Paths:            r.Paths,
+			RequireApproval:  r.RequireApproval,
+			CaptureDataset:   r.CaptureDataset,
+			CaptureBodies:    r.CaptureBodies,
+			OperatorEnforced: true,
+		})
+	}
+	return out
+}
+
+func callerIdentity(ctx context.Context) (*authctx.Identity, error) {
+	id, ok := authctx.From(ctx)
+	if !ok || id == nil {
+		return nil, status.Error(codes.Unauthenticated, "authentication required")
+	}
+	return id, nil
+}
+
+func (s *gatewayService) GetGatewayStatus(ctx context.Context, _ *gatewaypb.GetGatewayStatusRequest) (*gatewaypb.GetGatewayStatusResponse, error) {
+	if _, err := callerIdentity(ctx); err != nil {
+		return nil, err
+	}
+	cfg := s.resolvedConfig()
+	opPolicies := s.operatorPolicies(cfg)
+	defEffect := gatewaypb.GatewayEffect_GATEWAY_EFFECT_ALLOW
+	if cfg.Policy.DefaultEffect == gateway.EffectDeny {
+		defEffect = gatewaypb.GatewayEffect_GATEWAY_EFFECT_DENY
+	}
+	return &gatewaypb.GetGatewayStatusResponse{
+		Enabled:              cfg.Enabled,
+		OtlpEnabled:          s.appdata != nil && s.appdata.GatewayOTLPEnabled,
+		DefaultEffect:        defEffect,
+		MaxRequestsPerMinute: int32(cfg.MaxRequestsPerMinute),
+		OperatorPolicyCount:  int32(len(opPolicies)),
+		EventRetentionDays:   int32(cfg.EventRetentionDays),
+		BodyRedactionActive:  s.appdata != nil && s.appdata.GatewayBodyRedaction,
+		OperatorPolicies:     opPolicies,
+	}, nil
+}
+
+func (s *gatewayService) ListGatewayPolicies(ctx context.Context, _ *gatewaypb.ListGatewayPoliciesRequest) (*gatewaypb.ListGatewayPoliciesResponse, error) {
+	id, err := callerIdentity(ctx)
+	if err != nil {
+		return nil, err
+	}
+	st, err := s.requireStore()
+	if err != nil {
+		return nil, err
+	}
+	rows, err := st.ListPolicies(ctx, id.EnterpriseID)
+	if err != nil {
+		return nil, status.Errorf(codes.Internal, "list gateway policies: %v", err)
+	}
+	cfg := s.resolvedConfig()
+	defEffect := gatewaypb.GatewayEffect_GATEWAY_EFFECT_ALLOW
+	if cfg.Policy.DefaultEffect == gateway.EffectDeny {
+		defEffect = gatewaypb.GatewayEffect_GATEWAY_EFFECT_DENY
+	}
+	out := make([]*gatewaypb.GatewayPolicy, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, policyToProto(r))
+	}
+	return &gatewaypb.ListGatewayPoliciesResponse{
+		Policies:         out,
+		OperatorPolicies: s.operatorPolicies(cfg),
+		DefaultEffect:    defEffect,
+	}, nil
+}
+
+func (s *gatewayService) UpsertGatewayPolicy(ctx context.Context, in *gatewaypb.UpsertGatewayPolicyRequest) (*gatewaypb.UpsertGatewayPolicyResponse, error) {
+	id, err := callerIdentity(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if id.ViaAPIKey {
+		return nil, status.Error(codes.PermissionDenied, "API keys cannot modify gateway policies.")
+	}
+	st, err := s.requireStore()
+	if err != nil {
+		return nil, err
+	}
+	eff, err := effectFromProto(in.GetEffect())
+	if err != nil {
+		return nil, status.Error(codes.InvalidArgument, err.Error())
+	}
+	saved, err := st.UpsertPolicy(ctx, gatewaystore.Policy{
+		EnterpriseID:    id.EnterpriseID,
+		PolicyID:        strings.TrimSpace(in.GetPolicyId()),
+		Priority:        in.GetPriority(),
+		Enabled:         in.GetEnabled(),
+		Effect:          eff,
+		Description:     strings.TrimSpace(in.GetDescription()),
+		Roles:           in.GetRoles(),
+		KeyIDs:          in.GetKeyIds(),
+		Models:          in.GetModels(),
+		MCPTools:        in.GetMcpTools(),
+		Paths:           in.GetPaths(),
+		RequireApproval: in.GetRequireApproval(),
+		CaptureDataset:  strings.TrimSpace(in.GetCaptureDataset()),
+		CaptureBodies:   in.GetCaptureBodies(),
+		CreatedBy:       id.UserID,
+	})
+	if err != nil {
+		return nil, mapGatewayStoreErr(err)
+	}
+	if s.appdata != nil && s.appdata.GatewayServer != nil {
+		s.appdata.GatewayServer.InvalidateEnterprise(id.EnterpriseID)
+	}
+	return &gatewaypb.UpsertGatewayPolicyResponse{Policy: policyToProto(saved)}, nil
+}
+
+func (s *gatewayService) DeleteGatewayPolicy(ctx context.Context, in *gatewaypb.DeleteGatewayPolicyRequest) (*gatewaypb.DeleteGatewayPolicyResponse, error) {
+	id, err := callerIdentity(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if id.ViaAPIKey {
+		return nil, status.Error(codes.PermissionDenied, "API keys cannot delete gateway policies.")
+	}
+	st, err := s.requireStore()
+	if err != nil {
+		return nil, err
+	}
+	pid := strings.TrimSpace(in.GetPolicyId())
+	if pid == "" {
+		return nil, status.Error(codes.InvalidArgument, "policy_id is required")
+	}
+	deleted, err := st.DeletePolicy(ctx, id.EnterpriseID, pid)
+	if err != nil {
+		return nil, mapGatewayStoreErr(err)
+	}
+	if s.appdata != nil && s.appdata.GatewayServer != nil {
+		s.appdata.GatewayServer.InvalidateEnterprise(id.EnterpriseID)
+	}
+	return &gatewaypb.DeleteGatewayPolicyResponse{Deleted: deleted}, nil
+}
+
+func (s *gatewayService) ListGatewayBudgets(ctx context.Context, _ *gatewaypb.ListGatewayBudgetsRequest) (*gatewaypb.ListGatewayBudgetsResponse, error) {
+	id, err := callerIdentity(ctx)
+	if err != nil {
+		return nil, err
+	}
+	st, err := s.requireStore()
+	if err != nil {
+		return nil, err
+	}
+	rows, err := st.ListBudgets(ctx, id.EnterpriseID, time.Now().UTC())
+	if err != nil {
+		return nil, status.Errorf(codes.Internal, "list gateway budgets: %v", err)
+	}
+	out := make([]*gatewaypb.GatewayBudget, 0, len(rows))
+	for _, bw := range rows {
+		out = append(out, budgetWithUsageToProto(bw))
+	}
+	return &gatewaypb.ListGatewayBudgetsResponse{Budgets: out}, nil
+}
+
+func (s *gatewayService) UpsertGatewayBudget(ctx context.Context, in *gatewaypb.UpsertGatewayBudgetRequest) (*gatewaypb.UpsertGatewayBudgetResponse, error) {
+	id, err := callerIdentity(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if id.ViaAPIKey {
+		return nil, status.Error(codes.PermissionDenied, "API keys cannot modify gateway budgets.")
+	}
+	st, err := s.requireStore()
+	if err != nil {
+		return nil, err
+	}
+	sk, err := scopeFromProto(in.GetScopeKind())
+	if err != nil {
+		return nil, status.Error(codes.InvalidArgument, err.Error())
+	}
+	per, err := periodFromProto(in.GetPeriod())
+	if err != nil {
+		return nil, status.Error(codes.InvalidArgument, err.Error())
+	}
+	saved, err := st.UpsertBudget(ctx, gatewaystore.Budget{
+		EnterpriseID: id.EnterpriseID,
+		BudgetID:     strings.TrimSpace(in.GetBudgetId()),
+		ScopeKind:    sk,
+		ScopeID:      strings.TrimSpace(in.GetScopeId()),
+		Period:       per,
+		MaxTokens:    in.GetMaxTokens(),
+		MaxUSDMicros: in.GetMaxUsdMicros(),
+		Enabled:      in.GetEnabled(),
+	})
+	if err != nil {
+		return nil, mapGatewayStoreErr(err)
+	}
+	if s.appdata != nil && s.appdata.GatewayServer != nil {
+		s.appdata.GatewayServer.InvalidateEnterprise(id.EnterpriseID)
+	}
+	return &gatewaypb.UpsertGatewayBudgetResponse{Budget: budgetToProto(saved, nil)}, nil
+}
+
+func (s *gatewayService) DeleteGatewayBudget(ctx context.Context, in *gatewaypb.DeleteGatewayBudgetRequest) (*gatewaypb.DeleteGatewayBudgetResponse, error) {
+	id, err := callerIdentity(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if id.ViaAPIKey {
+		return nil, status.Error(codes.PermissionDenied, "API keys cannot delete gateway budgets.")
+	}
+	st, err := s.requireStore()
+	if err != nil {
+		return nil, err
+	}
+	bid := strings.TrimSpace(in.GetBudgetId())
+	if bid == "" {
+		return nil, status.Error(codes.InvalidArgument, "budget_id is required")
+	}
+	deleted, err := st.DeleteBudget(ctx, id.EnterpriseID, bid)
+	if err != nil {
+		return nil, mapGatewayStoreErr(err)
+	}
+	if s.appdata != nil && s.appdata.GatewayServer != nil {
+		s.appdata.GatewayServer.InvalidateEnterprise(id.EnterpriseID)
+	}
+	return &gatewaypb.DeleteGatewayBudgetResponse{Deleted: deleted}, nil
+}
+
+func (s *gatewayService) ListGatewayEvents(ctx context.Context, in *gatewaypb.ListGatewayEventsRequest) (*gatewaypb.ListGatewayEventsResponse, error) {
+	id, err := callerIdentity(ctx)
+	if err != nil {
+		return nil, err
+	}
+	st, err := s.requireStore()
+	if err != nil {
+		return nil, err
+	}
+	f := gatewaystore.EventFilter{
+		PageSize:  int(in.GetPageSize()),
+		PageToken: strings.TrimSpace(in.GetPageToken()),
+		Outcome:   outcomeFromProto(in.GetOutcome()),
+		Model:     strings.TrimSpace(in.GetModel()),
+		MCPTool:   strings.TrimSpace(in.GetMcpTool()),
+		KeyID:     strings.TrimSpace(in.GetKeyId()),
+	}
+	if in.GetSince() != nil {
+		f.Since = in.GetSince().AsTime().UTC()
+	}
+	if in.GetUntil() != nil {
+		f.Until = in.GetUntil().AsTime().UTC()
+	}
+	page, err := st.ListEvents(ctx, id.EnterpriseID, f)
+	if err != nil {
+		return nil, mapGatewayStoreErr(err)
+	}
+	out := make([]*gatewaypb.GatewayEvent, 0, len(page.Events))
+	for _, ev := range page.Events {
+		out = append(out, eventToProto(ev))
+	}
+	return &gatewaypb.ListGatewayEventsResponse{
+		Events:        out,
+		NextPageToken: page.NextPageToken,
+	}, nil
+}
+
+func (s *gatewayService) GetGatewayUsage(ctx context.Context, in *gatewaypb.GetGatewayUsageRequest) (*gatewaypb.GetGatewayUsageResponse, error) {
+	id, err := callerIdentity(ctx)
+	if err != nil {
+		return nil, err
+	}
+	st, err := s.requireStore()
+	if err != nil {
+		return nil, err
+	}
+	var since, until time.Time
+	if in.GetSince() != nil {
+		since = in.GetSince().AsTime().UTC()
+	}
+	if in.GetUntil() != nil {
+		until = in.GetUntil().AsTime().UTC()
+	}
+	sum, err := st.GetUsage(ctx, id.EnterpriseID, since, until)
+	if err != nil {
+		return nil, mapGatewayStoreErr(err)
+	}
+	byModel := make([]*gatewaypb.GatewayModelUsage, 0, len(sum.ByModel))
+	for _, m := range sum.ByModel {
+		byModel = append(byModel, &gatewaypb.GatewayModelUsage{
+			Model:        m.Model,
+			RequestCount: m.RequestCount,
+			InputTokens:  m.InputTokens,
+			OutputTokens: m.OutputTokens,
+			CachedTokens: m.CachedTokens,
+			UsdMicros:    m.USDMicros,
+			HasUnpriced:  m.HasUnpriced,
+		})
+	}
+	byKey := make([]*gatewaypb.GatewayKeyUsage, 0, len(sum.ByKey))
+	for _, k := range sum.ByKey {
+		byKey = append(byKey, &gatewaypb.GatewayKeyUsage{
+			KeyId:        k.KeyID,
+			RequestCount: k.RequestCount,
+			TotalTokens:  k.TotalTokens,
+			UsdMicros:    k.USDMicros,
+		})
+	}
+	return &gatewaypb.GetGatewayUsageResponse{
+		Since:            timestamppb.New(sum.Since),
+		Until:            timestamppb.New(sum.Until),
+		TotalRequests:    sum.TotalRequests,
+		AllowedRequests:  sum.AllowedRequests,
+		DeniedRequests:   sum.DeniedRequests,
+		ErrorRequests:    sum.ErrorRequests,
+		InputTokens:      sum.InputTokens,
+		OutputTokens:     sum.OutputTokens,
+		CachedTokens:     sum.CachedTokens,
+		TotalTokens:      sum.TotalTokens,
+		UsdMicros:        sum.USDMicros,
+		UnpricedRequests: sum.UnpricedRequests,
+		ByModel:          byModel,
+		ByKey:            byKey,
+	}, nil
+}
+
+func mapGatewayStoreErr(err error) error {
+	switch {
+	case errors.Is(err, gatewaystore.ErrInvalidRule):
+		return status.Error(codes.InvalidArgument, err.Error())
+	case errors.Is(err, gatewaystore.ErrBudgetConflict):
+		return status.Error(codes.AlreadyExists, err.Error())
+	case errors.Is(err, gatewaystore.ErrPolicyNotFound), errors.Is(err, gatewaystore.ErrBudgetNotFound):
+		return status.Error(codes.NotFound, err.Error())
+	default:
+		return status.Errorf(codes.Internal, "%v", err)
+	}
+}
+
+func effectToProto(e gatewaystore.Effect) gatewaypb.GatewayEffect {
+	switch e {
+	case gatewaystore.EffectAllow:
+		return gatewaypb.GatewayEffect_GATEWAY_EFFECT_ALLOW
+	case gatewaystore.EffectDeny:
+		return gatewaypb.GatewayEffect_GATEWAY_EFFECT_DENY
+	default:
+		return gatewaypb.GatewayEffect_GATEWAY_EFFECT_UNSPECIFIED
+	}
+}
+
+func effectFromProto(e gatewaypb.GatewayEffect) (gatewaystore.Effect, error) {
+	switch e {
+	case gatewaypb.GatewayEffect_GATEWAY_EFFECT_ALLOW:
+		return gatewaystore.EffectAllow, nil
+	case gatewaypb.GatewayEffect_GATEWAY_EFFECT_DENY:
+		return gatewaystore.EffectDeny, nil
+	default:
+		return "", errors.New("effect must be GATEWAY_EFFECT_ALLOW or GATEWAY_EFFECT_DENY")
+	}
+}
+
+func scopeFromProto(sk gatewaypb.GatewayBudgetScope) (gatewaystore.BudgetScope, error) {
+	switch sk {
+	case gatewaypb.GatewayBudgetScope_GATEWAY_BUDGET_SCOPE_ENTERPRISE:
+		return gatewaystore.ScopeEnterprise, nil
+	case gatewaypb.GatewayBudgetScope_GATEWAY_BUDGET_SCOPE_API_KEY:
+		return gatewaystore.ScopeAPIKey, nil
+	default:
+		return "", errors.New("scope_kind must be ENTERPRISE or API_KEY")
+	}
+}
+
+func scopeToProto(sk gatewaystore.BudgetScope) gatewaypb.GatewayBudgetScope {
+	switch sk {
+	case gatewaystore.ScopeEnterprise:
+		return gatewaypb.GatewayBudgetScope_GATEWAY_BUDGET_SCOPE_ENTERPRISE
+	case gatewaystore.ScopeAPIKey:
+		return gatewaypb.GatewayBudgetScope_GATEWAY_BUDGET_SCOPE_API_KEY
+	default:
+		return gatewaypb.GatewayBudgetScope_GATEWAY_BUDGET_SCOPE_UNSPECIFIED
+	}
+}
+
+func periodFromProto(p gatewaypb.GatewayBudgetPeriod) (gatewaystore.BudgetPeriod, error) {
+	switch p {
+	case gatewaypb.GatewayBudgetPeriod_GATEWAY_BUDGET_PERIOD_DAILY:
+		return gatewaystore.PeriodDaily, nil
+	case gatewaypb.GatewayBudgetPeriod_GATEWAY_BUDGET_PERIOD_MONTHLY:
+		return gatewaystore.PeriodMonthly, nil
+	default:
+		return "", errors.New("period must be DAILY or MONTHLY")
+	}
+}
+
+func periodToProto(p gatewaystore.BudgetPeriod) gatewaypb.GatewayBudgetPeriod {
+	switch p {
+	case gatewaystore.PeriodDaily:
+		return gatewaypb.GatewayBudgetPeriod_GATEWAY_BUDGET_PERIOD_DAILY
+	case gatewaystore.PeriodMonthly:
+		return gatewaypb.GatewayBudgetPeriod_GATEWAY_BUDGET_PERIOD_MONTHLY
+	default:
+		return gatewaypb.GatewayBudgetPeriod_GATEWAY_BUDGET_PERIOD_UNSPECIFIED
+	}
+}
+
+func outcomeFromProto(o gatewaypb.GatewayOutcome) gatewaystore.Outcome {
+	switch o {
+	case gatewaypb.GatewayOutcome_GATEWAY_OUTCOME_ALLOW:
+		return gatewaystore.OutcomeAllow
+	case gatewaypb.GatewayOutcome_GATEWAY_OUTCOME_DENY:
+		return gatewaystore.OutcomeDeny
+	case gatewaypb.GatewayOutcome_GATEWAY_OUTCOME_ERROR:
+		return gatewaystore.OutcomeError
+	default:
+		return ""
+	}
+}
+
+func outcomeToProto(o gatewaystore.Outcome) gatewaypb.GatewayOutcome {
+	switch o {
+	case gatewaystore.OutcomeAllow:
+		return gatewaypb.GatewayOutcome_GATEWAY_OUTCOME_ALLOW
+	case gatewaystore.OutcomeDeny:
+		return gatewaypb.GatewayOutcome_GATEWAY_OUTCOME_DENY
+	case gatewaystore.OutcomeError:
+		return gatewaypb.GatewayOutcome_GATEWAY_OUTCOME_ERROR
+	default:
+		return gatewaypb.GatewayOutcome_GATEWAY_OUTCOME_UNSPECIFIED
+	}
+}
+
+func pricingStatusToProto(p gatewaystore.PricingStatus) gatewaypb.GatewayPricingStatus {
+	switch p {
+	case gatewaystore.PricingPriced:
+		return gatewaypb.GatewayPricingStatus_GATEWAY_PRICING_STATUS_PRICED
+	case gatewaystore.PricingUnpriced:
+		return gatewaypb.GatewayPricingStatus_GATEWAY_PRICING_STATUS_UNPRICED
+	case gatewaystore.PricingNotApplicable:
+		return gatewaypb.GatewayPricingStatus_GATEWAY_PRICING_STATUS_NOT_APPLICABLE
+	default:
+		return gatewaypb.GatewayPricingStatus_GATEWAY_PRICING_STATUS_UNSPECIFIED
+	}
+}
+
+func policyToProto(p gatewaystore.Policy) *gatewaypb.GatewayPolicy {
+	out := &gatewaypb.GatewayPolicy{
+		PolicyId:        p.PolicyID,
+		Priority:        p.Priority,
+		Enabled:         p.Enabled,
+		Effect:          effectToProto(p.Effect),
+		Description:     p.Description,
+		Roles:           p.Roles,
+		KeyIds:          p.KeyIDs,
+		Models:          p.Models,
+		McpTools:        p.MCPTools,
+		Paths:           p.Paths,
+		RequireApproval: p.RequireApproval,
+		CaptureDataset:  p.CaptureDataset,
+		CaptureBodies:   p.CaptureBodies,
+		CreatedBy:       p.CreatedBy,
+	}
+	if !p.CreatedAt.IsZero() {
+		out.CreatedAt = timestamppb.New(p.CreatedAt)
+	}
+	if !p.UpdatedAt.IsZero() {
+		out.UpdatedAt = timestamppb.New(p.UpdatedAt)
+	}
+	return out
+}
+
+func budgetWithUsageToProto(bw gatewaystore.BudgetWithUsage) *gatewaypb.GatewayBudget {
+	return budgetToProto(bw.Budget, &bw.Usage)
+}
+
+func budgetToProto(b gatewaystore.Budget, u *gatewaystore.BudgetUsage) *gatewaypb.GatewayBudget {
+	out := &gatewaypb.GatewayBudget{
+		BudgetId:     b.BudgetID,
+		ScopeKind:    scopeToProto(b.ScopeKind),
+		ScopeId:      b.ScopeID,
+		Period:       periodToProto(b.Period),
+		MaxTokens:    b.MaxTokens,
+		MaxUsdMicros: b.MaxUSDMicros,
+		Enabled:      b.Enabled,
+	}
+	if u != nil {
+		pu := &gatewaypb.GatewayBudgetUsage{
+			InputTokens:  u.InputTokens,
+			OutputTokens: u.OutputTokens,
+			CachedTokens: u.CachedTokens,
+			TotalTokens:  u.TotalTokens,
+			UsdMicros:    u.USDMicros,
+			RequestCount: u.RequestCount,
+		}
+		if !u.WindowStart.IsZero() {
+			pu.WindowStart = timestamppb.New(u.WindowStart)
+		}
+		if !u.UpdatedAt.IsZero() {
+			pu.UpdatedAt = timestamppb.New(u.UpdatedAt)
+		}
+		out.CurrentUsage = pu
+	}
+	if !b.CreatedAt.IsZero() {
+		out.CreatedAt = timestamppb.New(b.CreatedAt)
+	}
+	if !b.UpdatedAt.IsZero() {
+		out.UpdatedAt = timestamppb.New(b.UpdatedAt)
+	}
+	return out
+}
+
+func eventToProto(ev gatewaystore.Event) *gatewaypb.GatewayEvent {
+	out := &gatewaypb.GatewayEvent{
+		EventId:        ev.EventID,
+		TraceId:        ev.TraceID,
+		SpanId:         ev.SpanID,
+		ActorId:        ev.ActorID,
+		AuthType:       ev.AuthType,
+		KeyId:          ev.KeyID,
+		Role:           ev.Role,
+		Method:         ev.Method,
+		Path:           ev.Path,
+		Model:          ev.Model,
+		McpMethod:      ev.MCPMethod,
+		McpTool:        ev.MCPTool,
+		PolicyId:       ev.PolicyID,
+		Outcome:        outcomeToProto(ev.Outcome),
+		Reason:         ev.Reason,
+		HttpStatus:     ev.HTTPStatus,
+		LatencyMs:      ev.LatencyMS,
+		InputTokens:    ev.InputTokens,
+		OutputTokens:   ev.OutputTokens,
+		CachedTokens:   ev.CachedTokens,
+		UsdMicros:      ev.USDMicros,
+		PricingStatus:  pricingStatusToProto(ev.PricingStatus),
+		CaptureDataset: ev.CaptureDataset,
+	}
+	if !ev.OccurredAt.IsZero() {
+		out.OccurredAt = timestamppb.New(ev.OccurredAt)
+	}
+	return out
+}

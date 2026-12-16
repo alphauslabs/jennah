@@ -2805,3 +2805,236 @@ export async function removeMemoryVocabulary(
     "reason",
   );
 }
+
+// ---------------------------------------------------------------------------
+// Gateway governance (GatewayService: LLM proxy policies, budgets, and events)
+// ---------------------------------------------------------------------------
+
+import {
+  effectToProtoEnum,
+  normalizeBudget,
+  normalizeEffect,
+  normalizeEvent,
+  normalizePolicy,
+  normalizeStatus,
+  normalizeUsage,
+  outcomeToProtoEnum,
+  periodToProtoEnum,
+  scopeToProtoEnum,
+  type GatewayBudget,
+  type GatewayBudgetPeriod,
+  type GatewayBudgetScope,
+  type GatewayEffect,
+  type GatewayEventPage,
+  type GatewayPolicy,
+  type GatewayPolicyList,
+  type GatewayStatus,
+  type GatewayUsage,
+} from "./gateway";
+
+export type {
+  GatewayBudget,
+  GatewayBudgetPeriod,
+  GatewayBudgetScope,
+  GatewayEffect,
+  GatewayEventPage,
+  GatewayPolicy,
+  GatewayPolicyList,
+  GatewayStatus,
+  GatewayUsage,
+};
+
+export async function getGatewayStatus(accessToken: string): Promise<GatewayStatus> {
+  return normalizeStatus(
+    await rpc(accessToken, "gateway", "getGatewayStatus", {}, "gateway status failed", "reason"),
+  );
+}
+
+export async function listGatewayPolicies(accessToken: string): Promise<GatewayPolicyList> {
+  const j = await rpc(
+    accessToken,
+    "gateway",
+    "listGatewayPolicies",
+    {},
+    "list gateway policies failed",
+    "reason",
+  );
+  return {
+    policies: Array.isArray(j["policies"]) ? j["policies"].map(normalizePolicy) : [],
+    operatorPolicies: Array.isArray(j["operatorPolicies"])
+      ? j["operatorPolicies"].map(normalizePolicy)
+      : [],
+    defaultEffect: normalizeEffect(j["defaultEffect"]),
+  };
+}
+
+export interface UpsertGatewayPolicyInput {
+  policyId: string;
+  priority: number;
+  enabled: boolean;
+  effect: GatewayEffect;
+  description?: string;
+  roles?: string[];
+  keyIds?: string[];
+  models?: string[];
+  mcpTools?: string[];
+  paths?: string[];
+  requireApproval?: boolean;
+  captureDataset?: string;
+  captureBodies?: boolean;
+}
+
+export async function upsertGatewayPolicy(
+  accessToken: string,
+  input: UpsertGatewayPolicyInput,
+): Promise<GatewayPolicy> {
+  const j = await rpc(
+    accessToken,
+    "gateway",
+    "upsertGatewayPolicy",
+    {
+      policyId: input.policyId,
+      priority: input.priority,
+      enabled: input.enabled,
+      effect: effectToProtoEnum(input.effect),
+      description: input.description ?? "",
+      roles: input.roles ?? [],
+      keyIds: input.keyIds ?? [],
+      models: input.models ?? [],
+      mcpTools: input.mcpTools ?? [],
+      paths: input.paths ?? [],
+      requireApproval: input.requireApproval ?? false,
+      captureDataset: input.captureDataset ?? "",
+      captureBodies: input.captureBodies ?? false,
+    },
+    "upsert gateway policy failed",
+    "reason",
+  );
+  return normalizePolicy(j["policy"]);
+}
+
+export async function deleteGatewayPolicy(
+  accessToken: string,
+  policyId: string,
+): Promise<boolean> {
+  const j = await rpc(
+    accessToken,
+    "gateway",
+    "deleteGatewayPolicy",
+    { policyId },
+    "delete gateway policy failed",
+    "reason",
+  );
+  return j["deleted"] === true;
+}
+
+export async function listGatewayBudgets(accessToken: string): Promise<GatewayBudget[]> {
+  const j = await rpc(
+    accessToken,
+    "gateway",
+    "listGatewayBudgets",
+    {},
+    "list gateway budgets failed",
+    "reason",
+  );
+  return Array.isArray(j["budgets"]) ? j["budgets"].map(normalizeBudget) : [];
+}
+
+export interface UpsertGatewayBudgetInput {
+  budgetId: string;
+  scopeKind: GatewayBudgetScope;
+  scopeId?: string;
+  period: GatewayBudgetPeriod;
+  maxTokens: number;
+  maxUsdMicros: number;
+  enabled: boolean;
+}
+
+export async function upsertGatewayBudget(
+  accessToken: string,
+  input: UpsertGatewayBudgetInput,
+): Promise<GatewayBudget> {
+  const j = await rpc(
+    accessToken,
+    "gateway",
+    "upsertGatewayBudget",
+    {
+      budgetId: input.budgetId,
+      scopeKind: scopeToProtoEnum(input.scopeKind),
+      scopeId: input.scopeKind === "api_key" ? (input.scopeId ?? "") : "",
+      period: periodToProtoEnum(input.period),
+      maxTokens: String(Math.max(0, Math.trunc(input.maxTokens))),
+      maxUsdMicros: String(Math.max(0, Math.trunc(input.maxUsdMicros))),
+      enabled: input.enabled,
+    },
+    "upsert gateway budget failed",
+    "reason",
+  );
+  return normalizeBudget(j["budget"]);
+}
+
+export async function deleteGatewayBudget(
+  accessToken: string,
+  budgetId: string,
+): Promise<boolean> {
+  const j = await rpc(
+    accessToken,
+    "gateway",
+    "deleteGatewayBudget",
+    { budgetId },
+    "delete gateway budget failed",
+    "reason",
+  );
+  return j["deleted"] === true;
+}
+
+export interface ListGatewayEventsInput {
+  pageSize?: number;
+  pageToken?: string;
+  outcome?: string;
+  model?: string;
+  mcpTool?: string;
+  keyId?: string;
+  since?: string;
+  until?: string;
+}
+
+export async function listGatewayEvents(
+  accessToken: string,
+  input: ListGatewayEventsInput = {},
+): Promise<GatewayEventPage> {
+  const body: Record<string, unknown> = {};
+  if (input.pageSize && input.pageSize > 0) body.pageSize = input.pageSize;
+  if (input.pageToken) body.pageToken = input.pageToken;
+  if (input.outcome) body.outcome = outcomeToProtoEnum(input.outcome);
+  if (input.model) body.model = input.model;
+  if (input.mcpTool) body.mcpTool = input.mcpTool;
+  if (input.keyId) body.keyId = input.keyId;
+  if (input.since) body.since = input.since;
+  if (input.until) body.until = input.until;
+
+  const j = await rpc(
+    accessToken,
+    "gateway",
+    "listGatewayEvents",
+    body,
+    "list gateway events failed",
+    "reason",
+  );
+  return {
+    events: Array.isArray(j["events"]) ? j["events"].map(normalizeEvent) : [],
+    nextPageToken: typeof j["nextPageToken"] === "string" ? j["nextPageToken"] : "",
+  };
+}
+
+export async function getGatewayUsage(
+  accessToken: string,
+  opts: { since?: string; until?: string } = {},
+): Promise<GatewayUsage> {
+  const body: Record<string, unknown> = {};
+  if (opts.since) body.since = opts.since;
+  if (opts.until) body.until = opts.until;
+  return normalizeUsage(
+    await rpc(accessToken, "gateway", "getGatewayUsage", body, "get gateway usage failed", "reason"),
+  );
+}

@@ -49,4 +49,55 @@ func TestResolveGatewayDefaultsAndValidation(t *testing.T) {
 	}}).ResolveGateway(); err == nil {
 		t.Fatal("expected error for invalid policy effect")
 	}
+
+	// Tier 2 fields: operatorEnforced, otlpAddr, retention, pricing, and auditS3.
+	t2Cfg := &Config{
+		Gateway: &GatewayConfig{
+			Enabled:            true,
+			OTLPAddr:           ":4317",
+			PolicyCacheTTL:     "10s",
+			EventRetentionDays: 30,
+			Policies: []GatewayPolicyConfig{
+				{
+					ID:               "block-admin",
+					Effect:           "deny",
+					Paths:            []string{"/v1/admin/*"},
+					OperatorEnforced: true,
+				},
+			},
+			ModelPricing: []GatewayModelPriceConfig{
+				{Pattern: "custom-*", InputMicrosPer1M: 100000, OutputMicrosPer1M: 200000},
+			},
+			AuditS3: &GatewayAuditS3Config{
+				Bucket:        "my-audit-bucket",
+				Prefix:        "/gateway/logs/",
+				Region:        "ap-northeast-1",
+				FlushInterval: "15s",
+				MaxBatchSize:  250,
+			},
+		},
+	}
+	got2, err := t2Cfg.ResolveGateway()
+	if err != nil {
+		t.Fatalf("ResolveGateway Tier 2: %v", err)
+	}
+	if got2.OTLPAddr != ":4317" || got2.EventRetentionDays != 30 || !got2.Policy.Rules[0].OperatorEnforced ||
+		len(got2.ModelPricing) != 1 || got2.AuditS3 == nil || got2.AuditS3.Prefix != "gateway/logs" || got2.AuditS3.MaxBatchSize != 250 {
+		t.Fatalf("unexpected Tier 2 resolved config: %+v", got2)
+	}
+
+	// Validation errors for Tier 2 fields.
+	for name, bad := range map[string]*GatewayConfig{
+		"negative retention":       {Enabled: true, EventRetentionDays: -1},
+		"invalid policyCacheTTL":   {Enabled: true, PolicyCacheTTL: "nope"},
+		"captureBodies no dataset": {Enabled: true, Policies: []GatewayPolicyConfig{{ID: "p1", Effect: "allow", CaptureBodies: true}}},
+		"empty pricing pattern":    {Enabled: true, ModelPricing: []GatewayModelPriceConfig{{Pattern: ""}}},
+		"negative pricing rate":    {Enabled: true, ModelPricing: []GatewayModelPriceConfig{{Pattern: "gpt-*", InputMicrosPer1M: -5}}},
+		"auditS3 missing bucket":   {Enabled: true, AuditS3: &GatewayAuditS3Config{Prefix: "p"}},
+		"auditS3 bad flush":        {Enabled: true, AuditS3: &GatewayAuditS3Config{Bucket: "b", FlushInterval: "0s"}},
+	} {
+		if _, err := (&Config{Gateway: bad}).ResolveGateway(); err == nil {
+			t.Errorf("%s: expected validation error, got nil", name)
+		}
+	}
 }

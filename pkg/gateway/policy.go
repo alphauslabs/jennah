@@ -36,16 +36,19 @@ func ParseEffect(raw string) (Effect, error) {
 // request when every non-empty matcher slice matches at least one pattern.
 // Patterns support '*' wildcards (see GlobMatch).
 type Rule struct {
-	ID              string
-	Effect          Effect
-	EnterpriseIDs   []string
-	Roles           []string
-	KeyIDs          []string
-	Models          []string
-	MCPTools        []string
-	Paths           []string
-	RequireApproval bool
-	CaptureDataset  string
+	ID               string
+	Effect           Effect
+	Description      string
+	EnterpriseIDs    []string
+	Roles            []string
+	KeyIDs           []string
+	Models           []string
+	MCPTools         []string
+	Paths            []string
+	RequireApproval  bool
+	CaptureDataset   string
+	CaptureBodies    bool
+	OperatorEnforced bool
 }
 
 // PolicyInput is the resolved caller and request context evaluated against a PolicySet.
@@ -69,6 +72,7 @@ type Decision struct {
 	Reason          string
 	RequireApproval bool
 	CaptureDataset  string
+	CaptureBodies   bool
 }
 
 // PolicySet evaluates an ordered list of Rules with a fallback DefaultEffect.
@@ -78,30 +82,26 @@ type PolicySet struct {
 	Rules         []Rule
 }
 
-// Evaluate runs the ordered policy rules against in. The first matching rule
-// determines the decision; if none match, DefaultEffect applies (default allow).
+// Evaluate runs the static ordered policy rules against in.
 func (p PolicySet) Evaluate(in PolicyInput) Decision {
-	for i, r := range p.Rules {
-		if !r.matches(in) {
-			continue
-		}
-		id := r.ID
-		if id == "" {
-			id = fmt.Sprintf("rule-%d", i+1)
-		}
-		if r.Effect == EffectDeny {
-			return Decision{
-				Allowed:  false,
-				PolicyID: id,
-				Reason:   fmt.Sprintf("denied by gateway policy %q", id),
-			}
-		}
-		return Decision{
-			Allowed:         true,
-			PolicyID:        id,
-			RequireApproval: r.RequireApproval,
-			CaptureDataset:  r.CaptureDataset,
-		}
+	return p.EvaluateWithDynamic(in, nil)
+}
+
+// EvaluateWithDynamic runs ordered governance rules against in with strict
+// precedence:
+//  1. Operator-enforced static rules (OperatorEnforced == true).
+//  2. Enabled enterprise database rules (ordered by priority ASC, policy_id ASC).
+//  3. Non-enforced static fallback rules (OperatorEnforced == false).
+//  4. DefaultEffect (allow or deny).
+func (p PolicySet) EvaluateWithDynamic(in PolicyInput, enterpriseRules []Rule) Decision {
+	if dec, matched := evalRules(p.Rules, in, func(r Rule) bool { return r.OperatorEnforced }, "operator-rule"); matched {
+		return dec
+	}
+	if dec, matched := evalRules(enterpriseRules, in, nil, "enterprise-rule"); matched {
+		return dec
+	}
+	if dec, matched := evalRules(p.Rules, in, func(r Rule) bool { return !r.OperatorEnforced }, "rule"); matched {
+		return dec
 	}
 	if p.DefaultEffect == EffectDeny {
 		return Decision{
@@ -114,6 +114,36 @@ func (p PolicySet) Evaluate(in PolicyInput) Decision {
 		Allowed:  true,
 		PolicyID: "default-allow",
 	}
+}
+
+func evalRules(rules []Rule, in PolicyInput, keep func(Rule) bool, prefix string) (Decision, bool) {
+	for i, r := range rules {
+		if keep != nil && !keep(r) {
+			continue
+		}
+		if !r.matches(in) {
+			continue
+		}
+		id := r.ID
+		if id == "" {
+			id = fmt.Sprintf("%s-%d", prefix, i+1)
+		}
+		if r.Effect == EffectDeny {
+			return Decision{
+				Allowed:  false,
+				PolicyID: id,
+				Reason:   fmt.Sprintf("denied by gateway policy %q", id),
+			}, true
+		}
+		return Decision{
+			Allowed:         true,
+			PolicyID:        id,
+			RequireApproval: r.RequireApproval,
+			CaptureDataset:  r.CaptureDataset,
+			CaptureBodies:   r.CaptureBodies,
+		}, true
+	}
+	return Decision{}, false
 }
 
 func (r Rule) matches(in PolicyInput) bool {

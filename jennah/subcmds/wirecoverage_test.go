@@ -58,6 +58,11 @@ const (
 
 	// reasonDeferredBilling marks the billing surface, deferred on the same terms.
 	reasonDeferredBilling = "the billing surface is deferred out of add-wire-smoke-suite and needs its own change: what GetBillingState reports depends on the enterprise's plan and trial state, so a case asserting anything specific about it asserts a fact about the account rather than about the platform, and deciding what IS assertable there is the question the deferral leaves open"
+
+	// reasonDeferredGateway marks the gateway governance surface, which is
+	// covered by unit, conformance, and local Compose smoke tests and deferred
+	// from the shared remote wire-smoke suite because gateway.enabled is optional.
+	reasonDeferredGateway = "the gateway governance surface depends on optional agentgateway ext_authz/OTLP deployment configuration; it is covered by gatewaystore conformance, pkg/gateway unit tests, and local Compose smoke tests rather than the remote wire-smoke suite"
 )
 
 // wireExempt is the routed methods no case claims, each with the reason why.
@@ -134,6 +139,17 @@ var wireExempt = map[string]string{
 	"/jennahapi.approval.v1.ApprovalService/ListApprovers":              reasonDeferredApprovals,
 	"/jennahapi.approval.v1.ApprovalService/AddApprover":                reasonDeferredApprovals,
 	"/jennahapi.approval.v1.ApprovalService/RemoveApprover":             reasonDeferredApprovals,
+
+	// -- Deferred: the gateway governance surface (9) ------------------------
+	"/jennahapi.gateway.v1.GatewayService/GetGatewayStatus":    reasonDeferredGateway,
+	"/jennahapi.gateway.v1.GatewayService/ListGatewayPolicies": reasonDeferredGateway,
+	"/jennahapi.gateway.v1.GatewayService/UpsertGatewayPolicy": reasonDeferredGateway,
+	"/jennahapi.gateway.v1.GatewayService/DeleteGatewayPolicy": reasonDeferredGateway,
+	"/jennahapi.gateway.v1.GatewayService/ListGatewayBudgets":  reasonDeferredGateway,
+	"/jennahapi.gateway.v1.GatewayService/UpsertGatewayBudget": reasonDeferredGateway,
+	"/jennahapi.gateway.v1.GatewayService/DeleteGatewayBudget": reasonDeferredGateway,
+	"/jennahapi.gateway.v1.GatewayService/ListGatewayEvents":   reasonDeferredGateway,
+	"/jennahapi.gateway.v1.GatewayService/GetGatewayUsage":     reasonDeferredGateway,
 }
 
 // wireMethod is one served method and whether the public gateway routes it. The

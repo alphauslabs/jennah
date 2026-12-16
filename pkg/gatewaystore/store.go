@@ -1,0 +1,826 @@
+package gatewaystore
+
+import (
+	"context"
+	"fmt"
+	"sort"
+	"strings"
+	"time"
+
+	"cloud.google.com/go/spanner"
+	"google.golang.org/api/iterator"
+	"google.golang.org/grpc/codes"
+)
+
+// Store implements Backend over Cloud Spanner.
+type Store struct {
+	client *spanner.Client
+	clock  func() time.Time
+}
+
+var _ Backend = (*Store)(nil)
+
+// New constructs a Cloud Spanner gatewaystore Backend.
+func New(client *spanner.Client) *Store {
+	return &Store{
+		client: client,
+		clock:  func() time.Time { return time.Now().UTC() },
+	}
+}
+
+// SetClock overrides the wall clock (used by tests).
+func (s *Store) SetClock(fn func() time.Time) {
+	if fn != nil {
+		s.clock = fn
+	}
+}
+
+func (s *Store) now() time.Time {
+	return s.clock().UTC().Truncate(time.Microsecond)
+}
+
+// ListPolicies returns all policies for enterpriseID ordered by priority ASC,
+// policy_id ASC.
+func (s *Store) ListPolicies(ctx context.Context, enterpriseID string) ([]Policy, error) {
+	stmt := spanner.Statement{
+		SQL: `SELECT PolicyId, Priority, Enabled, Effect, Description,
+		             Roles, KeyIds, Models, McpTools, Paths,
+		             RequireApproval, CaptureDataset, CaptureBodies,
+		             CreatedBy, CreatedAt, UpdatedAt
+		      FROM GatewayPolicies
+		      WHERE EnterpriseId = @ent
+		      ORDER BY Priority ASC, PolicyId ASC`,
+		Params: map[string]any{"ent": enterpriseID},
+	}
+	iter := s.client.Single().Query(ctx, stmt)
+	defer iter.Stop()
+
+	var out []Policy
+	for {
+		row, err := iter.Next()
+		if err == iterator.Done {
+			break
+		}
+		if err != nil {
+			return nil, fmt.Errorf("gatewaystore: list policies: %w", err)
+		}
+		var (
+			p                             Policy
+			priority                      int64
+			effect                        string
+			desc, captureDS, createdBy    spanner.NullString
+			roles, keys, models, mcp, pth []string
+		)
+		if err := row.Columns(
+			&p.PolicyID, &priority, &p.Enabled, &effect, &desc,
+			&roles, &keys, &models, &mcp, &pth,
+			&p.RequireApproval, &captureDS, &p.CaptureBodies,
+			&createdBy, &p.CreatedAt, &p.UpdatedAt,
+		); err != nil {
+			return nil, fmt.Errorf("gatewaystore: scan policy: %w", err)
+		}
+		p.EnterpriseID = enterpriseID
+		p.Priority = int32(priority)
+		p.Effect = Effect(effect)
+		p.Description = desc.StringVal
+		p.Roles = nonNilStrings(roles)
+		p.KeyIDs = nonNilStrings(keys)
+		p.Models = nonNilStrings(models)
+		p.MCPTools = nonNilStrings(mcp)
+		p.Paths = nonNilStrings(pth)
+		p.CaptureDataset = captureDS.StringVal
+		p.CreatedBy = createdBy.StringVal
+		out = append(out, p)
+	}
+	return out, nil
+}
+
+// UpsertPolicy creates or replaces one policy for p.EnterpriseID.
+func (s *Store) UpsertPolicy(ctx context.Context, p Policy) (Policy, error) {
+	if err := ValidatePolicy(p); err != nil {
+		return Policy{}, err
+	}
+	p.Roles = NormalizeStringSlice(p.Roles)
+	p.KeyIDs = NormalizeStringSlice(p.KeyIDs)
+	p.Models = NormalizeStringSlice(p.Models)
+	p.MCPTools = NormalizeStringSlice(p.MCPTools)
+	p.Paths = NormalizeStringSlice(p.Paths)
+	now := s.now()
+
+	var saved Policy
+	_, err := s.client.ReadWriteTransaction(ctx, func(ctx context.Context, tx *spanner.ReadWriteTransaction) error {
+		createdAt := now
+		createdBy := p.CreatedBy
+		row, err := tx.ReadRow(ctx, "GatewayPolicies", spanner.Key{p.EnterpriseID, p.PolicyID}, []string{"CreatedAt", "CreatedBy"})
+		if err == nil {
+			var prevCreatedBy spanner.NullString
+			if scanErr := row.Columns(&createdAt, &prevCreatedBy); scanErr == nil {
+				if createdBy == "" {
+					createdBy = prevCreatedBy.StringVal
+				}
+			}
+		} else if spanner.ErrCode(err) != codes.NotFound {
+			return err
+		}
+
+		p.CreatedAt = createdAt.UTC()
+		p.UpdatedAt = now
+		p.CreatedBy = createdBy
+		saved = p
+
+		return tx.BufferWrite([]*spanner.Mutation{
+			spanner.InsertOrUpdateMap("GatewayPolicies", map[string]any{
+				"EnterpriseId":    p.EnterpriseID,
+				"PolicyId":        p.PolicyID,
+				"Priority":        int64(p.Priority),
+				"Enabled":         p.Enabled,
+				"Effect":          string(p.Effect),
+				"Description":     nullString(p.Description),
+				"Roles":           p.Roles,
+				"KeyIds":          p.KeyIDs,
+				"Models":          p.Models,
+				"McpTools":        p.MCPTools,
+				"Paths":           p.Paths,
+				"RequireApproval": p.RequireApproval,
+				"CaptureDataset":  nullString(p.CaptureDataset),
+				"CaptureBodies":   p.CaptureBodies,
+				"CreatedBy":       nullString(p.CreatedBy),
+				"CreatedAt":       p.CreatedAt,
+				"UpdatedAt":       p.UpdatedAt,
+			}),
+		})
+	})
+	if err != nil {
+		return Policy{}, fmt.Errorf("gatewaystore: upsert policy: %w", err)
+	}
+	return saved, nil
+}
+
+// DeletePolicy deletes one policy and returns true when a row was removed.
+func (s *Store) DeletePolicy(ctx context.Context, enterpriseID, policyID string) (bool, error) {
+	var deleted bool
+	_, err := s.client.ReadWriteTransaction(ctx, func(ctx context.Context, tx *spanner.ReadWriteTransaction) error {
+		_, err := tx.ReadRow(ctx, "GatewayPolicies", spanner.Key{enterpriseID, policyID}, []string{"PolicyId"})
+		if spanner.ErrCode(err) == codes.NotFound {
+			deleted = false
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		deleted = true
+		return tx.BufferWrite([]*spanner.Mutation{
+			spanner.Delete("GatewayPolicies", spanner.Key{enterpriseID, policyID}),
+		})
+	})
+	if err != nil {
+		return false, fmt.Errorf("gatewaystore: delete policy: %w", err)
+	}
+	return deleted, nil
+}
+
+// ListBudgets returns all budgets for enterpriseID together with their current
+// UTC window consumption as of now.
+func (s *Store) ListBudgets(ctx context.Context, enterpriseID string, now time.Time) ([]BudgetWithUsage, error) {
+	if now.IsZero() {
+		now = s.now()
+	}
+	dailyStart := WindowStart(now, PeriodDaily)
+	monthlyStart := WindowStart(now, PeriodMonthly)
+
+	ro := s.client.ReadOnlyTransaction()
+	defer ro.Close()
+
+	stmt := spanner.Statement{
+		SQL: `SELECT BudgetId, ScopeKind, ScopeId, Period, MaxTokens, MaxUsdMicros,
+		             Enabled, CreatedAt, UpdatedAt
+		      FROM GatewayBudgets
+		      WHERE EnterpriseId = @ent
+		      ORDER BY ScopeKind ASC, ScopeId ASC, Period ASC, BudgetId ASC`,
+		Params: map[string]any{"ent": enterpriseID},
+	}
+	iter := ro.Query(ctx, stmt)
+	var budgets []Budget
+	for {
+		row, err := iter.Next()
+		if err == iterator.Done {
+			break
+		}
+		if err != nil {
+			iter.Stop()
+			return nil, fmt.Errorf("gatewaystore: list budgets: %w", err)
+		}
+		var (
+			b                    Budget
+			scopeKind, period    string
+			maxTokens, maxMicros spanner.NullInt64
+		)
+		if err := row.Columns(
+			&b.BudgetID, &scopeKind, &b.ScopeID, &period,
+			&maxTokens, &maxMicros, &b.Enabled, &b.CreatedAt, &b.UpdatedAt,
+		); err != nil {
+			iter.Stop()
+			return nil, fmt.Errorf("gatewaystore: scan budget: %w", err)
+		}
+		b.EnterpriseID = enterpriseID
+		b.ScopeKind = BudgetScope(scopeKind)
+		b.Period = BudgetPeriod(period)
+		if maxTokens.Valid {
+			b.MaxTokens = maxTokens.Int64
+		}
+		if maxMicros.Valid {
+			b.MaxUSDMicros = maxMicros.Int64
+		}
+		budgets = append(budgets, b)
+	}
+	iter.Stop()
+
+	if len(budgets) == 0 {
+		return nil, nil
+	}
+
+	usageStmt := spanner.Statement{
+		SQL: `SELECT ScopeKind, ScopeId, Period, WindowStart,
+		             InputTokens, OutputTokens, CachedTokens, TotalTokens,
+		             UsdMicros, RequestCount, UpdatedAt
+		      FROM GatewayBudgetUsage
+		      WHERE EnterpriseId = @ent
+		        AND ((Period = 'daily' AND WindowStart = @daily)
+		          OR (Period = 'monthly' AND WindowStart = @monthly))`,
+		Params: map[string]any{
+			"ent":     enterpriseID,
+			"daily":   dailyStart,
+			"monthly": monthlyStart,
+		},
+	}
+	type usageKey struct {
+		scopeKind BudgetScope
+		scopeID   string
+		period    BudgetPeriod
+	}
+	usageMap := map[usageKey]BudgetUsage{}
+	uiter := ro.Query(ctx, usageStmt)
+	for {
+		row, err := uiter.Next()
+		if err == iterator.Done {
+			break
+		}
+		if err != nil {
+			uiter.Stop()
+			return nil, fmt.Errorf("gatewaystore: list budget usage: %w", err)
+		}
+		var (
+			u                 BudgetUsage
+			scopeKind, period string
+		)
+		if err := row.Columns(
+			&scopeKind, &u.ScopeID, &period, &u.WindowStart,
+			&u.InputTokens, &u.OutputTokens, &u.CachedTokens, &u.TotalTokens,
+			&u.USDMicros, &u.RequestCount, &u.UpdatedAt,
+		); err != nil {
+			uiter.Stop()
+			return nil, fmt.Errorf("gatewaystore: scan budget usage: %w", err)
+		}
+		u.EnterpriseID = enterpriseID
+		u.ScopeKind = BudgetScope(scopeKind)
+		u.Period = BudgetPeriod(period)
+		usageMap[usageKey{u.ScopeKind, u.ScopeID, u.Period}] = u
+	}
+	uiter.Stop()
+
+	out := make([]BudgetWithUsage, 0, len(budgets))
+	for _, b := range budgets {
+		u, ok := usageMap[usageKey{b.ScopeKind, b.ScopeID, b.Period}]
+		if !ok {
+			u = BudgetUsage{
+				EnterpriseID: enterpriseID,
+				ScopeKind:    b.ScopeKind,
+				ScopeID:      b.ScopeID,
+				Period:       b.Period,
+				WindowStart:  WindowStart(now, b.Period),
+			}
+		}
+		out = append(out, BudgetWithUsage{Budget: b, Usage: u})
+	}
+	return out, nil
+}
+
+// UpsertBudget creates or replaces one budget, returning ErrBudgetConflict if a
+// different budget_id already owns (enterprise_id, scope_kind, scope_id, period).
+func (s *Store) UpsertBudget(ctx context.Context, b Budget) (Budget, error) {
+	if err := ValidateBudget(b); err != nil {
+		return Budget{}, err
+	}
+	now := s.now()
+
+	var saved Budget
+	_, err := s.client.ReadWriteTransaction(ctx, func(ctx context.Context, tx *spanner.ReadWriteTransaction) error {
+		// Check whether a different budget_id already owns this target+period.
+		dupStmt := spanner.Statement{
+			SQL: `SELECT BudgetId FROM GatewayBudgets
+			      WHERE EnterpriseId = @ent AND ScopeKind = @sk AND ScopeId = @sid AND Period = @p`,
+			Params: map[string]any{
+				"ent": b.EnterpriseID,
+				"sk":  string(b.ScopeKind),
+				"sid": b.ScopeID,
+				"p":   string(b.Period),
+			},
+		}
+		iter := tx.Query(ctx, dupStmt)
+		for {
+			row, err := iter.Next()
+			if err == iterator.Done {
+				break
+			}
+			if err != nil {
+				iter.Stop()
+				return err
+			}
+			var existingID string
+			if err := row.Columns(&existingID); err != nil {
+				iter.Stop()
+				return err
+			}
+			if existingID != b.BudgetID {
+				iter.Stop()
+				return ErrBudgetConflict
+			}
+		}
+		iter.Stop()
+
+		createdAt := now
+		row, err := tx.ReadRow(ctx, "GatewayBudgets", spanner.Key{b.EnterpriseID, b.BudgetID}, []string{"CreatedAt"})
+		if err == nil {
+			_ = row.Columns(&createdAt)
+		} else if spanner.ErrCode(err) != codes.NotFound {
+			return err
+		}
+
+		b.CreatedAt = createdAt.UTC()
+		b.UpdatedAt = now
+		saved = b
+
+		return tx.BufferWrite([]*spanner.Mutation{
+			spanner.InsertOrUpdateMap("GatewayBudgets", map[string]any{
+				"EnterpriseId": b.EnterpriseID,
+				"BudgetId":     b.BudgetID,
+				"ScopeKind":    string(b.ScopeKind),
+				"ScopeId":      b.ScopeID,
+				"Period":       string(b.Period),
+				"MaxTokens":    nullPositiveInt64(b.MaxTokens),
+				"MaxUsdMicros": nullPositiveInt64(b.MaxUSDMicros),
+				"Enabled":      b.Enabled,
+				"CreatedAt":    b.CreatedAt,
+				"UpdatedAt":    b.UpdatedAt,
+			}),
+		})
+	})
+	if err != nil {
+		if err == ErrBudgetConflict {
+			return Budget{}, ErrBudgetConflict
+		}
+		if spanner.ErrCode(err) == codes.AlreadyExists {
+			return Budget{}, ErrBudgetConflict
+		}
+		return Budget{}, fmt.Errorf("gatewaystore: upsert budget: %w", err)
+	}
+	return saved, nil
+}
+
+// DeleteBudget deletes one budget by budget_id.
+func (s *Store) DeleteBudget(ctx context.Context, enterpriseID, budgetID string) (bool, error) {
+	var deleted bool
+	_, err := s.client.ReadWriteTransaction(ctx, func(ctx context.Context, tx *spanner.ReadWriteTransaction) error {
+		_, err := tx.ReadRow(ctx, "GatewayBudgets", spanner.Key{enterpriseID, budgetID}, []string{"BudgetId"})
+		if spanner.ErrCode(err) == codes.NotFound {
+			deleted = false
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		deleted = true
+		return tx.BufferWrite([]*spanner.Mutation{
+			spanner.Delete("GatewayBudgets", spanner.Key{enterpriseID, budgetID}),
+		})
+	})
+	if err != nil {
+		return false, fmt.Errorf("gatewaystore: delete budget: %w", err)
+	}
+	return deleted, nil
+}
+
+// RecordEvent persists ev and, when inserted and incrementBudgets is true,
+// atomically increments matching UTC daily and monthly budget usage counters.
+func (s *Store) RecordEvent(ctx context.Context, ev Event, incrementBudgets bool) (bool, error) {
+	if strings.TrimSpace(ev.EnterpriseID) == "" || strings.TrimSpace(ev.EventID) == "" {
+		return false, fmt.Errorf("%w: enterprise_id and event_id are required", ErrInvalidRule)
+	}
+	now := s.now()
+	if ev.OccurredAt.IsZero() {
+		ev.OccurredAt = now
+	} else {
+		ev.OccurredAt = ev.OccurredAt.UTC().Truncate(time.Microsecond)
+	}
+	if ev.ExpiresAt.IsZero() {
+		ev.ExpiresAt = ev.OccurredAt.Add(time.Duration(DefaultEventRetentionDays) * 24 * time.Hour)
+	} else {
+		ev.ExpiresAt = ev.ExpiresAt.UTC().Truncate(time.Microsecond)
+	}
+	if ev.PricingStatus == "" {
+		ev.PricingStatus = PricingNotApplicable
+	}
+
+	var inserted bool
+	_, err := s.client.ReadWriteTransaction(ctx, func(ctx context.Context, tx *spanner.ReadWriteTransaction) error {
+		if ev.TraceID != "" && ev.SpanID != "" {
+			dedupStmt := spanner.Statement{
+				SQL: `SELECT EventId FROM GatewayEvents@{FORCE_INDEX=GatewayEventsByTraceSpan, spanner_emulator.disable_query_null_filtered_index_check=true}
+				      WHERE EnterpriseId = @ent
+				        AND TraceId IS NOT NULL AND TraceId = @tid
+				        AND SpanId IS NOT NULL AND SpanId = @sid
+				      LIMIT 1`,
+				Params: map[string]any{
+					"ent": ev.EnterpriseID,
+					"tid": ev.TraceID,
+					"sid": ev.SpanID,
+				},
+			}
+			iter := tx.Query(ctx, dedupStmt)
+			_, err := iter.Next()
+			iter.Stop()
+			if err == nil {
+				inserted = false
+				return nil
+			}
+			if err != iterator.Done {
+				return err
+			}
+		}
+
+		// Also avoid duplicating identical primary key retries.
+		_, pkErr := tx.ReadRow(ctx, "GatewayEvents", spanner.Key{ev.EnterpriseID, ev.OccurredAt, ev.EventID}, []string{"EventId"})
+		if pkErr == nil {
+			inserted = false
+			return nil
+		}
+		if spanner.ErrCode(pkErr) != codes.NotFound {
+			return pkErr
+		}
+
+		var muts []*spanner.Mutation
+		muts = append(muts, spanner.InsertMap("GatewayEvents", map[string]any{
+			"EnterpriseId":   ev.EnterpriseID,
+			"OccurredAt":     ev.OccurredAt,
+			"EventId":        ev.EventID,
+			"TraceId":        nullString(ev.TraceID),
+			"SpanId":         nullString(ev.SpanID),
+			"ActorId":        nullString(ev.ActorID),
+			"AuthType":       nullString(ev.AuthType),
+			"KeyId":          nullString(ev.KeyID),
+			"Role":           nullString(ev.Role),
+			"Method":         nullString(ev.Method),
+			"Path":           nullString(ev.Path),
+			"Model":          nullString(ev.Model),
+			"McpMethod":      nullString(ev.MCPMethod),
+			"McpTool":        nullString(ev.MCPTool),
+			"PolicyId":       nullString(ev.PolicyID),
+			"Outcome":        string(ev.Outcome),
+			"Reason":         nullString(ev.Reason),
+			"HttpStatus":     int64(ev.HTTPStatus),
+			"LatencyMs":      int64(ev.LatencyMS),
+			"InputTokens":    ev.InputTokens,
+			"OutputTokens":   ev.OutputTokens,
+			"CachedTokens":   ev.CachedTokens,
+			"UsdMicros":      ev.USDMicros,
+			"PricingStatus":  string(ev.PricingStatus),
+			"CaptureDataset": nullString(ev.CaptureDataset),
+			"ExpiresAt":      ev.ExpiresAt,
+		}))
+
+		if incrementBudgets {
+			type bucket struct {
+				scopeKind BudgetScope
+				scopeID   string
+				period    BudgetPeriod
+				window    time.Time
+			}
+			buckets := []bucket{
+				{ScopeEnterprise, "", PeriodDaily, WindowStart(ev.OccurredAt, PeriodDaily)},
+				{ScopeEnterprise, "", PeriodMonthly, WindowStart(ev.OccurredAt, PeriodMonthly)},
+			}
+			if ev.KeyID != "" {
+				buckets = append(buckets,
+					bucket{ScopeAPIKey, ev.KeyID, PeriodDaily, WindowStart(ev.OccurredAt, PeriodDaily)},
+					bucket{ScopeAPIKey, ev.KeyID, PeriodMonthly, WindowStart(ev.OccurredAt, PeriodMonthly)},
+				)
+			}
+			totalTok := ev.InputTokens + ev.OutputTokens
+			for _, bk := range buckets {
+				var curIn, curOut, curCached, curTotal, curMicros, curReqs int64
+				row, err := tx.ReadRow(ctx, "GatewayBudgetUsage",
+					spanner.Key{ev.EnterpriseID, string(bk.scopeKind), bk.scopeID, string(bk.period), bk.window},
+					[]string{"InputTokens", "OutputTokens", "CachedTokens", "TotalTokens", "UsdMicros", "RequestCount"},
+				)
+				if err == nil {
+					if scanErr := row.Columns(&curIn, &curOut, &curCached, &curTotal, &curMicros, &curReqs); scanErr != nil {
+						return scanErr
+					}
+				} else if spanner.ErrCode(err) != codes.NotFound {
+					return err
+				}
+				muts = append(muts, spanner.InsertOrUpdateMap("GatewayBudgetUsage", map[string]any{
+					"EnterpriseId": ev.EnterpriseID,
+					"ScopeKind":    string(bk.scopeKind),
+					"ScopeId":      bk.scopeID,
+					"Period":       string(bk.period),
+					"WindowStart":  bk.window,
+					"InputTokens":  curIn + ev.InputTokens,
+					"OutputTokens": curOut + ev.OutputTokens,
+					"CachedTokens": curCached + ev.CachedTokens,
+					"TotalTokens":  curTotal + totalTok,
+					"UsdMicros":    curMicros + ev.USDMicros,
+					"RequestCount": curReqs + 1,
+					"UpdatedAt":    now,
+				}))
+			}
+		}
+
+		inserted = true
+		return tx.BufferWrite(muts)
+	})
+	if err != nil {
+		return false, fmt.Errorf("gatewaystore: record event: %w", err)
+	}
+	return inserted, nil
+}
+
+// ListEvents returns newest-first gateway audit events matching filter.
+func (s *Store) ListEvents(ctx context.Context, enterpriseID string, filter EventFilter) (EventPage, error) {
+	pageSize := NormalizePageSize(filter.PageSize)
+	curTS, curID, err := DecodeEventCursor(filter.PageToken)
+	if err != nil {
+		return EventPage{}, err
+	}
+
+	params := map[string]any{
+		"ent":       enterpriseID,
+		"outcome":   string(filter.Outcome),
+		"model":     filter.Model,
+		"mcp_tool":  filter.MCPTool,
+		"key_id":    filter.KeyID,
+		"since":     nullTime(filter.Since),
+		"until":     nullTime(filter.Until),
+		"cursor_ts": nullTime(curTS),
+		"cursor_id": curID,
+		"limit":     int64(pageSize + 1),
+	}
+
+	stmt := spanner.Statement{
+		SQL: `SELECT EventId, OccurredAt, TraceId, SpanId, ActorId, AuthType, KeyId, Role,
+		             Method, Path, Model, McpMethod, McpTool, PolicyId, Outcome, Reason,
+		             HttpStatus, LatencyMs, InputTokens, OutputTokens, CachedTokens,
+		             UsdMicros, PricingStatus, CaptureDataset, ExpiresAt
+		      FROM GatewayEvents
+		      WHERE EnterpriseId = @ent
+		        AND (@outcome = '' OR Outcome = @outcome)
+		        AND (@model = '' OR Model = @model)
+		        AND (@mcp_tool = '' OR McpTool = @mcp_tool)
+		        AND (@key_id = '' OR KeyId = @key_id)
+		        AND (@since IS NULL OR OccurredAt >= @since)
+		        AND (@until IS NULL OR OccurredAt < @until)
+		        AND (@cursor_ts IS NULL OR OccurredAt < @cursor_ts OR (OccurredAt = @cursor_ts AND EventId < @cursor_id))
+		      ORDER BY OccurredAt DESC, EventId DESC
+		      LIMIT @limit`,
+		Params: params,
+	}
+
+	iter := s.client.Single().Query(ctx, stmt)
+	defer iter.Stop()
+
+	var events []Event
+	for {
+		row, err := iter.Next()
+		if err == iterator.Done {
+			break
+		}
+		if err != nil {
+			return EventPage{}, fmt.Errorf("gatewaystore: list events: %w", err)
+		}
+		var (
+			ev                           Event
+			traceID, spanID, actorID     spanner.NullString
+			authType, keyID, role        spanner.NullString
+			method, path, model          spanner.NullString
+			mcpMethod, mcpTool, policyID spanner.NullString
+			reason, captureDS            spanner.NullString
+			outcome, pricingStatus       string
+			httpStatus, latencyMS        int64
+		)
+		if err := row.Columns(
+			&ev.EventID, &ev.OccurredAt, &traceID, &spanID, &actorID, &authType, &keyID, &role,
+			&method, &path, &model, &mcpMethod, &mcpTool, &policyID, &outcome, &reason,
+			&httpStatus, &latencyMS, &ev.InputTokens, &ev.OutputTokens, &ev.CachedTokens,
+			&ev.USDMicros, &pricingStatus, &captureDS, &ev.ExpiresAt,
+		); err != nil {
+			return EventPage{}, fmt.Errorf("gatewaystore: scan event: %w", err)
+		}
+		ev.EnterpriseID = enterpriseID
+		ev.TraceID = traceID.StringVal
+		ev.SpanID = spanID.StringVal
+		ev.ActorID = actorID.StringVal
+		ev.AuthType = authType.StringVal
+		ev.KeyID = keyID.StringVal
+		ev.Role = role.StringVal
+		ev.Method = method.StringVal
+		ev.Path = path.StringVal
+		ev.Model = model.StringVal
+		ev.MCPMethod = mcpMethod.StringVal
+		ev.MCPTool = mcpTool.StringVal
+		ev.PolicyID = policyID.StringVal
+		ev.Outcome = Outcome(outcome)
+		ev.Reason = reason.StringVal
+		ev.HTTPStatus = int32(httpStatus)
+		ev.LatencyMS = int32(latencyMS)
+		ev.PricingStatus = PricingStatus(pricingStatus)
+		ev.CaptureDataset = captureDS.StringVal
+		events = append(events, ev)
+	}
+
+	var nextToken string
+	if len(events) > pageSize {
+		events = events[:pageSize]
+		last := events[len(events)-1]
+		nextToken = EncodeEventCursor(last.OccurredAt, last.EventID)
+	}
+	return EventPage{Events: events, NextPageToken: nextToken}, nil
+}
+
+// GetUsage aggregates request, token, and USD micro totals across [since, until).
+func (s *Store) GetUsage(ctx context.Context, enterpriseID string, since, until time.Time) (UsageSummary, error) {
+	if until.IsZero() {
+		until = s.now()
+	} else {
+		until = until.UTC()
+	}
+	if since.IsZero() {
+		since = until.Add(-24 * time.Hour)
+	} else {
+		since = since.UTC()
+	}
+
+	out := UsageSummary{Since: since, Until: until}
+
+	stmt := spanner.Statement{
+		SQL: `SELECT Outcome, Model, KeyId, InputTokens, OutputTokens, CachedTokens, UsdMicros, PricingStatus
+		      FROM GatewayEvents
+		      WHERE EnterpriseId = @ent
+		        AND OccurredAt >= @since
+		        AND OccurredAt < @until`,
+		Params: map[string]any{
+			"ent":   enterpriseID,
+			"since": since,
+			"until": until,
+		},
+	}
+	iter := s.client.Single().Query(ctx, stmt)
+	defer iter.Stop()
+
+	byModel := map[string]*ModelUsage{}
+	byKey := map[string]*KeyUsage{}
+
+	for {
+		row, err := iter.Next()
+		if err == iterator.Done {
+			break
+		}
+		if err != nil {
+			return UsageSummary{}, fmt.Errorf("gatewaystore: get usage: %w", err)
+		}
+		var (
+			outcome, pricingStatus string
+			model, keyID           spanner.NullString
+			inTok, outTok, cTok    int64
+			usdMicros              int64
+		)
+		if err := row.Columns(&outcome, &model, &keyID, &inTok, &outTok, &cTok, &usdMicros, &pricingStatus); err != nil {
+			return UsageSummary{}, fmt.Errorf("gatewaystore: scan usage row: %w", err)
+		}
+		out.TotalRequests++
+		switch Outcome(outcome) {
+		case OutcomeAllow:
+			out.AllowedRequests++
+		case OutcomeDeny:
+			out.DeniedRequests++
+		case OutcomeError:
+			out.ErrorRequests++
+		}
+		out.InputTokens += inTok
+		out.OutputTokens += outTok
+		out.CachedTokens += cTok
+		out.TotalTokens += inTok + outTok
+		out.USDMicros += usdMicros
+		if PricingStatus(pricingStatus) == PricingUnpriced {
+			out.UnpricedRequests++
+		}
+
+		if m := model.StringVal; m != "" {
+			mu := byModel[m]
+			if mu == nil {
+				mu = &ModelUsage{Model: m}
+				byModel[m] = mu
+			}
+			mu.RequestCount++
+			mu.InputTokens += inTok
+			mu.OutputTokens += outTok
+			mu.CachedTokens += cTok
+			mu.USDMicros += usdMicros
+			if PricingStatus(pricingStatus) == PricingUnpriced {
+				mu.HasUnpriced = true
+			}
+		}
+
+		if k := keyID.StringVal; k != "" {
+			ku := byKey[k]
+			if ku == nil {
+				ku = &KeyUsage{KeyID: k}
+				byKey[k] = ku
+			}
+			ku.RequestCount++
+			ku.TotalTokens += inTok + outTok
+			ku.USDMicros += usdMicros
+		}
+	}
+
+	out.ByModel = sortedModelUsage(byModel)
+	out.ByKey = sortedKeyUsage(byKey)
+	return out, nil
+}
+
+// SweepExpiredEvents is a no-op on Cloud Spanner because GatewayEvents uses a
+// native ROW DELETION POLICY on ExpiresAt.
+func (s *Store) SweepExpiredEvents(context.Context, time.Time) (int64, error) {
+	return 0, nil
+}
+
+func sortedModelUsage(m map[string]*ModelUsage) []ModelUsage {
+	out := make([]ModelUsage, 0, len(m))
+	for _, v := range m {
+		out = append(out, *v)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].USDMicros != out[j].USDMicros {
+			return out[i].USDMicros > out[j].USDMicros
+		}
+		if out[i].RequestCount != out[j].RequestCount {
+			return out[i].RequestCount > out[j].RequestCount
+		}
+		return out[i].Model < out[j].Model
+	})
+	return out
+}
+
+func sortedKeyUsage(m map[string]*KeyUsage) []KeyUsage {
+	out := make([]KeyUsage, 0, len(m))
+	for _, v := range m {
+		out = append(out, *v)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].USDMicros != out[j].USDMicros {
+			return out[i].USDMicros > out[j].USDMicros
+		}
+		if out[i].TotalTokens != out[j].TotalTokens {
+			return out[i].TotalTokens > out[j].TotalTokens
+		}
+		return out[i].KeyID < out[j].KeyID
+	})
+	return out
+}
+
+func nullString(s string) spanner.NullString {
+	if s == "" {
+		return spanner.NullString{}
+	}
+	return spanner.NullString{StringVal: s, Valid: true}
+}
+
+func nullPositiveInt64(n int64) spanner.NullInt64 {
+	if n <= 0 {
+		return spanner.NullInt64{}
+	}
+	return spanner.NullInt64{Int64: n, Valid: true}
+}
+
+func nullTime(t time.Time) spanner.NullTime {
+	if t.IsZero() {
+		return spanner.NullTime{}
+	}
+	return spanner.NullTime{Time: t.UTC(), Valid: true}
+}
+
+func nonNilStrings(ss []string) []string {
+	if ss == nil {
+		return []string{}
+	}
+	return ss
+}

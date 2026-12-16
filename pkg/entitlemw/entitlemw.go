@@ -20,6 +20,7 @@ import (
 	authpb "github.com/alphauslabs/jennah-sdk-go/jennah/auth/v1"
 	billingpb "github.com/alphauslabs/jennah-sdk-go/jennah/billing/v1"
 	datastorepb "github.com/alphauslabs/jennah-sdk-go/jennah/datastore/v1"
+	gatewaypb "github.com/alphauslabs/jennah-sdk-go/jennah/gateway/v1"
 	platformpb "github.com/alphauslabs/jennah-sdk-go/jennah/platform/v1"
 	"github.com/alphauslabs/jennah/pkg/authctx"
 	"github.com/alphauslabs/jennah/pkg/entitlements"
@@ -308,6 +309,19 @@ var ungatedMethods = map[string]bool{
 	approvalpb.ApprovalService_ListApprovers_FullMethodName:              true,
 	approvalpb.ApprovalService_AddApprover_FullMethodName:                true,
 	approvalpb.ApprovalService_RemoveApprover_FullMethodName:             true,
+
+	// Gateway governance (add-gateway-governance): ungated on tier capabilities
+	// because authorization is enforced by RBAC (gateway.* permissions) and
+	// deployment enablement (gateway.enabled).
+	gatewaypb.GatewayService_GetGatewayStatus_FullMethodName:    true,
+	gatewaypb.GatewayService_ListGatewayPolicies_FullMethodName: true,
+	gatewaypb.GatewayService_UpsertGatewayPolicy_FullMethodName: true,
+	gatewaypb.GatewayService_DeleteGatewayPolicy_FullMethodName: true,
+	gatewaypb.GatewayService_ListGatewayBudgets_FullMethodName:  true,
+	gatewaypb.GatewayService_UpsertGatewayBudget_FullMethodName: true,
+	gatewaypb.GatewayService_DeleteGatewayBudget_FullMethodName: true,
+	gatewaypb.GatewayService_ListGatewayEvents_FullMethodName:   true,
+	gatewaypb.GatewayService_GetGatewayUsage_FullMethodName:     true,
 }
 
 // Classification reports how a method is classified: the capability it requires

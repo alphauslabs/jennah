@@ -1,0 +1,317 @@
+package gateway
+
+import (
+	"bytes"
+	"compress/gzip"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/alphauslabs/jennah/pkg/dsstore"
+	"github.com/alphauslabs/jennah/pkg/gatewaystore"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
+	coltracepb "go.opentelemetry.io/proto/otlp/collector/trace/v1"
+	commonpb "go.opentelemetry.io/proto/otlp/common/v1"
+	resourcepb "go.opentelemetry.io/proto/otlp/resource/v1"
+	tracepb "go.opentelemetry.io/proto/otlp/trace/v1"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/metadata"
+	"google.golang.org/grpc/status"
+)
+
+func TestPricingTableComputeAndOverrides(t *testing.T) {
+	pt := NewPricingTable([]ModelPrice{
+		{Pattern: "custom-vllm-*", InputMicrosPer1M: 50_000, OutputMicrosPer1M: 100_000},
+		{Pattern: "gpt-4o-mini", InputMicrosPer1M: 200_000, OutputMicrosPer1M: 800_000},
+	})
+
+	// Exact override wins over default gpt-4o-mini* rate (150k / 600k).
+	micros, st := pt.Compute("gpt-4o-mini", 1000, 500, 0)
+	if st != gatewaystore.PricingPriced || micros != 600 {
+		t.Fatalf("gpt-4o-mini override = (%d, %s), want (600, priced)", micros, st)
+	}
+
+	// Default Bedrock Claude Sonnet 4 rate (3M in, 15M out, 300k cached per 1M).
+	micros, st = pt.Compute("us.anthropic.claude-sonnet-4-20250514-v1:0", 2000, 1000, 1000)
+	// (2000*3M + 1000*15M + 1000*300k) / 1M = 6000 + 15000 + 300 = 21300
+	if st != gatewaystore.PricingPriced || micros != 21300 {
+		t.Fatalf("claude-sonnet-4 = (%d, %s), want (21300, priced)", micros, st)
+	}
+
+	// Custom override glob.
+	micros, st = pt.Compute("custom-vllm-70b", 1_000_000, 500_000, 0)
+	if st != gatewaystore.PricingPriced || micros != 100_000 {
+		t.Fatalf("custom-vllm-70b = (%d, %s), want (100000, priced)", micros, st)
+	}
+
+	// Unknown model never fabricates cost.
+	micros, st = pt.Compute("unknown-local-model", 1000, 500, 0)
+	if st != gatewaystore.PricingUnpriced || micros != 0 {
+		t.Fatalf("unknown model = (%d, %s), want (0, unpriced)", micros, st)
+	}
+
+	// Non-LLM / zero-token call returns na.
+	micros, st = pt.Compute("", 0, 0, 0)
+	if st != gatewaystore.PricingNotApplicable || micros != 0 {
+		t.Fatalf("empty model = (%d, %s), want (0, na)", micros, st)
+	}
+}
+
+type fakeCaptureDS struct {
+	dsstore.Backend
+	placements map[string]*dsstore.Placement
+	tables     map[string]*dsstore.Table
+	committed  []dsstore.RowOp
+}
+
+func (f *fakeCaptureDS) Resolve(_ context.Context, entID, dsID string) (*dsstore.Placement, error) {
+	p, ok := f.placements[entID+"/"+dsID]
+	if !ok {
+		return nil, errors.New("not found")
+	}
+	return p, nil
+}
+
+func (f *fakeCaptureDS) GetTable(_ context.Context, entID, dsID, logical string) (*dsstore.Table, error) {
+	t, ok := f.tables[entID+"/"+dsID+"/"+logical]
+	if !ok {
+		return nil, errors.New("table not found")
+	}
+	return t, nil
+}
+
+func (f *fakeCaptureDS) CommitData(_ context.Context, _, _, _ string, _ dsstore.Resolver, ops []dsstore.RowOp, _ bool, _ string) (*dsstore.CommitReceipt, error) {
+	f.committed = append(f.committed, ops...)
+	return &dsstore.CommitReceipt{}, nil
+}
+
+type maskSecretScrubber struct{}
+
+func (maskSecretScrubber) Scrub(s string) (string, int) {
+	if strings.Contains(s, "SECRET-123") {
+		return strings.ReplaceAll(s, "SECRET-123", "[REDACTED]"), 1
+	}
+	return s, 0
+}
+
+type fakeS3Putter struct {
+	mu      sync.Mutex
+	buckets []string
+	keys    []string
+	bodies  [][]byte
+}
+
+func (f *fakeS3Putter) PutObject(_ context.Context, in *s3.PutObjectInput, _ ...func(*s3.Options)) (*s3.PutObjectOutput, error) {
+	b, _ := io.ReadAll(in.Body)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.buckets = append(f.buckets, *in.Bucket)
+	f.keys = append(f.keys, *in.Key)
+	f.bodies = append(f.bodies, b)
+	return &s3.PutObjectOutput{}, nil
+}
+
+type dedupMemStore struct {
+	*memGatewayStore
+	seen map[string]bool
+}
+
+func (d *dedupMemStore) RecordEvent(ctx context.Context, ev gatewaystore.Event, inc bool) (bool, error) {
+	d.mu.Lock()
+	key := ev.EnterpriseID + "|" + ev.TraceID + "|" + ev.SpanID
+	if ev.TraceID != "" && ev.SpanID != "" && d.seen[key] {
+		d.mu.Unlock()
+		return false, nil
+	}
+	d.seen[key] = true
+	d.mu.Unlock()
+	return d.memGatewayStore.RecordEvent(ctx, ev, inc)
+}
+
+func TestOTLPReceiverExportDedupCaptureAndS3(t *testing.T) {
+	st := &dedupMemStore{memGatewayStore: newMemGatewayStore(), seen: map[string]bool{}}
+	ds := &fakeCaptureDS{
+		placements: map[string]*dsstore.Placement{
+			"ent-a/llm-traces": {Database: "pg-main"},
+			"ent-b/shared-ds":  {Database: "pg-main"},
+		},
+		tables: map[string]*dsstore.Table{
+			"ent-a/llm-traces/gateway_traces": {
+				LogicalName:  "gateway_traces",
+				PhysicalName: "ds_gateway_traces",
+				Status:       dsstore.SchemaReady,
+			},
+			"ent-b/shared-ds/gateway_traces": {
+				LogicalName:  "gateway_traces",
+				PhysicalName: "ds_shared_traces",
+				Status:       dsstore.SchemaReady,
+			},
+		},
+	}
+	capturer := NewDatasetCapturer(ds, maskSecretScrubber{})
+	if !capturer.RedactionActive() {
+		t.Fatal("expected RedactionActive() == true for custom scrubber")
+	}
+
+	s3Mock := &fakeS3Putter{}
+	fixedNow := time.Date(2026, 12, 15, 16, 5, 0, 0, time.UTC)
+	sink := NewS3AuditSinkWithClient(AuditS3Config{
+		Bucket:        "audit-bucket",
+		Prefix:        "jennah-gw",
+		FlushInterval: time.Hour,
+		MaxBatchSize:  10,
+	}, s3Mock, func() time.Time { return fixedNow })
+
+	var invalidated []string
+	rec := NewOTLPReceiver(OTLPConfig{
+		SharedSecret: "gw-secret-42",
+		Store:        st,
+		Pricing:      NewPricingTable(nil),
+		Capturer:     capturer,
+		S3Sink:       sink,
+		OnUsageUpdated: func(entID string) {
+			invalidated = append(invalidated, entID)
+		},
+		Now: func() time.Time { return fixedNow },
+	})
+
+	// 1. Missing shared secret is rejected with Unauthenticated.
+	if _, err := rec.Export(context.Background(), &coltracepb.ExportTraceServiceRequest{}); status.Code(err) != codes.Unauthenticated {
+		t.Fatalf("missing secret err = %v, want Unauthenticated", err)
+	}
+
+	authCtx := metadata.NewIncomingContext(context.Background(), metadata.Pairs(HeaderGatewaySecret, "gw-secret-42"))
+	startNS := uint64(fixedNow.UnixNano())
+	endNS := uint64(fixedNow.Add(350 * time.Millisecond).UnixNano())
+
+	req := &coltracepb.ExportTraceServiceRequest{
+		ResourceSpans: []*tracepb.ResourceSpans{
+			{
+				Resource: &resourcepb.Resource{
+					Attributes: []*commonpb.KeyValue{
+						strAttr("service.name", "agentgateway"),
+					},
+				},
+				ScopeSpans: []*tracepb.ScopeSpans{
+					{
+						Spans: []*tracepb.Span{
+							// Governed LLM span with body capture enabled.
+							{
+								TraceId:           []byte{1, 2, 3, 4},
+								SpanId:            []byte{5, 6},
+								StartTimeUnixNano: startNS,
+								EndTimeUnixNano:   endNS,
+								Attributes: []*commonpb.KeyValue{
+									strAttr(HeaderOrgID, "ent-a"),
+									strAttr(HeaderActorID, "u-alice"),
+									strAttr(HeaderKeyID, "key-1"),
+									strAttr(HeaderPolicyID, "pol-capture"),
+									strAttr(HeaderCaptureDataset, "llm-traces"),
+									boolAttr("x-jennah-capture-bodies", true),
+									strAttr("http.request.method", "POST"),
+									strAttr("url.path", "/v1/chat/completions"),
+									intAttr("http.response.status_code", 200),
+									strAttr("gen_ai.request.model", "gpt-4o-mini"),
+									intAttr("gen_ai.usage.input_tokens", 1000),
+									intAttr("gen_ai.usage.output_tokens", 500),
+									strAttr("gen_ai.prompt", "My token is SECRET-123"),
+									strAttr("gen_ai.completion", "Acknowledged"),
+								},
+							},
+							// Cross-enterprise capture attempt: ent-a naming ent-b's dataset.
+							{
+								TraceId:           []byte{9, 9, 9, 9},
+								SpanId:            []byte{8, 8},
+								StartTimeUnixNano: startNS,
+								EndTimeUnixNano:   endNS,
+								Attributes: []*commonpb.KeyValue{
+									strAttr(HeaderOrgID, "ent-a"),
+									strAttr(HeaderCaptureDataset, "shared-ds"),
+									strAttr("gen_ai.request.model", "gpt-4o-mini"),
+									intAttr("gen_ai.usage.input_tokens", 100),
+								},
+							},
+							// Unrelated span without org_id: ignored.
+							{
+								TraceId: []byte{7, 7},
+								SpanId:  []byte{7},
+							},
+						},
+					},
+				},
+			},
+		},
+	}
+
+	// Export twice to verify deduplication.
+	if _, err := rec.Export(authCtx, req); err != nil {
+		t.Fatalf("first Export: %v", err)
+	}
+	if _, err := rec.Export(authCtx, req); err != nil {
+		t.Fatalf("retry Export: %v", err)
+	}
+
+	st.mu.Lock()
+	gotEvents := append([]gatewaystore.Event(nil), st.events...)
+	st.mu.Unlock()
+	if len(gotEvents) != 2 {
+		t.Fatalf("stored events = %d, want 2 (deduped)", len(gotEvents))
+	}
+	// gpt-4o-mini default: (1000*150k + 500*600k)/1M = 450 micros.
+	if gotEvents[0].USDMicros != 450 || gotEvents[0].PricingStatus != gatewaystore.PricingPriced || gotEvents[0].LatencyMS != 350 {
+		t.Fatalf("unexpected first event: %+v", gotEvents[0])
+	}
+	if len(invalidated) != 1 || invalidated[0] != "ent-a" {
+		t.Fatalf("invalidated = %v, want [ent-a]", invalidated)
+	}
+
+	// Only ent-a's own dataset received a captured row, with SECRET-123 scrubbed.
+	if len(ds.committed) != 1 {
+		t.Fatalf("captured rows = %d, want 1", len(ds.committed))
+	}
+	row := ds.committed[0].Row
+	if row["prompt_text"] != "My token is [REDACTED]" || row["redaction_count"] != int64(1) {
+		t.Fatalf("unexpected captured row: %+v", row)
+	}
+
+	// Close S3 sink and verify gzipped JSONL object key and contents.
+	sink.Close()
+	s3Mock.mu.Lock()
+	defer s3Mock.mu.Unlock()
+	if len(s3Mock.keys) != 1 {
+		t.Fatalf("S3 uploads = %d, want 1", len(s3Mock.keys))
+	}
+	if !strings.HasPrefix(s3Mock.keys[0], "jennah-gw/dt=2026-12-15/hr=16/ent=ent-a/") || !strings.HasSuffix(s3Mock.keys[0], ".jsonl.gz") {
+		t.Fatalf("unexpected S3 key: %q", s3Mock.keys[0])
+	}
+	gzr, err := gzip.NewReader(bytes.NewReader(s3Mock.bodies[0]))
+	if err != nil {
+		t.Fatalf("gzip reader: %v", err)
+	}
+	raw, _ := io.ReadAll(gzr)
+	lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
+	if len(lines) != 2 {
+		t.Fatalf("JSONL lines = %d, want 2", len(lines))
+	}
+	var decoded gatewaystore.Event
+	if err := json.Unmarshal([]byte(lines[0]), &decoded); err != nil || decoded.EnterpriseID != "ent-a" {
+		t.Fatalf("decoded JSONL line = (%+v, %v)", decoded, err)
+	}
+}
+
+func strAttr(k, v string) *commonpb.KeyValue {
+	return &commonpb.KeyValue{Key: k, Value: &commonpb.AnyValue{Value: &commonpb.AnyValue_StringValue{StringValue: v}}}
+}
+
+func intAttr(k string, v int64) *commonpb.KeyValue {
+	return &commonpb.KeyValue{Key: k, Value: &commonpb.AnyValue{Value: &commonpb.AnyValue_IntValue{IntValue: v}}}
+}
+
+func boolAttr(k string, v bool) *commonpb.KeyValue {
+	return &commonpb.KeyValue{Key: k, Value: &commonpb.AnyValue{Value: &commonpb.AnyValue_BoolValue{BoolValue: v}}}
+}
