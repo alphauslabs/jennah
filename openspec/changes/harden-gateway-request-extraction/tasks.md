@@ -2,7 +2,7 @@
 
 ## 1. Request extraction (`pkg/gateway/extract.go`)
 
-- [ ] 1.1 Remove the `x-jennah-model` header read; resolve the model from `extractModelFromPath` or the body only, and mark `model_mismatch` when both are present and differ (design D1)
+- [ ] 1.1 Remove the `x-jennah-model` header read; resolve the model from `extractModelFromPath` or the body only, record the matched form in `RequestInfo.PathForm`, and mark `model_mismatch` when both are present and name different models under that form's rule (design D1)
 - [ ] 1.2 Return `(bodyModel, ok)` from `extractFromJSONBody` and mark `unparseable_body` when a present body does not parse (design D2)
 - [ ] 1.5 Decode the body as one exact-key JSON object in `topLevelFields`; refuse repeated keys, trailing content, non-object bodies, and non-string `model`, `jsonrpc`, or `method` values; decode `tools/call` `params` with the same walk and require a string `name`; treat a whitespace-only body as empty (design D2)
 - [ ] 1.6 Move body parsing into `ParseBody`, called by `Check` after `ResolveBearer` succeeds and before `allowRate` (design D7)

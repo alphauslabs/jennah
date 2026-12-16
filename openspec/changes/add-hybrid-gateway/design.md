@@ -46,7 +46,8 @@ Today `jennah` exposes Envoy v3 `ext_authz` and OTLP/gRPC `TraceService` on `:80
 ### D3: Gemini and Vertex native URL-path model extraction
 **Decision:** Extend `extractModelFromPath` in `pkg/gateway/extract.go`:
 1. Keep existing `/model/<id>/...` matching for AWS Bedrock.
-2. Add `/models/<id>` matching for Vertex AI and Gemini native endpoints: take the path segment after `/models/`, strip any trailing `:<action>` suffix (for example, `:generateContent`, `:streamGenerateContent`, `:countTokens`), and URL-unescape.
+2. Add `/models/<id>` matching for Vertex AI and Gemini native endpoints: take the path segment after `/models/`, strip any trailing `:<action>` suffix (for example, `:generateContent`, `:streamGenerateContent`, `:countTokens`), and URL-unescape. Report the form as `gemini` in `RequestInfo.PathForm`.
+3. In `ParseBody` (from `harden-gateway-request-extraction`), for the `gemini` form map a body `model` of `models/<id>` to `<id>` before the path and body agreement check, so Gemini bodies that repeat the path model with the `models/` prefix are accepted.
 
 **Alternatives considered:**
 - *Requiring callers to send a model header:* Not available; after `harden-gateway-request-extraction` no client header is a model source, and standard `google.golang.org/genai` clients do not emit custom headers anyway.
