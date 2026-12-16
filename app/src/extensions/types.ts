@@ -37,4 +37,6 @@ export interface ConsoleExtensions {
   loginProviders: LoginProviderSlot[];
   /** Optional billing page route (undefined in self-hosted OSS builds). */
   billingHref?: string;
+  /** Optional replacement card rendered on `/` when gateway.enabled is false. */
+  gatewayDisabledCard?: ComponentType;
 }

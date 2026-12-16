@@ -5,6 +5,7 @@ import * as backend from "@/lib/backend";
 import { windowSinceIso, type GatewayStatus } from "@/lib/gateway";
 import AppShell from "@/components/AppShell";
 import LlmProxy from "@/components/LlmProxy";
+import { consoleExtensions } from "@/extensions";
 
 export const dynamic = "force-dynamic";
 
@@ -62,6 +63,7 @@ export default async function LlmProxyPage() {
   }
 
   if (!status.enabled) {
+    const DisabledCard = consoleExtensions.gatewayDisabledCard;
     return (
       <AppShell active="llm-proxy" id={id} activeEnterprise={active} caps={caps}>
         <header className="page-head">
@@ -70,24 +72,28 @@ export default async function LlmProxyPage() {
             Route and govern LLM and MCP requests across your enterprise through agentgateway.
           </p>
         </header>
-        <section className="card">
-          <h2>Enable agentgateway on this deployment</h2>
-          <p className="muted">
-            Gateway governance is currently disabled on this Jennah backend (<code>gateway.enabled: false</code>).
-            To activate dynamic policies, token and USD budgets, and live OTLP traffic telemetry, enable{" "}
-            <code>gateway:</code> in <code>config.yaml</code> and run <code>agentgateway</code> in front of
-            your LLM providers.
-          </p>
-          <pre className="gw-code">{`gateway:
+        {DisabledCard ? (
+          <DisabledCard />
+        ) : (
+          <section className="card">
+            <h2>Enable agentgateway on this deployment</h2>
+            <p className="muted">
+              Gateway governance is currently disabled on this Jennah backend (<code>gateway.enabled: false</code>).
+              To activate dynamic policies, token and USD budgets, and live OTLP traffic telemetry, enable{" "}
+              <code>gateway:</code> in <code>config.yaml</code> and run <code>agentgateway</code> in front of
+              your LLM providers.
+            </p>
+            <pre className="gw-code">{`gateway:
   enabled: true
   extAuthzAddr: ":8085"
   defaultEffect: allow
   eventRetentionDays: 90`}</pre>
-          <p className="muted" style={{ marginBottom: 0 }}>
-            See the self-hosting guide (<code>deploy/postgres/README.md</code>) for the ready-to-run{" "}
-            <code>agentgateway</code> Docker Compose setup.
-          </p>
-        </section>
+            <p className="muted" style={{ marginBottom: 0 }}>
+              See the self-hosting guide (<code>deploy/postgres/README.md</code>) for the ready-to-run{" "}
+              <code>agentgateway</code> Docker Compose setup.
+            </p>
+          </section>
+        )}
       </AppShell>
     );
   }

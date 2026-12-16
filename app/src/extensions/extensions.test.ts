@@ -8,6 +8,7 @@ test("ossExtensions exposes empty default slots", () => {
   assert.deepEqual(ossExtensions.navItems, []);
   assert.deepEqual(ossExtensions.loginProviders, []);
   assert.equal(ossExtensions.billingHref, undefined);
+  assert.equal(ossExtensions.gatewayDisabledCard, undefined);
 });
 
 test("core OSS console files contain no direct proprietary UI imports or links", () => {
