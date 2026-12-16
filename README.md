@@ -11,33 +11,11 @@ Everything runs on one transactional **PostgreSQL 16+** database (`pgvector`, `t
 
 ## Architecture
 
-```text
-┌─────────────────────────────────────────────────────────────────┐
-│ Agents, IDEs, apps, jnh CLI, and Web Console                    │
-│ LLM / MCP requests, memory, datasets, approvals, and governance │
-└────────────────┬───────────────────────────────┬────────────────┘
-                 │ LLM & MCP traffic             │ HTTP/JSON & /mcp
-                 ▼                               ▼
-┌────────────────┴──────────────┐ ┌──────────────┴────────────────┐
-│ agentgateway (data plane)     │ │ jennah-proxy (:8090)          │
-│ LLM routing, MCP federation   │ │ REST gateway and MCP server   │
-└───────┬───────────────┬───────┘ └──────────────┬────────────────┘
-        │ allowed       │ ext_authz & OTLP       │ gRPC (:8080)
-        │ upstream      │ (:8085)                │
-        ▼               ▼                        ▼
-┌───────┴───────┐ ┌─────┴────────────────────────┴────────────────┐
-│ Upstream LLMs │ │ Jennah control plane (:8080 gRPC, :8085 gw)   │
-│ Bedrock,      │ │   RBAC, OIDC, and scoped API keys             │
-│ Vertex,       │ │   Gateway policies, budgets, and OTLP audit   │
-│ OpenAI, MCP   │ │   Memory, datasets, and Ed25519 approvals     │
-└───────────────┘ └──────────────────────┬────────────────────────┘
-                                         │ transactional SQL
-                                         ▼
-                  ┌──────────────────────┴────────────────────────┐
-                  │ PostgreSQL 16+ (pgvector), YugabyteDB (YSQL), │
-                  │ or Google Cloud Spanner                       │
-                  └───────────────────────────────────────────────┘
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/docs/assets/architecture-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/docs/assets/architecture-light.svg">
+  <img alt="Jennah architecture: clients send LLM and MCP calls to agentgateway (:3000), which gets an ext_authz decision from the Jennah control plane (:8085), forwards allowed calls to models, MCP servers, or jennah-proxy, and exports OTLP spans for audit. Clients also reach Jennah through jennah-proxy (:8090, REST and MCP) or directly over gRPC (:8080). State lives in PostgreSQL 16+, YugabyteDB, or Google Cloud Spanner." src="docs/docs/assets/architecture-light.svg">
+</picture>
 
 ## Quickstart (PostgreSQL + `agentgateway`)
 
