@@ -12,7 +12,7 @@ Both were reproduced with unit tests on `main` at `e67dcf19` and reported to the
 ## What Changes
 
 - **Model and tool come from the path or body only.** `ExtractRequest` no longer reads `x-jennah-model` or any other client `x-jennah-*` header except `x-jennah-approval-id`. A Bedrock-style path model and a body model that disagree mark the request invalid.
-- **Fail closed on an unparseable body.** A present body that is not a single JSON object with unique top-level keys marks the request invalid. The `model` key is matched exactly as written, so Go's decoder and the provider's never disagree on which model a body names. `Check` denies invalid requests with HTTP `400` (`invalid_request_error`) after authentication and rate limiting and before any policy rule, and records the denial as an audit event with the reason (`unparseable_body` or `model_mismatch`).
+- **Fail closed on an unparseable body.** A present body that is not a single JSON object with unique top-level keys marks the request invalid, as does a `model`, `jsonrpc`, or `method` value that is not a string. For `tools/call`, `params` is held to the same rule and its `name` must be a string. Keys are matched exactly as written, so Go's decoder and the provider's or MCP server's never disagree on which model or tool a body names. `Check` denies invalid requests with HTTP `400` (`invalid_request_error`) after authentication and rate limiting and before any policy rule, and records the denial as an audit event with the reason (`unparseable_body` or `model_mismatch`).
 - **Strip every client `x-jennah-*` header.** The allow response removes each `x-jennah-*` header the client sent that Jennah does not set itself, so the `SECURITY.md` invariant becomes true as written.
 - **Example proxy configuration.** `deploy/postgres/agentgateway.example.yaml` sets `allowPartialMessage: false` and raises `maxRequestBytes` to 4 MiB on both routes, so an oversize body is rejected at the edge instead of being truncated.
 - **ext_authz receive limit.** The ext_authz gRPC server accepts messages up to 8 MiB, so a complete 4 MiB body plus headers is not refused by grpc-go's default 4 MiB limit.
@@ -21,7 +21,7 @@ Both were reproduced with unit tests on `main` at `e67dcf19` and reported to the
 ## Non-Goals
 
 - Changing `gateway.defaultEffect` in the example configuration (the `add-gateway-governance` change keeps `allow`).
-- Denying on role lookup errors, or matching policy `keys` by key ID instead of the key creator's user ID. Both belong with the policy evaluation rewrite in `add-gateway-governance`.
+- Denying on role lookup errors. `Server.Check` evaluates with an empty role when `RoleFor` fails, so a rule keyed on `roles` cannot match. Tracked as the follow-up change `deny-on-role-lookup-error`, which should fail closed the way the store lookup does.
 
 ## Capabilities
 
@@ -37,4 +37,5 @@ Both were reproduced with unit tests on `main` at `e67dcf19` and reported to the
 
 - **Server (`alphauslabs/jennah`):** `pkg/gateway/extract.go`, `pkg/gateway/extauthz.go`, `pkg/gateway/extauthz_test.go`, and the ext_authz server options in `jennah/subcmds/run.go`. `RequestInfo` gains `ClientHeaders` and `Invalid`; `extractFromJSONBody` returns the body model and a parse result. No API, SDK, or storage change.
 - **Deployments:** Clients that relied on `x-jennah-model` to name a model with an empty body and no path model will now be evaluated as "no model". Requests whose body does not parse, repeats a top-level key, or disagrees with the path on the model now receive `400` instead of being evaluated against the default effect.
-- **`add-gateway-governance`:** inherits this change. Its policy evaluation consumes the same `RequestInfo`, so the per-enterprise rules it adds evaluate the body model and never see a truncated body.
+- **`add-gateway-governance` (archived 16 December):** nothing to do. Its per-enterprise rules consume the same `RequestInfo`, so they evaluate the body model and never see a truncated body.
+- **`add-hybrid-gateway` (open):** its requirement "Request model extraction supports Gemini and Vertex native URL paths" still begins "When `x-jennah-model` is absent". Once this change is approved, that requirement must drop the header condition and apply the path and body mismatch rule of D1 to `/models/<model>:<action>` paths, and its task 3.2 extends the `extractModelFromPath` this change leaves in place.

@@ -16,15 +16,15 @@ Alternative considered: keep the header as a fallback when both path and body ar
 
 ### D2. A present body that does not parse marks the request invalid, regardless of configured rules
 
-`extractFromJSONBody` returns `(bodyModel, ok)`. `topLevelFields` walks the token stream into exact-key top-level fields: `ok` is false for anything other than one JSON object, for a repeated top-level key, for content after the object, or for a `model`, `jsonrpc`, or `method` value that is not a string. When `ok` is false and the body is non-empty after trimming whitespace, `RequestInfo.Invalid` is `unparseable_body`. An empty or whitespace-only body is still evaluable (GET routes, SSE streams).
+`extractFromJSONBody` returns `(bodyModel, ok)`. `topLevelFields` walks the token stream into exact-key top-level fields: `ok` is false for anything other than one JSON object, for a repeated top-level key, for content after the object, or for a `model`, `jsonrpc`, or `method` value that is not a string. For `tools/call`, `params` is decoded with the same walk: a repeated key or a non-string `name` also fails. When `ok` is false and the body is non-empty after trimming whitespace, `RequestInfo.Invalid` is `unparseable_body`. An empty or whitespace-only body is still evaluable (GET routes, SSE streams).
 
-Exact keys matter because `encoding/json` struct decoding matches keys case-insensitively and keeps the last duplicate, while `agentgateway`'s provider code reads the exact `model` key. `{"model":"a","MODEL":"b"}` therefore names `a` to both sides, and `{"model":"a","model":"b"}` is refused rather than guessed.
+Exact keys matter because `encoding/json` struct decoding matches keys case-insensitively and keeps the last duplicate, while `agentgateway`'s provider code reads the exact `model` key, and the MCP server behind `jennah-proxy` reads the exact `name` key. `{"model":"a","MODEL":"b"}` therefore names `a` to both sides, `{"name":"shell:exec","NAME":"memory:query"}` names `shell:exec`, and a repeated key is refused rather than guessed.
 
 Alternative considered: deny only when at least one rule references `models` or `mcpTools`, so path-only policies keep accepting non-JSON bodies. Rejected, because the check would have to inspect static rules, the per-enterprise database rules that `add-gateway-governance` adds, and any extension `PolicyEvaluator` that reads the `model` attribute. A single branch in extraction survives that rewrite unchanged. The example routes (`/v1/`, `/mcp`) carry JSON bodies only; a route that must carry other bodies can drop `includeRequestBody`.
 
 ### D3. Invalid requests are denied after authentication and before policy
 
-`Check` returns HTTP `400` with error type `invalid_request_error` and a message naming the reason, using gRPC code `InvalidArgument`. The denial is placed after `ResolveBearer` and the rate limiter so unauthenticated callers still get `401` and cannot probe body handling, and before role lookup and policy evaluation so no rule ever sees an empty model from a cut body. The audit event carries `reason: unparseable_body` or `reason: model_mismatch`, and the denial is queued as a gateway store event like the other post-authentication denials.
+`Check` returns HTTP `400` with error type `invalid_request_error` and a message naming the reason, using gRPC code `InvalidArgument`. The denial is placed after `ResolveBearer` and the rate limiter so unauthenticated callers still get `401` and cannot probe body handling (the body is not parsed before then, D7), and before role lookup and policy evaluation so no rule ever sees an empty model from a cut body. The audit event carries `reason: unparseable_body` or `reason: model_mismatch`, and the denial is queued as a gateway store event like the other post-authentication denials.
 
 ### D4. Every client `x-jennah-*` header is stripped
 
@@ -37,6 +37,10 @@ Both `includeRequestBody` blocks in `deploy/postgres/agentgateway.example.yaml` 
 ### D6. The ext_authz gRPC server accepts 8 MiB messages
 
 `runExtAuthzGrpc` passes `grpc.MaxRecvMsgSize(8 << 20)`. grpc-go's default receive limit is exactly 4 MiB, the same as the example `maxRequestBytes`, so a complete body near the cap plus headers and attributes would be refused as `ResourceExhausted`, which `agentgateway` turns into an unaudited `failureMode: deny`.
+
+### D7. The body is parsed only after authentication and rate limiting
+
+`ExtractRequest` reads the method, path, host, credential, approval ID, client `x-jennah-*` header names, and the path model. `ParseBody` fills the body model, MCP method, MCP tool, and `Invalid`, and `Check` calls it only after `ResolveBearer` and `allowRate` succeed. An unauthenticated or rate-limited caller therefore never makes the server walk a 4 MiB body.
 
 ## Risks / Trade-offs
 

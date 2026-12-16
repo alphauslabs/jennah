@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: The target model is resolved from the request path or body only
-`ext_authz` SHALL resolve the target model of a proxied request from the Bedrock-style request path or from the `model` field of the JSON request body, matched exactly as written without case folding, and SHALL NOT read it from any client-supplied header. When both the path and the body name a model, the two values SHALL be equal; otherwise the request SHALL be treated as invalid.
+`ext_authz` SHALL resolve the target model of a proxied request from the Bedrock-style request path or from the `model` field of the JSON request body, matched exactly as written without case folding, and SHALL NOT read it from any client-supplied header. When both the path and the body name a model, the two values SHALL be equal; otherwise the request SHALL be treated as invalid. The target MCP tool SHALL be resolved from `params.name` of a `tools/call` body, matched exactly as written.
 
 #### Scenario: Client header names an allowed model while the body names a denied one
 - **WHEN** a request to `/v1/chat/completions` carries header `x-jennah-model: allowed-cheap-model` and body `{"model":"denied-expensive-model"}` under a policy that allows only `allowed-cheap-model`
@@ -11,12 +11,16 @@
 - **WHEN** a request body is `{"model":"denied-expensive-model","MODEL":"allowed-cheap-model"}` under a policy that allows only `allowed-cheap-model`
 - **THEN** `ext_authz` evaluates `denied-expensive-model`, the key the provider reads, and rejects the request with HTTP `403`
 
+#### Scenario: Differently cased tool name
+- **WHEN** a `/mcp` request body is `{"jsonrpc":"2.0","method":"tools/call","params":{"name":"shell:exec","NAME":"memory:query"}}` under a rule that denies tools matching `shell:*`
+- **THEN** `ext_authz` evaluates `shell:exec`, the key the MCP server reads, and rejects the request with HTTP `403`
+
 #### Scenario: Path model and body model disagree
 - **WHEN** a request to `/model/allowed-cheap-model/converse` carries body `{"model":"denied-expensive-model"}`
 - **THEN** `ext_authz` rejects the request with HTTP `400` and `invalid_request_error` before evaluating any policy rule, and records an audit event with reason `model_mismatch`
 
 ### Requirement: A request body that cannot be parsed is rejected before policy evaluation
-When a request carries a non-empty body that is not a single JSON object with unique top-level keys, `ext_authz` SHALL reject the request with HTTP `400` and `invalid_request_error` after authentication and rate limiting and before any policy rule or default effect is applied, and SHALL record an audit event with reason `unparseable_body`. An empty or whitespace-only body SHALL remain evaluable.
+When a request carries a non-empty body that is not a single JSON object with unique keys and string-valued `model`, `jsonrpc`, `method`, and `tools/call` `params.name` fields, `ext_authz` SHALL reject the request with HTTP `400` and `invalid_request_error` after authentication and rate limiting and before any policy rule or default effect is applied, and SHALL record an audit event with reason `unparseable_body`. An empty or whitespace-only body SHALL remain evaluable.
 
 #### Scenario: Body truncated by the proxy
 - **WHEN** the proxy forwards the first 65536 bytes of a 70 KiB request whose `model` field lies past the cut, under `gateway.defaultEffect: allow` and a deny rule on that model
@@ -25,6 +29,10 @@ When a request carries a non-empty body that is not a single JSON object with un
 #### Scenario: Same request forwarded intact
 - **WHEN** the proxy forwards the complete 70 KiB body of that request
 - **THEN** `ext_authz` evaluates the body model and rejects the request with HTTP `403` under the deny rule
+
+#### Scenario: Non-string model
+- **WHEN** a request body is `{"model":123}`
+- **THEN** `ext_authz` rejects the request with HTTP `400` and records an audit event with reason `unparseable_body`
 
 #### Scenario: Repeated model key
 - **WHEN** a request body is `{"model":"allowed-cheap-model","model":"denied-expensive-model"}`
