@@ -81,10 +81,29 @@ var ControlPlaneDDL = []string{
 		UsdMicros      INT64       NOT NULL,
 		PricingStatus  STRING(16)  NOT NULL,
 		CaptureDataset STRING(128),
+		GatewayTokenId STRING(128),
 		ExpiresAt      TIMESTAMP   NOT NULL,
 	) PRIMARY KEY (EnterpriseId, OccurredAt DESC, EventId DESC),
 	  ROW DELETION POLICY (OLDER_THAN(ExpiresAt, INTERVAL 0 DAY))`,
 
+	`ALTER TABLE GatewayEvents ADD COLUMN IF NOT EXISTS GatewayTokenId STRING(128)`,
+
 	`CREATE UNIQUE NULL_FILTERED INDEX IF NOT EXISTS GatewayEventsByTraceSpan
 		ON GatewayEvents (EnterpriseId, TraceId, SpanId)`,
+
+	`CREATE TABLE IF NOT EXISTS GatewayTokens (
+		EnterpriseId STRING(64)  NOT NULL,
+		TokenId      STRING(128) NOT NULL,
+		Name         STRING(128) NOT NULL,
+		TokenHash    STRING(128) NOT NULL,
+		Last4        STRING(16)  NOT NULL,
+		CreatedBy    STRING(128),
+		CreatedAt    TIMESTAMP   NOT NULL,
+		LastUsedAt   TIMESTAMP,
+		RevokedAt    TIMESTAMP,
+	) PRIMARY KEY (EnterpriseId, TokenId)`,
+
+	`CREATE UNIQUE INDEX IF NOT EXISTS GatewayTokensByHash
+		ON GatewayTokens (TokenHash)
+		STORING (Name, Last4, CreatedBy, CreatedAt, LastUsedAt, RevokedAt)`,
 }

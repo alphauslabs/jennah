@@ -150,6 +150,9 @@ var wireExempt = map[string]string{
 	"/jennahapi.gateway.v1.GatewayService/DeleteGatewayBudget": reasonDeferredGateway,
 	"/jennahapi.gateway.v1.GatewayService/ListGatewayEvents":   reasonDeferredGateway,
 	"/jennahapi.gateway.v1.GatewayService/GetGatewayUsage":     reasonDeferredGateway,
+	"/jennahapi.gateway.v1.GatewayService/CreateGatewayToken":  reasonDeferredGateway,
+	"/jennahapi.gateway.v1.GatewayService/ListGatewayTokens":   reasonDeferredGateway,
+	"/jennahapi.gateway.v1.GatewayService/RevokeGatewayToken":  reasonDeferredGateway,
 }
 
 // wireMethod is one served method and whether the public gateway routes it. The

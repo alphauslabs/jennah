@@ -141,6 +141,26 @@ func (f *fakeGatewayStore) SweepExpiredEvents(_ context.Context, _ time.Time) (i
 	return 0, nil
 }
 
+func (f *fakeGatewayStore) CreateToken(_ context.Context, tok gatewaystore.GatewayToken) (gatewaystore.GatewayToken, error) {
+	return tok, nil
+}
+
+func (f *fakeGatewayStore) ListTokens(_ context.Context, _ string, _ bool) ([]gatewaystore.GatewayToken, error) {
+	return nil, nil
+}
+
+func (f *fakeGatewayStore) RevokeToken(_ context.Context, _, _ string) (bool, error) {
+	return false, nil
+}
+
+func (f *fakeGatewayStore) GetTokenByHash(_ context.Context, _ string) (gatewaystore.GatewayToken, error) {
+	return gatewaystore.GatewayToken{}, gatewaystore.ErrTokenNotFound
+}
+
+func (f *fakeGatewayStore) TouchToken(_ context.Context, _, _ string, _ time.Time) error {
+	return nil
+}
+
 func TestGatewayServiceCRUDAndAPIKeyRefusal(t *testing.T) {
 	st := newFakeGatewayStore()
 	gwSrv, err := gateway.NewServer(gateway.Config{Store: st})

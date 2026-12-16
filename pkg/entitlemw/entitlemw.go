@@ -322,6 +322,9 @@ var ungatedMethods = map[string]bool{
 	gatewaypb.GatewayService_DeleteGatewayBudget_FullMethodName: true,
 	gatewaypb.GatewayService_ListGatewayEvents_FullMethodName:   true,
 	gatewaypb.GatewayService_GetGatewayUsage_FullMethodName:     true,
+	gatewaypb.GatewayService_CreateGatewayToken_FullMethodName:  true,
+	gatewaypb.GatewayService_ListGatewayTokens_FullMethodName:   true,
+	gatewaypb.GatewayService_RevokeGatewayToken_FullMethodName:  true,
 }
 
 // Classification reports how a method is classified: the capability it requires

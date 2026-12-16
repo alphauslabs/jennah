@@ -75,6 +75,7 @@ var (
 	ErrPolicyNotFound = errors.New("gatewaystore: policy not found")
 	ErrBudgetNotFound = errors.New("gatewaystore: budget not found")
 	ErrBudgetConflict = errors.New("gatewaystore: budget already exists for target and period")
+	ErrTokenNotFound  = errors.New("gatewaystore: gateway token not found")
 	ErrInvalidRule    = errors.New("gatewaystore: invalid gateway rule or budget")
 )
 
@@ -164,19 +165,36 @@ type Event struct {
 	USDMicros      int64
 	PricingStatus  PricingStatus
 	CaptureDataset string
+	GatewayTokenID string
 	ExpiresAt      time.Time
 }
 
 // EventFilter narrows ListEvents queries.
 type EventFilter struct {
-	PageSize  int
-	PageToken string
-	Outcome   Outcome
-	Model     string
-	MCPTool   string
-	KeyID     string
-	Since     time.Time
-	Until     time.Time
+	PageSize       int
+	PageToken      string
+	Outcome        Outcome
+	Model          string
+	MCPTool        string
+	KeyID          string
+	GatewayTokenID string
+	Since          time.Time
+	Until          time.Time
+}
+
+// GatewayToken represents one enterprise-scoped remote gateway token
+// (`jennah_gw_`). Only TokenHash (SHA-256 hex) is persisted; raw secrets are
+// never stored.
+type GatewayToken struct {
+	EnterpriseID string
+	TokenID      string
+	Name         string
+	TokenHash    string
+	Last4        string
+	CreatedBy    string
+	CreatedAt    time.Time
+	LastUsedAt   time.Time
+	RevokedAt    time.Time
 }
 
 // EventPage is one newest-first page returned by ListEvents.
@@ -244,6 +262,12 @@ type Backend interface {
 	ListEvents(ctx context.Context, enterpriseID string, filter EventFilter) (EventPage, error)
 	GetUsage(ctx context.Context, enterpriseID string, since, until time.Time) (UsageSummary, error)
 	SweepExpiredEvents(ctx context.Context, now time.Time) (int64, error)
+
+	CreateToken(ctx context.Context, tok GatewayToken) (GatewayToken, error)
+	ListTokens(ctx context.Context, enterpriseID string, includeRevoked bool) ([]GatewayToken, error)
+	RevokeToken(ctx context.Context, enterpriseID, tokenID string) (bool, error)
+	GetTokenByHash(ctx context.Context, tokenHash string) (GatewayToken, error)
+	TouchToken(ctx context.Context, enterpriseID, tokenID string, usedAt time.Time) error
 }
 
 // WindowStart returns the UTC start timestamp for period containing t.
@@ -309,6 +333,35 @@ func ValidateBudget(b Budget) error {
 	}
 	if b.MaxTokens == 0 && b.MaxUSDMicros == 0 {
 		return fmt.Errorf("%w: at least one of max_tokens or max_usd_micros must be positive", ErrInvalidRule)
+	}
+	return nil
+}
+
+// ValidateToken checks that tok carries valid identifiers, name, and hash.
+func ValidateToken(tok GatewayToken) error {
+	if strings.TrimSpace(tok.EnterpriseID) == "" {
+		return fmt.Errorf("%w: enterprise_id is required", ErrInvalidRule)
+	}
+	if strings.TrimSpace(tok.TokenID) == "" {
+		return fmt.Errorf("%w: token_id is required", ErrInvalidRule)
+	}
+	if len(tok.TokenID) > 128 {
+		return fmt.Errorf("%w: token_id must be at most 128 characters", ErrInvalidRule)
+	}
+	if strings.TrimSpace(tok.Name) == "" {
+		return fmt.Errorf("%w: name is required", ErrInvalidRule)
+	}
+	if len(tok.Name) > 128 {
+		return fmt.Errorf("%w: name must be at most 128 characters", ErrInvalidRule)
+	}
+	if strings.TrimSpace(tok.TokenHash) == "" {
+		return fmt.Errorf("%w: token_hash is required", ErrInvalidRule)
+	}
+	if len(tok.TokenHash) > 128 {
+		return fmt.Errorf("%w: token_hash must be at most 128 characters", ErrInvalidRule)
+	}
+	if len(tok.Last4) > 16 {
+		return fmt.Errorf("%w: last4 must be at most 16 characters", ErrInvalidRule)
 	}
 	return nil
 }

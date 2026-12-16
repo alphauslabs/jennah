@@ -495,6 +495,7 @@ func (s *Store) RecordEvent(ctx context.Context, ev Event, incrementBudgets bool
 			"UsdMicros":      ev.USDMicros,
 			"PricingStatus":  string(ev.PricingStatus),
 			"CaptureDataset": nullString(ev.CaptureDataset),
+			"GatewayTokenId": nullString(ev.GatewayTokenID),
 			"ExpiresAt":      ev.ExpiresAt,
 		}))
 
@@ -564,29 +565,31 @@ func (s *Store) ListEvents(ctx context.Context, enterpriseID string, filter Even
 	}
 
 	params := map[string]any{
-		"ent":       enterpriseID,
-		"outcome":   string(filter.Outcome),
-		"model":     filter.Model,
-		"mcp_tool":  filter.MCPTool,
-		"key_id":    filter.KeyID,
-		"since":     nullTime(filter.Since),
-		"until":     nullTime(filter.Until),
-		"cursor_ts": nullTime(curTS),
-		"cursor_id": curID,
-		"limit":     int64(pageSize + 1),
+		"ent":              enterpriseID,
+		"outcome":          string(filter.Outcome),
+		"model":            filter.Model,
+		"mcp_tool":         filter.MCPTool,
+		"key_id":           filter.KeyID,
+		"gateway_token_id": filter.GatewayTokenID,
+		"since":            nullTime(filter.Since),
+		"until":            nullTime(filter.Until),
+		"cursor_ts":        nullTime(curTS),
+		"cursor_id":        curID,
+		"limit":            int64(pageSize + 1),
 	}
 
 	stmt := spanner.Statement{
 		SQL: `SELECT EventId, OccurredAt, TraceId, SpanId, ActorId, AuthType, KeyId, Role,
 		             Method, Path, Model, McpMethod, McpTool, PolicyId, Outcome, Reason,
 		             HttpStatus, LatencyMs, InputTokens, OutputTokens, CachedTokens,
-		             UsdMicros, PricingStatus, CaptureDataset, ExpiresAt
+		             UsdMicros, PricingStatus, CaptureDataset, GatewayTokenId, ExpiresAt
 		      FROM GatewayEvents
 		      WHERE EnterpriseId = @ent
 		        AND (@outcome = '' OR Outcome = @outcome)
 		        AND (@model = '' OR Model = @model)
 		        AND (@mcp_tool = '' OR McpTool = @mcp_tool)
 		        AND (@key_id = '' OR KeyId = @key_id)
+		        AND (@gateway_token_id = '' OR GatewayTokenId = @gateway_token_id)
 		        AND (@since IS NULL OR OccurredAt >= @since)
 		        AND (@until IS NULL OR OccurredAt < @until)
 		        AND (@cursor_ts IS NULL OR OccurredAt < @cursor_ts OR (OccurredAt = @cursor_ts AND EventId < @cursor_id))
@@ -613,7 +616,7 @@ func (s *Store) ListEvents(ctx context.Context, enterpriseID string, filter Even
 			authType, keyID, role        spanner.NullString
 			method, path, model          spanner.NullString
 			mcpMethod, mcpTool, policyID spanner.NullString
-			reason, captureDS            spanner.NullString
+			reason, captureDS, gwTokenID spanner.NullString
 			outcome, pricingStatus       string
 			httpStatus, latencyMS        int64
 		)
@@ -621,7 +624,7 @@ func (s *Store) ListEvents(ctx context.Context, enterpriseID string, filter Even
 			&ev.EventID, &ev.OccurredAt, &traceID, &spanID, &actorID, &authType, &keyID, &role,
 			&method, &path, &model, &mcpMethod, &mcpTool, &policyID, &outcome, &reason,
 			&httpStatus, &latencyMS, &ev.InputTokens, &ev.OutputTokens, &ev.CachedTokens,
-			&ev.USDMicros, &pricingStatus, &captureDS, &ev.ExpiresAt,
+			&ev.USDMicros, &pricingStatus, &captureDS, &gwTokenID, &ev.ExpiresAt,
 		); err != nil {
 			return EventPage{}, fmt.Errorf("gatewaystore: scan event: %w", err)
 		}
@@ -644,6 +647,7 @@ func (s *Store) ListEvents(ctx context.Context, enterpriseID string, filter Even
 		ev.LatencyMS = int32(latencyMS)
 		ev.PricingStatus = PricingStatus(pricingStatus)
 		ev.CaptureDataset = captureDS.StringVal
+		ev.GatewayTokenID = gwTokenID.StringVal
 		events = append(events, ev)
 	}
 
@@ -761,6 +765,201 @@ func (s *Store) GetUsage(ctx context.Context, enterpriseID string, since, until 
 // native ROW DELETION POLICY on ExpiresAt.
 func (s *Store) SweepExpiredEvents(context.Context, time.Time) (int64, error) {
 	return 0, nil
+}
+
+// CreateToken inserts a new enterprise-scoped remote gateway token.
+func (s *Store) CreateToken(ctx context.Context, tok GatewayToken) (GatewayToken, error) {
+	if err := ValidateToken(tok); err != nil {
+		return GatewayToken{}, err
+	}
+	now := s.now()
+	if tok.CreatedAt.IsZero() {
+		tok.CreatedAt = now
+	} else {
+		tok.CreatedAt = tok.CreatedAt.UTC().Truncate(time.Microsecond)
+	}
+	tok.TokenID = strings.TrimSpace(tok.TokenID)
+	tok.Name = strings.TrimSpace(tok.Name)
+	tok.TokenHash = strings.TrimSpace(tok.TokenHash)
+	tok.Last4 = strings.TrimSpace(tok.Last4)
+	tok.CreatedBy = strings.TrimSpace(tok.CreatedBy)
+
+	mut := spanner.InsertMap("GatewayTokens", map[string]any{
+		"EnterpriseId": tok.EnterpriseID,
+		"TokenId":      tok.TokenID,
+		"Name":         tok.Name,
+		"TokenHash":    tok.TokenHash,
+		"Last4":        tok.Last4,
+		"CreatedBy":    nullString(tok.CreatedBy),
+		"CreatedAt":    tok.CreatedAt,
+		"LastUsedAt":   nullTime(tok.LastUsedAt),
+		"RevokedAt":    nullTime(tok.RevokedAt),
+	})
+	if _, err := s.client.Apply(ctx, []*spanner.Mutation{mut}); err != nil {
+		return GatewayToken{}, fmt.Errorf("gatewaystore: create token: %w", err)
+	}
+	return tok, nil
+}
+
+// ListTokens lists gateway tokens for enterpriseID newest first.
+func (s *Store) ListTokens(ctx context.Context, enterpriseID string, includeRevoked bool) ([]GatewayToken, error) {
+	stmt := spanner.Statement{
+		SQL: `SELECT TokenId, Name, TokenHash, Last4, CreatedBy, CreatedAt, LastUsedAt, RevokedAt
+		      FROM GatewayTokens
+		      WHERE EnterpriseId = @ent
+		        AND (@include_revoked OR RevokedAt IS NULL)
+		      ORDER BY CreatedAt DESC, TokenId ASC`,
+		Params: map[string]any{
+			"ent":             enterpriseID,
+			"include_revoked": includeRevoked,
+		},
+	}
+	iter := s.client.Single().Query(ctx, stmt)
+	defer iter.Stop()
+
+	var out []GatewayToken
+	for {
+		row, err := iter.Next()
+		if err == iterator.Done {
+			break
+		}
+		if err != nil {
+			return nil, fmt.Errorf("gatewaystore: list tokens: %w", err)
+		}
+		var (
+			tok               GatewayToken
+			createdBy         spanner.NullString
+			lastUsed, revoked spanner.NullTime
+		)
+		if err := row.Columns(
+			&tok.TokenID, &tok.Name, &tok.TokenHash, &tok.Last4,
+			&createdBy, &tok.CreatedAt, &lastUsed, &revoked,
+		); err != nil {
+			return nil, fmt.Errorf("gatewaystore: scan token: %w", err)
+		}
+		tok.EnterpriseID = enterpriseID
+		tok.CreatedBy = createdBy.StringVal
+		tok.CreatedAt = tok.CreatedAt.UTC()
+		if lastUsed.Valid {
+			tok.LastUsedAt = lastUsed.Time.UTC()
+		}
+		if revoked.Valid {
+			tok.RevokedAt = revoked.Time.UTC()
+		}
+		out = append(out, tok)
+	}
+	return out, nil
+}
+
+// RevokeToken marks an active gateway token revoked. Returns false if missing
+// or already revoked.
+func (s *Store) RevokeToken(ctx context.Context, enterpriseID, tokenID string) (bool, error) {
+	now := s.now()
+	var revoked bool
+	_, err := s.client.ReadWriteTransaction(ctx, func(ctx context.Context, tx *spanner.ReadWriteTransaction) error {
+		row, err := tx.ReadRow(ctx, "GatewayTokens", spanner.Key{enterpriseID, tokenID}, []string{"RevokedAt"})
+		if spanner.ErrCode(err) == codes.NotFound {
+			revoked = false
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		var cur spanner.NullTime
+		if err := row.Columns(&cur); err != nil {
+			return err
+		}
+		if cur.Valid {
+			revoked = false
+			return nil
+		}
+		revoked = true
+		return tx.BufferWrite([]*spanner.Mutation{
+			spanner.UpdateMap("GatewayTokens", map[string]any{
+				"EnterpriseId": enterpriseID,
+				"TokenId":      tokenID,
+				"RevokedAt":    now,
+			}),
+		})
+	})
+	if err != nil {
+		return false, fmt.Errorf("gatewaystore: revoke token: %w", err)
+	}
+	return revoked, nil
+}
+
+// GetTokenByHash resolves a gateway token by its globally unique SHA-256 hash.
+func (s *Store) GetTokenByHash(ctx context.Context, tokenHash string) (GatewayToken, error) {
+	tokenHash = strings.TrimSpace(tokenHash)
+	if tokenHash == "" {
+		return GatewayToken{}, ErrTokenNotFound
+	}
+	stmt := spanner.Statement{
+		SQL: `SELECT EnterpriseId, TokenId, Name, TokenHash, Last4, CreatedBy, CreatedAt, LastUsedAt, RevokedAt
+		      FROM GatewayTokens@{FORCE_INDEX=GatewayTokensByHash}
+		      WHERE TokenHash = @hash
+		      LIMIT 1`,
+		Params: map[string]any{"hash": tokenHash},
+	}
+	iter := s.client.Single().Query(ctx, stmt)
+	defer iter.Stop()
+
+	row, err := iter.Next()
+	if err == iterator.Done {
+		return GatewayToken{}, ErrTokenNotFound
+	}
+	if err != nil {
+		return GatewayToken{}, fmt.Errorf("gatewaystore: get token by hash: %w", err)
+	}
+	var (
+		tok               GatewayToken
+		createdBy         spanner.NullString
+		lastUsed, revoked spanner.NullTime
+	)
+	if err := row.Columns(
+		&tok.EnterpriseID, &tok.TokenID, &tok.Name, &tok.TokenHash, &tok.Last4,
+		&createdBy, &tok.CreatedAt, &lastUsed, &revoked,
+	); err != nil {
+		return GatewayToken{}, fmt.Errorf("gatewaystore: scan token by hash: %w", err)
+	}
+	tok.CreatedBy = createdBy.StringVal
+	tok.CreatedAt = tok.CreatedAt.UTC()
+	if lastUsed.Valid {
+		tok.LastUsedAt = lastUsed.Time.UTC()
+	}
+	if revoked.Valid {
+		tok.RevokedAt = revoked.Time.UTC()
+	}
+	return tok, nil
+}
+
+// TouchToken advances LastUsedAt for an enterprise's gateway token.
+func (s *Store) TouchToken(ctx context.Context, enterpriseID, tokenID string, usedAt time.Time) error {
+	if usedAt.IsZero() {
+		usedAt = s.now()
+	} else {
+		usedAt = usedAt.UTC().Truncate(time.Microsecond)
+	}
+	_, err := s.client.ReadWriteTransaction(ctx, func(ctx context.Context, tx *spanner.ReadWriteTransaction) error {
+		_, err := tx.ReadRow(ctx, "GatewayTokens", spanner.Key{enterpriseID, tokenID}, []string{"TokenId"})
+		if spanner.ErrCode(err) == codes.NotFound {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		return tx.BufferWrite([]*spanner.Mutation{
+			spanner.UpdateMap("GatewayTokens", map[string]any{
+				"EnterpriseId": enterpriseID,
+				"TokenId":      tokenID,
+				"LastUsedAt":   usedAt,
+			}),
+		})
+	})
+	if err != nil {
+		return fmt.Errorf("gatewaystore: touch token: %w", err)
+	}
+	return nil
 }
 
 func sortedModelUsage(m map[string]*ModelUsage) []ModelUsage {

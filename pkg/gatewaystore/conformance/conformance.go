@@ -24,6 +24,7 @@ func Run(t *testing.T, newEnv func(t *testing.T) Env) {
 	t.Run("EventsDedupAndBudgetUsage", func(t *testing.T) { testEventsAndBudgetUsage(t, newEnv(t)) })
 	t.Run("ListEventsPaginationAndFilters", func(t *testing.T) { testListEvents(t, newEnv(t)) })
 	t.Run("GetUsageAggregation", func(t *testing.T) { testGetUsage(t, newEnv(t)) })
+	t.Run("TokensCRUDIsolationAndLookup", func(t *testing.T) { testTokens(t, newEnv(t)) })
 }
 
 func testPolicies(t *testing.T, env Env) {
@@ -337,11 +338,11 @@ func testListEvents(t *testing.T, env Env) {
 	base := time.Date(2026, 12, 15, 10, 0, 0, 0, time.UTC)
 
 	seed := []gatewaystore.Event{
-		{EnterpriseID: "ent-p", EventID: "e1", OccurredAt: base.Add(1 * time.Minute), KeyID: "k1", Model: "gpt-4o", Outcome: gatewaystore.OutcomeAllow, HTTPStatus: 200},
-		{EnterpriseID: "ent-p", EventID: "e2", OccurredAt: base.Add(2 * time.Minute), KeyID: "k2", Model: "claude-sonnet", Outcome: gatewaystore.OutcomeDeny, Reason: "policy_denied", HTTPStatus: 403},
-		{EnterpriseID: "ent-p", EventID: "e3", OccurredAt: base.Add(3 * time.Minute), KeyID: "k1", MCPTool: "list_agents", Outcome: gatewaystore.OutcomeAllow, HTTPStatus: 200},
+		{EnterpriseID: "ent-p", EventID: "e1", OccurredAt: base.Add(1 * time.Minute), KeyID: "k1", Model: "gpt-4o", Outcome: gatewaystore.OutcomeAllow, HTTPStatus: 200, GatewayTokenID: "tok-aws"},
+		{EnterpriseID: "ent-p", EventID: "e2", OccurredAt: base.Add(2 * time.Minute), KeyID: "k2", Model: "claude-sonnet", Outcome: gatewaystore.OutcomeDeny, Reason: "policy_denied", HTTPStatus: 403, GatewayTokenID: "tok-aws"},
+		{EnterpriseID: "ent-p", EventID: "e3", OccurredAt: base.Add(3 * time.Minute), KeyID: "k1", MCPTool: "list_agents", Outcome: gatewaystore.OutcomeAllow, HTTPStatus: 200, GatewayTokenID: "tok-gcp"},
 		{EnterpriseID: "ent-p", EventID: "e4", OccurredAt: base.Add(3 * time.Minute), KeyID: "k1", Model: "gpt-4o", Outcome: gatewaystore.OutcomeAllow, HTTPStatus: 200},
-		{EnterpriseID: "ent-other", EventID: "e-other", OccurredAt: base.Add(4 * time.Minute), KeyID: "k1", Model: "gpt-4o", Outcome: gatewaystore.OutcomeAllow, HTTPStatus: 200},
+		{EnterpriseID: "ent-other", EventID: "e-other", OccurredAt: base.Add(4 * time.Minute), KeyID: "k1", Model: "gpt-4o", Outcome: gatewaystore.OutcomeAllow, HTTPStatus: 200, GatewayTokenID: "tok-aws"},
 	}
 	for _, ev := range seed {
 		if _, err := st.RecordEvent(ctx, ev, false); err != nil {
@@ -380,6 +381,17 @@ func testListEvents(t *testing.T, env Env) {
 	})
 	if err != nil || len(byWindow.Events) != 1 || byWindow.Events[0].EventID != "e2" {
 		t.Fatalf("filter since/until = (%+v, %v), want [e2]", byWindow.Events, err)
+	}
+	byGateway, err := st.ListEvents(ctx, "ent-p", gatewaystore.EventFilter{GatewayTokenID: "tok-aws"})
+	if err != nil || len(byGateway.Events) != 2 || byGateway.Events[0].EventID != "e2" || byGateway.Events[1].EventID != "e1" {
+		t.Fatalf("filter gateway_token_id = (%+v, %v), want [e2 e1]", byGateway.Events, err)
+	}
+	if byGateway.Events[0].GatewayTokenID != "tok-aws" || byGateway.Events[1].GatewayTokenID != "tok-aws" {
+		t.Fatalf("gateway_token_id not persisted on returned events: %+v", byGateway.Events)
+	}
+	byOtherGateway, err := st.ListEvents(ctx, "ent-p", gatewaystore.EventFilter{GatewayTokenID: "tok-gcp"})
+	if err != nil || len(byOtherGateway.Events) != 1 || byOtherGateway.Events[0].EventID != "e3" || byOtherGateway.Events[0].GatewayTokenID != "tok-gcp" {
+		t.Fatalf("filter gateway_token_id tok-gcp = (%+v, %v), want [e3]", byOtherGateway.Events, err)
 	}
 }
 
@@ -432,5 +444,128 @@ func testGetUsage(t *testing.T, env Env) {
 	}
 	if len(sum.ByKey) != 2 || sum.ByKey[0].KeyID != "k1" || sum.ByKey[0].TotalTokens != 2000 {
 		t.Fatalf("ByKey = %+v", sum.ByKey)
+	}
+}
+
+func testTokens(t *testing.T, env Env) {
+	ctx := context.Background()
+	st := env.Store
+	t0 := time.Date(2026, 12, 16, 10, 0, 0, 0, time.UTC)
+
+	tok1, err := st.CreateToken(ctx, gatewaystore.GatewayToken{
+		EnterpriseID: "ent-a",
+		TokenID:      "gw-1",
+		Name:         "aws-prod-vpc",
+		TokenHash:    "hash-aws-prod-1",
+		Last4:        "a1b2",
+		CreatedBy:    "user-admin",
+		CreatedAt:    t0,
+	})
+	if err != nil {
+		t.Fatalf("CreateToken gw-1: %v", err)
+	}
+	if tok1.CreatedAt.IsZero() || !tok1.RevokedAt.IsZero() || !tok1.LastUsedAt.IsZero() {
+		t.Fatalf("unexpected timestamps on create: %+v", tok1)
+	}
+
+	_, err = st.CreateToken(ctx, gatewaystore.GatewayToken{
+		EnterpriseID: "ent-a",
+		TokenID:      "gw-2",
+		Name:         "gcp-prod-vpc",
+		TokenHash:    "hash-gcp-prod-2",
+		Last4:        "c3d4",
+		CreatedBy:    "user-admin",
+		CreatedAt:    t0.Add(time.Minute),
+	})
+	if err != nil {
+		t.Fatalf("CreateToken gw-2: %v", err)
+	}
+
+	_, err = st.CreateToken(ctx, gatewaystore.GatewayToken{
+		EnterpriseID: "ent-b",
+		TokenID:      "gw-b",
+		Name:         "other-vpc",
+		TokenHash:    "hash-other-b",
+		Last4:        "e5f6",
+		CreatedBy:    "user-b",
+		CreatedAt:    t0.Add(2 * time.Minute),
+	})
+	if err != nil {
+		t.Fatalf("CreateToken gw-b: %v", err)
+	}
+
+	// ListTokens returns newest first and isolates enterprises.
+	listA, err := st.ListTokens(ctx, "ent-a", false)
+	if err != nil {
+		t.Fatalf("ListTokens ent-a: %v", err)
+	}
+	if len(listA) != 2 || listA[0].TokenID != "gw-2" || listA[1].TokenID != "gw-1" {
+		t.Fatalf("ListTokens ent-a = %+v, want [gw-2 gw-1]", listA)
+	}
+
+	// GetTokenByHash resolves across enterprises by unique hash.
+	resolved, err := st.GetTokenByHash(ctx, "hash-aws-prod-1")
+	if err != nil {
+		t.Fatalf("GetTokenByHash: %v", err)
+	}
+	if resolved.EnterpriseID != "ent-a" || resolved.TokenID != "gw-1" || resolved.Name != "aws-prod-vpc" || resolved.Last4 != "a1b2" {
+		t.Fatalf("GetTokenByHash = %+v", resolved)
+	}
+	if _, err := st.GetTokenByHash(ctx, "no-such-hash"); !errors.Is(err, gatewaystore.ErrTokenNotFound) {
+		t.Fatalf("missing hash err = %v, want ErrTokenNotFound", err)
+	}
+
+	// TouchToken updates LastUsedAt for matching enterprise only.
+	usedAt := t0.Add(5 * time.Minute)
+	if err := st.TouchToken(ctx, "ent-b", "gw-1", usedAt); err != nil {
+		t.Fatalf("cross-tenant TouchToken: %v", err)
+	}
+	checkNoTouch, err := st.GetTokenByHash(ctx, "hash-aws-prod-1")
+	if err != nil || !checkNoTouch.LastUsedAt.IsZero() {
+		t.Fatalf("cross-tenant TouchToken mutated LastUsedAt: %+v, err=%v", checkNoTouch, err)
+	}
+	if err := st.TouchToken(ctx, "ent-a", "gw-1", usedAt); err != nil {
+		t.Fatalf("TouchToken: %v", err)
+	}
+	touched, err := st.GetTokenByHash(ctx, "hash-aws-prod-1")
+	if err != nil || !touched.LastUsedAt.Equal(usedAt) {
+		t.Fatalf("after TouchToken, LastUsedAt = %v, want %v (err=%v)", touched.LastUsedAt, usedAt, err)
+	}
+
+	// Cross-enterprise RevokeToken must not revoke ent-a's token.
+	revWrong, err := st.RevokeToken(ctx, "ent-b", "gw-1")
+	if err != nil || revWrong {
+		t.Fatalf("cross-tenant RevokeToken = (%v, %v), want (false, nil)", revWrong, err)
+	}
+
+	// RevokeToken marks gw-1 revoked; repeating returns false.
+	rev1, err := st.RevokeToken(ctx, "ent-a", "gw-1")
+	if err != nil || !rev1 {
+		t.Fatalf("RevokeToken gw-1 = (%v, %v), want (true, nil)", rev1, err)
+	}
+	revAgain, err := st.RevokeToken(ctx, "ent-a", "gw-1")
+	if err != nil || revAgain {
+		t.Fatalf("second RevokeToken gw-1 = (%v, %v), want (false, nil)", revAgain, err)
+	}
+
+	// ListTokens omits revoked tokens unless includeRevoked is true.
+	activeOnly, err := st.ListTokens(ctx, "ent-a", false)
+	if err != nil || len(activeOnly) != 1 || activeOnly[0].TokenID != "gw-2" {
+		t.Fatalf("active ListTokens = (%+v, %v), want [gw-2]", activeOnly, err)
+	}
+	withRevoked, err := st.ListTokens(ctx, "ent-a", true)
+	if err != nil || len(withRevoked) != 2 || withRevoked[1].RevokedAt.IsZero() {
+		t.Fatalf("includeRevoked ListTokens = (%+v, %v), want 2 with gw-1 revoked", withRevoked, err)
+	}
+
+	// GetTokenByHash still returns the row with RevokedAt populated so callers reject it.
+	revokedRow, err := st.GetTokenByHash(ctx, "hash-aws-prod-1")
+	if err != nil || revokedRow.RevokedAt.IsZero() {
+		t.Fatalf("revoked GetTokenByHash = (%+v, %v), want non-zero RevokedAt", revokedRow, err)
+	}
+
+	// Validation rejects missing fields.
+	if _, err := st.CreateToken(ctx, gatewaystore.GatewayToken{EnterpriseID: "ent-a"}); !errors.Is(err, gatewaystore.ErrInvalidRule) {
+		t.Fatalf("invalid CreateToken err = %v, want ErrInvalidRule", err)
 	}
 }

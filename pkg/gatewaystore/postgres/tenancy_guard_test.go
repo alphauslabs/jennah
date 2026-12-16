@@ -24,7 +24,11 @@ func TestEveryPostgresStatementClampsEnterprise(t *testing.T) {
 		"ddl.go": true,
 	}
 	enterpriseWideFuncs := map[string]bool{
+		// Deletes expired audit rows globally across tenants.
 		"SweepExpiredEvents": true,
+		// Resolves the owning enterprise from a globally unique SHA-256 token_hash
+		// on incoming remote agentgateway authentication.
+		"GetTokenByHash": true,
 	}
 
 	files, err := filepath.Glob("*.go")

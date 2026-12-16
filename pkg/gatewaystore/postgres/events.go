@@ -44,20 +44,20 @@ func (s *Store) RecordEvent(ctx context.Context, ev gatewaystore.Event, incremen
 			actor_id, auth_type, key_id, role, method, path, model,
 			mcp_method, mcp_tool, policy_id, outcome, reason,
 			http_status, latency_ms, input_tokens, output_tokens, cached_tokens,
-			usd_micros, pricing_status, capture_dataset, expires_at
+			usd_micros, pricing_status, capture_dataset, gateway_token_id, expires_at
 		) VALUES (
 			$1, $2, $3, $4, $5,
 			$6, $7, $8, $9, $10, $11, $12,
 			$13, $14, $15, $16, $17,
 			$18, $19, $20, $21, $22,
-			$23, $24, $25, $26
+			$23, $24, $25, $26, $27
 		)
 		ON CONFLICT DO NOTHING`,
 		ev.EnterpriseID, ev.EventID, ev.OccurredAt, ev.TraceID, ev.SpanID,
 		ev.ActorID, ev.AuthType, ev.KeyID, ev.Role, ev.Method, ev.Path, ev.Model,
 		ev.MCPMethod, ev.MCPTool, ev.PolicyID, string(ev.Outcome), ev.Reason,
 		ev.HTTPStatus, ev.LatencyMS, ev.InputTokens, ev.OutputTokens, ev.CachedTokens,
-		ev.USDMicros, string(ev.PricingStatus), ev.CaptureDataset, ev.ExpiresAt,
+		ev.USDMicros, string(ev.PricingStatus), ev.CaptureDataset, ev.GatewayTokenID, ev.ExpiresAt,
 	)
 	if err != nil {
 		return false, fmt.Errorf("gatewaystore/postgres: insert event: %w", err)
@@ -138,20 +138,21 @@ func (s *Store) ListEvents(ctx context.Context, enterpriseID string, filter gate
 		`SELECT event_id, occurred_at, trace_id, span_id, actor_id, auth_type, key_id, role,
 		        method, path, model, mcp_method, mcp_tool, policy_id, outcome, reason,
 		        http_status, latency_ms, input_tokens, output_tokens, cached_tokens,
-		        usd_micros, pricing_status, capture_dataset, expires_at
+		        usd_micros, pricing_status, capture_dataset, gateway_token_id, expires_at
 		 FROM gateway_events
 		 WHERE enterprise_id = $1
 		   AND ($2 = '' OR outcome = $2)
 		   AND ($3 = '' OR model = $3)
 		   AND ($4 = '' OR mcp_tool = $4)
 		   AND ($5 = '' OR key_id = $5)
-		   AND ($6::timestamptz IS NULL OR occurred_at >= $6)
-		   AND ($7::timestamptz IS NULL OR occurred_at < $7)
-		   AND ($8::timestamptz IS NULL OR occurred_at < $8 OR (occurred_at = $8 AND event_id < $9))
+		   AND ($6 = '' OR gateway_token_id = $6)
+		   AND ($7::timestamptz IS NULL OR occurred_at >= $7)
+		   AND ($8::timestamptz IS NULL OR occurred_at < $8)
+		   AND ($9::timestamptz IS NULL OR occurred_at < $9 OR (occurred_at = $9 AND event_id < $10))
 		 ORDER BY occurred_at DESC, event_id DESC
-		 LIMIT $10`,
+		 LIMIT $11`,
 		enterpriseID, string(filter.Outcome), filter.Model, filter.MCPTool, filter.KeyID,
-		sinceArg, untilArg, curTSArg, curID, pageSize+1,
+		filter.GatewayTokenID, sinceArg, untilArg, curTSArg, curID, pageSize+1,
 	)
 	if err != nil {
 		return gatewaystore.EventPage{}, fmt.Errorf("gatewaystore/postgres: list events: %w", err)
@@ -168,7 +169,7 @@ func (s *Store) ListEvents(ctx context.Context, enterpriseID string, filter gate
 			&ev.EventID, &ev.OccurredAt, &ev.TraceID, &ev.SpanID, &ev.ActorID, &ev.AuthType, &ev.KeyID, &ev.Role,
 			&ev.Method, &ev.Path, &ev.Model, &ev.MCPMethod, &ev.MCPTool, &ev.PolicyID, &outcome, &ev.Reason,
 			&ev.HTTPStatus, &ev.LatencyMS, &ev.InputTokens, &ev.OutputTokens, &ev.CachedTokens,
-			&ev.USDMicros, &pricingStatus, &ev.CaptureDataset, &ev.ExpiresAt,
+			&ev.USDMicros, &pricingStatus, &ev.CaptureDataset, &ev.GatewayTokenID, &ev.ExpiresAt,
 		); err != nil {
 			return gatewaystore.EventPage{}, fmt.Errorf("gatewaystore/postgres: scan event: %w", err)
 		}

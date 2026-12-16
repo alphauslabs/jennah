@@ -187,6 +187,9 @@ var methodPermissions = map[string]Permission{
 	gatewaypb.GatewayService_DeleteGatewayBudget_FullMethodName: GatewayBudgetsManage,
 	gatewaypb.GatewayService_ListGatewayEvents_FullMethodName:   GatewayEventsRead,
 	gatewaypb.GatewayService_GetGatewayUsage_FullMethodName:     GatewayEventsRead,
+	gatewaypb.GatewayService_CreateGatewayToken_FullMethodName:  GatewayPoliciesManage,
+	gatewaypb.GatewayService_ListGatewayTokens_FullMethodName:   GatewayPoliciesRead,
+	gatewaypb.GatewayService_RevokeGatewayToken_FullMethodName:  GatewayPoliciesManage,
 }
 
 // noPermissionMethods are authenticated methods that require NO catalog
