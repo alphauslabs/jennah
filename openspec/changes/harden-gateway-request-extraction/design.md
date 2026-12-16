@@ -1,0 +1,45 @@
+# Design: Harden Gateway Request Extraction
+
+## Context
+
+`pkg/gateway.ExtractRequest` normalizes an Envoy `AttributeContext_HttpRequest` into `RequestInfo` (method, path, credential, approval ID, model, MCP method, and MCP tool). `Server.Check` authenticates the caller, applies the per-enterprise rate limit, builds `PolicyInput` from `RequestInfo`, evaluates `PolicySet`, and on allow injects `x-jennah-*` headers with `OVERWRITE_IF_EXISTS_OR_ADD` and removes a fixed set of headers.
+
+`agentgateway` forwards the request body to `ext_authz` according to `includeRequestBody` (`maxRequestBytes`, `allowPartialMessage`). Nothing in the repository sets `x-jennah-model` or `x-jennah-mcp-tool` before `ext_authz` runs; those headers exist only as Jennah's own output to the upstream.
+
+## Decisions
+
+### D1. The model is resolved from the path or the body, never from a client header
+
+`ExtractRequest` reads `x-jennah-approval-id` and nothing else under the `x-jennah-` prefix. The model is `extractModelFromPath` (Bedrock `/model/<id>/...` paths) or the body's `model` field. When both are present they must be equal; otherwise `RequestInfo.Invalid` is `model_mismatch` and `Model` keeps the path value for the audit line.
+
+Alternative considered: keep the header as a fallback when both path and body are empty. Rejected, because no component sets that header before the check, and a fallback keeps the spoof open for any route with no path model and no JSON body.
+
+### D2. A present body that does not parse marks the request invalid, regardless of configured rules
+
+`extractFromJSONBody` returns `(bodyModel, ok)`. `topLevelFields` walks the token stream into exact-key top-level fields: `ok` is false for anything other than one JSON object, for a repeated top-level key, for content after the object, or for a `model`, `jsonrpc`, or `method` value that is not a string. When `ok` is false and the body is non-empty after trimming whitespace, `RequestInfo.Invalid` is `unparseable_body`. An empty or whitespace-only body is still evaluable (GET routes, SSE streams).
+
+Exact keys matter because `encoding/json` struct decoding matches keys case-insensitively and keeps the last duplicate, while `agentgateway`'s provider code reads the exact `model` key. `{"model":"a","MODEL":"b"}` therefore names `a` to both sides, and `{"model":"a","model":"b"}` is refused rather than guessed.
+
+Alternative considered: deny only when at least one rule references `models` or `mcpTools`, so path-only policies keep accepting non-JSON bodies. Rejected, because the check would have to inspect static rules, the per-enterprise database rules that `add-gateway-governance` adds, and any extension `PolicyEvaluator` that reads the `model` attribute. A single branch in extraction survives that rewrite unchanged. The example routes (`/v1/`, `/mcp`) carry JSON bodies only; a route that must carry other bodies can drop `includeRequestBody`.
+
+### D3. Invalid requests are denied after authentication and before policy
+
+`Check` returns HTTP `400` with error type `invalid_request_error` and a message naming the reason, using gRPC code `InvalidArgument`. The denial is placed after `ResolveBearer` and the rate limiter so unauthenticated callers still get `401` and cannot probe body handling, and before role lookup and policy evaluation so no rule ever sees an empty model from a cut body. The audit event carries `reason: unparseable_body` or `reason: model_mismatch`, and the denial is queued as a gateway store event like the other post-authentication denials.
+
+### D4. Every client `x-jennah-*` header is stripped
+
+`ExtractRequest` records the lowercase names of all inbound `x-jennah-*` headers in `RequestInfo.ClientHeaders`. `allowResponse` adds each one that is not among the headers Jennah injects to `HeadersToRemove`. Headers Jennah injects already overwrite the client copy. `x-jennah-approval-id` is consumed by the check and is not forwarded.
+
+### D5. The example proxy configuration rejects oversize bodies at the edge
+
+Both `includeRequestBody` blocks in `deploy/postgres/agentgateway.example.yaml` set `allowPartialMessage: false` and `maxRequestBytes: 4194304` (4 MiB, the same cap `jennah-proxy` applies to MCP bodies). A comment tells operators to size the limit for their longest prompt. With `allowPartialMessage: false`, a body over the limit is rejected by the proxy; D2 remains the backstop for any deployment that still forwards partial bodies.
+
+### D6. The ext_authz gRPC server accepts 8 MiB messages
+
+`runExtAuthzGrpc` passes `grpc.MaxRecvMsgSize(8 << 20)`. grpc-go's default receive limit is exactly 4 MiB, the same as the example `maxRequestBytes`, so a complete body near the cap plus headers and attributes would be refused as `ResourceExhausted`, which `agentgateway` turns into an unaudited `failureMode: deny`.
+
+## Risks / Trade-offs
+
+- **Oversize prompts.** Operators who keep a small `maxRequestBytes` will see edge rejections for long prompts or image-bearing bodies instead of silent default-effect evaluation. The comment in the example configuration and `SECURITY.md` state the behaviour.
+- **JSON-RPC batches.** A JSON array body does not parse into the envelope and is now rejected. `jennah-proxy` does not accept batches, so the MCP route loses nothing.
+- **Strict bodies.** A repeated top-level key, content after the object, or a non-string `model` is now `400`. Well-formed SDK clients send none of these.

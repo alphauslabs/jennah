@@ -1,0 +1,40 @@
+# Proposal: Harden Gateway Request Extraction
+
+## Why
+
+`pkg/gateway` decides which model or MCP tool a proxied request targets before it evaluates policy. Two gaps let a request reach the provider under a different identity than the one the policy and the audit line saw:
+
+1. **Client header wins over the body.** `ExtractRequest` takes the model from a client-supplied `x-jennah-model` header first and reads the body only when that header is empty. Nothing strips the inbound header, so a caller can name an allowed model in the header and a different one in the body. Model allowlists, deny rules, and `requireApproval` rules evaluate the header while the provider runs the body. `SECURITY.md` states that client `x-jennah-*` headers are stripped before evaluation, which the code does not do.
+2. **A truncated body evaluates as "no model".** The example `agentgateway` configuration forwards at most 64 KiB of the body with `allowPartialMessage: true`. A longer body arrives cut, `json.Unmarshal` fails, the error is discarded, and the request is evaluated with an empty model and tool. An empty value matches no rule, so the configured default effect applies (`allow` in the example), and a deny rule on an expensive model does not fire for any request over 64 KiB.
+
+Both were reproduced with unit tests on `main` at `e67dcf19` and reported to the maintainer on 15 December 2026. The hosted Jennah Cloud deployment does not run the gateway; exposure is limited to self-hosted users of the public quickstart.
+
+## What Changes
+
+- **Model and tool come from the path or body only.** `ExtractRequest` no longer reads `x-jennah-model` or any other client `x-jennah-*` header except `x-jennah-approval-id`. A Bedrock-style path model and a body model that disagree mark the request invalid.
+- **Fail closed on an unparseable body.** A present body that is not a single JSON object with unique top-level keys marks the request invalid. The `model` key is matched exactly as written, so Go's decoder and the provider's never disagree on which model a body names. `Check` denies invalid requests with HTTP `400` (`invalid_request_error`) after authentication and rate limiting and before any policy rule, and records the denial as an audit event with the reason (`unparseable_body` or `model_mismatch`).
+- **Strip every client `x-jennah-*` header.** The allow response removes each `x-jennah-*` header the client sent that Jennah does not set itself, so the `SECURITY.md` invariant becomes true as written.
+- **Example proxy configuration.** `deploy/postgres/agentgateway.example.yaml` sets `allowPartialMessage: false` and raises `maxRequestBytes` to 4 MiB on both routes, so an oversize body is rejected at the edge instead of being truncated.
+- **ext_authz receive limit.** The ext_authz gRPC server accepts messages up to 8 MiB, so a complete 4 MiB body plus headers is not refused by grpc-go's default 4 MiB limit.
+- **Documentation.** `SECURITY.md` describes the header and body handling the code performs.
+
+## Non-Goals
+
+- Changing `gateway.defaultEffect` in the example configuration (the `add-gateway-governance` change keeps `allow`).
+- Denying on role lookup errors, or matching policy `keys` by key ID instead of the key creator's user ID. Both belong with the policy evaluation rewrite in `add-gateway-governance`.
+
+## Capabilities
+
+### New Capabilities
+
+- `gateway-request-extraction`: how `ext_authz` resolves the target model and MCP tool of a proxied request, and when it refuses to evaluate a request at all.
+
+### Modified Capabilities
+
+- None.
+
+## Impact
+
+- **Server (`alphauslabs/jennah`):** `pkg/gateway/extract.go`, `pkg/gateway/extauthz.go`, `pkg/gateway/extauthz_test.go`, and the ext_authz server options in `jennah/subcmds/run.go`. `RequestInfo` gains `ClientHeaders` and `Invalid`; `extractFromJSONBody` returns the body model and a parse result. No API, SDK, or storage change.
+- **Deployments:** Clients that relied on `x-jennah-model` to name a model with an empty body and no path model will now be evaluated as "no model". Requests whose body does not parse, repeats a top-level key, or disagrees with the path on the model now receive `400` instead of being evaluated against the default effect.
+- **`add-gateway-governance`:** inherits this change. Its policy evaluation consumes the same `RequestInfo`, so the per-enterprise rules it adds evaluate the body model and never see a truncated body.
