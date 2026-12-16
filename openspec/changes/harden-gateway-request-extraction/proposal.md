@@ -4,7 +4,7 @@
 
 `pkg/gateway` decides which model or MCP tool a proxied request targets before it evaluates policy. Two gaps let a request reach the provider under a different identity than the one the policy and the audit line saw:
 
-1. **Client header wins over the body.** `ExtractRequest` takes the model from a client-supplied `x-jennah-model` header first and reads the body only when that header is empty. Nothing strips the inbound header, so a caller can name an allowed model in the header and a different one in the body. Model allowlists, deny rules, and `requireApproval` rules evaluate the header while the provider runs the body. `SECURITY.md` states that client `x-jennah-*` headers are stripped before evaluation, which the code does not do.
+1. **Client header wins over the body.** `ExtractRequest` takes the model from a client-supplied `x-jennah-model` header first and reads the body only when that header is empty. Nothing strips the inbound header, so a caller can name an allowed model in the header and a different one in the body. Model allowlists, deny rules, and `requireApproval` rules evaluate the header while the provider runs the body. `SECURITY.md` states that `pkg/gateway` strips client-supplied `x-jennah-*` headers before injecting verified identity headers, which the code does not do.
 2. **A truncated body evaluates as "no model".** The example `agentgateway` configuration forwards at most 64 KiB of the body with `allowPartialMessage: true`. A longer body arrives cut, `json.Unmarshal` fails, the error is discarded, and the request is evaluated with an empty model and tool. An empty value matches no rule, so the configured default effect applies (`allow` in the example), and a deny rule on an expensive model does not fire for any request over 64 KiB.
 
 Both were reproduced with unit tests on `main` at `e67dcf19` and reported to the maintainer on 15 December 2026. The hosted Jennah Cloud deployment does not run the gateway; exposure is limited to self-hosted users of the public quickstart.
@@ -21,7 +21,7 @@ Both were reproduced with unit tests on `main` at `e67dcf19` and reported to the
 ## Non-Goals
 
 - Changing `gateway.defaultEffect` in the example configuration (the `add-gateway-governance` change keeps `allow`).
-- Denying on role lookup errors. `Server.Check` evaluates with an empty role when `RoleFor` fails, so a rule keyed on `roles` cannot match. Tracked as the follow-up change `deny-on-role-lookup-error`, which should fail closed the way the store lookup does.
+- Denying on role lookup errors. `Server.Check` evaluates with an empty role when `RoleFor` fails, so a rule keyed on `roles` cannot match. To be tracked as a follow-up change (`deny-on-role-lookup-error`) that fails closed the way the store lookup does.
 
 ## Capabilities
 
@@ -35,7 +35,7 @@ Both were reproduced with unit tests on `main` at `e67dcf19` and reported to the
 
 ## Impact
 
-- **Server (`alphauslabs/jennah`):** `pkg/gateway/extract.go`, `pkg/gateway/extauthz.go`, `pkg/gateway/extauthz_test.go`, and the ext_authz server options in `jennah/subcmds/run.go`. `RequestInfo` gains `ClientHeaders` and `Invalid`; `extractFromJSONBody` returns the body model and a parse result. No API, SDK, or storage change.
+- **Server (`alphauslabs/jennah`):** `pkg/gateway/extract.go`, `pkg/gateway/extauthz.go`, `pkg/gateway/extauthz_test.go`, and the ext_authz server options in `jennah/subcmds/run.go`. `RequestInfo` gains `ClientHeaders` and `Invalid`; `ParseBody` is a new exported function that returns the body model and a parse result. No gRPC API, SDK, or storage change.
 - **Deployments:** Clients that relied on `x-jennah-model` to name a model with an empty body and no path model will now be evaluated as "no model". Requests whose body does not parse, repeats a top-level key, or disagrees with the path on the model now receive `400` instead of being evaluated against the default effect.
 - **`add-gateway-governance` (archived 16 December):** nothing to do. Its per-enterprise rules consume the same `RequestInfo`, so they evaluate the body model and never see a truncated body.
-- **`add-hybrid-gateway` (open):** its requirement "Request model extraction supports Gemini and Vertex native URL paths" is updated in this change to drop the `x-jennah-model` condition and to hold a `/models/<model>:<action>` path model to the path and body agreement rule of D1. Its task 3.2 extends the `extractModelFromPath` this change leaves in place.
+- **`add-hybrid-gateway` (open):** its requirement "Request model extraction supports Gemini and Vertex native URL paths" is updated in this change to drop the `x-jennah-model` condition and to hold a `/models/<model>:<action>` path model to the path and body agreement rule of D1. Its task 3.2 extends the `extractModelFromPath` this change leaves in place and tests the `model_mismatch` rejection this change builds, so `add-hybrid-gateway` is implemented after this change is archived.

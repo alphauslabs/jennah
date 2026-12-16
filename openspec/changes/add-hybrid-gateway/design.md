@@ -49,7 +49,7 @@ Today `jennah` exposes Envoy v3 `ext_authz` and OTLP/gRPC `TraceService` on `:80
 2. Add `/models/<id>` matching for Vertex AI and Gemini native endpoints: take the path segment after `/models/`, strip any trailing `:<action>` suffix (for example, `:generateContent`, `:streamGenerateContent`, `:countTokens`), and URL-unescape.
 
 **Alternatives considered:**
-- *Requiring callers to send `x-jennah-model`:* Rejected because standard `google.golang.org/genai` clients do not emit custom headers by default.
+- *Requiring callers to send a model header:* Not available; after `harden-gateway-request-extraction` no client header is a model source, and standard `google.golang.org/genai` clients do not emit custom headers anyway.
 
 ### D4: `GatewayGovernance` entitlement capability mirroring `ByoFormationModel`
 **Decision:** Add `GatewayGovernance bool` to `entitlements.Entitlements` (true on `pro`, `scale`, `team`, and `enterprise`; false on `free` and `trial`) and bind `capGatewayGovernance` in `pkg/entitlemw` to `UpsertGatewayPolicy`, `UpsertGatewayBudget`, and `CreateGatewayToken`.

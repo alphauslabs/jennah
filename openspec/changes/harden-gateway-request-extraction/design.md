@@ -46,7 +46,7 @@ The OTLP `TraceService` shares that server when `otlpAddr` is empty or equal to 
 
 ## Risks / Trade-offs
 
-- **Oversize prompts.** Operators who keep a small `maxRequestBytes` will see edge rejections for long prompts or image-bearing bodies instead of silent default-effect evaluation. The comment in the example configuration and `SECURITY.md` state the behaviour.
-- **JSON-RPC batches.** A JSON array body does not parse into the envelope and is now rejected. `jennah-proxy` does not accept batches, so the MCP route loses nothing.
+- **Oversize prompts.** Operators who keep a small `maxRequestBytes` will see edge rejections for long prompts or image-bearing bodies instead of silent default-effect evaluation. The comment in the example configuration states the behaviour.
+- **JSON-RPC batches.** A JSON array body is not a JSON object and is now rejected with `400`. The MCP server behind `jennah-proxy` accepts a batch only from clients on protocol versions before 2025-06-18, so those clients lose batching through the gateway. Accepted.
 - **8 MiB frames for OTLP.** Unauthenticated callers can make the gRPC server decode 8 MiB per export call instead of 4 MiB before the secret check rejects them (D6).
 - **Strict bodies.** A repeated top-level key, content after the object, or a non-string `model` is now `400`. Well-formed SDK clients send none of these.
