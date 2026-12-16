@@ -79,6 +79,15 @@ API_KEY="$(
     --config /etc/jennah/config.yaml --raw
 )"
 
+JNH_BIN="jnh"
+JNH_HINT=""
+if ! command -v jnh >/dev/null 2>&1; then
+  JNH_BIN="\"${ROOT_DIR}/bin/jnh\""
+  if [ ! -x "${ROOT_DIR}/bin/jnh" ]; then
+    JNH_HINT=$'\n  # Build jnh from source first if `jnh` is not installed on PATH:\n  make -C "'"${ROOT_DIR}"'" jnh'
+  fi
+fi
+
 cat <<EOF
 
 Jennah local dev stack is ready.
@@ -91,13 +100,13 @@ agentgateway:  http://127.0.0.1:${GATEWAY_PORT}
 PostgreSQL:    postgres://jennah:jennah@127.0.0.1:${POSTGRES_PORT}/jennah?sslmode=disable
 
 For CLI / API-key scripting (note: bootstrap uses a 'local' enterprise separate
-from Dex OIDC login; sign in with \`jnh login --provider oidc\` to share the same
+from Dex OIDC login; sign in with \`${JNH_BIN} login --provider oidc\` to share the same
 enterprise as the Web Console):
-
+${JNH_HINT}
   export JENNAH_ENDPOINT="http://127.0.0.1:${PROXY_PORT}"
   export JENNAH_API_KEY="${API_KEY}"
-  jnh doctor --gateway "http://127.0.0.1:${GATEWAY_PORT}" --require-auth
-  jnh whoami
+  ${JNH_BIN} doctor --gateway "http://127.0.0.1:${GATEWAY_PORT}" --require-auth
+  ${JNH_BIN} whoami
 
 Tear down (keeps Postgres data and signing key):
   make dev-down
