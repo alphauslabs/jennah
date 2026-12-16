@@ -17,11 +17,12 @@
 
 ## 3. Tests (`pkg/gateway/extauthz_test.go`)
 
-- [ ] 3.1 `TestExtractRequestIgnoresClientModelHeader`: header never overrides body or path; path and body mismatch; truncated body; empty body
+- [ ] 3.1 `TestExtractRequestIgnoresClientModelHeader`: header never overrides body or path; path and body mismatch; truncated body; empty body. Body cases call `ExtractRequest` then `ParseBody` (design D7)
 - [ ] 3.2 `TestExtAuthzDeniesTruncatedBodyBeforePolicy`: intact body hits the deny rule, the same body cut at 64 KiB gets `400`, path and body mismatch gets `400`, audit reasons recorded
 - [ ] 3.3 `TestExtAuthzClientHeadersCannotSpoofPolicyOrUpstream`: spoofed model header is denied, forged governance headers are overwritten, unknown client `x-jennah-*` headers and `x-jennah-approval-id` are removed
-- [ ] 3.4 `TestExtractRequestRejectsAmbiguousBodies`: exact-case `model` key, repeated key, `null`, array, trailing content, non-string model, whitespace-only body; exact-case `params.name`, repeated `name`, non-string `name`; MCP params still read
+- [ ] 3.4 `TestParseBodyRejectsAmbiguousBodies`, through `ExtractRequest` then `ParseBody`: exact-case `model` key, repeated key, `null`, array, trailing content, non-string model, whitespace-only body; exact-case `params.name`, repeated `name`, non-string `name`; MCP params still read
 - [ ] 3.5 Unauthenticated requests return `401` without the body being parsed; a rate-limited request returns `429` with the body model and tool in its audit event
+- [ ] 3.6 Update the body assertions in the existing `TestGlobMatchAndExtractRequest` to go through `ParseBody` (design D7)
 
 ## 4. Configuration and documentation
 
