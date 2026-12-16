@@ -20,7 +20,7 @@
 - **THEN** `ext_authz` rejects the request with HTTP `400` and `invalid_request_error` before evaluating any policy rule, and records an audit event with reason `model_mismatch`
 
 ### Requirement: A request body that cannot be parsed is rejected before policy evaluation
-When a request carries a non-empty body that is not a single JSON object with unique keys and string-valued `model`, `jsonrpc`, `method`, and `tools/call` `params.name` fields, `ext_authz` SHALL reject the request with HTTP `400` and `invalid_request_error` after authentication and rate limiting and before any policy rule or default effect is applied, and SHALL record an audit event with reason `unparseable_body`. An empty or whitespace-only body SHALL remain evaluable.
+When a request carries a non-empty body that `ext_authz` cannot read as one JSON object whose model and tool fields have a single unambiguous value (design D2 defines the rule), it SHALL reject the request with HTTP `400` and `invalid_request_error` after authentication and rate limiting and before any policy rule or default effect is applied, and SHALL record an audit event with reason `unparseable_body`. An empty or whitespace-only body SHALL remain evaluable.
 
 #### Scenario: Body truncated by the proxy
 - **WHEN** the proxy forwards the first 65536 bytes of a 70 KiB request whose `model` field lies past the cut, under `gateway.defaultEffect: allow` and a deny rule on that model
