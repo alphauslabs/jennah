@@ -81,6 +81,7 @@ Optional local Compose profiles:
 | `pkg/` | Exported server packages (stores, embedders, gateway `ext_authz`, cluster orchestration, cognition, RBAC, secrets, and mailers). |
 | `deploy/` | PostgreSQL + `agentgateway` Docker Compose stack and AWS BYO Bedrock IAM templates. |
 | `docs/` | MkDocs documentation source. |
+| `openspec/` | Living capability specifications (`openspec/specs/`) and change proposals managed with [OpenSpec](https://github.com/Fission-AI/OpenSpec). |
 | `benchmarks/` | LongMemEval benchmark results and evaluation harness inputs. |
 
 ## Client SDKs and API contract
@@ -117,6 +118,10 @@ TEST_POSTGRES_DSN=\
 # Run Next.js web console tests and type checks
 cd app && npm ci && npm test
 npx next typegen && npx tsc --noEmit
+
+# Enable the pre-commit secret scan hook (once per clone) and scan full history
+make hooks
+make secrets
 ```
 
 Multi-node cluster orchestration (`pkg/cluster`) supports [hedge](https://github.com/flowerinthenight/hedge) for GCP and Cloud Spanner (pure Go, `CGO_ENABLED=0`), [hedge-cb](https://github.com/flowerinthenight/hedge-cb) for AWS EC2 ASG and EKS with PostgreSQL or Aurora DSQL, and standalone (`none`) mode for single-node deployments. To build with `hedge-cb` and [AWS ClockBound](https://github.com/aws/clock-bound) 3.0 (via [clockbound-ffi-go](https://github.com/flowerinthenight/clockbound-ffi-go)), pass `CGO_ENABLED=1` with `libclockbound` installed.

@@ -2,7 +2,7 @@ import type { ComponentType } from "react";
 import type { Identity } from "@/lib/backend";
 import type { Capabilities } from "@/lib/perms";
 
-export type ExtensionNavPlacement = "after-llm-proxy" | "before-settings";
+export type ExtensionNavPlacement = "after-agent-gateway" | "after-llm-proxy" | "before-settings";
 
 export type ExtensionNavIcon = "managed" | "billing";
 

@@ -1,11 +1,15 @@
 ## ADDED Requirements
 
 ### Requirement: The `/` Agent gateway page manages remote gateway tokens and setup snippets
-When `gateway.enabled` is true and the enterprise is entitled to gateway governance, the `/` (**Agent gateway**) page SHALL provide a **Remote gateways** panel listing existing `jennah_gw_` tokens (name, last4, created time, last used time, and status). Admins holding `gateway.policies:manage` SHALL be able to create a new token, view and copy its one-time raw secret, revoke existing tokens, and copy an `agentgateway.yaml` snippet pre-filled with `control_plane_endpoint`.
+When `gateway.enabled` is true and the enterprise is entitled, the `/` (**Agent gateway**) page SHALL provide a **Remote gateways** panel listing `jennah_gw_` tokens, display originating gateway names in the traffic log, and offer a gateway filter when tokens exist. Admins holding `gateway.policies:manage` SHALL be able to create tokens, copy the one-time raw secret and pre-filled `agentgateway.yaml` snippet, and revoke tokens.
 
 #### Scenario: Admin mints a token and copies the remote agentgateway snippet
 - **WHEN** an admin holding `gateway.policies:manage` creates a gateway token named `"aws-vpc-prod"` on `/`
 - **THEN** the page displays the one-time `jennah_gw_` secret with a copy warning and populates the `agentgateway.yaml` setup snippet with the deployment's `control_plane_endpoint`
+
+#### Scenario: Admin filters traffic by originating remote gateway
+- **WHEN** an enterprise has remote gateway tokens `"aws-vpc-prod"` and `"gcp-vpc-prod"` and selects `"aws-vpc-prod"` in the traffic log gateway filter
+- **THEN** the traffic table queries `ListGatewayEvents` with that token's `gateway_token_id` and displays the resolved gateway name for each matching row
 
 #### Scenario: Read-only member inspects remote gateways without mutation controls
 - **WHEN** a member holding `gateway.policies:read` without `gateway.policies:manage` opens `/`
