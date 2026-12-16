@@ -361,7 +361,7 @@ export default function LlmProxy(props: Props) {
   -H "Content-Type: application/json" \\
   -d '{
     "model": "gpt-4o-mini",
-    "messages": [{"role": "user", "content": "Hello via Jennah LLM proxy"}]
+    "messages": [{"role": "user", "content": "Hello via Jennah Agent gateway"}]
   }'`;
 
   const openaiSnippet = `import OpenAI from "openai";
@@ -380,7 +380,7 @@ const client = new Anthropic({
 
   return (
     <div>
-      <div className="gw-tabs" role="tablist" aria-label="LLM proxy sections">
+      <div className="gw-tabs" role="tablist" aria-label="Agent gateway sections">
         {props.canReadEvents && (
           <button
             type="button"

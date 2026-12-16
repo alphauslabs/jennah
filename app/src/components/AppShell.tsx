@@ -68,7 +68,7 @@ export default function AppShell({
           <nav className="sidebar-nav">
             <Link className={navClass(active === "llm-proxy")} href="/">
               <NavIcon of="llm-proxy" />
-              LLM proxy
+              Agent gateway
             </Link>
             {navAfterProxy.map((item) => (
               <ExtensionNavLink key={item.id} item={item} active={active === item.id} />

@@ -23,7 +23,7 @@ export default async function LlmProxyPage() {
     return (
       <AppShell active="llm-proxy" id={id} activeEnterprise={active} caps={caps}>
         <header className="page-head">
-          <h1>LLM proxy</h1>
+          <h1>Agent gateway</h1>
           <p className="muted">
             Govern LLM and MCP traffic with per-enterprise policies, token and USD budgets, and OTLP audit trails.
           </p>
@@ -33,7 +33,7 @@ export default async function LlmProxyPage() {
           <p className="muted" style={{ marginBottom: 0 }}>
             Your active role does not hold <code>gateway.policies:read</code>,{" "}
             <code>gateway.budgets:read</code>, or <code>gateway.events:read</code>. Ask an enterprise
-            administrator to grant gateway read permissions to inspect LLM proxy governance.
+            administrator to grant gateway read permissions to inspect Agent gateway governance.
           </p>
         </section>
       </AppShell>
@@ -65,7 +65,7 @@ export default async function LlmProxyPage() {
     return (
       <AppShell active="llm-proxy" id={id} activeEnterprise={active} caps={caps}>
         <header className="page-head">
-          <h1>LLM proxy</h1>
+          <h1>Agent gateway</h1>
           <p className="muted">
             Route and govern LLM and MCP requests across your enterprise through agentgateway.
           </p>
@@ -118,7 +118,7 @@ export default async function LlmProxyPage() {
   return (
     <AppShell active="llm-proxy" id={id} activeEnterprise={active} caps={caps}>
       <header className="page-head">
-        <h1>LLM proxy</h1>
+        <h1>Agent gateway</h1>
         <p className="muted">
           Monitor governed LLM and MCP traffic, manage priority-ordered policies, and enforce token and USD budgets.
         </p>
