@@ -28,7 +28,7 @@ Prerequisites: Docker Engine or Docker Desktop with the Compose v2 plugin (`dock
 make dev-up
 ```
 
-(`make dev-up` runs `scripts/dev-up.sh`, handles `:5432` port collisions automatically, waits for services to become ready, and prints a freshly bootstrapped `JENNAH_API_KEY`. Run `make dev-down` to stop containers while preserving volumes, `make dev-clean` to remove volumes too, or see [deploy/postgres/README.md](deploy/postgres/README.md) for host-native runs, Dex/OIDC details, embeddings, and formation model setup.)
+`make dev-up` runs `scripts/dev-up.sh`, handles `:5432` port collisions automatically, waits for services to become ready, and prints a freshly bootstrapped `JENNAH_API_KEY`. Run `make dev-down` to stop containers while preserving volumes, `make dev-clean` to remove volumes too, or see [deploy/postgres/README.md](deploy/postgres/README.md) for host-native runs, Dex/OIDC details, embeddings, and formation model setup.)
 
 Sign in to the Web Console at `http://localhost:3001` by clicking **Continue with Local SSO (Dex)** (`dev@localhost` / `dev`), or sign in from the CLI with `jnh login --provider oidc --endpoint http://127.0.0.1:8090` (install `jnh` via [the CLI guide](docs/docs/cli.md), or run `make` to build `./bin/jnh` locally).
 
