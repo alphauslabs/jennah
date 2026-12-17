@@ -962,7 +962,8 @@ func runOTLPGrpc(ctx context.Context, addr string, otlp coltracepb.TraceServiceS
 	if err != nil {
 		glog.Fatalf("gateway OTLP listen %s failed: %v", addr, err)
 	}
-	gs := grpc.NewServer()
+	// Same 8 MiB limit as the ext_authz server, so both OTLP paths accept the same export.
+	gs := grpc.NewServer(grpc.MaxRecvMsgSize(8 << 20))
 	coltracepb.RegisterTraceServiceServer(gs, otlp)
 	hs := health.NewServer()
 	hs.SetServingStatus("", healthpb.HealthCheckResponse_SERVING)
