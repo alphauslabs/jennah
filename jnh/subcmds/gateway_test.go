@@ -1,10 +1,16 @@
 package subcmds
 
 import (
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
 	gatewaypb "github.com/alphauslabs/jennah-sdk-go/jennah/gateway/v1"
+	"github.com/alphauslabs/jennah/jnh/params"
 )
 
 func TestGatewayFlagParsers(t *testing.T) {
@@ -40,5 +46,146 @@ func TestGatewayFlagParsers(t *testing.T) {
 
 	if got := formatUSDMicros(1_250_000); got != "$1.2500" {
 		t.Fatalf("formatUSDMicros = %q, want $1.2500", got)
+	}
+}
+
+// gatewayCall runs a `jnh gateway` command against a server that answers with
+// answers (keyed by "METHOD /path") and returns its output and the requests it
+// made, as "METHOD /path?query body".
+func gatewayCall(t *testing.T, apiKey string, format Format, answers map[string]string, args ...string) (stdout, stderr string, calls []string, err error) {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		calls = append(calls, strings.TrimSpace(r.Method+" "+r.URL.RequestURI()+" "+strings.ReplaceAll(string(b), " ", "")))
+		body, ok := answers[r.Method+" "+r.URL.Path]
+		if !ok {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, body)
+	}))
+	defer srv.Close()
+	resetPresentation(t) // restores at the end of the test, so set it for each call
+	pres = presentation{format: FormatTable}
+	if format != "" {
+		pres.format = format
+	}
+	t.Setenv("JENNAH_API_KEY", apiKey)
+	defer setEndpoint(t, srv.URL)()
+	path := isolateCredentials(t)
+	writeFixture(t, path, `{"endpoint":"`+srv.URL+`","access_token":"at_test","refresh_token":"rt_test","token_type":"Bearer","expires_at":4102444800}`)
+	stderr = captureStderr(t, func() {
+		stdout = captureStdout(t, func() {
+			cmd := GatewayCmd()
+			cmd.SetArgs(args)
+			cmd.SetOut(io.Discard)
+			cmd.SetErr(io.Discard)
+			cmd.SilenceUsage, cmd.SilenceErrors = true, true
+			err = cmd.Execute()
+		})
+	})
+	return stdout, stderr, calls, err
+}
+
+const gatewayTokenList = `{"tokens":[{"tokenId":"tok-aws","name":"aws-prod","last4":"wxyz","createdAt":"2026-12-17T00:00:00Z"},` +
+	`{"tokenId":"tok-old","name":"old","last4":"abcd","revokedAt":"2026-12-17T00:00:00Z"}]}`
+
+func TestGatewayTokensCreate(t *testing.T) {
+	answers := map[string]string{"POST /v1/gateway/tokens": `{"token":{"tokenId":"tok-aws","name":"aws-prod"},"rawToken":"jennah_gw_secret"}`}
+
+	out, _, calls, err := gatewayCall(t, "", "", answers, "tokens", "create", " aws-prod ")
+	if err != nil || len(calls) != 1 || calls[0] != `POST /v1/gateway/tokens {"name":"aws-prod"}` {
+		t.Fatalf("create = %v, %v", calls, err)
+	}
+	for _, want := range []string{"tok-aws", "jennah_gw_secret", "exactly once", "x-jennah-gateway-secret"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output %q lacks %q", out, want)
+		}
+	}
+	out, _, _, err = gatewayCall(t, "", FormatJSON, answers, "tokens", "create", "aws-prod")
+	if err != nil || !strings.Contains(out, "jennah_gw_secret") || strings.Contains(out, "exactly once") {
+		t.Fatalf("json create = %q, %v", out, err)
+	}
+
+	// Each of these is refused before a token is created.
+	var refusal *cliError
+	if _, _, calls, err = gatewayCall(t, "", FormatName, answers, "tokens", "create", "aws-prod"); !errors.As(err, &refusal) || len(calls) != 0 {
+		t.Fatalf("-o name = %v, %v, want a local refusal", calls, err)
+	}
+	if _, _, calls, err = gatewayCall(t, "jennah_sk_x", "", answers, "tokens", "create", "aws-prod"); !errors.As(err, &refusal) || len(calls) != 0 {
+		t.Fatalf("API key = %v, %v, want a local refusal", calls, err)
+	}
+	if _, _, calls, err = gatewayCall(t, "", "", answers, "tokens", "create", " "); err == nil || len(calls) != 0 {
+		t.Fatalf("blank name = %v, %v, want a local error", calls, err)
+	}
+	params.DryRun = true
+	defer func() { params.DryRun = false }()
+	if out, _, calls, err = gatewayCall(t, "", "", answers, "tokens", "create", "aws-prod"); !errors.Is(err, ErrDryRun) || len(calls) != 0 || !strings.Contains(out, "/v1/gateway/tokens") {
+		t.Fatalf("dry run = %q, %v, %v", out, calls, err)
+	}
+}
+
+func TestGatewayTokensList(t *testing.T) {
+	answers := map[string]string{"GET /v1/gateway/tokens": gatewayTokenList}
+	// Reading is data-class, so an API key may do it.
+	out, _, calls, err := gatewayCall(t, "jennah_sk_x", "", answers, "tokens", "list", "--all")
+	if err != nil || len(calls) != 1 || calls[0] != "GET /v1/gateway/tokens?includeRevoked=true" {
+		t.Fatalf("list --all = %v, %v", calls, err)
+	}
+	for _, want := range []string{"aws-prod", "wxyz", "active", "revoked"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output %q lacks %q", out, want)
+		}
+	}
+	if _, _, calls, err = gatewayCall(t, "", "", answers, "tokens", "list"); err != nil || calls[0] != "GET /v1/gateway/tokens" {
+		t.Fatalf("list = %v, %v", calls, err)
+	}
+}
+
+func TestGatewayTokensRevoke(t *testing.T) {
+	answers := map[string]string{
+		"GET /v1/gateway/tokens":            gatewayTokenList,
+		"DELETE /v1/gateway/tokens/tok-aws": `{"revoked":true}`,
+		"DELETE /v1/gateway/tokens/typo":    `{}`,
+	}
+	out, _, calls, err := gatewayCall(t, "", "", answers, "tokens", "revoke", "tok-aws", "--yes")
+	if err != nil || len(calls) != 1 || calls[0] != "DELETE /v1/gateway/tokens/tok-aws" || !strings.Contains(out, "Revoked gateway token tok-aws") {
+		t.Fatalf("revoke --yes = %q, %v, %v", out, calls, err)
+	}
+	// A wrong id must not look like success to a script.
+	if _, _, _, err = gatewayCall(t, "", "", answers, "tokens", "revoke", "typo", "--yes"); err == nil || !strings.Contains(err.Error(), "nothing was revoked") {
+		t.Fatalf("revoke of an unknown id err = %v", err)
+	}
+
+	// Without --yes it shows which token this is, and a test's stdin cannot confirm.
+	_, errOut, calls, err := gatewayCall(t, "", "", answers, "tokens", "revoke", "tok-aws")
+	var refusal *cliError
+	if !errors.As(err, &refusal) || len(calls) != 1 || !strings.HasPrefix(calls[0], "GET ") || !strings.Contains(errOut, "aws-prod") {
+		t.Fatalf("unconfirmed revoke = %q, %v, %v", errOut, calls, err)
+	}
+	if _, _, calls, err = gatewayCall(t, "", "", answers, "tokens", "revoke", "typo"); err == nil || len(calls) != 1 {
+		t.Fatalf("unknown id without --yes = %v, %v", calls, err)
+	}
+	if _, _, calls, err = gatewayCall(t, "jennah_sk_x", "", answers, "tokens", "revoke", "tok-aws", "--yes"); !errors.As(err, &refusal) || len(calls) != 0 {
+		t.Fatalf("API key = %v, %v, want a local refusal", calls, err)
+	}
+}
+
+func TestGatewayEventsByGateway(t *testing.T) {
+	answers := map[string]string{"GET /v1/gateway/events": `{"events":[{"eventId":"e1","gatewayTokenId":"tok-aws"}]}`}
+	out, _, calls, err := gatewayCall(t, "", "", answers, "events", "--gateway", "tok-aws")
+	if err != nil || len(calls) != 1 || !strings.Contains(calls[0], "gatewayTokenId=tok-aws") {
+		t.Fatalf("events --gateway = %v, %v", calls, err)
+	}
+	if !strings.Contains(out, "GATEWAY") || !strings.Contains(out, "tok-aws") {
+		t.Fatalf("output %q lacks the gateway column", out)
+	}
+}
+
+func TestGatewayStatusShowsTheRemoteEndpoint(t *testing.T) {
+	out, _, _, err := gatewayCall(t, "", "", map[string]string{"GET /v1/gateway/status": `{"enabled":true,"controlPlaneEndpoint":"https://jennah-gw.example.com"}`}, "status")
+	if err != nil || !strings.Contains(out, "https://jennah-gw.example.com") {
+		t.Fatalf("status = %q, %v", out, err)
 	}
 }

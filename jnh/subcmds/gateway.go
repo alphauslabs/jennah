@@ -2,12 +2,14 @@ package subcmds
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
+	"text/tabwriter"
 	"time"
 
 	gatewaypb "github.com/alphauslabs/jennah-sdk-go/jennah/gateway/v1"
@@ -20,12 +22,13 @@ import (
 func GatewayCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "gateway",
-		Short: "Manage LLM and MCP gateway policies, budgets, and traffic telemetry",
+		Short: "Manage LLM and MCP gateway policies, budgets, remote gateway tokens, and traffic telemetry",
 	}
 	cmd.AddCommand(
 		gatewayStatusCmd(),
 		gatewayPoliciesCmd(),
 		gatewayBudgetsCmd(),
+		gatewayTokensCmd(),
 		gatewayEventsCmd(),
 		gatewayUsageCmd(),
 	)
@@ -66,6 +69,22 @@ func (c *apiClient) listGatewayEvents(ctx context.Context, accessToken string, q
 
 func (c *apiClient) getGatewayUsage(ctx context.Context, accessToken string, q url.Values, out *gatewaypb.GetGatewayUsageResponse) (int, error) {
 	return c.authedProto(ctx, http.MethodGet, withQuery("/v1/gateway/usage", q), accessToken, nil, out)
+}
+
+func (c *apiClient) listGatewayTokens(ctx context.Context, accessToken string, includeRevoked bool, out *gatewaypb.ListGatewayTokensResponse) (int, error) {
+	q := url.Values{}
+	if includeRevoked {
+		q.Set("includeRevoked", "true")
+	}
+	return c.authedProto(ctx, http.MethodGet, withQuery("/v1/gateway/tokens", q), accessToken, nil, out)
+}
+
+func (c *apiClient) createGatewayToken(ctx context.Context, accessToken string, in *gatewaypb.CreateGatewayTokenRequest, out *gatewaypb.CreateGatewayTokenResponse) (int, error) {
+	return c.authedProto(ctx, http.MethodPost, "/v1/gateway/tokens", accessToken, in, out)
+}
+
+func (c *apiClient) revokeGatewayToken(ctx context.Context, accessToken, id string, out *gatewaypb.RevokeGatewayTokenResponse) (int, error) {
+	return c.authedProto(ctx, http.MethodDelete, "/v1/gateway/tokens/"+url.PathEscape(id), accessToken, nil, out)
 }
 
 func gatewayStatusCmd() *cobra.Command {
@@ -362,6 +381,207 @@ func gatewayBudgetsDeleteCmd() *cobra.Command {
 	}
 }
 
+func gatewayTokensCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "tokens",
+		Short: "Manage tokens for agentgateway instances running in your own network",
+		Long: `Create, list, and revoke gateway tokens for your active enterprise.
+
+A gateway token lets one agentgateway running in your own network sign in to
+Jennah. It works for this enterprise only, and does not expire. Create one per
+gateway, so that you can tell their traffic apart and revoke one on its own.
+
+Creating and revoking need an interactive login (` + "`jnh login`" + `): no API key can
+create or revoke a gateway token.`,
+	}
+	cmd.AddCommand(
+		gatewayTokensCreateCmd(),
+		gatewayTokensListCmd(),
+		gatewayTokensRevokeCmd(),
+	)
+	return cmd
+}
+
+func gatewayTokensCreateCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "create <name>",
+		Short: "Create a gateway token and print it once",
+		Long: `Create a token for one agentgateway, named so that you can recognize it later
+(for example, aws-prod).
+
+The token is shown exactly once. If it is lost, revoke it and create another.`,
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			// Refused before the token exists: a projection would drop the one copy
+			// of it.
+			if pres.projecting() {
+				return refuse(ReasonConflictingFlags,
+					"%s cannot be used when creating a gateway token: it is shown exactly once and would be dropped",
+					projectionFlag()).withHint("use -o json to capture the whole response, token included")
+			}
+			name := strings.TrimSpace(args[0])
+			if name == "" {
+				return errors.New("the token name must not be empty")
+			}
+			req := &gatewaypb.CreateGatewayTokenRequest{Name: name}
+			if params.DryRun {
+				return printDryRun(http.MethodPost, "/v1/gateway/tokens", req)
+			}
+			ctx := cmd.Context()
+			cl, creds, err := session()
+			if err != nil {
+				return err
+			}
+			if err := refuseManagementByKey(creds, "create a gateway token"); err != nil {
+				return err
+			}
+			var out gatewaypb.CreateGatewayTokenResponse
+			if err := withRefresh(ctx, cl, creds, func(tok string) (int, error) {
+				return cl.createGatewayToken(ctx, tok, req, &out)
+			}); err != nil {
+				return err
+			}
+			if pres.format.structured() {
+				return printProto(&out)
+			}
+			fmt.Fprintf(stdout, "\nToken id: %s\n", out.GetToken().GetTokenId())
+			fmt.Fprintf(stdout, "Token:    %s\n\n", out.GetRawToken())
+			fmt.Fprintln(stdout, "This token is shown exactly once and cannot be retrieved again. Store it now.")
+			fmt.Fprintln(stdout, "Configure agentgateway to send it as x-jennah-gateway-secret on its extAuthz and tracing connections.")
+			return nil
+		},
+	}
+}
+
+func gatewayTokensListCmd() *cobra.Command {
+	var all bool
+	cmd := &cobra.Command{
+		Use:   "list",
+		Short: "List active gateway tokens (never the tokens themselves)",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			ctx := cmd.Context()
+			cl, creds, err := session()
+			if err != nil {
+				return err
+			}
+			var out gatewaypb.ListGatewayTokensResponse
+			if err := withRefresh(ctx, cl, creds, func(tok string) (int, error) {
+				return cl.listGatewayTokens(ctx, tok, all, &out)
+			}); err != nil {
+				return err
+			}
+			empty := "No active gateway tokens. Use --all to include revoked ones."
+			if all {
+				empty = "No gateway tokens."
+			}
+			return printListing(gatewayTokenView, out.GetTokens(), &out, listNotes{empty: empty})
+		},
+	}
+	cmd.Flags().BoolVar(&all, "all", false, "include revoked tokens")
+	return cmd
+}
+
+func gatewayTokensRevokeCmd() *cobra.Command {
+	var yes bool
+	cmd := &cobra.Command{
+		Use:   "revoke <token-id>",
+		Short: "Revoke a gateway token (takes effect within seconds)",
+		Long: `Revoke a gateway token. The agentgateway using it is refused within seconds, and
+the token cannot be restored.
+
+A gateway set to failureMode: allow lets requests through, unchecked, once its
+token is revoked. Stop that gateway as well.
+
+This looks the token up first, shows you its name, and asks you to confirm.
+--yes skips both, for scripts.`,
+		Args:              cobra.ExactArgs(1),
+		ValidArgsFunction: completeFrom(completeGatewayTokenIDs),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			id := strings.TrimSpace(args[0])
+			if id == "" {
+				return errors.New("the token id must not be empty")
+			}
+			if params.DryRun {
+				return printDryRun(http.MethodDelete, "/v1/gateway/tokens/"+url.PathEscape(id), nil)
+			}
+			ctx := cmd.Context()
+			cl, creds, err := session()
+			if err != nil {
+				return err
+			}
+			if err := refuseManagementByKey(creds, "revoke a gateway token"); err != nil {
+				return err
+			}
+			if !yes {
+				if err := confirmGatewayTokenRevoke(ctx, cl, creds, id); err != nil {
+					return err
+				}
+			}
+			var out gatewaypb.RevokeGatewayTokenResponse
+			if err := withRefresh(ctx, cl, creds, func(tok string) (int, error) {
+				return cl.revokeGatewayToken(ctx, tok, id, &out)
+			}); err != nil {
+				return err
+			}
+			// An error, so that a script with a mistyped id does not take it as done.
+			if !out.GetRevoked() {
+				return fmt.Errorf("nothing was revoked: no active gateway token with id %q in this enterprise (run: jnh gateway tokens list --all)", id)
+			}
+			return printReceipt(&out, func() {
+				fmt.Fprintf(stdout, "Revoked gateway token %s.\n", id)
+			})
+		},
+	}
+	cmd.Flags().BoolVarP(&yes, "yes", "y", false, "skip the lookup and the confirmation prompt (required when stdin is not a terminal)")
+	return cmd
+}
+
+// confirmGatewayTokenRevoke shows which token id names and asks the caller to
+// confirm. A failed lookup stops the command instead of revoking unchecked.
+func confirmGatewayTokenRevoke(ctx context.Context, cl *apiClient, creds *Credentials, id string) error {
+	var out gatewaypb.ListGatewayTokensResponse
+	if err := withRefresh(ctx, cl, creds, func(tok string) (int, error) {
+		return cl.listGatewayTokens(ctx, tok, false, &out)
+	}); err != nil {
+		return fmt.Errorf("could not list gateway tokens to confirm which one %q is: %w (pass --yes to revoke without the check)", id, err)
+	}
+	for _, t := range out.GetTokens() {
+		if t.GetTokenId() != id {
+			continue
+		}
+		fmt.Fprintln(stderr, "About to revoke:")
+		w := tabwriter.NewWriter(stderr, 0, 2, 2, ' ', 0)
+		fmt.Fprintf(w, "  TOKEN ID\t%s\n", t.GetTokenId())
+		fmt.Fprintf(w, "  NAME\t%s\n", cell(dashIfEmpty(t.GetName())))
+		fmt.Fprintf(w, "  LAST4\t%s\n", dashIfEmpty(t.GetLast4()))
+		fmt.Fprintf(w, "  CREATED\t%s\n", dashIfEmpty(formatTimestamp(t.GetCreatedAt())))
+		fmt.Fprintf(w, "  LAST USED\t%s\n", dashIfEmpty(formatTimestamp(t.GetLastUsedAt())))
+		w.Flush()
+		fmt.Fprintln(stderr, "The gateway using this token stops being accepted. This cannot be undone.")
+		return confirmRevoke(fmt.Sprintf("revoke gateway token %q", id))
+	}
+	return fmt.Errorf("no active gateway token with id %q in this enterprise (run: jnh gateway tokens list --all)", id)
+}
+
+func completeGatewayTokenIDs(cmd *cobra.Command) ([]string, error) {
+	cl, creds, err := session()
+	if err != nil {
+		return nil, err
+	}
+	var out gatewaypb.ListGatewayTokensResponse
+	if err := withRefresh(cmd.Context(), cl, creds, func(tok string) (int, error) {
+		return cl.listGatewayTokens(cmd.Context(), tok, false, &out)
+	}); err != nil {
+		return nil, err
+	}
+	ids := make([]string, 0, len(out.GetTokens()))
+	for _, t := range out.GetTokens() {
+		ids = append(ids, t.GetTokenId()+"\t"+t.GetName())
+	}
+	return ids, nil
+}
+
 func gatewayEventsCmd() *cobra.Command {
 	var (
 		limit     int32
@@ -370,6 +590,7 @@ func gatewayEventsCmd() *cobra.Command {
 		model     string
 		mcpTool   string
 		keyID     string
+		gatewayID string
 		since     string
 		until     string
 	)
@@ -400,6 +621,9 @@ func gatewayEventsCmd() *cobra.Command {
 			}
 			if keyID != "" {
 				q.Set("keyId", keyID)
+			}
+			if gatewayID != "" {
+				q.Set("gatewayTokenId", gatewayID)
 			}
 			now := time.Now().UTC()
 			if since != "" {
@@ -443,6 +667,7 @@ func gatewayEventsCmd() *cobra.Command {
 	f.StringVar(&model, "model", "", "filter by exact model name")
 	f.StringVar(&mcpTool, "mcp-tool", "", "filter by exact MCP tool name")
 	f.StringVar(&keyID, "key-id", "", "filter by API key ID")
+	f.StringVar(&gatewayID, "gateway", "", "filter by gateway token ID (see: jnh gateway tokens list)")
 	f.StringVar(&since, "since", "", "inclusive start time (duration like 24h, 7d, or RFC3339)")
 	f.StringVar(&until, "until", "", "exclusive end time (duration or RFC3339)")
 	return cmd
@@ -598,6 +823,7 @@ var gatewayStatusView = view[*gatewaypb.GetGatewayStatusResponse]{
 		{name: "eventRetentionDays", header: "RETENTION DAYS", value: func(r *gatewaypb.GetGatewayStatusResponse) string {
 			return strconv.FormatInt(int64(r.GetEventRetentionDays()), 10)
 		}},
+		{name: "controlPlaneEndpoint", header: "REMOTE ENDPOINT", value: func(r *gatewaypb.GetGatewayStatusResponse) string { return dashIfEmpty(r.GetControlPlaneEndpoint()) }},
 	},
 }
 
@@ -653,6 +879,23 @@ var gatewayBudgetView = view[*gatewaypb.GatewayBudget]{
 	},
 }
 
+var gatewayTokenView = view[*gatewaypb.GatewayToken]{
+	id: "tokenId",
+	cols: []column[*gatewaypb.GatewayToken]{
+		{name: "tokenId", header: "TOKEN ID", value: func(t *gatewaypb.GatewayToken) string { return t.GetTokenId() }},
+		{name: "name", header: "NAME", value: func(t *gatewaypb.GatewayToken) string { return dashIfEmpty(t.GetName()) }},
+		{name: "last4", header: "LAST4", value: func(t *gatewaypb.GatewayToken) string { return dashIfEmpty(t.GetLast4()) }},
+		{name: "status", header: "STATUS", value: func(t *gatewaypb.GatewayToken) string {
+			if t.GetRevokedAt() != nil {
+				return "revoked"
+			}
+			return "active"
+		}},
+		{name: "createdAt", header: "CREATED", value: func(t *gatewaypb.GatewayToken) string { return dashIfEmpty(formatTimestamp(t.GetCreatedAt())) }},
+		{name: "lastUsedAt", header: "LAST USED", value: func(t *gatewaypb.GatewayToken) string { return dashIfEmpty(formatTimestamp(t.GetLastUsedAt())) }},
+	},
+}
+
 var gatewayEventView = view[*gatewaypb.GatewayEvent]{
 	id: "eventId",
 	cols: []column[*gatewaypb.GatewayEvent]{
@@ -675,6 +918,7 @@ var gatewayEventView = view[*gatewaypb.GatewayEvent]{
 		}},
 		{name: "usd", header: "USD", value: func(e *gatewaypb.GatewayEvent) string { return formatUSDMicros(e.GetUsdMicros()) }},
 		{name: "policyId", header: "POLICY", value: func(e *gatewaypb.GatewayEvent) string { return dashIfEmpty(e.GetPolicyId()) }},
+		{name: "gatewayTokenId", header: "GATEWAY", value: func(e *gatewaypb.GatewayEvent) string { return dashIfEmpty(e.GetGatewayTokenId()) }},
 	},
 }
 
