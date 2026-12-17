@@ -235,3 +235,28 @@ func TestParseRejectsMalformed(t *testing.T) {
 		}
 	}
 }
+
+// TestIndexesAndMerge covers secondary indexes and the union of inventories that
+// share a table.
+func TestIndexesAndMerge(t *testing.T) {
+	parsed, err := ParseCreateStatements("t", []string{
+		`CREATE TABLE IF NOT EXISTS A (X STRING(8), Y INT64) PRIMARY KEY (X)`,
+		`CREATE INDEX IF NOT EXISTS AByY ON A(Y)`,
+		`CREATE UNIQUE NULL_FILTERED INDEX IF NOT EXISTS AByX ON A(X)`,
+		`CREATE SEARCH INDEX IF NOT EXISTS ASearch ON A(X)`,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(parsed.Indexes, ","); got != "AByX,AByY" {
+		t.Errorf("indexes = %q, want the two secondary indexes and not the search index", got)
+	}
+	inv := Merge("m", parsed, Inventory{Tables: []Table{{Name: "A", Columns: []string{"Y", "Z"}}}})
+	if len(inv.Tables) != 1 || strings.Join(inv.Tables[0].Columns, ",") != "X,Y,Z" {
+		t.Errorf("merged tables = %+v, want one table A with X, Y, Z", inv.Tables)
+	}
+	r := Evaluate(Present{"A": {"X": true, "Y": true}, "AByY": {}}, inv)
+	if got := r.MissingSummary(); r.Status != StatusBehind || got != "A.Z, index AByX" {
+		t.Errorf("status %v missing %q, want BEHIND with the column and the index", r.Status, got)
+	}
+}

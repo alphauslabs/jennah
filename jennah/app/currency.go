@@ -66,6 +66,27 @@ func (d *Data) EvaluateSchemaCurrency(ctx context.Context) {
 	d.EvaluateSchemaCurrencyWith(ctx, d.defaultSchemaReader())
 }
 
+// CheckControlPlaneSchema compares MainDB with the objects this binary requires and
+// logs the outcome. Like the data-plane check it never fails startup: most surfaces
+// may work with one table behind, and refusing to start would turn that into a full
+// outage. Unlike it, nothing is refused, because MainDB serves every surface and has
+// no per-region routing to withdraw.
+func CheckControlPlaneSchema(ctx context.Context, mainDB string, read schemachk.Reader, inv schemachk.Inventory) schemachk.Report {
+	r := schemachk.Check(ctx, read, inv)
+	switch r.Status {
+	case schemachk.StatusCurrent:
+		glog.Infof("schema currency: control plane (%s) is CURRENT", mainDB)
+	case schemachk.StatusBehind:
+		glog.Errorf("schema currency: control plane (%s) is BEHIND this binary; missing: %s. "+
+			"Every request that uses one of these FAILS until they exist. "+
+			"Remedy: run `jennah migrate` from this version. No restart is needed for the control plane.",
+			mainDB, r.MissingSummary())
+	default:
+		glog.Errorf("schema currency: control plane (%s) is UNDETERMINED: %v. The server keeps serving.", mainDB, r.Err)
+	}
+	return r
+}
+
 // EvaluateSchemaCurrencyWith is EvaluateSchemaCurrency with the schema read
 // injected. See SchemaReaderFn for why the seam exists.
 func (d *Data) EvaluateSchemaCurrencyWith(ctx context.Context, read SchemaReaderFn) {

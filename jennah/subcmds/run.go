@@ -49,6 +49,7 @@ import (
 	"github.com/alphauslabs/jennah/pkg/reauth"
 	"github.com/alphauslabs/jennah/pkg/redact"
 	"github.com/alphauslabs/jennah/pkg/reranker"
+	"github.com/alphauslabs/jennah/pkg/schemachk"
 	"github.com/alphauslabs/jennah/pkg/secrets"
 	_ "github.com/alphauslabs/jennah/pkg/secrets/aws"
 	_ "github.com/alphauslabs/jennah/pkg/secrets/gcp"
@@ -443,6 +444,12 @@ func run(ctx context.Context, done chan error) {
 			}
 			glog.Infof("data-plane prewarm %s: ready in %v", dbPath, time.Since(start))
 		}
+
+		// Control-plane schema currency: names the missing objects when a migration was
+		// skipped, instead of leaving it to the first request that needs one.
+		cpInv := ControlPlaneInventory()
+		app.CheckControlPlaneSchema(ctx, storageCfg.Spanner.ControlPlaneDB,
+			schemachk.SpannerReader(appdata.SpannerClient, cpInv), cpInv)
 
 		// Data-plane schema currency (fix-region-schema-drift).
 		appdata.EvaluateSchemaCurrency(ctx)

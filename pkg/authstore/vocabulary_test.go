@@ -458,6 +458,9 @@ func TestVocabularyTableIsReadThroughOneSeam(t *testing.T) {
 		"pkg/authstore/vocabulary.go": true,
 		// The schema declaration.
 		"pkg/authstore/ddl.go": true,
+		// The same schema, declared for the startup check. It lists columns and reads
+		// no rows.
+		"pkg/authstore/inventory.go": true,
 		// NAMES THE TABLE IN A DIAGNOSTIC ONLY. dp-smoke's ontology mode reaches the
 		// vocabulary through AuthStore.ResolveVocabulary like everything else, and
 		// quotes the table name in the error it prints when that read fails, so an

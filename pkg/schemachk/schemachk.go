@@ -59,6 +59,46 @@ type Table struct {
 type Inventory struct {
 	Capability string
 	Tables     []Table
+	// Indexes names the required secondary indexes. A statement that names an index
+	// the database lacks fails to compile, exactly as one naming a missing table
+	// does.
+	Indexes []string
+}
+
+// Merge returns the union of several inventories under one capability name. A table
+// listed by more than one of them requires the columns of all of them, because a
+// later package may add columns to a table an earlier one creates.
+func Merge(capability string, invs ...Inventory) Inventory {
+	cols := map[string]map[string]bool{}
+	indexes := map[string]bool{}
+	for _, inv := range invs {
+		for _, t := range inv.Tables {
+			if cols[t.Name] == nil {
+				cols[t.Name] = map[string]bool{}
+			}
+			for _, c := range t.Columns {
+				cols[t.Name][c] = true
+			}
+		}
+		for _, x := range inv.Indexes {
+			indexes[x] = true
+		}
+	}
+	out := Inventory{Capability: capability, Indexes: sortedKeys(indexes)}
+	for name, set := range cols {
+		out.Tables = append(out.Tables, Table{Name: name, Columns: sortedKeys(set)})
+	}
+	sort.Slice(out.Tables, func(i, j int) bool { return out.Tables[i].Name < out.Tables[j].Name })
+	return out
+}
+
+func sortedKeys(set map[string]bool) []string {
+	var out []string
+	for k := range set {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
 }
 
 // TableNames returns the inventory's table names, sorted. Used to bind the
@@ -112,8 +152,8 @@ type Report struct {
 	Capability string
 	Status     Status
 	// Missing names the absent objects, sorted: "Table" for a table that does not
-	// exist at all, "Table.Column" for a column missing from a table that does. Only
-	// populated on StatusBehind.
+	// exist at all, "Table.Column" for a column missing from a table that does, and
+	// "index Name" for an index. Only populated on StatusBehind.
 	//
 	// A missing table is reported as the TABLE, not as each of its columns: the
 	// operator action is the same one migration either way, and listing fifteen
@@ -138,7 +178,9 @@ func (r Report) MissingSummary() string {
 }
 
 // Present is what a database actually holds: table name -> the set of its column
-// names. Tables absent from the map do not exist.
+// names. Tables absent from the map do not exist. A usable index is an entry under
+// its own name with no columns: Spanner keeps tables and indexes in one namespace,
+// so the two cannot collide.
 type Present map[string]map[string]bool
 
 // Reader reads the present objects for one database. It is a function rather than
@@ -181,6 +223,11 @@ func Evaluate(present Present, inv Inventory) Report {
 			if !cols[c] {
 				missing = append(missing, t.Name+"."+c)
 			}
+		}
+	}
+	for _, x := range inv.Indexes {
+		if _, ok := present[x]; !ok {
+			missing = append(missing, "index "+x)
 		}
 	}
 	if len(missing) == 0 {
@@ -269,6 +316,32 @@ func SpannerReader(sc *spanner.Client, inv Inventory) Reader {
 				present[table] = map[string]bool{}
 			}
 			present[table][column] = true
+		}
+		if len(inv.Indexes) == 0 {
+			return present, nil
+		}
+		// READ_WRITE only: an index that is still backfilling exists, and a statement
+		// naming it still fails.
+		xiter := sc.Single().Query(ctx, spanner.Statement{
+			SQL: `SELECT INDEX_NAME
+			        FROM INFORMATION_SCHEMA.INDEXES
+			       WHERE TABLE_SCHEMA = '' AND INDEX_STATE = 'READ_WRITE' AND INDEX_NAME IN UNNEST(@indexes)`,
+			Params: map[string]any{"indexes": inv.Indexes},
+		})
+		defer xiter.Stop()
+		for {
+			row, err := xiter.Next()
+			if err == iterator.Done {
+				break
+			}
+			if err != nil {
+				return nil, fmt.Errorf("read INFORMATION_SCHEMA.INDEXES: %w", err)
+			}
+			var name string
+			if err := row.Columns(&name); err != nil {
+				return nil, fmt.Errorf("scan index row: %w", err)
+			}
+			present[name] = map[string]bool{}
 		}
 		return present, nil
 	}

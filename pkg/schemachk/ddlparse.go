@@ -2,6 +2,7 @@ package schemachk
 
 import (
 	"fmt"
+	"regexp"
 	"sort"
 	"strings"
 )
@@ -21,10 +22,11 @@ import (
 // TestParserIsTestOnly enumerates its callers and fails if a non-test file calls
 // it, which is what keeps "for tests only" true rather than merely stated.
 //
-// It understands exactly the three statement shapes the data-plane DDL uses:
+// It understands exactly the statement shapes the DDL uses:
 //
 //	CREATE TABLE IF NOT EXISTS <name> ( <col> <type> [opts], ... ) PRIMARY KEY (...) ...
 //	ALTER TABLE <name> ADD COLUMN IF NOT EXISTS <col> <type> [opts]
+//	CREATE [UNIQUE] [NULL_FILTERED] INDEX IF NOT EXISTS <name> ON ...
 //	CREATE PROPERTY GRAPH / CREATE MODEL / CREATE SEARCH INDEX /
 //	  ALTER TABLE ... REPLACE ROW DELETION POLICY (ignored)
 //
@@ -36,6 +38,7 @@ import (
 func ParseCreateStatements(capability string, statements []string) (Inventory, error) {
 	cols := map[string][]string{}
 	order := []string{}
+	var indexes []string
 	note := func(table string) {
 		if _, ok := cols[table]; !ok {
 			cols[table] = nil
@@ -66,6 +69,8 @@ func ParseCreateStatements(capability string, statements []string) (Inventory, e
 			}
 			note(name)
 			cols[name] = append(cols[name], col)
+		case createIndexRE.MatchString(s):
+			indexes = append(indexes, createIndexRE.FindStringSubmatch(s)[1])
 		default:
 			// CREATE PROPERTY GRAPH, CREATE MODEL, CREATE SEARCH INDEX,
 			// ALTER ... REPLACE ROW DELETION POLICY: none of them creates a table or a
@@ -74,7 +79,8 @@ func ParseCreateStatements(capability string, statements []string) (Inventory, e
 			// see the note on it in agentstore.DataPlaneSchemaDDL.
 		}
 	}
-	inv := Inventory{Capability: capability}
+	sort.Strings(indexes)
+	inv := Inventory{Capability: capability, Indexes: indexes}
 	sort.Strings(order)
 	for _, t := range order {
 		c := cols[t]
@@ -83,6 +89,10 @@ func ParseCreateStatements(capability string, statements []string) (Inventory, e
 	}
 	return inv, nil
 }
+
+// createIndexRE matches a secondary index. A SEARCH or VECTOR index does not match:
+// those stay unchecked, as noted above.
+var createIndexRE = regexp.MustCompile(`(?i)^CREATE\s+(?:UNIQUE\s+)?(?:NULL_FILTERED\s+)?INDEX\s+(?:IF\s+NOT\s+EXISTS\s+)?(\w+)`)
 
 // createTableParts splits a CREATE TABLE statement into its table name and the
 // parenthesized column-declaration body. The body is delimited by BALANCED

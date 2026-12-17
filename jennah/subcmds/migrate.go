@@ -10,17 +10,11 @@ import (
 	database "cloud.google.com/go/spanner/admin/database/apiv1"
 	"cloud.google.com/go/spanner/admin/database/apiv1/databasepb"
 	"github.com/alphauslabs/jennah/jennah/app"
-	"github.com/alphauslabs/jennah/jennah/fleet"
 	"github.com/alphauslabs/jennah/jennah/params"
 	"github.com/alphauslabs/jennah/pkg/agentstore"
-	"github.com/alphauslabs/jennah/pkg/approvals"
 	"github.com/alphauslabs/jennah/pkg/authstore"
 	"github.com/alphauslabs/jennah/pkg/authz"
-	"github.com/alphauslabs/jennah/pkg/cpcache"
 	"github.com/alphauslabs/jennah/pkg/dsstore"
-	"github.com/alphauslabs/jennah/pkg/gatewaystore"
-	"github.com/alphauslabs/jennah/pkg/lifecycle"
-	"github.com/alphauslabs/jennah/pkg/querygate"
 	jstorage "github.com/alphauslabs/jennah/pkg/storage"
 	yaml "github.com/goccy/go-yaml"
 	"github.com/golang/glog"
@@ -81,31 +75,7 @@ whose mainDB names the new instance).`,
 			}
 			defer admin.Close()
 
-			// Control-plane schema: auth, the agent routing directory, the dataset
-			// directory and schema catalog, the lifecycle-intent journal, the approval
-			// tables, the control-plane-cache watermark table, and the hedge lock
-			// table. They all live in MainDB and are applied together, so a migrated
-			// deployment can never have one surface's directory without another's —
-			// and in particular never a directory without the journal that records its
-			// unfinished transitions.
-			ddl := append(append([]string{}, authstore.DDL...), agentstore.ControlPlaneDDL...)
-			ddl = append(ddl, dsstore.ControlPlaneDDL...)
-			ddl = append(ddl, dsstore.CatalogDDL...)
-			ddl = append(ddl, lifecycle.ControlPlaneDDL...)
-			// Approvals ride the same application as the auth schema deliberately:
-			// addressing an approver resolves against Memberships, and the approver
-			// allowlist is meaningless without the enterprise it hangs off. A database
-			// carrying one and not the other is not a shape worth being able to reach.
-			ddl = append(ddl, approvals.ControlPlaneDDL...)
-			ddl = append(ddl, gatewaystore.ControlPlaneDDL...)
-			ddl = append(ddl, querygate.ControlPlaneDDL...)
-			for _, p := range registeredPlugins() {
-				if p.ControlPlaneDDL != nil {
-					ddl = append(ddl, p.ControlPlaneDDL()...)
-				}
-			}
-			ddl = append(ddl, cpcache.WatermarkDDL...)
-			ddl = append(ddl, fleet.LockDDL...)
+			ddl := controlPlaneDDL()
 			glog.Infof("migrate: applying %d DDL statement(s) to %s", len(ddl), mainDB)
 			start := time.Now()
 			op, err := admin.UpdateDatabaseDdl(ctx, &databasepb.UpdateDatabaseDdlRequest{

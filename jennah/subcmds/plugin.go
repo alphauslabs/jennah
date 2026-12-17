@@ -6,6 +6,7 @@ import (
 	"sync"
 
 	"github.com/alphauslabs/jennah/jennah/app"
+	"github.com/alphauslabs/jennah/pkg/schemachk"
 	"github.com/spf13/cobra"
 )
 
@@ -27,6 +28,10 @@ type Plugin struct {
 	// ControlPlaneDDL returns extra Spanner control-plane DDL statements
 	// appended during `jennah migrate`.
 	ControlPlaneDDL func() []string
+	// ControlPlaneInventory declares the objects ControlPlaneDDL creates, so the
+	// startup check covers them. A plugin that sets ControlPlaneDDL should set this
+	// too, with a test that holds the two in agreement.
+	ControlPlaneInventory func() schemachk.Inventory
 	// PostControlPlaneMigrate runs optional post-DDL Spanner control-plane
 	// backfills during `jennah migrate`.
 	PostControlPlaneMigrate func(ctx context.Context, mainDB string) error
