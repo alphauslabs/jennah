@@ -211,6 +211,12 @@ type Entitlements struct {
 	// or upgrades.
 	ByoFormationModel bool
 
+	// GatewayGovernance allows configuring agent gateway governance: writing
+	// policies and budgets, and creating remote gateway tokens. Granted on the paid
+	// tiers only. Reading, deleting, and revoking are NOT bound to it, so a
+	// downgraded enterprise can still inspect and clean up its configuration.
+	GatewayGovernance bool
+
 	// --- Parameter group — clamped inside the handler ---
 
 	// MaxQueryResults is the largest result count a memory query may return. The
@@ -621,6 +627,7 @@ var catalog = map[Tier]tierDef{
 			CustomRoles:         true,
 			Datasets:            true,
 			ByoFormationModel:   true,
+			GatewayGovernance:   true,
 			MaxQueryResults:     500, // UNDECIDED
 			MaxDataQueryResults: 500, // UNDECIDED
 			// ~10x the 100 the pricing page advertises for Pro. Agents are a GUARDRAIL,
@@ -675,6 +682,7 @@ var catalog = map[Tier]tierDef{
 			CustomRoles:       true,
 			Datasets:          true,
 			ByoFormationModel: true,
+			GatewayGovernance: true,
 			// The rung the pricing page added because the Pro→Team jump was too big.
 			// Agents are the advertised number (500); keys and seats sit between Pro's
 			// 25 and Team's 100.
@@ -718,6 +726,7 @@ var catalog = map[Tier]tierDef{
 			CustomRoles:         true,
 			Datasets:            true,
 			ByoFormationModel:   true,
+			GatewayGovernance:   true,
 			MaxQueryResults:     1000, // UNDECIDED
 			MaxDataQueryResults: 1000, // UNDECIDED
 			// Headroom for the agent-per-end-user shape at real scale, where the count
@@ -763,6 +772,7 @@ var catalog = map[Tier]tierDef{
 			CustomRoles:                      true,
 			Datasets:                         true,
 			ByoFormationModel:                true,
+			GatewayGovernance:                true,
 			MaxQueryResults:                  2000,      // UNDECIDED
 			MaxDataQueryResults:              2000,      // UNDECIDED
 			MaxAgents:                        Unlimited, // UNDECIDED

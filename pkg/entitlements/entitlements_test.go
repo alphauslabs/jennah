@@ -642,3 +642,17 @@ func TestByoFormationModelPaidTiersOnly(t *testing.T) {
 		}
 	}
 }
+
+// TestGatewayGovernancePaidTiersOnly: the paid tiers grant gateway governance, and
+// the trial and Free do not (add-hybrid-gateway, design D4).
+func TestGatewayGovernancePaidTiersOnly(t *testing.T) {
+	for tier, want := range map[Tier]bool{
+		TierPro: true, TierScale: true, TierTeam: true, TierEnterprise: true,
+		TierTrial: false, TierFree: false, TierCancelled: false,
+	} {
+		e, _ := For(tier)
+		if e.GatewayGovernance != want {
+			t.Errorf("%s grants GatewayGovernance=%v, want %v", tier, e.GatewayGovernance, want)
+		}
+	}
+}

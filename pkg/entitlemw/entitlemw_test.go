@@ -10,6 +10,7 @@ import (
 	authpb "github.com/alphauslabs/jennah-sdk-go/jennah/auth/v1"
 	billingpb "github.com/alphauslabs/jennah-sdk-go/jennah/billing/v1"
 	datastorepb "github.com/alphauslabs/jennah-sdk-go/jennah/datastore/v1"
+	gatewaypb "github.com/alphauslabs/jennah-sdk-go/jennah/gateway/v1"
 	"github.com/alphauslabs/jennah/pkg/authctx"
 	"github.com/alphauslabs/jennah/pkg/authz"
 	"github.com/alphauslabs/jennah/pkg/entitlements"
@@ -484,6 +485,57 @@ func TestByoFormationModelCapability(t *testing.T) {
 	}
 	for _, tier := range []entitlements.Tier{entitlements.TierPro, entitlements.TierScale, entitlements.TierTeam, entitlements.TierEnterprise} {
 		for _, m := range append(append([]string{}, gated...), open...) {
+			if called, _, err := run(withIdentity(&authctx.Identity{Tier: string(tier)}), m); err != nil || !called {
+				t.Fatalf("%s on %s must be reachable (called=%v err=%v)", m, tier, called, err)
+			}
+		}
+	}
+}
+
+// Gateway governance (add-hybrid-gateway, design D4): trial and Free are refused
+// writing policies and budgets and creating tokens. Everything a downgraded
+// enterprise needs to inspect and clean up stays reachable on every tier.
+func TestGatewayGovernanceCapability(t *testing.T) {
+	gated := []string{
+		gatewaypb.GatewayService_UpsertGatewayPolicy_FullMethodName,
+		gatewaypb.GatewayService_UpsertGatewayBudget_FullMethodName,
+		gatewaypb.GatewayService_CreateGatewayToken_FullMethodName,
+	}
+	isGated := map[string]bool{}
+	for _, m := range gated {
+		isGated[m] = true
+	}
+	var open []string
+	for _, m := range gatewaypb.GatewayService_ServiceDesc.Methods {
+		if full := "/" + gatewaypb.GatewayService_ServiceDesc.ServiceName + "/" + m.MethodName; !isGated[full] {
+			open = append(open, full)
+		}
+	}
+	if len(open) != 9 {
+		t.Fatalf("ungated gateway methods = %v, want 9: classify the new one here", open)
+	}
+	for _, id := range []*authctx.Identity{
+		{Tier: string(entitlements.TierTrial), TrialEndsAt: time.Now().Add(time.Hour)},
+		{Tier: string(entitlements.TierFree)},
+	} {
+		for _, m := range gated {
+			called, _, err := run(withIdentity(id), m)
+			if called || status.Code(err) != codes.PermissionDenied {
+				t.Fatalf("%s on %s: called=%v err=%v, want PermissionDenied", m, id.Tier, called, err)
+			}
+			info := errorInfo(t, err)
+			if info.Reason != entitlements.ReasonEntitlementRequired || info.Metadata[entitlements.MetadataEntitlement] != "GatewayGovernance" {
+				t.Fatalf("%s on %s: ErrorInfo = %+v", m, id.Tier, info)
+			}
+		}
+		for _, m := range open {
+			if called, _, err := run(withIdentity(id), m); err != nil || !called {
+				t.Fatalf("%s on %s must stay reachable (called=%v err=%v)", m, id.Tier, called, err)
+			}
+		}
+	}
+	for _, tier := range []entitlements.Tier{entitlements.TierPro, entitlements.TierScale, entitlements.TierTeam, entitlements.TierEnterprise} {
+		for _, m := range gated {
 			if called, _, err := run(withIdentity(&authctx.Identity{Tier: string(tier)}), m); err != nil || !called {
 				t.Fatalf("%s on %s must be reachable (called=%v err=%v)", m, tier, called, err)
 			}
