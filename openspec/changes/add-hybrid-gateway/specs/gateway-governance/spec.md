@@ -71,6 +71,10 @@ When no Bedrock `/model/<id>/...` path matches, request extraction SHALL parse p
 - **WHEN** an agent sends a request to `/v1beta/models/gemini-embedding-001:embedContent` with body `{"model":"models/gemini-embedding-001","content":{"parts":[{"text":"hi"}]}}`
 - **THEN** `ext_authz` extracts `model = "gemini-embedding-001"` and evaluates policy against it without a mismatch rejection
 
+#### Scenario: Vertex body names the model by its full resource name
+- **WHEN** an agent sends a request to `/vertex/v1/projects/p/locations/global/publishers/google/models/gemini-2.5-flash:generateContent` with body `{"model":"projects/p/locations/global/publishers/google/models/gemini-2.5-flash","contents":[]}`
+- **THEN** `ext_authz` extracts `model = "gemini-2.5-flash"` and evaluates policy against it without a mismatch rejection
+
 #### Scenario: Vertex path model disagrees with the body model
 - **WHEN** an agent sends a request to `/vertex/v1/projects/p/locations/global/publishers/google/models/allowed-model:generateContent` with body `{"model":"denied-model"}`
 - **THEN** `ext_authz` rejects the request with HTTP `400` and `invalid_request_error` before evaluating any policy rule, and records an audit event with reason `model_mismatch`

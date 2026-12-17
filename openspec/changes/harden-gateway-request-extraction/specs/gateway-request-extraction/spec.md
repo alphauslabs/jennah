@@ -7,6 +7,10 @@
 - **WHEN** a request to `/v1/chat/completions` carries header `x-jennah-model: allowed-cheap-model` and body `{"model":"denied-expensive-model"}` under a policy that allows only `allowed-cheap-model`
 - **THEN** `ext_authz` evaluates `denied-expensive-model` and rejects the request with HTTP `403` and `policy_denied`
 
+#### Scenario: Differently cased model key
+- **WHEN** a request body is `{"model":"denied-expensive-model","MODEL":"allowed-cheap-model"}` under a policy that allows only `allowed-cheap-model`
+- **THEN** `ext_authz` evaluates `denied-expensive-model`, the key the provider reads, and rejects the request with HTTP `403`
+
 #### Scenario: Differently cased tool name
 - **WHEN** a `/mcp` request body is `{"jsonrpc":"2.0","method":"tools/call","params":{"name":"shell:exec","NAME":"memory:query"}}` under a rule that denies tools matching `shell:*`
 - **THEN** `ext_authz` evaluates `shell:exec`, the key the MCP server reads, and rejects the request with HTTP `403`
