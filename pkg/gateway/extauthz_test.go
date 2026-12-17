@@ -133,12 +133,14 @@ func TestGlobMatchAndExtractRequest(t *testing.T) {
 	}
 
 	// OpenAI JSON body extraction.
-	r1 := ExtractRequest(&authv3.AttributeContext_HttpRequest{
+	req1 := &authv3.AttributeContext_HttpRequest{
 		Method:  "POST",
 		Path:    "/v1/chat/completions",
 		Headers: map[string]string{"Authorization": "Bearer tok-1"},
 		RawBody: []byte(`{"model":"gpt-4.1-mini","messages":[]}`),
-	})
+	}
+	r1 := ExtractRequest(req1)
+	ParseBody(req1, &r1)
 	if r1.AuthToken != "tok-1" || r1.Model != "gpt-4.1-mini" {
 		t.Fatalf("r1 = %+v", r1)
 	}
@@ -151,17 +153,19 @@ func TestGlobMatchAndExtractRequest(t *testing.T) {
 			Headers: []*corev3.HeaderValue{{Key: "x-api-key", RawValue: []byte("jennah_sk_abc")}},
 		},
 	})
-	if r2.AuthToken != "jennah_sk_abc" || r2.Model != "anthropic.claude-sonnet-4" || r2.Path != "/model/anthropic.claude-sonnet-4/converse" {
+	if r2.AuthToken != "jennah_sk_abc" || r2.Model != "anthropic.claude-sonnet-4" || r2.PathForm != PathFormBedrock || r2.Path != "/model/anthropic.claude-sonnet-4/converse" {
 		t.Fatalf("r2 = %+v", r2)
 	}
 
 	// MCP JSON-RPC tool extraction.
-	r3 := ExtractRequest(&authv3.AttributeContext_HttpRequest{
+	req3 := &authv3.AttributeContext_HttpRequest{
 		Method:  "POST",
 		Path:    "/mcp",
 		Headers: map[string]string{"authorization": "Bearer tok-mcp"},
 		Body:    `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"datasets:write","arguments":{}}}`,
-	})
+	}
+	r3 := ExtractRequest(req3)
+	ParseBody(req3, &r3)
 	if r3.MCPMethod != "tools/call" || r3.MCPTool != "datasets:write" {
 		t.Fatalf("r3 = %+v", r3)
 	}
@@ -453,12 +457,20 @@ func extractionTestKeys(rawAPIKey string) *fakeKeys {
 	}
 }
 
+// extractAndParse runs the two extraction steps Check runs, in order.
+func extractAndParse(req *authv3.CheckRequest) RequestInfo {
+	h := req.GetAttributes().GetRequest().GetHttp()
+	info := ExtractRequest(h)
+	ParseBody(h, &info)
+	return info
+}
+
 func TestExtractRequestIgnoresClientModelHeader(t *testing.T) {
 	// Header names an allowed model, body names another. Policy must see the
 	// body model, the one the provider runs.
-	got := ExtractRequest(makeCheckReq("POST", "/v1/chat/completions", map[string]string{
+	got := extractAndParse(makeCheckReq("POST", "/v1/chat/completions", map[string]string{
 		HeaderModel: "allowed-cheap-model",
-	}, `{"model":"denied-expensive-model"}`).GetAttributes().GetRequest().GetHttp())
+	}, `{"model":"denied-expensive-model"}`))
 	if got.Model != "denied-expensive-model" || got.Invalid != "" {
 		t.Fatalf("header must not override body model: got model=%q invalid=%q", got.Model, got.Invalid)
 	}
@@ -467,37 +479,42 @@ func TestExtractRequestIgnoresClientModelHeader(t *testing.T) {
 	}
 
 	// Bedrock-style path with no body: the header must not win over the path.
-	got = ExtractRequest(makeCheckReq("POST", "/model/anthropic.claude-sonnet-4/converse", map[string]string{
+	got = extractAndParse(makeCheckReq("POST", "/model/anthropic.claude-sonnet-4/converse", map[string]string{
 		HeaderModel: "allowed-cheap-model",
-	}, "").GetAttributes().GetRequest().GetHttp())
+	}, ""))
 	if got.Model != "anthropic.claude-sonnet-4" || got.Invalid != "" {
 		t.Fatalf("header must not override path model: got model=%q invalid=%q", got.Model, got.Invalid)
 	}
 
 	// Path and body agree: fine. Disagree: invalid.
-	got = ExtractRequest(makeCheckReq("POST", "/model/m-1/invoke", nil, `{"model":"m-1"}`).GetAttributes().GetRequest().GetHttp())
+	got = extractAndParse(makeCheckReq("POST", "/model/m-1/invoke", nil, `{"model":"m-1"}`))
 	if got.Model != "m-1" || got.Invalid != "" {
 		t.Fatalf("matching path and body model: got model=%q invalid=%q", got.Model, got.Invalid)
 	}
-	got = ExtractRequest(makeCheckReq("POST", "/model/m-1/invoke", nil, `{"model":"m-2"}`).GetAttributes().GetRequest().GetHttp())
-	if got.Invalid != InvalidModelMismatch || got.Model != "m-1" {
-		t.Fatalf("path versus body mismatch: got model=%q invalid=%q", got.Model, got.Invalid)
+	got = extractAndParse(makeCheckReq("POST", "/model/m-1/invoke", nil, `{"model":"m-2"}`))
+	if got.Invalid != InvalidModelMismatch || got.Model != "m-1" || got.PathForm != PathFormBedrock {
+		t.Fatalf("path versus body mismatch: got model=%q form=%q invalid=%q", got.Model, got.PathForm, got.Invalid)
+	}
+	// The Bedrock form compares byte for byte: a case-only difference is a mismatch.
+	got = extractAndParse(makeCheckReq("POST", "/model/anthropic.claude-sonnet-4/converse", nil, `{"model":"Anthropic.Claude-Sonnet-4"}`))
+	if got.Invalid != InvalidModelMismatch {
+		t.Fatalf("case-only difference: got invalid=%q, want %q", got.Invalid, InvalidModelMismatch)
 	}
 
 	// A body that is not a JSON object is invalid, an empty body is not.
-	got = ExtractRequest(makeCheckReq("POST", "/v1/chat/completions", nil, `{"model":"den`).GetAttributes().GetRequest().GetHttp())
+	got = extractAndParse(makeCheckReq("POST", "/v1/chat/completions", nil, `{"model":"den`))
 	if got.Invalid != InvalidBody {
 		t.Fatalf("truncated body: got invalid=%q, want %q", got.Invalid, InvalidBody)
 	}
-	got = ExtractRequest(makeCheckReq("GET", "/v1/models", nil, "").GetAttributes().GetRequest().GetHttp())
+	got = extractAndParse(makeCheckReq("GET", "/v1/models", nil, ""))
 	if got.Invalid != "" {
 		t.Fatalf("empty body must stay evaluable, got invalid=%q", got.Invalid)
 	}
 }
 
-func TestExtractRequestRejectsAmbiguousBodies(t *testing.T) {
+func TestParseBodyRejectsAmbiguousBodies(t *testing.T) {
 	extract := func(body string) RequestInfo {
-		return ExtractRequest(makeCheckReq("POST", "/v1/chat/completions", nil, body).GetAttributes().GetRequest().GetHttp())
+		return extractAndParse(makeCheckReq("POST", "/v1/chat/completions", nil, body))
 	}
 	// Exact key only, in either order: a differently cased key is not the model,
 	// because the provider reads the exact one.
@@ -515,7 +532,7 @@ func TestExtractRequestRejectsAmbiguousBodies(t *testing.T) {
 	// Anything but one object with unique keys and string envelope fields: invalid.
 	for _, body := range []string{
 		`{"model":"allowed-cheap-model","model":"denied-expensive-model"}`,
-		`null`, `"x"`, `[{"model":"x"}]`, `{"model":"x"} {}`, `{"model":5}`,
+		`null`, `"x"`, `[{"model":"x"}]`, `{"model":"x"} {}`, `{"model":5}`, `{"model":null}`,
 	} {
 		if got := extract(body); got.Invalid != InvalidBody {
 			t.Fatalf("%s: got invalid=%q, want %q", body, got.Invalid, InvalidBody)
@@ -526,9 +543,21 @@ func TestExtractRequestRejectsAmbiguousBodies(t *testing.T) {
 		t.Fatalf("whitespace body: got model=%q invalid=%q", got.Model, got.Invalid)
 	}
 	// The MCP tool name still comes from params.
-	got := ExtractRequest(makeCheckReq("POST", "/mcp", nil, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"memory_search"}}`).GetAttributes().GetRequest().GetHttp())
+	got := extractAndParse(makeCheckReq("POST", "/mcp", nil, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"memory_search"}}`))
 	if got.MCPMethod != "tools/call" || got.MCPTool != "memory_search" || got.Invalid != "" {
 		t.Fatalf("mcp: got method=%q tool=%q invalid=%q", got.MCPMethod, got.MCPTool, got.Invalid)
+	}
+	// params follow the same rule: exact name key, no repeats, string name.
+	mcp := func(params string) RequestInfo {
+		return extractAndParse(makeCheckReq("POST", "/mcp", nil, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":`+params+`}`))
+	}
+	if got := mcp(`{"name":"shell:exec","NAME":"memory:query"}`); got.MCPTool != "shell:exec" || got.Invalid != "" {
+		t.Fatalf("case-variant name key: got tool=%q invalid=%q", got.MCPTool, got.Invalid)
+	}
+	for _, params := range []string{`{"name":"a","name":"b"}`, `{"name":5}`, `{"name":null}`, `["shell:exec"]`, `null`} {
+		if got := mcp(params); got.Invalid != InvalidBody {
+			t.Fatalf("params %s: got invalid=%q, want %q", params, got.Invalid, InvalidBody)
+		}
 	}
 }
 
@@ -545,6 +574,10 @@ func TestExtAuthzDeniesTruncatedBodyBeforePolicy(t *testing.T) {
 				ID:     "deny-expensive",
 				Effect: EffectDeny,
 				Models: []string{"denied-expensive-model"},
+			}, {
+				ID:       "deny-shell",
+				Effect:   EffectDeny,
+				MCPTools: []string{"shell:*"},
 			}},
 		},
 		Keys:       extractionTestKeys(rawAPIKey),
@@ -586,13 +619,45 @@ func TestExtAuthzDeniesTruncatedBodyBeforePolicy(t *testing.T) {
 		t.Fatalf("unauthenticated truncated body: got (%+v, %v), want 401", r.GetDeniedResponse().GetStatus(), err)
 	}
 
-	// Path model and body model disagree: rejected the same way.
-	r, err = client.Check(ctx, makeCheckReq("POST", "/model/allowed-cheap-model/converse", auth, `{"model":"denied-expensive-model"}`))
-	if err != nil || r.GetDeniedResponse().GetStatus().GetCode() != typev3.StatusCode_BadRequest {
-		t.Fatalf("model mismatch: got (%+v, %v), want 400", r.GetDeniedResponse().GetStatus(), err)
+	// Path model and body model disagree, or differ only in case: rejected the same way.
+	for name, req := range map[string]*authv3.CheckRequest{
+		"mismatch":  makeCheckReq("POST", "/model/allowed-cheap-model/converse", auth, `{"model":"denied-expensive-model"}`),
+		"case-only": makeCheckReq("POST", "/model/anthropic.claude-sonnet-4/converse", auth, `{"model":"Anthropic.Claude-Sonnet-4"}`),
+	} {
+		r, err = client.Check(ctx, req)
+		if err != nil || r.GetDeniedResponse().GetStatus().GetCode() != typev3.StatusCode_BadRequest {
+			t.Fatalf("%s: got (%+v, %v), want 400", name, r.GetDeniedResponse().GetStatus(), err)
+		}
+		if !strings.Contains(r.GetDeniedResponse().GetBody(), `"invalid_request_error"`) {
+			t.Fatalf("%s: unexpected error body %s", name, r.GetDeniedResponse().GetBody())
+		}
+		if last := auditSink.events[len(auditSink.events)-1]; last.Metadata["reason"] != InvalidModelMismatch {
+			t.Fatalf("%s audit reason = %q, want %s", name, last.Metadata["reason"], InvalidModelMismatch)
+		}
 	}
-	if last := auditSink.events[len(auditSink.events)-1]; last.Metadata["reason"] != InvalidModelMismatch {
-		t.Fatalf("model mismatch audit reason = %q, want %s", last.Metadata["reason"], InvalidModelMismatch)
+
+	// A non-string model and a repeated model key are unparseable, not "no model".
+	for name, body := range map[string]string{
+		"non-string model": `{"model":123}`,
+		"repeated key":     `{"model":"allowed-cheap-model","model":"denied-expensive-model"}`,
+	} {
+		r, err = client.Check(ctx, makeCheckReq("POST", "/v1/chat/completions", auth, body))
+		if err != nil || r.GetDeniedResponse().GetStatus().GetCode() != typev3.StatusCode_BadRequest {
+			t.Fatalf("%s: got (%+v, %v), want 400", name, r.GetDeniedResponse().GetStatus(), err)
+		}
+		if last := auditSink.events[len(auditSink.events)-1]; last.Metadata["reason"] != InvalidBody {
+			t.Fatalf("%s audit reason = %q, want %s", name, last.Metadata["reason"], InvalidBody)
+		}
+	}
+
+	// A differently cased key beside the real one does not change what policy sees.
+	r, err = client.Check(ctx, makeCheckReq("POST", "/v1/chat/completions", auth, `{"model":"denied-expensive-model","MODEL":"allowed-cheap-model"}`))
+	if err != nil || r.GetDeniedResponse().GetStatus().GetCode() != typev3.StatusCode_Forbidden || !strings.Contains(r.GetDeniedResponse().GetBody(), `"policy_denied"`) {
+		t.Fatalf("cased model key: got (%+v, %v), want 403 policy_denied", r.GetDeniedResponse(), err)
+	}
+	r, err = client.Check(ctx, makeCheckReq("POST", "/mcp", auth, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"shell:exec","NAME":"memory:query"}}`))
+	if err != nil || r.GetDeniedResponse().GetStatus().GetCode() != typev3.StatusCode_Forbidden || !strings.Contains(r.GetDeniedResponse().GetBody(), `"policy_denied"`) {
+		t.Fatalf("cased tool name: got (%+v, %v), want 403 policy_denied", r.GetDeniedResponse(), err)
 	}
 }
 
@@ -618,8 +683,8 @@ func TestExtAuthzClientHeadersCannotSpoofPolicyOrUpstream(t *testing.T) {
 		"authorization": "Bearer " + rawAPIKey,
 		HeaderModel:     "allowed-cheap-model",
 	}, `{"model":"denied-expensive-model"}`))
-	if err != nil || r.GetDeniedResponse().GetStatus().GetCode() != typev3.StatusCode_Forbidden {
-		t.Fatalf("spoofed model header: got (%+v, %v), want 403", r.GetDeniedResponse().GetStatus(), err)
+	if err != nil || r.GetDeniedResponse().GetStatus().GetCode() != typev3.StatusCode_Forbidden || !strings.Contains(r.GetDeniedResponse().GetBody(), `"policy_denied"`) {
+		t.Fatalf("spoofed model header: got (%+v, %v), want 403 policy_denied", r.GetDeniedResponse(), err)
 	}
 
 	// Forged governance headers on an allowed request: Jennah overwrites the ones
@@ -629,6 +694,7 @@ func TestExtAuthzClientHeadersCannotSpoofPolicyOrUpstream(t *testing.T) {
 		HeaderModel:      "denied-expensive-model",
 		HeaderRole:       "root",
 		HeaderPolicyID:   "forged",
+		HeaderApprovalID: "apr-1",
 		"x-jennah-extra": "forged",
 	}, `{"model":"allowed-cheap-model"}`))
 	if err != nil || r.GetStatus().GetCode() != int32(codes.OK) {
@@ -643,7 +709,47 @@ func TestExtAuthzClientHeadersCannotSpoofPolicyOrUpstream(t *testing.T) {
 			t.Fatalf("header %s must overwrite the client copy, got %v", h.GetHeader().GetKey(), h.GetAppendAction())
 		}
 	}
-	if removed := r.GetOkResponse().GetHeadersToRemove(); !slices.Contains(removed, "x-jennah-extra") {
-		t.Fatalf("unknown client x-jennah-* header must be stripped, got removed=%v", removed)
+	if removed := r.GetOkResponse().GetHeadersToRemove(); !slices.Contains(removed, "x-jennah-extra") || !slices.Contains(removed, HeaderApprovalID) {
+		t.Fatalf("unknown client x-jennah-* headers and the approval id must be stripped, got removed=%v", removed)
+	}
+}
+
+// 3.5: the body is parsed after authentication and before the rate limiter, so
+// a throttled call still records its model, and no credential means no parse.
+func TestExtAuthzRateLimitedDenialKeepsModel(t *testing.T) {
+	rawAPIKey := "jennah_sk_gateway_test_secret_rate_1234"
+	extReg := extension.NewRegistry()
+	auditSink := &recordingAuditSink{}
+	_ = extReg.RegisterAuditSink(auditSink)
+	client, ctx := startExtAuthz(t, Config{
+		SharedSecret:         "gw-shared-secret",
+		Policy:               PolicySet{DefaultEffect: EffectAllow},
+		MaxRequestsPerMinute: 1,
+		Keys:                 extractionTestKeys(rawAPIKey),
+		Roles:                extractionTestKeys(rawAPIKey),
+		Extensions:           extReg,
+		Now:                  time.Now,
+	})
+	auth := map[string]string{"authorization": "Bearer " + rawAPIKey}
+	body := `{"model":"m-1","jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"memory_search"}}`
+	if r, err := client.Check(ctx, makeCheckReq("POST", "/mcp", auth, body)); err != nil || r.GetStatus().GetCode() != int32(codes.OK) {
+		t.Fatalf("first call: got (%+v, %v), want OK", r, err)
+	}
+	r, err := client.Check(ctx, makeCheckReq("POST", "/mcp", auth, body))
+	if err != nil || r.GetDeniedResponse().GetStatus().GetCode() != typev3.StatusCode_TooManyRequests {
+		t.Fatalf("second call: got (%+v, %v), want 429", r, err)
+	}
+	last := auditSink.events[len(auditSink.events)-1]
+	if last.Metadata["reason"] != "rate_limited" || last.Metadata["model"] != "m-1" || last.Metadata["mcp_tool"] != "memory_search" {
+		t.Fatalf("rate-limited audit must keep model and tool: got %+v", last.Metadata)
+	}
+	// No credential: 401 and nothing parsed, so the audit carries no tool.
+	r, err = client.Check(ctx, makeCheckReq("POST", "/mcp", nil, body))
+	if err != nil || r.GetDeniedResponse().GetStatus().GetCode() != typev3.StatusCode_Unauthorized {
+		t.Fatalf("unauthenticated: got (%+v, %v), want 401", r, err)
+	}
+	last = auditSink.events[len(auditSink.events)-1]
+	if _, parsed := last.Metadata["mcp_tool"]; parsed || last.Metadata["reason"] != "missing_credentials" {
+		t.Fatalf("unauthenticated audit must not carry body fields: got %+v", last.Metadata)
 	}
 }
