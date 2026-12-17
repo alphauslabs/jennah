@@ -28,6 +28,10 @@ const (
 	HeaderGatewaySecret    = "x-jennah-gateway-secret"
 )
 
+// PathFormBedrock marks a model taken from a Bedrock /model/<id>/... path. A
+// later path form adds its name here and its body spelling in sameModel.
+const PathFormBedrock = "bedrock"
+
 // RequestInfo.Invalid reasons. Check denies these before any policy rule runs.
 const (
 	// A body was present but is not a JSON object, e.g. a truncated prefix.
@@ -45,19 +49,19 @@ type RequestInfo struct {
 	AuthToken  string
 	ApprovalID string
 	Model      string
-	MCPMethod  string
-	MCPTool    string
+	// PathForm names the path form Model came from, empty when the path named none.
+	PathForm  string
+	MCPMethod string
+	MCPTool   string
 	// Lowercase x-jennah-* names the client sent, stripped on allow.
 	ClientHeaders []string
 	// One of the Invalid* reasons, or empty when the request can be evaluated.
 	Invalid string
 }
 
-// ExtractRequest inspects an Envoy AttributeContext_HttpRequest and pulls out
-// the caller credential, optional approval ID, and target model or MCP tool.
-// The model comes from the path (Bedrock style) or the JSON body, never a client
-// header. An unparseable body or a path/body model mismatch marks the request
-// invalid: an empty model matches no rule and would fall to the default effect.
+// ExtractRequest reads the path and headers: credential, approval ID, client
+// x-jennah-* header names, and the path model. Never the body or a client model
+// header; ParseBody reads the body once the caller is authenticated.
 func ExtractRequest(httpReq *authv3.AttributeContext_HttpRequest) RequestInfo {
 	if httpReq == nil {
 		return RequestInfo{}
@@ -83,29 +87,49 @@ func ExtractRequest(httpReq *authv3.AttributeContext_HttpRequest) RequestInfo {
 	}
 	sort.Strings(info.ClientHeaders)
 
-	pathModel := extractModelFromPath(cleanPath)
-	info.Model = pathModel
+	info.Model, info.PathForm = extractModelFromPath(cleanPath)
+	return info
+}
 
+// ParseBody fills the body model, MCP method and tool from the JSON body. A
+// body that is not one exact-key JSON object, or a body model that does not
+// name the path model, sets info.Invalid: an empty model would match no rule.
+func ParseBody(httpReq *authv3.AttributeContext_HttpRequest, info *RequestInfo) {
+	if httpReq == nil || info == nil {
+		return
+	}
 	body := httpReq.GetRawBody()
 	if len(body) == 0 && httpReq.GetBody() != "" {
 		body = []byte(httpReq.GetBody())
 	}
 	body = bytes.TrimSpace(body)
-	if len(body) > 0 {
-		bodyModel, ok := extractFromJSONBody(body, &info)
-		if !ok {
-			info.Invalid = InvalidBody
-			return info
-		}
-		if bodyModel != "" {
-			if pathModel != "" && bodyModel != pathModel {
-				info.Invalid = InvalidModelMismatch
-				return info
-			}
-			info.Model = bodyModel
-		}
+	if len(body) == 0 {
+		return
 	}
-	return info
+	bodyModel, ok := extractFromJSONBody(body, info)
+	if !ok {
+		info.Invalid = InvalidBody
+		return
+	}
+	if bodyModel == "" {
+		return
+	}
+	if info.PathForm != "" && !sameModel(info.PathForm, info.Model, bodyModel) {
+		info.Invalid = InvalidModelMismatch
+		return
+	}
+	info.Model = bodyModel
+}
+
+// sameModel reports whether a body model names the path model under the path
+// form's rule. A later form adds its own case before the default.
+func sameModel(form, pathModel, bodyModel string) bool {
+	switch form {
+	case PathFormBedrock:
+		return pathModel == bodyModel
+	default:
+		return pathModel == bodyModel
+	}
 }
 
 func normalizedHeaders(httpReq *authv3.AttributeContext_HttpRequest) map[string]string {
@@ -143,29 +167,33 @@ func extractToken(headers map[string]string) string {
 }
 
 // extractModelFromPath parses AWS Bedrock-style paths such as
-// /model/anthropic.claude-sonnet-4/converse or /model/<url-encoded-arn>/invoke.
-func extractModelFromPath(p string) string {
+// /model/anthropic.claude-sonnet-4/converse or /model/<url-encoded-arn>/invoke
+// and reports which form matched. Both are empty when no form matches.
+func extractModelFromPath(p string) (model, form string) {
 	const prefix = "/model/"
 	idx := strings.Index(p, prefix)
 	if idx < 0 {
-		return ""
+		return "", ""
 	}
 	rest := p[idx+len(prefix):]
 	if slash := strings.IndexByte(rest, '/'); slash >= 0 {
 		rest = rest[:slash]
 	}
 	if rest == "" {
-		return ""
+		return "", ""
 	}
 	if decoded, err := url.PathUnescape(rest); err == nil {
-		return strings.TrimSpace(decoded)
+		rest = decoded
 	}
-	return strings.TrimSpace(rest)
+	if model = strings.TrimSpace(rest); model == "" {
+		return "", ""
+	}
+	return model, PathFormBedrock
 }
 
-// extractFromJSONBody fills the MCP fields of info from a JSON body and returns
-// the body's model field. ok is false unless the body is one JSON object with
-// unique top-level keys (see topLevelFields) and string-valued envelope fields.
+// extractFromJSONBody fills the MCP fields of info and returns the body model.
+// ok is false unless the body is one exact-key object with string envelope
+// fields and, for tools/call, a params object held to the same rule.
 func extractFromJSONBody(body []byte, info *RequestInfo) (bodyModel string, ok bool) {
 	fields, ok := topLevelFields(body)
 	if !ok {
@@ -176,11 +204,7 @@ func extractFromJSONBody(body []byte, info *RequestInfo) (bodyModel string, ok b
 		if !present {
 			return "", true
 		}
-		var s string
-		if json.Unmarshal(raw, &s) != nil {
-			return "", false
-		}
-		return strings.TrimSpace(s), true
+		return asString(raw)
 	}
 	model, ok := str("model")
 	if !ok {
@@ -197,21 +221,35 @@ func extractFromJSONBody(body []byte, info *RequestInfo) (bodyModel string, ok b
 	if (jsonrpc == "2.0" || strings.HasPrefix(info.Path, "/mcp")) && method != "" {
 		info.MCPMethod = method
 		if method == "tools/call" && len(fields["params"]) > 0 {
-			var params struct {
-				Name string `json:"name"`
+			params, ok := topLevelFields(fields["params"])
+			if !ok {
+				return "", false
 			}
-			if json.Unmarshal(fields["params"], &params) == nil {
-				info.MCPTool = strings.TrimSpace(params.Name)
+			if raw, present := params["name"]; present {
+				name, ok := asString(raw)
+				if !ok {
+					return "", false
+				}
+				info.MCPTool = name
 			}
 		}
 	}
 	return model, true
 }
 
-// topLevelFields decodes body as one JSON object keyed exactly as written. A
-// non-object, a repeated key, or trailing content fails. encoding/json struct
-// decoding would match keys case-insensitively and keep the last duplicate,
-// while the provider reads the exact key, so the two could run different models.
+// asString decodes a JSON string value. null is not a string: Unmarshal would
+// leave the Go string empty with no error, and an empty model matches no rule.
+func asString(raw json.RawMessage) (string, bool) {
+	var s string
+	if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) || json.Unmarshal(raw, &s) != nil {
+		return "", false
+	}
+	return strings.TrimSpace(s), true
+}
+
+// topLevelFields decodes one JSON object keyed exactly as written; a non-object,
+// a repeated key, or trailing content fails. Struct decoding would fold key case
+// and keep the last duplicate while the provider reads the exact key.
 func topLevelFields(body []byte) (map[string]json.RawMessage, bool) {
 	dec := json.NewDecoder(bytes.NewReader(body))
 	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {

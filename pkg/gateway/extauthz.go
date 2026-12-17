@@ -199,6 +199,10 @@ func (s *Server) Check(ctx context.Context, req *authv3.CheckRequest) (*authv3.C
 		return deniedResponse(codes.Unauthenticated, typev3.StatusCode_Unauthorized, "authentication_error", "Invalid or expired Jennah credential.", "", "", false), nil
 	}
 
+	// Parsed only now, so an unauthenticated caller never costs a body walk and
+	// a rate-limited denial still records the model and tool it was throttled on.
+	ParseBody(httpReq, &info)
+
 	if !s.allowRate(id.EnterpriseID) {
 		s.emitAudit(ctx, id, info, "deny", "rate_limited", "")
 		s.enqueueDenial(id, "", info, "", "rate_limited", int32(typev3.StatusCode_TooManyRequests))
