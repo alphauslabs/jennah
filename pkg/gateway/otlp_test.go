@@ -169,11 +169,11 @@ func TestOTLPReceiverExportDedupCaptureAndS3(t *testing.T) {
 
 	var invalidated []string
 	rec := NewOTLPReceiver(OTLPConfig{
-		SharedSecret: "gw-secret-42",
-		Store:        st,
-		Pricing:      NewPricingTable(nil),
-		Capturer:     capturer,
-		S3Sink:       sink,
+		Auth:     NewGatewayAuthenticator(GatewayAuthConfig{SharedSecret: "gw-secret-42"}),
+		Store:    st,
+		Pricing:  NewPricingTable(nil),
+		Capturer: capturer,
+		S3Sink:   sink,
 		OnUsageUpdated: func(entID string) {
 			invalidated = append(invalidated, entID)
 		},

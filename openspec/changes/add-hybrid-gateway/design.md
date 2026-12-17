@@ -38,6 +38,7 @@ Today `jennah` exposes Envoy v3 `ext_authz` and OTLP/gRPC `TraceService` on `:80
   3. If presented secret starts with `jennah_gw_` and `TokenLookup != nil`: check LRU cache, else look up `GetTokenByHash(ctx, hash)` in `gatewaystore`. If missing or `revoked_at` is set, return `codes.Unauthenticated`. Otherwise cache and return `(GatewayAuthResult{EnterpriseID: tok.EnterpriseID, TokenID: tok.TokenID}, nil)`.
   4. If `RequireAuth` or `SharedSecret != ""`: return `codes.Unauthenticated`.
   5. Otherwise (local dev, neither `RequireAuth` nor `SharedSecret` set): return `(GatewayAuthResult{}, nil)`.
+- Refused tokens are cached in a separate LRU, so unknown tokens cannot evict valid ones. A token store error returns `codes.Unavailable` and is not cached.
 - Enforcement and attribution:
   - In `ext_authz`: if `auth.EnterpriseID != ""` and `id.EnterpriseID != auth.EnterpriseID`, return HTTP `403` with error type `"enterprise_mismatch"` (do not evaluate `id.EnterpriseID`'s policies or budgets; record a warning log). On any recorded denial (`enqueueDenial`), stamp `ev.GatewayTokenID = auth.TokenID` server-side.
   - In `OTLPReceiver`: if `auth.EnterpriseID != ""` and span `orgID != auth.EnterpriseID`, increment `rejected` (`PartialSuccess.RejectedSpans`), log a warning, and skip `RecordEvent`. For accepted spans, stamp `ev.GatewayTokenID = auth.TokenID` server-side (never trusting client-supplied span attributes).
@@ -131,7 +132,7 @@ Checked against `agentgateway` v1.8.1 with a recording `ext_authz` server:
 
 - **[Risk] A repeated JSON key is resolved by the gateway's parser (last one wins) and cannot be reported to Jennah** -> An upstream that keeps the first key could run a different model than the one evaluated. Accepted for the metadata source and documented. Routes that need the strict check can forward the body.
 - **[Risk] A client edits the CEL expression into a form that hides read errors** -> The console and docs provide the exact snippet and warn against `default(...)`.
-- **[Risk] Jennah Cloud is unreachable from the client's network** -> The snippet uses `failureMode: deny`, so AI calls on governed routes stop until it recovers. `failureMode: allow` keeps them running without policies or budgets. The docs state this choice, and the client makes it.
+- **[Risk] Jennah Cloud is unreachable from the client's network** -> The snippet uses `failureMode: deny`, so AI calls on governed routes stop until it recovers. `failureMode: allow` keeps them running without policies or budgets, and it also does so when the gateway's token is revoked, because `ext_authz` refuses the gateway with a gRPC error. The docs state this choice, and the client makes it.
 - **[Risk] Approvals for tool calls need the call's arguments, which the metadata source does not send** -> `bind-gateway-approvals` binds and shows arguments. MCP routes that use approvals forward the body, which holds the tool call and not a prompt. LLM routes are unaffected, because the source is chosen per route.
 
 - **[Risk] Revoked token remains accepted on sibling MIG instances for up to 15s** -> Mitigation: 15s cache TTL is short enough to bound abuse while avoiding Spanner lookups on every `ext_authz` call; local node invalidates immediately on `RevokeGatewayToken`.

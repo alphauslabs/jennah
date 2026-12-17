@@ -2,7 +2,6 @@ package gateway
 
 import (
 	"context"
-	"crypto/subtle"
 	"encoding/hex"
 	"strconv"
 	"strings"
@@ -14,14 +13,13 @@ import (
 	coltracepb "go.opentelemetry.io/proto/otlp/collector/trace/v1"
 	commonpb "go.opentelemetry.io/proto/otlp/common/v1"
 	tracepb "go.opentelemetry.io/proto/otlp/trace/v1"
-	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/metadata"
-	"google.golang.org/grpc/status"
 )
 
 // OTLPConfig wires dependencies into OTLPReceiver.
 type OTLPConfig struct {
-	SharedSecret       string
+	// Auth authenticates the exporting agentgateway. Nil accepts any caller, for
+	// local development only.
+	Auth               *GatewayAuthenticator
 	Store              gatewaystore.Backend
 	Pricing            *PricingTable
 	Capturer           *DatasetCapturer
@@ -52,20 +50,24 @@ func NewOTLPReceiver(cfg OTLPConfig) *OTLPReceiver {
 	if cfg.Now == nil {
 		cfg.Now = time.Now
 	}
+	if cfg.Auth == nil {
+		cfg.Auth = NewGatewayAuthenticator(GatewayAuthConfig{})
+	}
 	return &OTLPReceiver{cfg: cfg}
 }
 
 // Export processes an OTLP ExportTraceServiceRequest batch from agentgateway
 // (or an upstream OpenTelemetry Collector).
 func (r *OTLPReceiver) Export(ctx context.Context, req *coltracepb.ExportTraceServiceRequest) (*coltracepb.ExportTraceServiceResponse, error) {
-	if err := r.verifySharedSecret(ctx); err != nil {
+	gw, err := r.cfg.Auth.Authenticate(ctx)
+	if err != nil {
 		return nil, err
 	}
 	if r.cfg.Store == nil {
 		return &coltracepb.ExportTraceServiceResponse{}, nil
 	}
 
-	var rejected int64
+	var rejected, mismatched int64
 	updatedEnts := map[string]struct{}{}
 
 	for _, rs := range req.GetResourceSpans() {
@@ -76,6 +78,11 @@ func (r *OTLPReceiver) Export(ctx context.Context, req *coltracepb.ExportTraceSe
 				if !ok {
 					continue
 				}
+				if gw.EnterpriseID != "" && ev.EnterpriseID != gw.EnterpriseID {
+					mismatched++
+					continue
+				}
+				ev.GatewayTokenID = gw.TokenID
 				inserted, err := r.cfg.Store.RecordEvent(ctx, ev, true)
 				if err != nil {
 					glog.Warningf("gateway otlp: RecordEvent failed for enterprise %s trace=%s span=%s: %v",
@@ -105,28 +112,22 @@ func (r *OTLPReceiver) Export(ctx context.Context, req *coltracepb.ExportTraceSe
 	}
 
 	resp := &coltracepb.ExportTraceServiceResponse{}
+	var problems []string
+	if mismatched > 0 {
+		glog.Warningf("gateway otlp: rejected %d spans naming another enterprise from gateway token %s of enterprise %s",
+			mismatched, gw.TokenID, gw.EnterpriseID)
+		problems = append(problems, "one or more spans do not belong to this gateway's enterprise")
+	}
 	if rejected > 0 {
+		problems = append(problems, "one or more spans failed to persist in gatewaystore")
+	}
+	if len(problems) > 0 {
 		resp.PartialSuccess = &coltracepb.ExportTracePartialSuccess{
-			RejectedSpans: rejected,
-			ErrorMessage:  "one or more spans failed to persist in gatewaystore",
+			RejectedSpans: rejected + mismatched,
+			ErrorMessage:  strings.Join(problems, "; "),
 		}
 	}
 	return resp, nil
-}
-
-func (r *OTLPReceiver) verifySharedSecret(ctx context.Context) error {
-	if r.cfg.SharedSecret == "" {
-		return nil
-	}
-	md, ok := metadata.FromIncomingContext(ctx)
-	if !ok {
-		return status.Error(codes.Unauthenticated, "missing gateway shared secret")
-	}
-	vals := md.Get(HeaderGatewaySecret)
-	if len(vals) == 0 || subtle.ConstantTimeCompare([]byte(vals[0]), []byte(r.cfg.SharedSecret)) != 1 {
-		return status.Error(codes.Unauthenticated, "invalid gateway shared secret")
-	}
-	return nil
 }
 
 func (r *OTLPReceiver) parseSpan(resAttrs map[string]*commonpb.AnyValue, sp *tracepb.Span) (gatewaystore.Event, bool, string, string, bool) {

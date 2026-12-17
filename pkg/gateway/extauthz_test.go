@@ -219,7 +219,7 @@ func TestExtAuthzEndToEndPoliciesApprovalsAndRateLimit(t *testing.T) {
 	_ = extReg.RegisterPolicyEvaluator(denyModelExtPolicy{denyModel: "opa-blocked-model"})
 
 	srv, err := NewServer(Config{
-		SharedSecret:          "gw-shared-secret",
+		Auth:                  NewGatewayAuthenticator(GatewayAuthConfig{SharedSecret: "gw-shared-secret"}),
 		StripAuthHeaders:      true,
 		StripAuthExcludePaths: []string{"/mcp"},
 		Policy: PolicySet{
@@ -438,7 +438,7 @@ func startExtAuthz(t *testing.T, cfg Config) (authv3.AuthorizationClient, contex
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = conn.Close() })
-	ctx := metadata.NewOutgoingContext(context.Background(), metadata.Pairs(HeaderGatewaySecret, cfg.SharedSecret))
+	ctx := metadata.NewOutgoingContext(context.Background(), metadata.Pairs(HeaderGatewaySecret, cfg.Auth.cfg.SharedSecret))
 	return authv3.NewAuthorizationClient(conn), ctx
 }
 
@@ -573,7 +573,7 @@ func TestExtAuthzDeniesTruncatedBodyBeforePolicy(t *testing.T) {
 	auditSink := &recordingAuditSink{}
 	_ = extReg.RegisterAuditSink(auditSink)
 	client, ctx := startExtAuthz(t, Config{
-		SharedSecret: "gw-shared-secret",
+		Auth: NewGatewayAuthenticator(GatewayAuthConfig{SharedSecret: "gw-shared-secret"}),
 		Policy: PolicySet{
 			DefaultEffect: EffectAllow,
 			Rules: []Rule{{
@@ -679,7 +679,7 @@ func TestExtAuthzDeniesTruncatedBodyBeforePolicy(t *testing.T) {
 func TestExtAuthzClientHeadersCannotSpoofPolicyOrUpstream(t *testing.T) {
 	rawAPIKey := "jennah_sk_gateway_test_secret_spoof_1234"
 	client, ctx := startExtAuthz(t, Config{
-		SharedSecret: "gw-shared-secret",
+		Auth: NewGatewayAuthenticator(GatewayAuthConfig{SharedSecret: "gw-shared-secret"}),
 		Policy: PolicySet{
 			DefaultEffect: EffectDeny,
 			Rules: []Rule{{
@@ -746,7 +746,7 @@ func TestExtAuthzRateLimitedDenialKeepsModel(t *testing.T) {
 	auditSink := &recordingAuditSink{}
 	_ = extReg.RegisterAuditSink(auditSink)
 	client, ctx := startExtAuthz(t, Config{
-		SharedSecret:         "gw-shared-secret",
+		Auth:                 NewGatewayAuthenticator(GatewayAuthConfig{SharedSecret: "gw-shared-secret"}),
 		Policy:               PolicySet{DefaultEffect: EffectAllow},
 		MaxRequestsPerMinute: 1,
 		Keys:                 extractionTestKeys(rawAPIKey),

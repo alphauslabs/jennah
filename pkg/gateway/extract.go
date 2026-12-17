@@ -57,6 +57,9 @@ type RequestInfo struct {
 	ClientHeaders []string
 	// One of the Invalid* reasons, or empty when the request can be evaluated.
 	Invalid string
+	// GatewayTokenID is the gateway token that authenticated the call. Check sets
+	// it from the credential, never from the request.
+	GatewayTokenID string
 }
 
 // ExtractRequest reads the path and headers: credential, approval ID, client

@@ -550,8 +550,13 @@ func run(ctx context.Context, done chan error) {
 			}
 			gwCfg.SharedSecret = strings.TrimSpace(string(sec))
 		}
+		// Shared by ext_authz and OTLP, so that a revoked token stops working on both.
+		gwAuth := gateway.NewGatewayAuthenticator(gateway.GatewayAuthConfig{
+			SharedSecret: gwCfg.SharedSecret,
+			Tokens:       appdata.GatewayStore,
+		})
 		gwSrv, err := gateway.NewServer(gateway.Config{
-			SharedSecret:          gwCfg.SharedSecret,
+			Auth:                  gwAuth,
 			Policy:                gwCfg.Policy,
 			StripAuthHeaders:      gwCfg.StripAuthHeaders,
 			StripAuthExcludePaths: gwCfg.StripAuthExcludePaths,
@@ -598,7 +603,7 @@ func run(ctx context.Context, done chan error) {
 
 		capturer := gateway.NewDatasetCapturer(appdata.DatasetStore, redact.None{})
 		otlpRec := gateway.NewOTLPReceiver(gateway.OTLPConfig{
-			SharedSecret:       gwCfg.SharedSecret,
+			Auth:               gwAuth,
 			Store:              appdata.GatewayStore,
 			Pricing:            gateway.NewPricingTable(pricingOverrides),
 			Capturer:           capturer,

@@ -2,7 +2,6 @@ package gateway
 
 import (
 	"context"
-	"crypto/subtle"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -25,8 +24,6 @@ import (
 	"golang.org/x/time/rate"
 	rpcstatus "google.golang.org/genproto/googleapis/rpc/status"
 	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/metadata"
-	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/structpb"
 )
 
@@ -51,9 +48,9 @@ type ApprovalLookup interface {
 
 // Config wires dependencies and governance rules into Server.
 type Config struct {
-	// SharedSecret, when non-empty, requires callers of ext_authz Check to send
-	// the matching value in gRPC metadata key x-jennah-gateway-secret.
-	SharedSecret string
+	// Auth authenticates the calling agentgateway. Nil accepts any caller, for
+	// local development only.
+	Auth *GatewayAuthenticator
 	// Policy holds the static ordered allow/deny and approval-gate rules.
 	Policy PolicySet
 	// StripAuthHeaders removes incoming authorization and x-api-key headers from
@@ -113,6 +110,9 @@ var _ authv3.AuthorizationServer = (*Server)(nil)
 func NewServer(cfg Config) (*Server, error) {
 	if cfg.Now == nil {
 		cfg.Now = time.Now
+	}
+	if cfg.Auth == nil {
+		cfg.Auth = NewGatewayAuthenticator(GatewayAuthConfig{})
 	}
 	if cfg.PolicyCacheTTL <= 0 {
 		cfg.PolicyCacheTTL = defaultPolicyCacheTTL
@@ -181,12 +181,14 @@ func (s *Server) InvalidateEnterprise(enterpriseID string) {
 
 // Check evaluates one proxied HTTP/LLM/MCP request from agentgateway.
 func (s *Server) Check(ctx context.Context, req *authv3.CheckRequest) (*authv3.CheckResponse, error) {
-	if err := s.verifySharedSecret(ctx); err != nil {
+	gw, err := s.cfg.Auth.Authenticate(ctx)
+	if err != nil {
 		return nil, err
 	}
 
 	httpReq := req.GetAttributes().GetRequest().GetHttp()
 	info := ExtractRequest(httpReq)
+	info.GatewayTokenID = gw.TokenID
 
 	if info.AuthToken == "" {
 		s.emitAudit(ctx, nil, info, "deny", "missing_credentials", "")
@@ -197,6 +199,14 @@ func (s *Server) Check(ctx context.Context, req *authv3.CheckRequest) (*authv3.C
 	if err != nil {
 		s.emitAudit(ctx, nil, info, "deny", "invalid_credentials", "")
 		return deniedResponse(codes.Unauthenticated, typev3.StatusCode_Unauthorized, "authentication_error", "Invalid or expired Jennah credential.", "", "", false), nil
+	}
+
+	// Checked before anything of the caller's enterprise is read, spent, or
+	// recorded: this gateway has no standing there.
+	if gw.EnterpriseID != "" && id.EnterpriseID != gw.EnterpriseID {
+		glog.Warningf("gateway ext_authz: gateway token %s of enterprise %s presented a caller of another enterprise", gw.TokenID, gw.EnterpriseID)
+		s.emitAudit(ctx, nil, info, "deny", "enterprise_mismatch", "")
+		return deniedResponse(codes.PermissionDenied, typev3.StatusCode_Forbidden, "enterprise_mismatch", "The caller credential does not belong to this gateway's enterprise.", "", "", false), nil
 	}
 
 	// Parsed only now, so an unauthenticated caller never costs a body walk and
@@ -396,24 +406,25 @@ func (s *Server) enqueueDenial(id *authctx.Identity, role string, info RequestIn
 		authType = "api_key"
 	}
 	ev := gatewaystore.Event{
-		EnterpriseID:  id.EnterpriseID,
-		EventID:       uuid.NewString(),
-		OccurredAt:    now,
-		ActorID:       id.UserID,
-		AuthType:      authType,
-		KeyID:         id.APIKeyID,
-		Role:          role,
-		Method:        info.Method,
-		Path:          info.Path,
-		Model:         info.Model,
-		MCPMethod:     info.MCPMethod,
-		MCPTool:       info.MCPTool,
-		PolicyID:      policyID,
-		Outcome:       gatewaystore.OutcomeDeny,
-		Reason:        reason,
-		HTTPStatus:    httpStatus,
-		PricingStatus: gatewaystore.PricingNotApplicable,
-		ExpiresAt:     now.Add(time.Duration(s.cfg.EventRetentionDays) * 24 * time.Hour),
+		EnterpriseID:   id.EnterpriseID,
+		EventID:        uuid.NewString(),
+		OccurredAt:     now,
+		ActorID:        id.UserID,
+		AuthType:       authType,
+		KeyID:          id.APIKeyID,
+		Role:           role,
+		Method:         info.Method,
+		Path:           info.Path,
+		Model:          info.Model,
+		MCPMethod:      info.MCPMethod,
+		MCPTool:        info.MCPTool,
+		PolicyID:       policyID,
+		Outcome:        gatewaystore.OutcomeDeny,
+		Reason:         reason,
+		HTTPStatus:     httpStatus,
+		PricingStatus:  gatewaystore.PricingNotApplicable,
+		GatewayTokenID: info.GatewayTokenID,
+		ExpiresAt:      now.Add(time.Duration(s.cfg.EventRetentionDays) * 24 * time.Hour),
 	}
 	select {
 	case s.denials <- ev:
@@ -432,21 +443,6 @@ func (s *Server) runDenialWorker() {
 		}
 		cancel()
 	}
-}
-
-func (s *Server) verifySharedSecret(ctx context.Context) error {
-	if s.cfg.SharedSecret == "" {
-		return nil
-	}
-	md, ok := metadata.FromIncomingContext(ctx)
-	if !ok {
-		return status.Error(codes.Unauthenticated, "missing gateway shared secret")
-	}
-	vals := md.Get(HeaderGatewaySecret)
-	if len(vals) == 0 || subtle.ConstantTimeCompare([]byte(vals[0]), []byte(s.cfg.SharedSecret)) != 1 {
-		return status.Error(codes.Unauthenticated, "invalid gateway shared secret")
-	}
-	return nil
 }
 
 func (s *Server) allowRate(enterpriseID string) bool {
