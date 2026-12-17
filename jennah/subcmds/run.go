@@ -557,6 +557,17 @@ func run(ctx context.Context, done chan error) {
 			Tokens:       appdata.GatewayStore,
 		})
 		appdata.GatewayAuth = gwAuth
+		pricingOverrides := make([]gateway.ModelPrice, 0, len(gwCfg.ModelPricing))
+		for _, p := range gwCfg.ModelPricing {
+			pricingOverrides = append(pricingOverrides, gateway.ModelPrice{
+				Pattern:                p.Pattern,
+				InputMicrosPer1M:       p.InputMicrosPer1M,
+				OutputMicrosPer1M:      p.OutputMicrosPer1M,
+				CachedInputMicrosPer1M: p.CachedInputMicrosPer1M,
+			})
+		}
+		pricing := gateway.NewPricingTable(pricingOverrides)
+
 		gwSrv, err := gateway.NewServer(gateway.Config{
 			Auth:                  gwAuth,
 			Policy:                gwCfg.Policy,
@@ -571,22 +582,14 @@ func run(ctx context.Context, done chan error) {
 			Approvals:             appdata.ApprovalStore,
 			Store:                 appdata.GatewayStore,
 			Extensions:            appdata.Extensions,
+			Pricing:               pricing,
+			AllowUnpricedModels:   gwCfg.AllowUnpricedModels,
 		})
 		if err != nil {
 			glog.Fatalf("gateway ext_authz init failed: %v", err)
 		}
 		defer gwSrv.Close()
 		appdata.GatewayServer = gwSrv
-
-		pricingOverrides := make([]gateway.ModelPrice, 0, len(gwCfg.ModelPricing))
-		for _, p := range gwCfg.ModelPricing {
-			pricingOverrides = append(pricingOverrides, gateway.ModelPrice{
-				Pattern:                p.Pattern,
-				InputMicrosPer1M:       p.InputMicrosPer1M,
-				OutputMicrosPer1M:      p.OutputMicrosPer1M,
-				CachedInputMicrosPer1M: p.CachedInputMicrosPer1M,
-			})
-		}
 
 		var s3Sink *gateway.S3AuditSink
 		if gwCfg.AuditS3 != nil {
@@ -607,7 +610,7 @@ func run(ctx context.Context, done chan error) {
 		otlpRec := gateway.NewOTLPReceiver(gateway.OTLPConfig{
 			Auth:               gwAuth,
 			Store:              appdata.GatewayStore,
-			Pricing:            gateway.NewPricingTable(pricingOverrides),
+			Pricing:            pricing,
 			Capturer:           capturer,
 			S3Sink:             s3Sink,
 			OnUsageUpdated:     gwSrv.InvalidateEnterprise,

@@ -92,7 +92,8 @@ gateway:
   #     models: ["*claude-sonnet*", "anthropic.claude-*"]
   #     captureDataset: "prod-llm-traces"
   #     captureBodies: false
-  # modelPricing:
+  # unpricedModels: "allow" # default "deny": under a USD budget, refuse models that have no price
+  # modelPricing: # add or override prices, in micro-USD (1 USD = 1000000) per 1M tokens
   #   - pattern: "custom-vllm-*"
   #     inputMicrosPer1M: 50000
   #     outputMicrosPer1M: 100000

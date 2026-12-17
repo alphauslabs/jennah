@@ -79,7 +79,12 @@ type Config struct {
 	Approvals  ApprovalLookup
 	Store      gatewaystore.Backend
 	Extensions *extension.Registry
-	Now        func() time.Time
+	// Pricing tells which models have a price. Nil uses the built-in table.
+	Pricing *PricingTable
+	// AllowUnpricedModels lets callers covered by a USD budget use models that
+	// have no price. Their spend counts as zero, so the budget never stops them.
+	AllowUnpricedModels bool
+	Now                 func() time.Time
 }
 
 type enterpriseSnapshot struct {
@@ -306,6 +311,11 @@ func (s *Server) Check(ctx context.Context, req *authv3.CheckRequest) (*authv3.C
 			s.enqueueDenial(id, role, info, dec.PolicyID, "budget_exceeded", int32(typev3.StatusCode_TooManyRequests))
 			return deniedResponse(codes.ResourceExhausted, typev3.StatusCode_TooManyRequests, "budget_exceeded", msg, dec.PolicyID, exceeded.BudgetID, false), nil
 		}
+		if b, msg := s.checkPriced(snap.budgets, id, info.Model); b != nil {
+			s.emitAudit(ctx, id, info, "deny", "model_unpriced", dec.PolicyID)
+			s.enqueueDenial(id, role, info, dec.PolicyID, "model_unpriced", int32(typev3.StatusCode_Forbidden))
+			return deniedResponse(codes.PermissionDenied, typev3.StatusCode_Forbidden, "model_unpriced", msg, dec.PolicyID, b.BudgetID, false), nil
+		}
 	}
 
 	s.emitAudit(ctx, id, info, "allow", "", dec.PolicyID)
@@ -372,17 +382,7 @@ func checkBudgets(budgets []gatewaystore.BudgetWithUsage, id *authctx.Identity) 
 	for i := range budgets {
 		bw := &budgets[i]
 		b := &bw.Budget
-		if !b.Enabled {
-			continue
-		}
-		switch b.ScopeKind {
-		case gatewaystore.ScopeEnterprise:
-			// Matches every caller in the enterprise.
-		case gatewaystore.ScopeAPIKey:
-			if !id.ViaAPIKey || id.APIKeyID != b.ScopeID {
-				continue
-			}
-		default:
+		if !budgetCovers(b, id) {
 			continue
 		}
 		if b.MaxTokens > 0 && bw.Usage.TotalTokens >= b.MaxTokens {
@@ -393,6 +393,42 @@ func checkBudgets(budgets []gatewaystore.BudgetWithUsage, id *authctx.Identity) 
 			return b, fmt.Sprintf("Gateway %s %s USD budget %q exhausted ($%.4f / $%.4f).",
 				b.ScopeKind, b.Period, b.BudgetID, float64(bw.Usage.USDMicros)/1e6, float64(b.MaxUSDMicros)/1e6)
 		}
+	}
+	return nil, ""
+}
+
+// budgetCovers reports whether an enabled budget applies to the caller.
+func budgetCovers(b *gatewaystore.Budget, id *authctx.Identity) bool {
+	if !b.Enabled {
+		return false
+	}
+	switch b.ScopeKind {
+	case gatewaystore.ScopeEnterprise:
+		return true
+	case gatewaystore.ScopeAPIKey:
+		return id.ViaAPIKey && id.APIKeyID == b.ScopeID
+	default:
+		return false
+	}
+}
+
+// checkPriced returns the USD budget that makes a model without a price
+// refused, or nil. Such a model's spend would count as zero, so the budget
+// could never stop it.
+func (s *Server) checkPriced(budgets []gatewaystore.BudgetWithUsage, id *authctx.Identity, model string) (*gatewaystore.Budget, string) {
+	if s.cfg.AllowUnpricedModels || model == "" {
+		return nil, ""
+	}
+	for i := range budgets {
+		b := &budgets[i].Budget
+		if b.MaxUSDMicros <= 0 || !budgetCovers(b, id) {
+			continue
+		}
+		if _, ok := s.cfg.Pricing.Lookup(model); ok {
+			return nil, ""
+		}
+		return b, fmt.Sprintf("Model %q has no price in Jennah, so USD budget %q cannot limit it. Use a priced model, or ask the Jennah operator to add its price under gateway.modelPricing.",
+			model, b.BudgetID)
 	}
 	return nil, ""
 }

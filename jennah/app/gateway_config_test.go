@@ -93,11 +93,21 @@ func TestResolveGatewayDefaultsAndValidation(t *testing.T) {
 		"captureBodies no dataset": {Enabled: true, Policies: []GatewayPolicyConfig{{ID: "p1", Effect: "allow", CaptureBodies: true}}},
 		"empty pricing pattern":    {Enabled: true, ModelPricing: []GatewayModelPriceConfig{{Pattern: ""}}},
 		"negative pricing rate":    {Enabled: true, ModelPricing: []GatewayModelPriceConfig{{Pattern: "gpt-*", InputMicrosPer1M: -5}}},
+		"invalid unpricedModels":   {Enabled: true, UnpricedModels: "maybe"},
 		"auditS3 missing bucket":   {Enabled: true, AuditS3: &GatewayAuditS3Config{Prefix: "p"}},
 		"auditS3 bad flush":        {Enabled: true, AuditS3: &GatewayAuditS3Config{Bucket: "b", FlushInterval: "0s"}},
 	} {
 		if _, err := (&Config{Gateway: bad}).ResolveGateway(); err == nil {
 			t.Errorf("%s: expected validation error, got nil", name)
+		}
+	}
+}
+
+func TestResolveGatewayUnpricedModels(t *testing.T) {
+	for raw, want := range map[string]bool{"": false, "deny": false, "allow": true, " Allow ": true} {
+		got, err := (&Config{Gateway: &GatewayConfig{Enabled: true, UnpricedModels: raw}}).ResolveGateway()
+		if err != nil || got.AllowUnpricedModels != want {
+			t.Errorf("unpricedModels %q = (%v, %v), want %v", raw, got.AllowUnpricedModels, err, want)
 		}
 	}
 }

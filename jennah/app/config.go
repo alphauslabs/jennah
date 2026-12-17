@@ -226,6 +226,10 @@ type GatewayConfig struct {
 	Policies []GatewayPolicyConfig `yaml:"policies"`
 	// ModelPricing overrides or extends the built-in micro-USD pricing table.
 	ModelPricing []GatewayModelPriceConfig `yaml:"modelPricing"`
+	// UnpricedModels is "deny" (default) or "allow": what happens when a caller
+	// covered by a USD budget asks for a model that has no price. Callers without
+	// a USD budget are not affected.
+	UnpricedModels string `yaml:"unpricedModels"`
 	// AuditS3 optionally batches gzipped JSONL audit events to S3 using ambient
 	// AWS SDK v2 credentials. Nil disables S3 export.
 	AuditS3 *GatewayAuditS3Config `yaml:"auditS3"`
@@ -290,6 +294,7 @@ type ResolvedGatewayConfig struct {
 	PolicyCacheTTL        time.Duration
 	EventRetentionDays    int
 	ModelPricing          []GatewayModelPriceConfig
+	AllowUnpricedModels   bool
 	AuditS3               *ResolvedGatewayAuditS3Config
 }
 
@@ -393,6 +398,15 @@ func (c *Config) ResolveGateway() (ResolvedGatewayConfig, error) {
 		})
 	}
 
+	var allowUnpriced bool
+	switch strings.ToLower(strings.TrimSpace(g.UnpricedModels)) {
+	case "", "deny":
+	case "allow":
+		allowUnpriced = true
+	default:
+		return ResolvedGatewayConfig{}, fmt.Errorf("gateway.unpricedModels %q must be \"deny\" or \"allow\"", g.UnpricedModels)
+	}
+
 	var auditS3 *ResolvedGatewayAuditS3Config
 	if g.AuditS3 != nil {
 		bucket := strings.TrimSpace(g.AuditS3.Bucket)
@@ -448,6 +462,7 @@ func (c *Config) ResolveGateway() (ResolvedGatewayConfig, error) {
 		PolicyCacheTTL:        cacheTTL,
 		EventRetentionDays:    retentionDays,
 		ModelPricing:          pricing,
+		AllowUnpricedModels:   allowUnpriced,
 		AuditS3:               auditS3,
 	}, nil
 }

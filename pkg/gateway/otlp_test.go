@@ -38,9 +38,10 @@ func TestPricingTableComputeAndOverrides(t *testing.T) {
 
 	// Default Bedrock Claude Sonnet 4 rate (3M in, 15M out, 300k cached per 1M).
 	micros, st = pt.Compute("us.anthropic.claude-sonnet-4-20250514-v1:0", 2000, 1000, 1000)
-	// (2000*3M + 1000*15M + 1000*300k) / 1M = 6000 + 15000 + 300 = 21300
-	if st != gatewaystore.PricingPriced || micros != 21300 {
-		t.Fatalf("claude-sonnet-4 = (%d, %s), want (21300, priced)", micros, st)
+	// 1000 of the 2000 input tokens are cached:
+	// (1000*3M + 1000*15M + 1000*300k) / 1M = 3000 + 15000 + 300 = 18300
+	if st != gatewaystore.PricingPriced || micros != 18300 {
+		t.Fatalf("claude-sonnet-4 = (%d, %s), want (18300, priced)", micros, st)
 	}
 
 	// Custom override glob.

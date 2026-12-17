@@ -190,6 +190,18 @@ func (r *OTLPReceiver) parseSpan(resAttrs map[string]*commonpb.AnyValue, sp *tra
 	}
 
 	usdMicros, pricingStatus := r.cfg.Pricing.Compute(model, inputTok, outputTok, cachedTok)
+	if pricingStatus == gatewaystore.PricingUnpriced {
+		// The provider can answer under a name that has no price. Use the
+		// requested model's price, which is the one ext_authz checked.
+		for _, key := range []string{"gen_ai.request.model", HeaderModel} {
+			if m := firstString(attrs, key); m != "" {
+				if micros, st := r.cfg.Pricing.Compute(m, inputTok, outputTok, cachedTok); st == gatewaystore.PricingPriced {
+					usdMicros, pricingStatus = micros, st
+					break
+				}
+			}
+		}
+	}
 
 	captureBodies := firstBool(attrs, "x-jennah-capture-bodies", "jennah.capture_bodies", "capture_bodies")
 	promptText := firstString(attrs, "gen_ai.prompt", "gen_ai.input.messages")
