@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/alphauslabs/jennah/pkg/gatewaystore"
@@ -98,5 +99,51 @@ func TestExtAuthzGeminiPaths(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestExtAuthzGoogAPIKey(t *testing.T) {
+	cfg, rawA, _ := twoEnterpriseConfig(t, newMemGatewayStore(), nil)
+	cfg.StripAuthHeaders = true
+	cfg.StripAuthExcludePaths = []string{"/mcp"}
+	srv, err := NewServer(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const path = "/v1beta/models/gemini-2.5-flash:generateContent"
+	for _, tc := range []struct {
+		name, path string
+		headers    map[string]string
+		wantOK     bool
+		wantStrip  bool // x-goog-api-key is removed before upstream
+	}{
+		{"only credential", path, map[string]string{"x-goog-api-key": rawA}, true, true},
+		{"header name in another case", path, map[string]string{"X-Goog-Api-Key": " " + rawA}, true, true},
+		{"next to the caller's Google key", path, map[string]string{"authorization": "Bearer " + rawA, "x-goog-api-key": "AIza-google"}, true, false},
+		{"same key in both", path, map[string]string{"authorization": "Bearer " + rawA, "x-goog-api-key": rawA}, true, true},
+		{"not sent", path, map[string]string{"authorization": "Bearer " + rawA}, true, false},
+		{"path excluded from stripping", "/mcp", map[string]string{"x-goog-api-key": rawA}, true, false},
+		{"authorization is not overridden", path, map[string]string{"authorization": "Bearer wrong", "x-goog-api-key": rawA}, false, false},
+		{"a Google key alone", path, map[string]string{"x-goog-api-key": "AIza-google"}, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			resp, err := srv.Check(t.Context(), makeCheckReq("POST", tc.path, tc.headers, `{"contents":[]}`))
+			if err != nil {
+				t.Fatalf("Check: %v", err)
+			}
+			if !tc.wantOK {
+				if code := resp.GetDeniedResponse().GetStatus().GetCode(); code != 401 {
+					t.Fatalf("status = %d, want 401", code)
+				}
+				return
+			}
+			if d := resp.GetDeniedResponse(); d != nil {
+				t.Fatalf("denied: %s", d.GetBody())
+			}
+			removed := resp.GetOkResponse().GetHeadersToRemove()
+			if got := slices.Contains(removed, "x-goog-api-key"); got != tc.wantStrip {
+				t.Fatalf("x-goog-api-key removed = %v, want %v (%v)", got, tc.wantStrip, removed)
+			}
+		})
 	}
 }

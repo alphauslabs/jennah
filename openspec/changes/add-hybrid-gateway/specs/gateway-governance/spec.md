@@ -87,6 +87,17 @@ When no Bedrock `/model/<id>/...` path matches, request extraction SHALL parse p
 - **WHEN** an agent sends a request to `/bedrock/model/anthropic.claude-sonnet-4/converse`
 - **THEN** `ext_authz` extracts `model = "anthropic.claude-sonnet-4"`
 
+### Requirement: Gemini clients can authenticate with their API key header
+When a request carries neither an `authorization` bearer token nor `x-api-key`, `ext_authz` SHALL read the caller's Jennah credential from `x-goog-api-key`. When `stripAuthHeaders` applies, it SHALL remove `x-goog-api-key` before the request goes upstream if that header holds the Jennah credential, and SHALL leave it in place otherwise.
+
+#### Scenario: Gemini SDK sends a Jennah key
+- **WHEN** a Gemini client sends its Jennah API key in `x-goog-api-key` and no other credential
+- **THEN** `ext_authz` authenticates the caller, and removes the header so the key does not reach Google
+
+#### Scenario: Caller brings its own Google key
+- **WHEN** a request carries a Jennah key in `authorization` and a Google key in `x-goog-api-key`
+- **THEN** `ext_authz` authenticates the Jennah key, removes `authorization`, and leaves `x-goog-api-key` in place
+
 ### Requirement: Gateway governance mutations are gated by the GatewayGovernance entitlement
 The entitlement catalog SHALL define a boolean `GatewayGovernance` capability granted on `pro`, `scale`, `team`, and `enterprise` tiers and omitted on `free` and `trial`. `UpsertGatewayPolicy`, `UpsertGatewayBudget`, and `CreateGatewayToken` SHALL require `GatewayGovernance`; read RPCs, deletions, and token revocation SHALL remain callable without it so downgraded enterprises can inspect and clean up existing configuration.
 

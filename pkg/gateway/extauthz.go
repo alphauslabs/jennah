@@ -53,8 +53,9 @@ type Config struct {
 	Auth *GatewayAuthenticator
 	// Policy holds the static ordered allow/deny and approval-gate rules.
 	Policy PolicySet
-	// StripAuthHeaders removes incoming authorization and x-api-key headers from
-	// upstream requests so Jennah credentials never leak to model providers.
+	// StripAuthHeaders removes incoming authorization and x-api-key headers, and
+	// x-goog-api-key when it holds the Jennah credential, from upstream requests
+	// so Jennah credentials never leak to model providers.
 	StripAuthHeaders bool
 	// StripAuthExcludePaths lists path prefixes or globs (for example, "/mcp")
 	// where incoming authorization headers are preserved on upstream forwarding.
@@ -543,6 +544,9 @@ func (s *Server) allowResponse(id *authctx.Identity, role string, info RequestIn
 
 	if s.cfg.StripAuthHeaders && !pathExcluded(info.Path, s.cfg.StripAuthExcludePaths) {
 		remove = append(remove, "authorization", "x-api-key")
+		if info.googKeyIsCredential {
+			remove = append(remove, headerGoogAPIKey)
+		}
 	}
 
 	dynMeta, _ := structpb.NewStruct(map[string]any{

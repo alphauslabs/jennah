@@ -198,7 +198,8 @@ type GatewayConfig struct {
 	SharedSecret string `yaml:"sharedSecret"`
 	// DefaultEffect is "allow" (default) or "deny" when no rule matches.
 	DefaultEffect string `yaml:"defaultEffect"`
-	// StripAuthHeaders removes incoming authorization and x-api-key headers
+	// StripAuthHeaders removes incoming authorization and x-api-key headers, and
+	// x-goog-api-key when it holds the caller's Jennah credential,
 	// before agentgateway forwards to upstream LLM providers. Nil defaults to true.
 	StripAuthHeaders *bool `yaml:"stripAuthHeaders"`
 	// StripAuthExcludePaths lists path prefixes or globs where incoming auth

@@ -27,6 +27,8 @@ const (
 	HeaderApprovalID       = "x-jennah-approval-id"
 	HeaderApprovalRequired = "x-jennah-approval-required"
 	HeaderGatewaySecret    = "x-jennah-gateway-secret"
+
+	headerGoogAPIKey = "x-goog-api-key"
 )
 
 // PathFormBedrock marks a model taken from a Bedrock /model/<id>/... path. A
@@ -66,6 +68,9 @@ type RequestInfo struct {
 	AuthToken  string
 	ApprovalID string
 	Model      string
+	// googKeyIsCredential is true when x-goog-api-key holds AuthToken, and not a
+	// Google key the caller sent for upstream alongside its Jennah credential.
+	googKeyIsCredential bool
 	// PathForm names the path form Model came from, empty when the path named none.
 	PathForm  string
 	MCPMethod string
@@ -100,6 +105,7 @@ func ExtractRequest(httpReq *authv3.AttributeContext_HttpRequest) RequestInfo {
 		AuthToken:  extractToken(headers),
 		ApprovalID: strings.TrimSpace(headers[HeaderApprovalID]),
 	}
+	info.googKeyIsCredential = info.AuthToken != "" && strings.TrimSpace(headers[headerGoogAPIKey]) == info.AuthToken
 	for k := range headers {
 		if strings.HasPrefix(k, "x-jennah-") {
 			info.ClientHeaders = append(info.ClientHeaders, k)
@@ -257,7 +263,8 @@ func extractToken(headers map[string]string) string {
 	if key := strings.TrimSpace(headers["x-api-key"]); key != "" {
 		return key
 	}
-	return ""
+	// Google's Gemini SDKs pass API keys via x-goog-api-key.
+	return strings.TrimSpace(headers[headerGoogAPIKey])
 }
 
 // extractModelFromPath returns the model a request path names and which form
