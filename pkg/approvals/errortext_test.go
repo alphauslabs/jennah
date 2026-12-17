@@ -29,6 +29,8 @@ var exportedErrors = map[string]error{
 	"ErrTokenUnusable":                ErrTokenUnusable,
 	"ErrAlreadyDecided":               ErrAlreadyDecided,
 	"ErrNotPending":                   ErrNotPending,
+	"ErrNotApproved":                  ErrNotApproved,
+	"ErrAlreadyUsed":                  ErrAlreadyUsed,
 	"ErrInvalidQuorum":                ErrInvalidQuorum,
 	"ErrInvalidRequest":               ErrInvalidRequest,
 	"ErrThresholdMismatch":            ErrThresholdMismatch,

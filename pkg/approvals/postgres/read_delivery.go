@@ -21,7 +21,9 @@ const approvalSelectColumns = `enterprise_id, approval_id, agent_id, request_key
 	status, decided_at, created_by_user_id, created_by_key_id, created_at, expires_at, on_expire,
 	notify_run_id, notify_signal_name, kind, question_json`
 
-func scanApproval(row pgx.Row) (*approvals.Approval, error) {
+// scanApproval decodes the approvalSelectColumns at the start of a row. extra
+// receives any columns selected after them, in order.
+func scanApproval(row pgx.Row, extra ...any) (*approvals.Approval, error) {
 	var (
 		a                                    approvals.Approval
 		agentID, createdByUser, createdByKey sql.NullString
@@ -30,13 +32,14 @@ func scanApproval(row pgx.Row) (*approvals.Approval, error) {
 		kind, questionJSON                   sql.NullString
 		decidedAt, createdAt, expiresAt      sql.NullTime
 	)
-	if err := row.Scan(
+	dests := []any{
 		&a.EnterpriseID, &a.ApprovalID, &agentID, &a.RequestKey, &a.ContentDigest,
 		&a.Title, &summary, &payload, &a.Quorum, &a.RequiredApprovals, &a.ApprovalsRecorded,
 		&a.RequireDistinctApprover, &a.RequireAuthenticatedDecider, &a.RecordToMemory,
 		&a.Status, &decidedAt, &createdByUser, &createdByKey, &createdAt, &expiresAt, &a.OnExpire,
 		&notifyRunID, &notifySignal, &kind, &questionJSON,
-	); err != nil {
+	}
+	if err := row.Scan(append(dests, extra...)...); err != nil {
 		return nil, err
 	}
 	a.AgentID = strVal(agentID)

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	approvalpb "github.com/alphauslabs/jennah-sdk-go/jennah/approval/v1"
 	gatewaypb "github.com/alphauslabs/jennah-sdk-go/jennah/gateway/v1"
 	"github.com/alphauslabs/jennah/jennah/app"
 	"github.com/alphauslabs/jennah/pkg/approvals"
@@ -122,5 +123,17 @@ func TestGatewayOperatorPolicyShowsApprovers(t *testing.T) {
 	if p := resp.GetOperatorPolicies()[0]; !slices.Equal(p.GetApprovers(), []string{"dana@acme.example"}) || p.GetApprovalTtlSeconds() != 3600 ||
 		p.GetApprovalQuorum() != gatewaypb.GatewayApprovalQuorum_GATEWAY_APPROVAL_QUORUM_ALL {
 		t.Fatalf("unexpected terms: %v", p)
+	}
+}
+
+func TestCreateApprovalRefusesGatewayRequestKey(t *testing.T) {
+	svc := &approvalService{appdata: &app.Data{ApprovalStore: approvals.New(nil)}}
+	ctx := authctx.With(context.Background(), &authctx.Identity{UserID: "u", EnterpriseID: "ent-1", ViaAPIKey: true, APIKeyID: "k"})
+	_, err := svc.CreateApproval(ctx, &approvalpb.CreateApprovalRequest{
+		RequestKey: approvals.GatewayRequestKeyPrefix + "x", Title: "Ship?", Quorum: approvalpb.Quorum_QUORUM_ANY_ONE,
+		Approvers: []*approvalpb.ApproverSpec{{Email: "dana@acme.example"}},
+	})
+	if status.Code(err) != codes.InvalidArgument || !strings.Contains(err.Error(), approvals.GatewayRequestKeyPrefix) {
+		t.Fatalf("err = %v, want InvalidArgument naming the prefix", err)
 	}
 }

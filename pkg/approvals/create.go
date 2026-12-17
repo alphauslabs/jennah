@@ -80,6 +80,11 @@ type CreateInput struct {
 
 	CreatedByUserID string
 	CreatedByKeyID  string
+
+	// GatewayActionDigest identifies the exact call a gateway policy holds, and
+	// only the gateway sets it. It goes with a RequestKey that starts with
+	// GatewayRequestKeyPrefix, and neither is accepted without the other.
+	GatewayActionDigest string
 }
 
 // MintedToken is one approver's raw capability token, returned from Create so the
@@ -249,6 +254,15 @@ func (s *Store) Create(ctx context.Context, in CreateInput) (*CreateResult, erro
 			}),
 		}
 
+		// Written only when set, so a gateway that is off never needs the column.
+		if in.GatewayActionDigest != "" {
+			ms = append(ms, spanner.UpdateMap("Approvals", map[string]any{
+				"EnterpriseId":        in.EnterpriseID,
+				"ApprovalId":          approvalID,
+				"GatewayActionDigest": in.GatewayActionDigest,
+			}))
+		}
+
 		// The first message is owed from the commit, so a crash before the inline
 		// send still ends in delivery. Where the creating request makes that inline
 		// attempt (a token is minted to link to), the row is armed as CLAIMED by it
@@ -394,6 +408,11 @@ func validateCreate(in *CreateInput) error {
 		// rather than defaulted to a generated value — a server-generated key would
 		// be different on every attempt and idempotent for nobody.
 		return invalidRequest("request_key is required")
+	}
+	// Refused here, where every creation passes, so that a caller can neither take
+	// a key the gateway will need nor make an approval look like one of its own.
+	if strings.HasPrefix(in.RequestKey, GatewayRequestKeyPrefix) != (in.GatewayActionDigest != "") {
+		return invalidRequest("request_key may not start with %q", GatewayRequestKeyPrefix)
 	}
 	if strings.TrimSpace(in.Title) == "" {
 		return invalidRequest("title is required")

@@ -367,6 +367,14 @@ var ControlPlaneDDL = []string{
 	// so the audit row reads on its own. The approval's answer on reads is built
 	// from this row; there is no copy on Approvals to disagree with it.
 	`ALTER TABLE ApprovalDecisions ADD COLUMN IF NOT EXISTS AnswerJson STRING(MAX)`,
+
+	// Approvals the gateway created for a held call. The digest says which call,
+	// and the used time that it was admitted: one approval admits one call. The used
+	// time is separate from Status, which readers treat as final once APPROVED.
+	`ALTER TABLE Approvals ADD COLUMN IF NOT EXISTS GatewayActionDigest STRING(64)`,
+	`ALTER TABLE Approvals ADD COLUMN IF NOT EXISTS GatewayUsedAt TIMESTAMP`,
+	`CREATE NULL_FILTERED INDEX IF NOT EXISTS ApprovalsByGatewayAction
+		ON Approvals (EnterpriseId, GatewayActionDigest, CreatedAt DESC)`,
 }
 
 // sendRow records one claimed notification send (see ApprovalSends).

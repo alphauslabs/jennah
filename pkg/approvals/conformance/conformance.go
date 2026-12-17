@@ -86,6 +86,8 @@ func Run(t *testing.T, newEnv func(t *testing.T) Env) {
 		}
 	})
 
+	t.Run("GatewayApprovals", func(t *testing.T) { testGatewayApprovals(t, newEnv(t)) })
+
 	t.Run("CreateReplayConflictAndConcurrentRace", func(t *testing.T) {
 		env := newEnv(t)
 		ent := "ent-" + uuid.NewString()

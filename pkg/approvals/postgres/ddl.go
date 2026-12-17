@@ -52,6 +52,13 @@ var ControlPlaneDDL = []string{
 		ON approvals (expiry_sweep_at)
 		WHERE expiry_sweep_at IS NOT NULL`,
 
+	// Approvals the gateway created for a held call (see the Spanner schema).
+	`ALTER TABLE approvals ADD COLUMN IF NOT EXISTS gateway_action_digest TEXT`,
+	`ALTER TABLE approvals ADD COLUMN IF NOT EXISTS gateway_used_at TIMESTAMPTZ`,
+	`CREATE INDEX IF NOT EXISTS idx_approvals_by_gateway_action
+		ON approvals (enterprise_id, gateway_action_digest, created_at DESC)
+		WHERE gateway_action_digest IS NOT NULL`,
+
 	`CREATE TABLE IF NOT EXISTS approval_approvers (
 		enterprise_id       TEXT        NOT NULL,
 		approval_id         TEXT        NOT NULL,

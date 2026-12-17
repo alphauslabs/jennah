@@ -395,6 +395,12 @@ var (
 	// pending.
 	ErrNotPending = errors.New("approval is not pending")
 
+	// ErrNotApproved is a use of an approval that is not approved, or no longer.
+	ErrNotApproved = errors.New("approval is not approved")
+
+	// ErrAlreadyUsed is a use of an approval that has already admitted its call.
+	ErrAlreadyUsed = errors.New("approval was already used")
+
 	// ErrInvalidQuorum is a rule the platform does not accept, at creation; or a
 	// STORED rule this build does not recognize, at decision time. Both fail
 	// closed rather than defaulting.

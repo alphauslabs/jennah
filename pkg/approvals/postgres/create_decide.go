@@ -110,6 +110,16 @@ func (s *Store) Create(ctx context.Context, in approvals.CreateInput) (*approval
 		return nil, err
 	}
 
+	// Written only when set, so a gateway that is off never needs the column.
+	if in.GatewayActionDigest != "" {
+		if _, err := tx.Exec(ctx,
+			`UPDATE approvals SET gateway_action_digest = $3 WHERE enterprise_id = $1 AND approval_id = $2`,
+			in.EnterpriseID, approvalID, in.GatewayActionDigest,
+		); err != nil {
+			return nil, err
+		}
+	}
+
 	deliverAfter := approvals.DeliveryClaimUntil(now)
 	if in.RequireAuthenticatedDecider {
 		deliverAfter = now.Truncate(time.Microsecond)

@@ -20,6 +20,14 @@ type Backend interface {
 	Decide(ctx context.Context, in DecideInput) (*DecideResult, error)
 	Cancel(ctx context.Context, enterpriseID, approvalID string) (*Approval, error)
 
+	// LatestByGatewayAction returns the newest approval the gateway created for the
+	// call with this digest, or nil when it has not asked yet.
+	LatestByGatewayAction(ctx context.Context, enterpriseID, digest string) (*GatewayApproval, error)
+	// UseGatewayApproval marks that approval as having admitted its call. Of any
+	// number of concurrent uses exactly one succeeds; the others get ErrAlreadyUsed.
+	// It returns ErrNotApproved unless the approval is approved and unexpired.
+	UseGatewayApproval(ctx context.Context, enterpriseID, approvalID, digest string) error
+
 	ClaimDeliveries(ctx context.Context, limit int) ([]*Delivery, error)
 	ClaimApproval(ctx context.Context, enterpriseID, approvalID string, approverIDs []string) ([]*Delivery, error)
 	MarkDelivered(ctx context.Context, enterpriseID, approvalID, approverID string) error

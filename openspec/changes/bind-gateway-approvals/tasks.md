@@ -11,9 +11,9 @@ Prerequisite (met): `harden-gateway-request-extraction` is implemented and archi
 
 ## 2. Approval lookup and use (`pkg/approvals`)
 
-- [ ] 2.1 Add the `GatewayActionDigest` and `GatewayUsedAt` columns and the index on both backends, and a `GatewayActionDigest` field on `CreateInput` that is written only when set (design D5). Verify DDL idempotency tests pass, that migrating a database created from the previous DDL succeeds, and that existing reads do not select the new columns.
-- [ ] 2.2 Add `LatestByGatewayAction`, `UseGatewayApproval`, and `ErrAlreadyUsed` to `approvals.Backend` on both backends. Verify with conformance cases: newest approval wins; other enterprises are not visible; pending, rejected, cancelled, expired, and used approvals are refused; `Status` and decisions are unchanged after use; and 20 concurrent uses produce exactly one success.
-- [ ] 2.3 Refuse request keys starting with `jennah-gateway/` in `CreateApproval`. Verify with a service test.
+- [x] 2.1 Add the `GatewayActionDigest` and `GatewayUsedAt` columns and the index on both backends, and a `GatewayActionDigest` field on `CreateInput` that is written only when set (design D5). Verify DDL idempotency tests pass, that migrating a database created from the previous DDL succeeds, and that existing reads do not select the new columns.
+- [x] 2.2 Add `LatestByGatewayAction`, `UseGatewayApproval`, and `ErrAlreadyUsed` to `approvals.Backend` on both backends. Verify with conformance cases: newest approval wins; other enterprises are not visible; pending, rejected, cancelled, expired, and used approvals are refused; `Status` and decisions are unchanged after use; and 20 concurrent uses produce exactly one success.
+- [x] 2.3 Refuse request keys starting with `jennah-gateway/` in `CreateApproval`. Verify with a service test.
 
 ## 3. The action (`pkg/gateway`)
 
