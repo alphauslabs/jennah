@@ -22,7 +22,6 @@ import (
 	datastorepb "github.com/alphauslabs/jennah-sdk-go/jennah/datastore/v1"
 	gatewaypb "github.com/alphauslabs/jennah-sdk-go/jennah/gateway/v1"
 	platformpb "github.com/alphauslabs/jennah-sdk-go/jennah/platform/v1"
-	"github.com/alphauslabs/jennah/internal"
 	"github.com/alphauslabs/jennah/jennah/app"
 	"github.com/alphauslabs/jennah/jennah/fleet"
 	"github.com/alphauslabs/jennah/jennah/params"
@@ -316,7 +315,7 @@ func run(ctx context.Context, done chan error) {
 				BroadcastData:     appdata,
 				BroadcastHandler:  fleet.BroadcastHandler,
 			})
-			go appdata.Cluster.Run(internal.ChildCtx(ctx), doneLock)
+			go appdata.Cluster.Run(ctx, doneLock)
 			waitChans = append(waitChans, doneLock)
 			waitForClusterLeader(ctx, appdata)
 		default:
@@ -330,7 +329,7 @@ func run(ctx context.Context, done chan error) {
 				BroadcastHandler: fleet.BroadcastHandler,
 			})
 			appdata.IsLeader.Store(1)
-			go appdata.Cluster.Run(internal.ChildCtx(ctx), doneLock)
+			go appdata.Cluster.Run(ctx, doneLock)
 			waitChans = append(waitChans, doneLock)
 		}
 
@@ -452,23 +451,23 @@ func run(ctx context.Context, done chan error) {
 		doneLock := make(chan error, 1)
 		switch clusterCfg.Backend {
 		case cluster.BackendHedge:
-			err = internal.WaitForMetaServer(ctx)
+			err = waitForMetaServer(ctx)
 			if err != nil {
-				glog.Fatalf("WaitForMetaServer failed: %v", err)
+				glog.Fatalf("waitForMetaServer failed: %v", err)
 			}
 
 			hostPort := clusterCfg.HostPort
 			if hostPort == "" {
-				ip, _ := internal.GetInternalIp(ctx) // empty if error, which is ok
+				ip, _ := getInternalIP(ctx) // empty if error, which is ok
 				hostPort = ip + ":8081"
 			}
 
 			glog.Infof("host:port (tcp) set to %s (:8082 is gRPC)", hostPort)
 
 			lockName := clusterCfg.LockName
-			region, err := internal.GetRegion(ctx)
+			region, err := getRegion(ctx)
 			if err != nil {
-				glog.Warningf("GetRegion failed: %v", err)
+				glog.Warningf("getRegion failed: %v", err)
 			} else {
 				appdata.Region = region
 				lockName = fmt.Sprintf("%s-%s", lockName, region)
@@ -489,7 +488,7 @@ func run(ctx context.Context, done chan error) {
 				BroadcastData:     appdata,
 				BroadcastHandler:  fleet.BroadcastHandler,
 			})
-			go appdata.Cluster.Run(internal.ChildCtx(ctx), doneLock)
+			go appdata.Cluster.Run(ctx, doneLock)
 			waitChans = append(waitChans, doneLock)
 			waitForClusterLeader(ctx, appdata)
 		default:
@@ -503,7 +502,7 @@ func run(ctx context.Context, done chan error) {
 				BroadcastHandler: fleet.BroadcastHandler,
 			})
 			appdata.IsLeader.Store(1)
-			go appdata.Cluster.Run(internal.ChildCtx(ctx), doneLock)
+			go appdata.Cluster.Run(ctx, doneLock)
 			waitChans = append(waitChans, doneLock)
 		}
 
@@ -643,18 +642,18 @@ func run(ctx context.Context, done chan error) {
 		// Setup internal heartbeat and leader-active broadcaster for clustered
 		// deployments (hedge/v3 on GCP and hedge-cb on AWS).
 		doneHeartbeat := make(chan error, 1)
-		go fleet.Do(internal.ChildCtx(ctx), appdata, doneHeartbeat)
+		go fleet.Do(ctx, appdata, doneHeartbeat)
 	}
 
 	if appdata.StorageDriver() == jstorage.DriverSpanner {
 		// Control-plane cache lifecycle: per-node self-heal reload plus the
 		// leader-only Spanner poller/producer (no-op when disabled).
 		doneCacheSync := make(chan error, 1)
-		go fleet.RunCacheSync(internal.ChildCtx(ctx), appdata, doneCacheSync)
+		go fleet.RunCacheSync(ctx, appdata, doneCacheSync)
 
 		// Lifecycle reconciliation: finishes two-plane transitions that stopped part-way.
 		doneLifecycleSync := make(chan error, 1)
-		go fleet.LifecycleSync(internal.ChildCtx(ctx), appdata, doneLifecycleSync)
+		go fleet.LifecycleSync(ctx, appdata, doneLifecycleSync)
 	}
 
 	// Launch extension-registered background workers (for example, marketplace
@@ -662,28 +661,28 @@ func run(ctx context.Context, done chan error) {
 	for _, w := range appdata.Extensions.Workers() {
 		w := w
 		doneWorker := make(chan error, 1)
-		go w.Run(internal.ChildCtx(ctx), doneWorker)
+		go w.Run(ctx, doneWorker)
 	}
 
 	// Background TTL sweeper for backends without native row TTL (for example, PostgreSQL).
 	if appdata.Storage != nil && !appdata.Storage.Capabilities.NativeRowTTL && appdata.Storage.SweepTTL != nil {
 		doneTTLSweep := make(chan error, 1)
-		go runTTLSweeper(internal.ChildCtx(ctx), appdata, storageCfg.Postgres.TTLSweepInterval, doneTTLSweep)
+		go runTTLSweeper(ctx, appdata, storageCfg.Postgres.TTLSweepInterval, doneTTLSweep)
 		waitChans = append(waitChans, doneTTLSweep)
 	}
 
 	// Approval delivery and expiry (add-human-approvals).
 	doneApprovalSync := make(chan error, 1)
-	go fleet.ApprovalSync(internal.ChildCtx(ctx), appdata, doneApprovalSync)
+	go fleet.ApprovalSync(ctx, appdata, doneApprovalSync)
 
 	// Submitted-formation recovery (add-remote-mcp).
 	doneFormationSync := make(chan error, 1)
-	go fleet.FormationSync(internal.ChildCtx(ctx), appdata, doneFormationSync)
+	go fleet.FormationSync(ctx, appdata, doneFormationSync)
 
 	// Query gate flusher: EVERY node runs it, not just the leader, because each
 	// node holds its own local deltas of the fleet-shared daily count.
-	go appdata.QueryGate.Run(internal.ChildCtx(ctx), querygate.DefaultFlushInterval)
-	go appdata.WriteGate.Run(internal.ChildCtx(ctx), querygate.DefaultFlushInterval)
+	go appdata.QueryGate.Run(ctx, querygate.DefaultFlushInterval)
+	go appdata.WriteGate.Run(ctx, querygate.DefaultFlushInterval)
 
 	<-ctx.Done()
 	for _, d := range waitChans {
@@ -765,7 +764,7 @@ func waitForClusterLeader(ctx context.Context, appdata *app.Data) {
 	}(&lm, time.Now())
 
 	glog.Infof("attempt leader wait...")
-	ok, err := fleet.EnsureLeaderActive(appdata, internal.ChildCtx(ctx))
+	ok, err := fleet.EnsureLeaderActive(appdata, ctx)
 	switch {
 	case !ok:
 		lm = fmt.Sprintf("failed: %v, no leader after", err)

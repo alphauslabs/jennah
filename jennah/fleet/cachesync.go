@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"time"
 
-	"github.com/alphauslabs/jennah/internal"
 	"github.com/alphauslabs/jennah/jennah/app"
 	"github.com/alphauslabs/jennah/pkg/cluster"
 	"github.com/alphauslabs/jennah/pkg/cpcache"
@@ -178,7 +177,7 @@ func PublishRow(ctx context.Context, appdata *app.Data, d cpcache.Delta) {
 	}
 	appdata.CPCache.Apply(d)
 
-	ev := internal.NewEvent([]cpcache.Delta{d}, "jennah", CtrlBroadcastCacheDelta)
+	ev := newEvent([]cpcache.Delta{d}, "jennah", CtrlBroadcastCacheDelta)
 	b, err := json.Marshal(ev)
 	if err != nil {
 		glog.Errorf("cpcache: marshal published delta failed (table=%s): %v", d.Table, err)
@@ -228,7 +227,7 @@ func produceBatch(ctx context.Context, appdata *app.Data, batch []cpcache.Delta)
 
 	group := appdata.LockName
 	broadcast := func(chunk []cpcache.Delta) bool {
-		ev := internal.NewEvent(chunk, "jennah", CtrlBroadcastCacheDelta)
+		ev := newEvent(chunk, "jennah", CtrlBroadcastCacheDelta)
 		b, err := json.Marshal(ev)
 		if err != nil {
 			glog.Errorf("cpcache: marshal delta batch failed: %v", err)

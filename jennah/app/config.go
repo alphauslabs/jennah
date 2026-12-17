@@ -673,7 +673,7 @@ type ControlPlaneConfig struct {
 	Cache *ControlPlaneCacheConfig `yaml:"cache"`
 	// ReconcileDeploymentRegion designates WHICH deployment's leader runs the
 	// lifecycle reconciliation sweep. It is the GCE region of the MIG, as
-	// internal.GetRegion reports it (e.g. "us-central1") — NOT a Jennah region id.
+	// subcmds.getRegion reports it (e.g. "us-central1"), NOT a Jennah region id.
 	//
 	// WHY A DESIGNATION IS NEEDED AT ALL. The hedge lock name is suffixed with the
 	// deployment region (`jennah-<region>`, see subcmds/run.go), so leadership is
@@ -747,7 +747,7 @@ func ValidateDeploymentRegionKey(key, value string) error {
 // means the job runs NOWHERE — the alternative, "everyone runs it", is the
 // per-region fan-out a designation exists to prevent, and it would surface only once a
 // second region was deployed. An unknown running region never owns anything either:
-// internal.GetRegion fails off GCE, and a developer's laptop must not decide it owns a
+// subcmds.getRegion fails off GCE, and a developer's laptop must not decide it owns a
 // production singleton.
 func ownsSingleton(configured, deploymentRegion string) bool {
 	return configured != "" && deploymentRegion != "" && configured == deploymentRegion

@@ -6,7 +6,6 @@ import (
 	"os"
 	"time"
 
-	"github.com/alphauslabs/jennah/internal"
 	"github.com/alphauslabs/jennah/jennah/app"
 	"github.com/alphauslabs/jennah/pkg/cluster"
 	"github.com/golang/glog"
@@ -38,7 +37,7 @@ func Do(ctx context.Context, appdata *app.Data, done chan error) {
 			}
 
 			hn, _ := os.Hostname()
-			b, _ := json.Marshal(internal.NewEvent(
+			b, _ := json.Marshal(newEvent(
 				cluster.HeartbeatPayload{Key: "host", Value: hn, Timestamp: time.Now().UTC()},
 				"jennah",
 				CtrlBroadcastLeaderLiveness,

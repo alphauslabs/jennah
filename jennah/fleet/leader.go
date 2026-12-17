@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/alphauslabs/jennah/internal"
 	"github.com/alphauslabs/jennah/jennah/app"
 	"github.com/alphauslabs/jennah/pkg/cluster"
 	cloudevents "github.com/cloudevents/sdk-go/v2"
@@ -59,7 +58,7 @@ func EnsureLeaderActive(appdata *app.Data, ctx context.Context) (bool, error) {
 	if appdata == nil || appdata.Cluster == nil {
 		return false, fmt.Errorf("cluster mesh is not initialized")
 	}
-	msg := internal.NewEvent([]byte("PING"), "self", CtrlPingPong)
+	msg := newEvent([]byte("PING"), "self", CtrlPingPong)
 	b, _ := json.Marshal(msg)
 	r, err := appdata.Cluster.SendToLeader(ctx, b)
 	if err != nil {

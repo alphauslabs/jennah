@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 
-	"github.com/alphauslabs/jennah/internal"
 	"github.com/alphauslabs/jennah/jennah/app"
 	"github.com/alphauslabs/jennah/pkg/cluster"
 	"github.com/golang/glog"
@@ -31,7 +30,7 @@ func PublishCatalogInvalidation(ctx context.Context, appdata *app.Data, enterpri
 	if appdata == nil || appdata.Cluster == nil {
 		return
 	}
-	ev := internal.NewEvent(catalogInvalidation{
+	ev := newEvent(catalogInvalidation{
 		EnterpriseID: enterpriseID,
 		DatasetID:    datasetID,
 	}, "jennah", CtrlBroadcastCatalogInvalidate)
