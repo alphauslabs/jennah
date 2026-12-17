@@ -2,7 +2,7 @@
 
 ## Context
 
-See `proposal.md` for motivation and scope, and `specs/{gateway-governance,web-console}/spec.md` for behavioral contracts.
+See `proposal.md` for motivation and scope, and `specs/{gateway-governance,gateway-request-extraction,web-console}/spec.md` for behavioral contracts.
 
 Today `jennah` exposes Envoy v3 `ext_authz` and OTLP/gRPC `TraceService` on `:8085` (with `grpc.health.v1.Health` already registered and marked `SERVING` in `jennah/subcmds/run.go`). Both handlers authenticate callers with a single optional `gateway.sharedSecret` carried in gRPC metadata key `x-jennah-gateway-secret`. In `jennah-enterprise`, `lb-mig.sh` fronts `jennah-mig` with a single global external Application Load Balancer using the wildcard certificate `jennah-cert` (`*.alphaus.cloud` + `alphaus.cloud`), routing HTTP/JSON (`:8090`) by default and public gRPC (`:8080`) on `jennah-grpc.alphaus.cloud`.
 
@@ -12,6 +12,8 @@ Today `jennah` exposes Envoy v3 `ext_authz` and OTLP/gRPC `TraceService` on `:80
 - Allow any entitled enterprise to connect one or more remote `agentgateway` instances running inside its own AWS or GCP VPC to a shared multi-tenant Jennah control plane without exposing another enterprise's policies, keys, or budget ledger.
 - Reuse existing `agentgateway` metadata headers (`x-jennah-gateway-secret`) and existing GCP ALB resources (same IP, wildcard cert, forwarding rule, and target HTTPS proxy).
 - Preserve full backward compatibility for single-tenant self-hosted deployments using `gateway.sharedSecret` or local dev with no secret.
+
+- Keep prompt text inside the client's network by default, without reopening the truncated-body bypass closed in `v0.6.2`.
 
 **Non-Goals:**
 - mTLS client certificate CA management per customer (token-over-TLS via `jennah_gw_` keeps onboarding self-serve; mTLS can layer on later if required).
@@ -70,10 +72,67 @@ Today `jennah` exposes Envoy v3 `ext_authz` and OTLP/gRPC `TraceService` on `:80
 - Lists active and revoked tokens (name, `jennah_gw_...<last4>`, created, last used, status).
 - Traffic log resolves `event.gatewayTokenId` to the token's display name (falling back to the ID or `"local"` when empty) and exposes a gateway filter dropdown when tokens exist.
 - Admin form to mint a token, showing the raw secret once in a copyable banner.
-- Copyable `agentgateway.yaml` snippet pre-filled with `status.controlPlaneEndpoint` (defaulting to `http://jennah:8085` when unset in local Compose).
+- Copyable `agentgateway.yaml` snippet pre-filled with `status.controlPlaneEndpoint` (defaulting to `http://jennah:8085` when unset in local Compose). Its LLM route uses the metadata source from D7 and has no `includeRequestBody`.
 - On hosted Jennah Cloud (`app/src/app/page.tsx` + `app-overlay/src/extensions/enterprise.tsx`), check whether the active enterprise's tier grants `GatewayGovernance` (from `WhoAmI` / entitlement state, matching `FormationModel.tsx`). Unentitled tiers see the plan notice with `billingHref`; entitled tiers see the live Agent gateway dashboard and Remote gateways panel.
 
+### D7: Request facts as metadata, so the body stays in the client's network
+**Decision:** `ext_authz` accepts the facts it evaluates from gateway-computed metadata, as an alternative to the body. `agentgateway` computes them with a CEL expression over the body it already holds:
+
+```yaml
+frontendPolicies:
+  http:
+    maxBufferSize: 4194304
+# per LLM route:
+extAuthz:
+  protocol:
+    grpc:
+      context:
+        jennah.request_source: metadata
+      metadata:
+        jennah.request: |
+          size(request.body) == 0 ? {"body": "empty"} :
+          type(json(request.body)) != map ? {"body": "other"} : {
+            "body": "object",
+            "model": has(json(request.body).model) ? json(request.body).model : "",
+            "jsonrpc": has(json(request.body).jsonrpc) ? json(request.body).jsonrpc : "",
+            "method": has(json(request.body).method) ? json(request.body).method : "",
+            "tool": has(json(request.body).params) && has(json(request.body).params.name) ? json(request.body).params.name : ""
+          }
+  failureMode: deny
+```
+
+How `Check` picks the source, after authentication and in the place `ParseBody` runs today:
+1. A body is present: `ParseBody` reads it, as today. Metadata is ignored, because the body check is stricter.
+2. `context_extensions["jennah.request_source"]` is `metadata`: read `metadata_context.filter_metadata["jennah.request"]`. `empty` is evaluable. `object` fills the same `RequestInfo` fields as `ParseBody`, then follows the same path and body agreement rule. Anything else is `unparseable_body`: missing metadata, `other`, an unknown `body` value, a non-string field, or a `tools/call` with no tool name.
+3. Neither is present, the call authenticated with a `jennah_gw_` token, and the method is not `GET`, `HEAD`, `DELETE`, or `OPTIONS`: reject with reason `request_source_missing` and a message naming the two settings. This catches a remote gateway configured with neither source.
+4. Otherwise the request has no body facts, as today.
+
+The marker is a static value in the proxy configuration, so it arrives even when the CEL expression fails. Without it, an unreadable body and an empty one look the same to Jennah: no body, and no metadata.
+
+The metadata is trusted from any caller `GatewayAuthenticator` admits. Agents cannot set it, because it travels in the gateway's own gRPC call and not in HTTP headers. A gateway operator could misreport it, but an operator can also route around the gateway, so this grants nothing new.
+
+Checked against `agentgateway` v1.8.1 with a recording `ext_authz` server:
+
+| Request | Received by `ext_authz` |
+| --- | --- |
+| Model request, tool call, and 3 MiB prompt | `object` with the right names, and no body |
+| No body (`GET`, and `POST`) | `empty` |
+| Batch array, and bare string | `other` |
+| Cut-off JSON, trailing content, whitespace only, and 5 MiB (over `maxBufferSize`) | Marker only, no metadata |
+| `{"model":null}` | `model` is null, so rejected as a non-string |
+| `tools/call` with `params` as a list | Empty `tool`, so rejected |
+
+**Alternatives considered:**
+- *CEL `default(expr, "")`:* Rejected. It also swallows read errors: a 3 MiB body over the default buffer limit produced an empty model and no error, which is the `v0.6.2` bypass again.
+- *Model and tool in `x-jennah-*` request headers:* Rejected, because clients can set headers.
+- *Full body in hybrid as well:* Still supported, but not the default, because every prompt would leave the client's network.
+
 ## Risks / Trade-offs
+
+- **[Risk] A repeated JSON key is resolved by the gateway's parser (last one wins) and cannot be reported to Jennah** -> An upstream that keeps the first key could run a different model than the one evaluated. Accepted for the metadata source and documented. Routes that need the strict check can forward the body.
+- **[Risk] A client edits the CEL expression into a form that hides read errors** -> The console and docs provide the exact snippet and warn against `default(...)`.
+- **[Risk] Jennah Cloud is unreachable from the client's network** -> The snippet uses `failureMode: deny`, so AI calls on governed routes stop until it recovers. `failureMode: allow` keeps them running without policies or budgets. The docs state this choice, and the client makes it.
+- **[Risk] Approvals for tool calls need the call's arguments, which the metadata source does not send** -> `bind-gateway-approvals` binds and shows arguments. MCP routes that use approvals forward the body, which holds the tool call and not a prompt. LLM routes are unaffected, because the source is chosen per route.
 
 - **[Risk] Revoked token remains accepted on sibling MIG instances for up to 15s** -> Mitigation: 15s cache TTL is short enough to bound abuse while avoiding Spanner lookups on every `ext_authz` call; local node invalidates immediately on `RevokeGatewayToken`.
 - **[Risk] Public `:8085` exposure on `jennah-gw.alphaus.cloud` attracts unauthenticated probes** -> Mitigation: `gateway.requireAuth: true` fails closed with `codes.Unauthenticated` on missing or non-matching metadata before touching policy/budget tables; unknown `jennah_gw_` hashes can be negative-cached briefly or rate-limited per IP at Cloud Armor / ALB if needed.

@@ -7,6 +7,10 @@ When `gateway.enabled` is true and the enterprise is entitled, the `/` (**Agent 
 - **WHEN** an admin holding `gateway.policies:manage` creates a gateway token named `"aws-vpc-prod"` on `/`
 - **THEN** the page displays the one-time `jennah_gw_` secret with a copy warning and populates the `agentgateway.yaml` setup snippet with the deployment's `control_plane_endpoint`
 
+#### Scenario: The setup snippet keeps prompts in the client's network
+- **WHEN** an admin copies the `agentgateway.yaml` snippet
+- **THEN** its LLM route declares the metadata request source, does not forward the request body, and the page states that only the model and tool names are sent to Jennah for policy checks
+
 #### Scenario: Admin filters traffic by originating remote gateway
 - **WHEN** an enterprise has remote gateway tokens `"aws-vpc-prod"` and `"gcp-vpc-prod"` and selects `"aws-vpc-prod"` in the traffic log gateway filter
 - **THEN** the traffic table queries `ListGatewayEvents` with that token's `gateway_token_id` and displays the resolved gateway name for each matching row
