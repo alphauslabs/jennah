@@ -564,6 +564,8 @@ func run(ctx context.Context, done chan error) {
 			CacheTTL: gwCfg.PolicyCacheTTL,
 		})
 
+		requester := services.NewGatewayApprovals(ctx, appdata)
+		defer requester.Close()
 		gwSrv, err := gateway.NewServer(gateway.Config{
 			Auth:                  gwAuth,
 			Policy:                gwCfg.Policy,
@@ -576,10 +578,13 @@ func run(ctx context.Context, done chan error) {
 			Keys:                  appdata.AuthStore,
 			Roles:                 appdata.AuthStore,
 			Approvals:             appdata.ApprovalStore,
+			Requester:             requester,
 			Store:                 appdata.GatewayStore,
 			Extensions:            appdata.Extensions,
 			Prices:                prices,
 			AllowUnpricedModels:   gwCfg.AllowUnpricedModels,
+
+			MaxApprovalRequestsPerHour: gwCfg.MaxApprovalRequestsPerHour,
 		})
 		if err != nil {
 			glog.Fatalf("gateway ext_authz init failed: %v", err)

@@ -94,7 +94,7 @@ The budget and price checks move ahead of the approval step, which then runs las
 - The email and the console write characters that are invisible or reorder text as `\uXXXX`, so that arguments cannot look like something else to the approver. This applies to every approval payload.
 - The approval is attributed to the caller, so the existing email opening identifies the API key or member. The caller needs no approval permission, because the policy, not the caller, decided to ask.
 
-Because the approval ceilings are report-only, `gateway.maxApprovalRequestsPerHour` (default 60 per caller, 0 for unlimited) limits creation with an in-memory bucket on each replica, like the existing request limiter.
+Because the approval ceilings are report-only, `gateway.maxApprovalRequestsPerHour` (default 60 per caller, 0 for unlimited) limits creation on each replica. It counts the last hour exactly in memory, because a bucket that refills would allow almost twice the limit in the first hour.
 
 ### D7. Requests that are not tool calls
 
@@ -114,6 +114,7 @@ The MCP specification directs clients to give tool execution errors to the model
 
 - `ParseBody` keeps the raw JSON-RPC `id`, which is echoed unchanged. A held call without a string or integer `id` cannot be answered this way and gets HTTP `400`.
 - The text is written by the platform. It includes the reason, the approval ID, and the deadline, and never includes arguments. The same values are placed in the result's `_meta` under `jennah/approval` for clients that want them as data.
+- The two HTTP `400` answers are recorded as `tool_call_id_invalid` and `tool_call_not_forwarded` (D10).
 - Deny policies, budgets, and store failures keep their HTTP status. They have the same visibility problem, but changing them affects every gateway caller and is left to a follow-up.
 
 Requests that are not tool calls keep HTTP `403`, type `approval_required`, and the `x-jennah-approval-required` header, with `error.reason` added.

@@ -2,7 +2,6 @@ package gateway
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"slices"
 	"sync"
@@ -40,10 +39,12 @@ type RoleLookup interface {
 	RoleFor(ctx context.Context, userID, enterpriseID string) (string, error)
 }
 
-// ApprovalLookup loads an enterprise approval record to verify approval-gated
-// gateway policies. approvals.Backend satisfies this interface.
+// ApprovalLookup finds and uses the approvals that approval-gated gateway
+// policies need. approvals.Backend satisfies this interface.
 type ApprovalLookup interface {
 	Get(ctx context.Context, enterpriseID, approvalID string) (*approvals.GetResult, error)
+	LatestByGatewayAction(ctx context.Context, enterpriseID, digest string) (*approvals.GatewayApproval, error)
+	UseGatewayApproval(ctx context.Context, enterpriseID, approvalID, digest string) error
 }
 
 // Config wires dependencies and governance rules into Server.
@@ -73,12 +74,18 @@ type Config struct {
 	DenialQueueSize int
 
 	// Dependencies.
-	Signer     *token.Signer
-	Keys       authmw.APIKeyResolver
-	Roles      RoleLookup
-	Approvals  ApprovalLookup
-	Store      gatewaystore.Backend
-	Extensions *extension.Registry
+	Signer    *token.Signer
+	Keys      authmw.APIKeyResolver
+	Roles     RoleLookup
+	Approvals ApprovalLookup
+	// Requester asks the approvers of a policy about a held tool call. Without it
+	// such calls are refused.
+	Requester ApprovalRequester
+	// MaxApprovalRequestsPerHour limits the approvals each caller causes to be
+	// created (0 = unlimited).
+	MaxApprovalRequestsPerHour int
+	Store                      gatewaystore.Backend
+	Extensions                 *extension.Registry
 	// Prices tells which models have a price. Nil uses the enterprises' prices in
 	// Store, then the built-in table.
 	Prices *PriceSource
@@ -101,6 +108,8 @@ type Server struct {
 	cfg       Config
 	limiterMu sync.Mutex
 	limiters  *simplelru.LRU
+
+	asks *askLimiter
 
 	cacheMu  sync.Mutex
 	entCache *simplelru.LRU
@@ -145,8 +154,13 @@ func NewServer(cfg Config) (*Server, error) {
 	if err != nil {
 		return nil, fmt.Errorf("gateway: enterprise policy cache: %w", err)
 	}
+	asks, err := newAskLimiter(cfg.MaxApprovalRequestsPerHour)
+	if err != nil {
+		return nil, fmt.Errorf("gateway: approval limiter cache: %w", err)
+	}
 	s := &Server{
 		cfg:      cfg,
+		asks:     asks,
 		limiters: lru,
 		entCache: entLRU,
 	}
@@ -205,13 +219,13 @@ func (s *Server) Check(ctx context.Context, req *authv3.CheckRequest) (*authv3.C
 
 	if info.AuthToken == "" {
 		s.emitAudit(ctx, nil, info, "deny", "missing_credentials", "")
-		return deniedResponse(codes.Unauthenticated, typev3.StatusCode_Unauthorized, "authentication_error", "Missing bearer token or API key.", "", "", false), nil
+		return deniedResponse(codes.Unauthenticated, typev3.StatusCode_Unauthorized, "authentication_error", "Missing bearer token or API key.", "", ""), nil
 	}
 
 	id, err := authmw.ResolveBearer(ctx, s.cfg.Signer, s.cfg.Keys, info.AuthToken)
 	if err != nil {
 		s.emitAudit(ctx, nil, info, "deny", "invalid_credentials", "")
-		return deniedResponse(codes.Unauthenticated, typev3.StatusCode_Unauthorized, "authentication_error", "Invalid or expired Jennah credential.", "", "", false), nil
+		return deniedResponse(codes.Unauthenticated, typev3.StatusCode_Unauthorized, "authentication_error", "Invalid or expired Jennah credential.", "", ""), nil
 	}
 
 	// Checked before anything of the caller's enterprise is read, spent, or
@@ -219,7 +233,7 @@ func (s *Server) Check(ctx context.Context, req *authv3.CheckRequest) (*authv3.C
 	if gw.EnterpriseID != "" && id.EnterpriseID != gw.EnterpriseID {
 		glog.Warningf("gateway ext_authz: gateway token %s of enterprise %s presented a caller of another enterprise", gw.TokenID, gw.EnterpriseID)
 		s.emitAudit(ctx, nil, info, "deny", "enterprise_mismatch", "")
-		return deniedResponse(codes.PermissionDenied, typev3.StatusCode_Forbidden, "enterprise_mismatch", "The caller credential does not belong to this gateway's enterprise.", "", "", false), nil
+		return deniedResponse(codes.PermissionDenied, typev3.StatusCode_Forbidden, "enterprise_mismatch", "The caller credential does not belong to this gateway's enterprise.", "", ""), nil
 	}
 
 	// Parsed only now, so an unauthenticated caller never costs a body walk and
@@ -229,13 +243,13 @@ func (s *Server) Check(ctx context.Context, req *authv3.CheckRequest) (*authv3.C
 	if !s.allowRate(id.EnterpriseID) {
 		s.emitAudit(ctx, id, info, "deny", "rate_limited", "")
 		s.enqueueDenial(id, "", info, "", "rate_limited", int32(typev3.StatusCode_TooManyRequests))
-		return deniedResponse(codes.ResourceExhausted, typev3.StatusCode_TooManyRequests, "rate_limit_error", "Enterprise gateway request rate limit exceeded.", "", "", false), nil
+		return deniedResponse(codes.ResourceExhausted, typev3.StatusCode_TooManyRequests, "rate_limit_error", "Enterprise gateway request rate limit exceeded.", "", ""), nil
 	}
 
 	if info.Invalid != "" {
 		s.emitAudit(ctx, id, info, "deny", info.Invalid, "")
 		s.enqueueDenial(id, "", info, "", info.Invalid, int32(typev3.StatusCode_BadRequest))
-		return deniedResponse(codes.InvalidArgument, typev3.StatusCode_BadRequest, "invalid_request_error", invalidRequestMessage(info.Invalid), "", "", false), nil
+		return deniedResponse(codes.InvalidArgument, typev3.StatusCode_BadRequest, "invalid_request_error", invalidRequestMessage(info.Invalid), "", ""), nil
 	}
 
 	var role string
@@ -273,7 +287,7 @@ func (s *Server) Check(ctx context.Context, req *authv3.CheckRequest) (*authv3.C
 	if !dec.Allowed {
 		s.emitAudit(ctx, id, info, "deny", dec.Reason, dec.PolicyID)
 		s.enqueueDenial(id, role, info, dec.PolicyID, "policy_denied", int32(typev3.StatusCode_Forbidden))
-		return deniedResponse(codes.PermissionDenied, typev3.StatusCode_Forbidden, "policy_denied", dec.Reason, dec.PolicyID, "", false), nil
+		return deniedResponse(codes.PermissionDenied, typev3.StatusCode_Forbidden, "policy_denied", dec.Reason, dec.PolicyID, ""), nil
 	}
 
 	if s.cfg.Extensions != nil {
@@ -296,15 +310,7 @@ func (s *Server) Check(ctx context.Context, req *authv3.CheckRequest) (*authv3.C
 			}
 			s.emitAudit(ctx, id, info, "deny", reason, dec.PolicyID)
 			s.enqueueDenial(id, role, info, dec.PolicyID, reason, int32(typev3.StatusCode_Forbidden))
-			return deniedResponse(codes.PermissionDenied, typev3.StatusCode_Forbidden, "policy_denied", reason, dec.PolicyID, "", false), nil
-		}
-	}
-
-	if dec.RequireApproval {
-		if ok, reason := s.verifyApproval(ctx, id.EnterpriseID, info.ApprovalID); !ok {
-			s.emitAudit(ctx, id, info, "deny", reason, dec.PolicyID)
-			s.enqueueDenial(id, role, info, dec.PolicyID, "approval_required", int32(typev3.StatusCode_Forbidden))
-			return deniedResponse(codes.PermissionDenied, typev3.StatusCode_Forbidden, "approval_required", reason, dec.PolicyID, "", true), nil
+			return deniedResponse(codes.PermissionDenied, typev3.StatusCode_Forbidden, "policy_denied", reason, dec.PolicyID, ""), nil
 		}
 	}
 
@@ -313,7 +319,7 @@ func (s *Server) Check(ctx context.Context, req *authv3.CheckRequest) (*authv3.C
 		if exceeded, msg := checkBudgets(snap.budgets, id); exceeded != nil {
 			s.emitAudit(ctx, id, info, "deny", "budget_exceeded", dec.PolicyID)
 			s.enqueueDenial(id, role, info, dec.PolicyID, "budget_exceeded", int32(typev3.StatusCode_TooManyRequests))
-			return deniedResponse(codes.ResourceExhausted, typev3.StatusCode_TooManyRequests, "budget_exceeded", msg, dec.PolicyID, exceeded.BudgetID, false), nil
+			return deniedResponse(codes.ResourceExhausted, typev3.StatusCode_TooManyRequests, "budget_exceeded", msg, dec.PolicyID, exceeded.BudgetID), nil
 		}
 		b, msg, err := s.checkPriced(ctx, snap.budgets, id, info.Model)
 		if err != nil {
@@ -322,7 +328,23 @@ func (s *Server) Check(ctx context.Context, req *authv3.CheckRequest) (*authv3.C
 		if b != nil {
 			s.emitAudit(ctx, id, info, "deny", "model_unpriced", dec.PolicyID)
 			s.enqueueDenial(id, role, info, dec.PolicyID, "model_unpriced", int32(typev3.StatusCode_Forbidden))
-			return deniedResponse(codes.PermissionDenied, typev3.StatusCode_Forbidden, "model_unpriced", msg, dec.PolicyID, b.BudgetID, false), nil
+			return deniedResponse(codes.PermissionDenied, typev3.StatusCode_Forbidden, "model_unpriced", msg, dec.PolicyID, b.BudgetID), nil
+		}
+	}
+
+	// Last, so that a call refused for another reason neither asks anyone nor uses
+	// an approval.
+	if dec.RequireApproval {
+		h, err := s.checkApproval(ctx, id, dec, info)
+		if err != nil {
+			s.enqueueDenial(id, role, info, dec.PolicyID, "gateway_store_unavailable", int32(typev3.StatusCode_ServiceUnavailable))
+			return s.storeUnavailable(ctx, id, info, err), nil
+		}
+		if h != nil {
+			resp, recorded := holdResponse(h, dec, info)
+			s.emitAudit(ctx, id, info, "deny", h.reason, dec.PolicyID)
+			s.enqueueDenial(id, role, info, dec.PolicyID, h.reason, int32(recorded))
+			return resp, nil
 		}
 	}
 
@@ -335,7 +357,7 @@ func (s *Server) Check(ctx context.Context, req *authv3.CheckRequest) (*authv3.C
 func (s *Server) storeUnavailable(ctx context.Context, id *authctx.Identity, info RequestInfo, err error) *authv3.CheckResponse {
 	glog.Errorf("gateway ext_authz: store lookup failed for enterprise %s: %v", id.EnterpriseID, err)
 	s.emitAudit(ctx, id, info, "deny", "gateway_store_unavailable", "")
-	return deniedResponse(codes.Unavailable, typev3.StatusCode_ServiceUnavailable, "gateway_store_unavailable", "Gateway policy store is temporarily unavailable.", "", "", false)
+	return deniedResponse(codes.Unavailable, typev3.StatusCode_ServiceUnavailable, "gateway_store_unavailable", "Gateway policy store is temporarily unavailable.", "", "")
 }
 
 func (s *Server) loadEnterpriseSnapshot(ctx context.Context, enterpriseID string) (*enterpriseSnapshot, error) {
@@ -522,26 +544,6 @@ func (s *Server) allowRate(enterpriseID string) bool {
 	return lim.Allow()
 }
 
-func (s *Server) verifyApproval(ctx context.Context, enterpriseID, approvalID string) (bool, string) {
-	if approvalID == "" {
-		return false, "This request requires an approved Jennah approval ID in header x-jennah-approval-id."
-	}
-	if s.cfg.Approvals == nil {
-		return false, "Approval verification is not configured on this deployment."
-	}
-	res, err := s.cfg.Approvals.Get(ctx, enterpriseID, approvalID)
-	if err != nil || res == nil || res.Approval == nil {
-		return false, fmt.Sprintf("Approval %q was not found for this enterprise.", approvalID)
-	}
-	if res.Approval.Status != approvals.StatusApproved {
-		return false, fmt.Sprintf("Approval %q is %s, not APPROVED.", approvalID, res.Approval.Status)
-	}
-	if !res.Approval.ExpiresAt.IsZero() && s.cfg.Now().After(res.Approval.ExpiresAt) {
-		return false, fmt.Sprintf("Approval %q has expired.", approvalID)
-	}
-	return true, ""
-}
-
 func (s *Server) allowResponse(id *authctx.Identity, role string, info RequestInfo, dec Decision) *authv3.CheckResponse {
 	authType := "jwt"
 	if id.ViaAPIKey {
@@ -652,7 +654,7 @@ func setHeader(key, value string) *corev3.HeaderValueOption {
 	}
 }
 
-func deniedResponse(grpcCode codes.Code, httpStatus typev3.StatusCode, errType, msg, policyID, budgetID string, approvalRequired bool) *authv3.CheckResponse {
+func deniedResponse(grpcCode codes.Code, httpStatus typev3.StatusCode, errType, msg, policyID, budgetID string) *authv3.CheckResponse {
 	errObj := map[string]any{
 		"type":    errType,
 		"message": msg,
@@ -663,20 +665,20 @@ func deniedResponse(grpcCode codes.Code, httpStatus typev3.StatusCode, errType, 
 	if budgetID != "" {
 		errObj["budget_id"] = budgetID
 	}
-	bodyBytes, _ := json.Marshal(map[string]any{"error": errObj})
-	hdrs := []*corev3.HeaderValueOption{
-		setHeader("content-type", "application/json"),
-	}
-	if approvalRequired {
-		hdrs = append(hdrs, setHeader(HeaderApprovalRequired, "true"))
-	}
+	return deniedJSON(grpcCode, httpStatus, msg, map[string]any{"error": errObj})
+}
+
+// deniedJSON stops a request and answers it with body. It never carries dynamic
+// metadata: OTLP ingestion would record the span of a call that was answered with
+// HTTP 200 as an allowed one.
+func deniedJSON(grpcCode codes.Code, httpStatus typev3.StatusCode, msg string, body any, extra ...*corev3.HeaderValueOption) *authv3.CheckResponse {
 	return &authv3.CheckResponse{
 		Status: &rpcstatus.Status{Code: int32(grpcCode), Message: msg},
 		HttpResponse: &authv3.CheckResponse_DeniedResponse{
 			DeniedResponse: &authv3.DeniedHttpResponse{
 				Status:  &typev3.HttpStatus{Code: httpStatus},
-				Headers: hdrs,
-				Body:    string(bodyBytes),
+				Headers: append([]*corev3.HeaderValueOption{setHeader("content-type", "application/json")}, extra...),
+				Body:    compactJSON(body),
 			},
 		},
 	}

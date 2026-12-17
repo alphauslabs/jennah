@@ -7,10 +7,10 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"encoding/pem"
-	"errors"
 	"net"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -74,17 +74,26 @@ type fakeApprovals struct {
 func (f *fakeApprovals) Get(_ context.Context, entID, appID string) (*approvals.GetResult, error) {
 	a, ok := f.items[entID+"/"+appID]
 	if !ok {
-		return nil, errors.New("not found")
+		return nil, approvals.ErrNotFound
 	}
 	return &approvals.GetResult{Approval: a}, nil
 }
+func (f *fakeApprovals) LatestByGatewayAction(context.Context, string, string) (*approvals.GatewayApproval, error) {
+	return nil, nil
+}
+func (f *fakeApprovals) UseGatewayApproval(context.Context, string, string, string) error {
+	return approvals.ErrNotFound
+}
 
 type recordingAuditSink struct {
+	mu     sync.Mutex
 	events []extension.AuditEvent
 }
 
 func (s *recordingAuditSink) Name() string { return "test-audit" }
 func (s *recordingAuditSink) Emit(_ context.Context, ev extension.AuditEvent) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	s.events = append(s.events, ev)
 	return nil
 }

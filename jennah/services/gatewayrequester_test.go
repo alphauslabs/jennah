@@ -4,10 +4,18 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"cloud.google.com/go/spanner"
+
+	approvalpb "github.com/alphauslabs/jennah-sdk-go/jennah/approval/v1"
+	"github.com/alphauslabs/jennah/pkg/authstore"
+	"github.com/alphauslabs/jennah/pkg/token"
+	authv3 "github.com/envoyproxy/go-control-plane/envoy/service/auth/v3"
 
 	"github.com/alphauslabs/jennah/internal/pgtest"
 	"github.com/alphauslabs/jennah/jennah/app"
@@ -35,6 +43,23 @@ type requesterEnv struct {
 func eachRequesterStore(t *testing.T, run func(t *testing.T, e *requesterEnv)) {
 	t.Run("spanner", func(t *testing.T) {
 		f := newApprovalService(t, context.Background())
+		if _, err := f.svc.appdata.SpannerClient.Apply(context.Background(), []*spanner.Mutation{spanner.InsertMap("Enterprises", map[string]any{
+			"EnterpriseId": f.entID, "RootUserId": f.userID, "CreatedAt": spanner.CommitTimestamp,
+		})}); err != nil {
+			t.Fatal(err)
+		}
+		// The database is shared, and other tests count what a sweep sends.
+		t.Cleanup(func() {
+			if _, err := f.svc.appdata.SpannerClient.ReadWriteTransaction(context.Background(), func(ctx context.Context, txn *spanner.ReadWriteTransaction) error {
+				_, err := txn.Update(ctx, spanner.Statement{
+					SQL:    `UPDATE ApprovalApprovers SET DeliverAfter = NULL WHERE EnterpriseId = @ent`,
+					Params: map[string]any{"ent": f.entID},
+				})
+				return err
+			}); err != nil {
+				t.Errorf("drop unsent messages: %v", err)
+			}
+		})
 		run(t, &requesterEnv{data: f.svc.appdata, mail: f.mail, ent: f.entID, user: f.userID, email: f.email})
 	})
 	t.Run("postgres", func(t *testing.T) {
@@ -45,6 +70,7 @@ func eachRequesterStore(t *testing.T, run func(t *testing.T, e *requesterEnv)) {
 			args []any
 		}{
 			{`INSERT INTO users (user_id, primary_email) VALUES ($1, $2)`, []any{e.user, e.email}},
+			{`INSERT INTO enterprises (enterprise_id, root_user_id) VALUES ($1, $2)`, []any{e.ent, e.user}},
 			{`INSERT INTO memberships (enterprise_id, user_id, role) VALUES ($1, $2, 'member')`, []any{e.ent, e.user}},
 		} {
 			if _, err := pool.Exec(context.Background(), q.sql, q.args...); err != nil {
@@ -355,4 +381,109 @@ func TestPrettyJSONShowsHiddenCharacters(t *testing.T) {
 	if err := json.Unmarshal([]byte(got), &v); err != nil || v["to"] != "acct\u202e9012\u200b" {
 		t.Errorf("escaped text no longer decodes to the same value: %v, %v", v, err)
 	}
+}
+
+// Two replicas share the stores: an agent's call is held, a person approves it from
+// the email, and exactly one repeat is admitted.
+func TestGatewayHeldCallEndToEnd(t *testing.T) {
+	eachRequesterStore(t, func(t *testing.T, e *requesterEnv) {
+		ctx := context.Background()
+		raw := "jennah_sk_" + uuid.NewString()
+		key, err := e.data.AuthStore.CreateAPIKey(ctx, authstore.CreateAPIKeyInput{
+			EnterpriseID: e.ent, CreatedByUserID: e.user, Label: "refund bot", Last4: "a1b2", KeyHash: token.HashAPIKey(raw),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		replica := func() *gateway.Server {
+			srv, err := gateway.NewServer(gateway.Config{
+				Policy: gateway.PolicySet{DefaultEffect: gateway.EffectAllow, Rules: []gateway.Rule{{
+					ID: "refunds", Effect: gateway.EffectAllow, MCPTools: []string{"refund:*"}, RequireApproval: true,
+					Approval: gatewaystore.ApprovalTerms{Approvers: []string{e.email}, Quorum: approvals.QuorumAnyOne, TTL: time.Hour},
+				}}},
+				Keys: e.data.AuthStore, Roles: e.data.AuthStore, Approvals: e.data.ApprovalStore, Requester: e.start(t, 1, 8),
+				MaxApprovalRequestsPerHour: 60,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return srv
+		}
+		replicas := []*gateway.Server{replica(), replica()}
+		call := func(i int, args string) (admitted bool, body string) {
+			resp, err := replicas[i%2].Check(ctx, &authv3.CheckRequest{Attributes: &authv3.AttributeContext{Request: &authv3.AttributeContext_Request{
+				Http: &authv3.AttributeContext_HttpRequest{
+					Method: "POST", Host: "mcp.example", Path: "/mcp", Headers: map[string]string{"authorization": "Bearer " + raw},
+					RawBody: []byte(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"refund:create","arguments":` + args + `}}`),
+				},
+			}}})
+			if err != nil {
+				t.Error(err)
+				return false, ""
+			}
+			return resp.GetStatus().GetCode() == int32(codes.OK), resp.GetDeniedResponse().GetBody()
+		}
+		many := func(n int, args string) (admitted int, bodies []string) {
+			var mu sync.Mutex
+			var wg sync.WaitGroup
+			for i := range n {
+				wg.Go(func() {
+					ok, body := call(i, args)
+					mu.Lock()
+					defer mu.Unlock()
+					if ok {
+						admitted++
+					} else {
+						bodies = append(bodies, body)
+					}
+				})
+			}
+			wg.Wait()
+			return admitted, bodies
+		}
+
+		const args = `{"order_id":"9012","amount_cents":4200000}`
+		if n, bodies := many(8, args); n != 0 || len(slices.Compact(bodies)) != 1 || !strings.Contains(bodies[0], "approval_pending") {
+			t.Fatalf("first calls: %d admitted, %v; want one shared pending approval", n, bodies)
+		}
+		var pending struct {
+			Result struct {
+				Meta map[string]struct {
+					ID string `json:"approval_id"`
+				} `json:"_meta"`
+			} `json:"result"`
+		}
+		_, body := call(0, args)
+		if err := json.Unmarshal([]byte(body), &pending); err != nil {
+			t.Fatal(err)
+		}
+		id := pending.Result.Meta["jennah/approval"].ID
+		e.wantDelivery(t, id, approvals.DeliveryDelivered)
+		mails := e.messagesTo(e.email)
+		if len(mails) != 1 || !strings.Contains(mails[0].Text, "refund bot") || !strings.Contains(mails[0].Text, `"amount_cents": 4200000`) {
+			t.Fatalf("emails = %+v, want one naming the key and the amount", mails)
+		}
+		if a := e.stored(t, id); a.CreatedByKeyID != key.KeyID {
+			t.Errorf("created by key %q, want %q", a.CreatedByKeyID, key.KeyID)
+		}
+
+		_, link, _ := strings.Cut(mails[0].Text, "#t=")
+		if _, err := (&approvalService{appdata: e.data}).SubmitApprovalDecision(ctx, &approvalpb.SubmitApprovalDecisionRequest{
+			Token: strings.Fields(link)[0], Decision: approvalpb.DecisionValue_DECISION_VALUE_APPROVE,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if ok, _ := call(0, `{"order_id":"9012","amount_cents":4200001}`); ok {
+			t.Fatal("another amount was admitted")
+		}
+		if n, _ := many(12, `{"amount_cents":4.2e6, "order_id":"9012"}`); n != 1 {
+			t.Fatalf("%d calls admitted by one approval, want 1", n)
+		}
+		if a := e.stored(t, id); a.Status != approvals.StatusApproved {
+			t.Errorf("status after use = %s", a.Status)
+		}
+		if ok, body := call(1, args); ok || !strings.Contains(body, "approval_pending") || strings.Contains(body, id) {
+			t.Errorf("a later call: admitted=%v %s, want a new approval", ok, body)
+		}
+	})
 }
