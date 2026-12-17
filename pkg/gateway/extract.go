@@ -114,8 +114,11 @@ func ParseBody(httpReq *authv3.AttributeContext_HttpRequest, info *RequestInfo) 
 	if bodyModel == "" {
 		return
 	}
-	if info.PathForm != "" && !sameModel(info.PathForm, info.Model, bodyModel) {
-		info.Invalid = InvalidModelMismatch
+	if info.PathForm != "" {
+		// The path model is the canonical id; the body may spell it its own way.
+		if !sameModel(info.PathForm, info.Model, bodyModel) {
+			info.Invalid = InvalidModelMismatch
+		}
 		return
 	}
 	info.Model = bodyModel

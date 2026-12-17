@@ -429,7 +429,7 @@ func startExtAuthz(t *testing.T, cfg Config) (authv3.AuthorizationClient, contex
 	if err != nil {
 		t.Fatal(err)
 	}
-	gs := grpc.NewServer()
+	gs := grpc.NewServer(grpc.MaxRecvMsgSize(8 << 20)) // as runExtAuthzGrpc
 	authv3.RegisterAuthorizationServer(gs, srv)
 	go func() { _ = gs.Serve(lis) }()
 	t.Cleanup(gs.Stop)
@@ -510,6 +510,11 @@ func TestExtractRequestIgnoresClientModelHeader(t *testing.T) {
 	if got.Invalid != "" {
 		t.Fatalf("empty body must stay evaluable, got invalid=%q", got.Invalid)
 	}
+	// No path model and no body: the header is still not a fallback.
+	got = extractAndParse(makeCheckReq("GET", "/v1/models", map[string]string{HeaderModel: "allowed-cheap-model"}, ""))
+	if got.Model != "" || got.PathForm != "" || got.Invalid != "" {
+		t.Fatalf("header-only request must have no model: got %+v", got)
+	}
 }
 
 func TestParseBodyRejectsAmbiguousBodies(t *testing.T) {
@@ -533,6 +538,7 @@ func TestParseBodyRejectsAmbiguousBodies(t *testing.T) {
 	for _, body := range []string{
 		`{"model":"allowed-cheap-model","model":"denied-expensive-model"}`,
 		`null`, `"x"`, `[{"model":"x"}]`, `{"model":"x"} {}`, `{"model":5}`, `{"model":null}`,
+		`{"jsonrpc":2,"method":"tools/call"}`, `{"jsonrpc":"2.0","method":123}`,
 	} {
 		if got := extract(body); got.Invalid != InvalidBody {
 			t.Fatalf("%s: got invalid=%q, want %q", body, got.Invalid, InvalidBody)
@@ -613,6 +619,15 @@ func TestExtAuthzDeniesTruncatedBodyBeforePolicy(t *testing.T) {
 		t.Fatalf("truncated body audit = %+v, want deny/%s", last, InvalidBody)
 	}
 
+	// A whole body just over the 4 MiB proxy limit still fits the 8 MiB server limit.
+	big, _ := json.Marshal(map[string]any{
+		"messages": []map[string]string{{"role": "user", "content": strings.Repeat("y", 4500000)}},
+		"model":    "allowed-cheap-model",
+	})
+	if r, err := client.Check(ctx, makeCheckReq("POST", "/v1/chat/completions", auth, string(big))); err != nil || r.GetStatus().GetCode() != int32(codes.OK) {
+		t.Fatalf("4.5 MiB body: got (%v, %v), want OK", r.GetStatus(), err)
+	}
+
 	// Unauthenticated: 401, not 400, so probes learn nothing about body handling.
 	r, err = client.Check(ctx, makeCheckReq("POST", "/v1/chat/completions", nil, string(body[:65536])))
 	if err != nil || r.GetDeniedResponse().GetStatus().GetCode() != typev3.StatusCode_Unauthorized {
@@ -677,6 +692,15 @@ func TestExtAuthzClientHeadersCannotSpoofPolicyOrUpstream(t *testing.T) {
 		Roles: extractionTestKeys(rawAPIKey),
 		Now:   time.Now,
 	})
+
+	// Header alone, no path model, no body model: nothing to allow, so denied.
+	r0, err := client.Check(ctx, makeCheckReq("POST", "/v1/chat/completions", map[string]string{
+		"authorization": "Bearer " + rawAPIKey,
+		HeaderModel:     "allowed-cheap-model",
+	}, `{}`))
+	if err != nil || r0.GetDeniedResponse().GetStatus().GetCode() != typev3.StatusCode_Forbidden {
+		t.Fatalf("header-only request: got (%+v, %v), want 403", r0.GetDeniedResponse(), err)
+	}
 
 	// Allowed model in the header, denied model in the body: denied.
 	r, err := client.Check(ctx, makeCheckReq("POST", "/v1/chat/completions", map[string]string{
@@ -751,5 +775,13 @@ func TestExtAuthzRateLimitedDenialKeepsModel(t *testing.T) {
 	last = auditSink.events[len(auditSink.events)-1]
 	if _, parsed := last.Metadata["mcp_tool"]; parsed || last.Metadata["reason"] != "missing_credentials" {
 		t.Fatalf("unauthenticated audit must not carry body fields: got %+v", last.Metadata)
+	}
+	r, err = client.Check(ctx, makeCheckReq("POST", "/mcp", map[string]string{"authorization": "Bearer jennah_sk_gateway_test_secret_bad_0000"}, body))
+	if err != nil || r.GetDeniedResponse().GetStatus().GetCode() != typev3.StatusCode_Unauthorized {
+		t.Fatalf("bad credential: got (%+v, %v), want 401", r, err)
+	}
+	last = auditSink.events[len(auditSink.events)-1]
+	if _, parsed := last.Metadata["mcp_tool"]; parsed || last.Metadata["reason"] != "invalid_credentials" {
+		t.Fatalf("bad-credential audit must not carry body fields: got %+v", last.Metadata)
 	}
 }
