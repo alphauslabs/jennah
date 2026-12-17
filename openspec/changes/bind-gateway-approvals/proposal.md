@@ -35,7 +35,7 @@ None. `gateway-governance` covers policy storage and evaluation and has no requi
 
 ## Impact
 
-- **Depends on `harden-gateway-request-extraction` (PR #2, not merged).** Binding needs the gateway and the MCP server to read the same tool name from the same body, and needs truncated bodies and JSON-RPC batches refused. Implement this change after that one.
+- **Depends on `harden-gateway-request-extraction` (archived, released in `v0.6.2`).** Binding needs the gateway and the MCP server to read the same tool name from the same body, and needs truncated bodies and JSON-RPC batches refused. That change is done, so this one is ready to implement.
 - **Precedes the public rollout in `add-hybrid-gateway`.** Both edit `Server.Check` and the gateway API, so land them one after the other.
 - **API and SDKs (`jennah-api`, `jennah-sdk-{go,ts,py}`):** additive fields on the gateway policy messages, in the next minor release after `v0.84.0`.
 - **Code:** `pkg/gateway`, `pkg/gatewaystore`, `pkg/approvals` (both storage backends and conformance suites), `jennah/services`, `jennah/app/config.go`, `jennah/subcmds/run.go`, `jnh`, and the console policy form in `app/`.

@@ -141,7 +141,7 @@ Denial events are written by `Check`, independent of the HTTP status, and store 
 
 ## Migration Plan
 
-1. Merge and implement `harden-gateway-request-extraction`.
+1. Run `v0.6.2` or later, which includes `harden-gateway-request-extraction`.
 2. Release the API and SDKs with the new policy fields.
 3. Run `jennah migrate`. The columns are nullable and safe with the old binary running.
 4. Before rolling out, add approvers to policies that hold tool calls. With the old binary the fields cannot be set, so deployments using such policies should expect `approval_not_configured` between rollout and the policy update, or disable the policies for that window only if they accept the calls being ungated.

@@ -1,6 +1,6 @@
 # Tasks
 
-Prerequisite: `harden-gateway-request-extraction` (PR #2) is implemented on `main`. Task 3.2 extends the `ParseBody` function it adds.
+Prerequisite (met): `harden-gateway-request-extraction` is implemented and archived. Task 3.2 extends the `ParseBody` function it adds.
 
 ## 1. Policy API and storage
 
