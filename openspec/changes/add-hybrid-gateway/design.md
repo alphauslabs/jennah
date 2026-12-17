@@ -44,7 +44,7 @@ Today `jennah` exposes Envoy v3 `ext_authz` and OTLP/gRPC `TraceService` on `:80
   - In `OTLPReceiver`: if `auth.EnterpriseID != ""` and span `orgID != auth.EnterpriseID`, increment `rejected` (`PartialSuccess.RejectedSpans`), log a warning, and skip `RecordEvent`. For accepted spans, stamp `ev.GatewayTokenID = auth.TokenID` server-side (never trusting client-supplied span attributes).
 
 **Alternatives considered:**
-- *Separate gRPC header for per-enterprise tokens:* Rejected because `agentgateway` already configures `x-jennah-gateway-secret` on both `extAuthz` and `tracing`; reusing the same header means identical `agentgateway.yaml` structure across self-hosted and hybrid setups.
+- *Separate gRPC header for per-enterprise tokens:* Rejected because `agentgateway` already configures `x-jennah-gateway-secret` on both `extAuthz` and `tracing`; reusing the same header means identical `agentgateway.yaml` structure across self-hosted and hybrid setups. Checked on `agentgateway` 1.8.1: `extAuthz.policies.requestHeaderModifier.set` adds it to every `Check` call.
 
 ### D3: Gemini and Vertex native URL-path model extraction
 **Decision:** Extend `extractModelFromPath` in `pkg/gateway/extract.go`:
@@ -104,7 +104,7 @@ extAuthz:
 
 How `Check` picks the source, after authentication and in the place `ParseBody` runs today:
 1. A body is present: `ParseBody` reads it, as today. Metadata is ignored, because the body check is stricter.
-2. `context_extensions["jennah.request_source"]` is `metadata`: read `metadata_context.filter_metadata["jennah.request"]`. `empty` is evaluable. `object` fills the same `RequestInfo` fields as `ParseBody`, then follows the same path and body agreement rule. Anything else is `unparseable_body`: missing metadata, `other`, an unknown `body` value, a non-string field, or a `tools/call` with no tool name.
+2. `context_extensions["jennah.request_source"]` is `metadata`: read `metadata_context.filter_metadata["jennah.request"]`. `empty` is evaluable. `object` fills the same `RequestInfo` fields as `ParseBody`, then follows the same path and body agreement rule. Anything else is `unparseable_body`: missing metadata, `other`, an unknown `body` value, an absent or non-string field, or a `tools/call` with no tool name.
 3. Neither is present, the call authenticated with a `jennah_gw_` token, and the method is not `GET`, `HEAD`, `DELETE`, or `OPTIONS`: reject with reason `request_source_missing` and a message naming the two settings. This catches a remote gateway configured with neither source.
 4. Otherwise the request has no body facts, as today.
 

@@ -24,7 +24,7 @@
 - **THEN** `ext_authz` evaluates `denied-model`
 
 ### Requirement: Missing or malformed request facts are rejected before policy evaluation
-When the gateway declares the metadata source and forwards no body, `ext_authz` SHALL reject the request with HTTP `400`, `invalid_request_error`, and audit reason `unparseable_body` if the metadata is missing, reports a body that is not a JSON object, carries a non-string field, or names a `tools/call` without a tool. The check SHALL run after authentication and rate limiting, and before any rule or default effect.
+When the gateway declares the metadata source and forwards no body, `ext_authz` SHALL reject the request with HTTP `400`, `invalid_request_error`, and audit reason `unparseable_body` if the metadata is missing, reports a body that is not a JSON object, omits a field or carries a non-string one, or names a `tools/call` without a tool. The check SHALL run after authentication and rate limiting, and before any rule or default effect.
 
 #### Scenario: Gateway could not read the body
 - **WHEN** a prompt exceeds the gateway's buffer limit, so the declaration arrives without metadata, under `gateway.defaultEffect: allow`

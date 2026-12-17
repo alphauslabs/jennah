@@ -211,7 +211,7 @@ func (s *Server) Check(ctx context.Context, req *authv3.CheckRequest) (*authv3.C
 
 	// Parsed only now, so an unauthenticated caller never costs a body walk and
 	// a rate-limited denial still records the model and tool it was throttled on.
-	ParseBody(httpReq, &info)
+	resolveRequestFacts(req.GetAttributes(), gw.EnterpriseID != "", &info)
 
 	if !s.allowRate(id.EnterpriseID) {
 		s.emitAudit(ctx, id, info, "deny", "rate_limited", "")
@@ -574,7 +574,9 @@ func (s *Server) allowResponse(id *authctx.Identity, role string, info RequestIn
 func invalidRequestMessage(reason string) string {
 	switch reason {
 	case InvalidBody:
-		return "Request body is not a single JSON object the gateway can evaluate: it may have been cut by the proxy's includeRequestBody limit, or it repeats a top-level key."
+		return "Request body is not a single JSON object the gateway can evaluate: it may exceed the proxy's includeRequestBody or maxBufferSize limit, be a batch, or repeat a top-level key."
+	case InvalidSourceMissing:
+		return "The gateway sent no request information: configure its extAuthz policy with the jennah.request metadata and jennah.request_source context, or with includeRequestBody."
 	case InvalidModelMismatch:
 		return "The model in the request path does not match the model in the request body."
 	default:

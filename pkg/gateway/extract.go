@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	authv3 "github.com/envoyproxy/go-control-plane/envoy/service/auth/v3"
+	"google.golang.org/protobuf/types/known/structpb"
 )
 
 // Governance headers ext_authz injects upstream. Client copies are ignored and
@@ -38,6 +39,18 @@ const (
 	InvalidBody = "unparseable_body"
 	// The path model and the body model differ.
 	InvalidModelMismatch = "model_mismatch"
+	// A remote gateway sent neither the body nor the request facts.
+	InvalidSourceMissing = "request_source_missing"
+)
+
+// A gateway that keeps the body to itself sends the facts Jennah evaluates as
+// ext_authz metadata under requestFactsKey, computed by a CEL expression. If the
+// expression cannot read the body, no metadata arrives. The static context
+// extension requestSourceKey still does, and tells that apart from no body.
+const (
+	requestSourceKey      = "jennah.request_source"
+	requestSourceMetadata = "metadata"
+	requestFactsKey       = "jennah.request"
 )
 
 // RequestInfo holds the normalized attributes extracted from an incoming Envoy
@@ -64,7 +77,7 @@ type RequestInfo struct {
 
 // ExtractRequest reads the path and headers: credential, approval ID, client
 // x-jennah-* header names, and the path model. Never the body or a client model
-// header; ParseBody reads the body once the caller is authenticated.
+// header; resolveRequestFacts reads those once the caller is authenticated.
 func ExtractRequest(httpReq *authv3.AttributeContext_HttpRequest) RequestInfo {
 	if httpReq == nil {
 		return RequestInfo{}
@@ -94,6 +107,69 @@ func ExtractRequest(httpReq *authv3.AttributeContext_HttpRequest) RequestInfo {
 	return info
 }
 
+// resolveRequestFacts fills the model, MCP method and tool from the forwarded
+// body or, without one, from the gateway's metadata. A call from a remote
+// gateway that supplies neither is invalid: its requests would evaluate as "no
+// model" and match no rule.
+func resolveRequestFacts(attrs *authv3.AttributeContext, remote bool, info *RequestInfo) {
+	httpReq := attrs.GetRequest().GetHttp()
+	switch {
+	case len(httpReq.GetRawBody()) > 0 || httpReq.GetBody() != "":
+		// The body wins: ParseBody also refuses repeated keys, which a gateway
+		// cannot report.
+		ParseBody(httpReq, info)
+	case attrs.GetContextExtensions()[requestSourceKey] == requestSourceMetadata:
+		parseFacts(attrs.GetMetadataContext().GetFilterMetadata()[requestFactsKey], info)
+	case remote && methodCarriesBody(info.Method):
+		info.Invalid = InvalidSourceMissing
+	}
+}
+
+func methodCarriesBody(method string) bool {
+	switch strings.ToUpper(method) {
+	case "GET", "HEAD", "DELETE", "OPTIONS":
+		return false
+	}
+	return true
+}
+
+// parseFacts is ParseBody for facts the gateway read from the body itself.
+// Every field must be present and a string, so an edited expression that drops
+// one is refused rather than evaluated without it.
+func parseFacts(facts *structpb.Struct, info *RequestInfo) {
+	str := func(key string) (string, bool) {
+		v, ok := facts.GetFields()[key].GetKind().(*structpb.Value_StringValue)
+		if !ok {
+			return "", false
+		}
+		return strings.TrimSpace(v.StringValue), true
+	}
+	info.Invalid = InvalidBody // until proven otherwise
+	switch body, _ := str("body"); body {
+	case "empty":
+		info.Invalid = ""
+		return
+	case "object":
+	default:
+		return
+	}
+	model, okModel := str("model")
+	jsonrpc, okRPC := str("jsonrpc")
+	method, okMethod := str("method")
+	tool, okTool := str("tool")
+	if !okModel || !okRPC || !okMethod || !okTool || (method == methodToolsCall && tool == "") {
+		return
+	}
+	info.Invalid = ""
+	if isMCP(jsonrpc, info.Path) && method != "" {
+		info.MCPMethod = method
+		if method == methodToolsCall {
+			info.MCPTool = tool
+		}
+	}
+	applyBodyModel(model, info)
+}
+
 // ParseBody fills the body model, MCP method and tool from the JSON body. A
 // body that is not one exact-key JSON object, or a body model that does not
 // name the path model, sets info.Invalid: an empty model would match no rule.
@@ -114,6 +190,12 @@ func ParseBody(httpReq *authv3.AttributeContext_HttpRequest, info *RequestInfo) 
 		info.Invalid = InvalidBody
 		return
 	}
+	applyBodyModel(bodyModel, info)
+}
+
+// applyBodyModel sets the model the body names, or marks a disagreement with the
+// path model.
+func applyBodyModel(bodyModel string, info *RequestInfo) {
 	if bodyModel == "" {
 		return
 	}
@@ -224,9 +306,9 @@ func extractFromJSONBody(body []byte, info *RequestInfo) (bodyModel string, ok b
 	if !ok {
 		return "", false
 	}
-	if (jsonrpc == "2.0" || strings.HasPrefix(info.Path, "/mcp")) && method != "" {
+	if isMCP(jsonrpc, info.Path) && method != "" {
 		info.MCPMethod = method
-		if method == "tools/call" && len(fields["params"]) > 0 {
+		if method == methodToolsCall && len(fields["params"]) > 0 {
 			params, ok := topLevelFields(fields["params"])
 			if !ok {
 				return "", false
@@ -241,6 +323,12 @@ func extractFromJSONBody(body []byte, info *RequestInfo) (bodyModel string, ok b
 		}
 	}
 	return model, true
+}
+
+const methodToolsCall = "tools/call"
+
+func isMCP(jsonrpc, path string) bool {
+	return jsonrpc == "2.0" || strings.HasPrefix(path, "/mcp")
 }
 
 // asString decodes a JSON string value. null is not a string: Unmarshal would
