@@ -49,8 +49,8 @@ Today `jennah` exposes Envoy v3 `ext_authz` and OTLP/gRPC `TraceService` on `:80
 ### D3: Gemini and Vertex native URL-path model extraction
 **Decision:** Extend `extractModelFromPath` in `pkg/gateway/extract.go`:
 1. Keep existing `/model/<id>/...` matching for AWS Bedrock.
-2. Add `/models/<id>` matching for Vertex AI and Gemini native endpoints: take the path segment after `/models/`, strip any trailing `:<action>` suffix (for example, `:generateContent`, `:streamGenerateContent`, `:countTokens`), and URL-unescape. Report the form as `gemini` in `RequestInfo.PathForm`.
-3. In `ParseBody` (from `harden-gateway-request-extraction`), for the `gemini` form map a body `model` to `<id>` before the path and body agreement check: `models/<id>` and any full resource name ending in `/models/<id>` (Vertex `projects/<p>/locations/<l>/publishers/google/models/<id>`) both map to `<id>`, so bodies that repeat the path model in either spelling are accepted.
+2. Add `/models/<id>:<action>` matching for Vertex AI and Gemini native endpoints: URL-unescape the path, take the segment after the last `/models/`, and strip its `:<action>` suffix (for example, `:generateContent`, `:streamGenerateContent`, `:countTokens`). A segment without an action is not this form: other APIs use `/models/` differently, such as Azure AI Foundry's `/models/chat/completions`, whose model is in the body. Report the form as `gemini` in `RequestInfo.PathForm`.
+3. In `sameModel`, which the body and metadata sources share, for the `gemini` form map a body `model` to `<id>` before the path and body agreement check: `models/<id>` and any full resource name ending in `/models/<id>` (Vertex `projects/<p>/locations/<l>/publishers/google/models/<id>`) both map to `<id>`, so bodies that repeat the path model in either spelling are accepted.
 
 **Alternatives considered:**
 - *Requiring callers to send a model header:* Not available; after `harden-gateway-request-extraction` no client header is a model source, and standard `google.golang.org/genai` clients do not emit custom headers anyway.

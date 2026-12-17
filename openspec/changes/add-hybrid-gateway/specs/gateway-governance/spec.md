@@ -75,6 +75,10 @@ When no Bedrock `/model/<id>/...` path matches, request extraction SHALL parse p
 - **WHEN** an agent sends a request to `/vertex/v1/projects/p/locations/global/publishers/google/models/gemini-2.5-flash:generateContent` with body `{"model":"projects/p/locations/global/publishers/google/models/gemini-2.5-flash","contents":[]}`
 - **THEN** `ext_authz` extracts `model = "gemini-2.5-flash"` and evaluates policy against it without a mismatch rejection
 
+#### Scenario: A models path without an action is not a model path
+- **WHEN** an agent sends a request to `/models/chat/completions` with body `{"model":"gpt-4o","messages":[]}`
+- **THEN** `ext_authz` evaluates the body model `gpt-4o`, and does not read a model from the path
+
 #### Scenario: Vertex path model disagrees with the body model
 - **WHEN** an agent sends a request to `/vertex/v1/projects/p/locations/global/publishers/google/models/allowed-model:generateContent` with body `{"model":"denied-model"}`
 - **THEN** `ext_authz` rejects the request with HTTP `400` and `invalid_request_error` before evaluating any policy rule, and records an audit event with reason `model_mismatch`

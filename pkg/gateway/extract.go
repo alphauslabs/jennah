@@ -33,6 +33,10 @@ const (
 // later path form adds its name here and its body spelling in sameModel.
 const PathFormBedrock = "bedrock"
 
+// PathFormGemini marks a model taken from a Gemini or Vertex AI
+// .../models/<id>:<action> path.
+const PathFormGemini = "gemini"
+
 // RequestInfo.Invalid reasons. Check denies these before any policy rule runs.
 const (
 	// A body was present but is not a JSON object, e.g. a truncated prefix.
@@ -210,11 +214,13 @@ func applyBodyModel(bodyModel string, info *RequestInfo) {
 }
 
 // sameModel reports whether a body model names the path model under the path
-// form's rule. A later form adds its own case before the default.
+// form's rule.
 func sameModel(form, pathModel, bodyModel string) bool {
 	switch form {
-	case PathFormBedrock:
-		return pathModel == bodyModel
+	case PathFormGemini:
+		// Google's APIs also name a model as models/<id>, or by a full resource
+		// name ending in that.
+		return pathModel == bodyModel || strings.HasSuffix("/"+bodyModel, "/models/"+pathModel)
 	default:
 		return pathModel == bodyModel
 	}
@@ -254,29 +260,57 @@ func extractToken(headers map[string]string) string {
 	return ""
 }
 
-// extractModelFromPath parses AWS Bedrock-style paths such as
-// /model/anthropic.claude-sonnet-4/converse or /model/<url-encoded-arn>/invoke
-// and reports which form matched. Both are empty when no form matches.
+// extractModelFromPath returns the model a request path names and which form
+// matched. Both are empty when no form matches.
 func extractModelFromPath(p string) (model, form string) {
+	if model = bedrockPathModel(p); model != "" {
+		return model, PathFormBedrock
+	}
+	if model = geminiPathModel(p); model != "" {
+		return model, PathFormGemini
+	}
+	return "", ""
+}
+
+// geminiPathModel parses Gemini and Vertex AI paths such as
+// /v1beta/models/gemini-2.5-flash:generateContent. The :<action> is required:
+// other APIs use /models/ for something else, such as Azure's
+// /models/chat/completions. The path is decoded first so that an encoded colon
+// or slash cannot hide the model, and the last /models/ wins because a project
+// may itself be called "models".
+func geminiPathModel(p string) string {
+	const prefix = "/models/"
+	if decoded, err := url.PathUnescape(p); err == nil {
+		p = decoded
+	}
+	idx := strings.LastIndex(p, prefix)
+	if idx < 0 {
+		return ""
+	}
+	segment, _, _ := strings.Cut(p[idx+len(prefix):], "/")
+	colon := strings.LastIndexByte(segment, ':')
+	if colon < 0 {
+		return ""
+	}
+	return strings.TrimSpace(segment[:colon])
+}
+
+// bedrockPathModel parses AWS Bedrock paths such as
+// /model/anthropic.claude-sonnet-4/converse or /model/<url-encoded-arn>/invoke.
+func bedrockPathModel(p string) string {
 	const prefix = "/model/"
 	idx := strings.Index(p, prefix)
 	if idx < 0 {
-		return "", ""
+		return ""
 	}
 	rest := p[idx+len(prefix):]
 	if slash := strings.IndexByte(rest, '/'); slash >= 0 {
 		rest = rest[:slash]
 	}
-	if rest == "" {
-		return "", ""
-	}
 	if decoded, err := url.PathUnescape(rest); err == nil {
 		rest = decoded
 	}
-	if model = strings.TrimSpace(rest); model == "" {
-		return "", ""
-	}
-	return model, PathFormBedrock
+	return strings.TrimSpace(rest)
 }
 
 // extractFromJSONBody fills the MCP fields of info and returns the body model.
