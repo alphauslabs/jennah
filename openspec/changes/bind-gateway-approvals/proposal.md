@@ -2,7 +2,7 @@
 
 ## Why
 
-A gateway rule with `requireApproval` accepts any approval ID in the caller's enterprise that is `APPROVED` and unexpired. It never compares the approval with the request, so an approval for a $42 refund also admits a $42,000 refund, a different gated tool, or the same refund fifty times. The agent also creates the approval, so the agent chooses who is asked and how the action is described. An approval rule should let the administrator decide both what needs approval and who gives it. This must be closed before `add-hybrid-gateway` exposes the gateway publicly.
+A gateway rule with `requireApproval` accepts any approval ID in the caller's enterprise that is `APPROVED` and unexpired. It never compares the approval with the request, so an approval for a $42 refund also admits a $42,000 refund, a different gated tool, or the same refund fifty times. The agent also creates the approval, so the agent chooses who is asked and how the action is described. An approval rule should let the administrator decide both what needs approval and who gives it. This must be closed before the gateway is exposed publicly.
 
 ## What Changes
 
@@ -35,9 +35,10 @@ None. `gateway-governance` covers policy storage and evaluation and has no requi
 
 ## Impact
 
-- **Depends on `harden-gateway-request-extraction` (archived, released in `v0.6.2`).** Binding needs the gateway and the MCP server to read the same tool name from the same body, and needs truncated bodies and JSON-RPC batches refused. That change is done, so this one is ready to implement.
-- **Precedes the public rollout in `add-hybrid-gateway`.** Both edit `Server.Check` and the gateway API, so land them one after the other.
-- **API and SDKs (`jennah-api`, `jennah-sdk-{go,ts,py}`):** additive fields on the gateway policy messages, in the next minor release after `v0.84.0`.
+- **Remote gateways:** an MCP route whose tools need approval must forward the request body to Jennah, because approvers are shown the arguments. LLM routes are unaffected, and prompts stay in the client's network.
+- **Depends on `harden-gateway-request-extraction` (archived, released in `v0.6.2`).** Binding needs the gateway and the MCP server to read the same tool name from the same body, and needs truncated bodies and JSON-RPC batches refused. That change is done.
+- **Follows `add-hybrid-gateway` (archived), and precedes enabling the gateway in Jennah Cloud.**
+- **API and SDKs (`jennah-api`, `jennah-sdk-{go,ts,py}`):** additive fields on the gateway policy messages, in `v0.86.0`.
 - **Code:** `pkg/gateway`, `pkg/gatewaystore`, `pkg/approvals` (both storage backends and conformance suites), `jennah/services`, `jennah/app/config.go`, `jennah/subcmds/run.go`, `jnh`, and the console policy form in `app/`.
 - **Storage:** additive nullable columns on the policy and approval tables, and one index. Run `jennah migrate` before rolling out the binary.
 - **Docs:** `agentgateway` can cache `ext_authz` answers, which would let one approval admit several calls, so the docs must say to leave that cache off on routes with approval policies. `docs/docs/approvals.md` says Jennah does not intercept tool calls, which is no longer complete. `docs/docs/self-hosting.md` and `deploy/postgres/config.example.yaml` also need updating.

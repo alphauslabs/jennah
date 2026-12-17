@@ -10,6 +10,7 @@ See `proposal.md` for motivation. The current state that shapes the approach:
 - Creation, ceilings, external-approver grants, and inline mail live in `approvalService` (`jennah/services`). Ceilings and grants read entitlements from the request context, and treat a context without them as unrestricted. The gateway listener has no entitlements interceptor. The approval ceilings are report-only today.
 - Inline delivery can take up to 20 seconds per message. New approver rows are committed with a claim hold, and the sweep sends whatever was released or not sent.
 - Email and console decode the payload through float64.
+- A remote gateway can send request facts as metadata instead of the body (`add-hybrid-gateway` D7). They hold the tool name, but not its arguments or the JSON-RPC `id`.
 - `harden-gateway-request-extraction` refuses repeated keys in the body and in `params`, but does not look inside `params.arguments`.
 
 ## Goals / Non-Goals
@@ -28,7 +29,7 @@ See `proposal.md` for motivation. The current state that shapes the approach:
 
 ### D1. Approval settings live on the policy
 
-`Policy` and `Rule` gain `Approvers []string`, `ApprovalQuorum`, and `ApprovalTTL`. The proto fields are `approvers`, `approval_quorum` (reusing `approval.v1.Quorum`), and `approval_ttl_seconds`; static configuration uses `approvers`, `approvalQuorum`, and `approvalTTL`. The limits are those of the Approvals API: at most 25 approvers and 30 days. Emails are stored trimmed and lowercased.
+`Policy` and `Rule` gain `Approvers []string`, `ApprovalQuorum`, and `ApprovalTTL`. The proto fields are `approvers`, `approval_quorum` (a `GatewayApprovalQuorum` of `ANY_ONE` or `ALL`; `approval.v1.Quorum` also holds a rule for questions that a policy cannot use, and importing it would tie the two API packages together), and `approval_ttl_seconds`; static configuration uses `approvers`, `approvalQuorum`, and `approvalTTL`. The limits are those of the Approvals API: at most 25 approvers and 30 days. Emails are stored trimmed and lowercased.
 
 `UpsertGatewayPolicy` checks that each approver is addressable and that the tier allows external ones. `approvals.Create` checks again when the gateway asks, because membership and the allowlist can change; that failure becomes `approval_not_configured`. Static rules are checked for syntax at startup, must have an `id` when they name approvers, and are checked for addressability only when used.
 
@@ -81,7 +82,7 @@ Requests are created with kind `APPROVAL` and expiry disposition `EXPIRE`, so "n
 
 Storage is `GatewayActionDigest STRING(64)` and `GatewayUsedAt TIMESTAMP` on `Approvals` (`gateway_action_digest`, `gateway_used_at` in PostgreSQL), with a null-filtered index on enterprise, digest, and creation time. The used time is separate from `Status` because `WaitApproval` callers and list filters treat `APPROVED` as final. Existing approval reads do not select the new columns.
 
-The budget check moves ahead of the approval step, which then runs last. A call that will be rejected anyway neither asks nor uses anything.
+The budget and price checks move ahead of the approval step, which then runs last. A call that will be rejected anyway neither asks nor uses anything.
 
 ### D6. The service layer creates and delivers
 
@@ -126,6 +127,16 @@ Alternatives considered:
 
 Denial events are written by `Check`, independent of the HTTP status, and store `403` as the event's status so existing filters and views keep working. The OTLP receiver derives an outcome from the span's HTTP status, so a span for a held call would look allowed. It is not recorded today because denied responses carry no dynamic metadata, so the span has no `x-jennah-org-id` and is skipped. This change keeps denied responses free of metadata and adds a test that fails if that changes.
 
+### D10. Remote gateways forward the body on MCP routes that need approvals
+
+The approver must see the arguments, so they have to reach Jennah. A gateway chooses its source per route: an MCP route with approvals uses `includeRequestBody`, and LLM routes keep the metadata source, so prompts stay in the client's network. This was settled in `add-hybrid-gateway`.
+
+A held tool call that arrives as metadata has no `id` to answer and nothing to bind, so it is rejected with HTTP `400` and a message naming the setting to change. Tool calls that no policy holds work with either source.
+
+Alternatives considered:
+- *Send the arguments in the metadata.* Rejected because the gateway's JSON parser keeps the last of a repeated key and may round numbers, so Jennah would bind and show something other than what the MCP server receives.
+- *Send only a hash of the arguments.* Rejected because the approver could not see what they approve.
+
 ## Risks / Trade-offs
 
 - [`agentgateway` can cache `ext_authz` answers (`cache` in the `extAuthz` policy, off by default). A cached allow would admit repeated calls on one approval, and a cached denial would hide an approval] → Jennah cannot detect this. The docs and the example configuration state that the cache must stay off on routes with approval policies.
@@ -141,7 +152,7 @@ Denial events are written by `Check`, independent of the HTTP status, and store 
 
 ## Migration Plan
 
-1. Run `v0.6.2` or later, which includes `harden-gateway-request-extraction`.
+1. On remote gateways, forward the request body on MCP routes whose tools need approval (D10).
 2. Release the API and SDKs with the new policy fields.
 3. Run `jennah migrate`. The columns are nullable and safe with the old binary running.
 4. Before rolling out, add approvers to policies that hold tool calls. With the old binary the fields cannot be set, so deployments using such policies should expect `approval_not_configured` between rollout and the policy update, or disable the policies for that window only if they accept the calls being ungated.

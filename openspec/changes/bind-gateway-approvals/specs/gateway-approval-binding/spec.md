@@ -55,6 +55,10 @@ When `ext_authz` rejects an MCP `tools/call` with a reason defined by this capab
 - **WHEN** a held `tools/call` has no `id`, or an `id` that is neither a string nor an integer
 - **THEN** `ext_authz` rejects it with HTTP `400`, does not create or use an approval, and the call does not reach the MCP server
 
+#### Scenario: Gateway does not forward the call
+- **WHEN** a remote gateway sends only the tool's name from its metadata for a tool call that a policy holds
+- **THEN** `ext_authz` rejects it with HTTP `400` and a message to forward the request body on that route, and does not create or use an approval
+
 #### Scenario: Other denials keep their HTTP status
 - **WHEN** a tool call is rejected by a deny policy, an exhausted budget, or a store failure
 - **THEN** the response is HTTP `403`, `429`, or `503` as it would be without an approval policy
