@@ -16,6 +16,8 @@ All seven control-plane and data-plane stores implement shared interfaces verifi
 
 The stack in `deploy/postgres/docker-compose.yml` starts PostgreSQL 16 (`pgvector`), runs `jennah migrate` and `jennah keygen`, and launches `jennah` (`:8080` gRPC, `:8085` `ext_authz`), `jennah-proxy` (`:8090` HTTP/JSON and `/mcp`), `agentgateway` (`:3000`), a bundled local OIDC identity provider (Dex on `:5556`), and the Next.js Web Console (`http://localhost:3001`):
 
+Prerequisites: Docker Engine or Docker Desktop with the Compose v2 plugin (on macOS: Docker Desktop, OrbStack, or `colima` with the `docker` and `docker-compose` formulae, with the Compose plugin registered in `~/.docker/config.json` as `brew info docker-compose` describes), `curl`, and Go 1.27+ to build the `jnh` CLI from the repository (`make`, then `./bin/jnh`).
+
 ```sh
 git clone https://github.com/alphauslabs/jennah.git
 cd jennah

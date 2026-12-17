@@ -53,7 +53,8 @@ GATEWAY_PORT="${AGENTGATEWAY_PORT:-3000}"
 GRPC_PORT="${JENNAH_GRPC_PORT:-8080}"
 
 cd "$COMPOSE_DIR"
-docker compose "${PROFILES[@]}" up -d --build
+# ${arr[@]+"${arr[@]}"} keeps an empty array from tripping set -u on bash 3.2 (macOS default).
+docker compose ${PROFILES[@]+"${PROFILES[@]}"} up -d --build
 
 wait_http() {
   local name="$1"

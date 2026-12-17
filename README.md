@@ -21,6 +21,8 @@ Everything runs on one transactional **PostgreSQL 16+** database (`pgvector`, `t
 
 Start PostgreSQL 16+ (`pgvector`), run migrations, generate a local Ed25519 JWT signing key, and bring up `jennah` (`:8080` gRPC, `:8085` `ext_authz`), `jennah-proxy` (`:8090` HTTP/JSON and `/mcp`), `agentgateway` (`:3000`), the bundled local OIDC IdP (`dex` on `:5556`), and the Next.js Web Console (`http://localhost:3001`):
 
+Prerequisites: Docker Engine or Docker Desktop with the Compose v2 plugin (`docker compose version` works), `curl`, and Go 1.27+ if you want the `jnh` CLI built from this repository (`make`, then `./bin/jnh`). On macOS, Docker Desktop, OrbStack, or `colima` with the `docker` and `docker-compose` formulae (register the Compose plugin as `brew info docker-compose` describes, via `cliPluginsExtraDirs` in `~/.docker/config.json`) all work, and the stock bash 3.2 is enough.
+
 ```bash
 make dev-up
 ```
