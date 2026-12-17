@@ -61,11 +61,23 @@ When `gateway.requireAuth` is true, `ext_authz` and `OTLPReceiver` SHALL require
 - **THEN** the response includes `control_plane_endpoint = "https://jennah-gw.alphaus.cloud"`
 
 ### Requirement: Request model extraction supports Gemini and Vertex native URL paths
-When `x-jennah-model` is absent and no Bedrock `/model/<id>/...` path matches, request extraction SHALL parse plural `/models/<model>:<action>` URL paths (such as Vertex AI and Gemini native `generateContent` and `streamGenerateContent` endpoints), strip the `:<action>` suffix, and URL-unescape the model identifier before policy evaluation.
+When no Bedrock `/model/<id>/...` path matches, request extraction SHALL parse plural `/models/<model>:<action>` URL paths (Vertex AI and Gemini native endpoints such as `generateContent`), strip the `:<action>` suffix, and URL-unescape the model identifier before policy evaluation. Such a path model follows the path and body agreement rule; a body `model` of `models/<id>` or a resource name ending in `/models/<id>` names the path's model. A client header is never a model source.
 
 #### Scenario: Vertex AI Gemini streaming call matches model policy
 - **WHEN** an agent sends a request to `/vertex/v1/projects/p/locations/global/publishers/google/models/gemini-2.5-flash:streamGenerateContent` with no `"model"` field in the JSON body
 - **THEN** `ext_authz` extracts `model = "gemini-2.5-flash"` and evaluates enterprise `models` policy patterns against it
+
+#### Scenario: Gemini embedContent body repeats the path model with the models/ prefix
+- **WHEN** an agent sends a request to `/v1beta/models/gemini-embedding-001:embedContent` with body `{"model":"models/gemini-embedding-001","content":{"parts":[{"text":"hi"}]}}`
+- **THEN** `ext_authz` extracts `model = "gemini-embedding-001"` and evaluates policy against it without a mismatch rejection
+
+#### Scenario: Vertex body names the model by its full resource name
+- **WHEN** an agent sends a request to `/vertex/v1/projects/p/locations/global/publishers/google/models/gemini-2.5-flash:generateContent` with body `{"model":"projects/p/locations/global/publishers/google/models/gemini-2.5-flash","contents":[]}`
+- **THEN** `ext_authz` extracts `model = "gemini-2.5-flash"` and evaluates policy against it without a mismatch rejection
+
+#### Scenario: Vertex path model disagrees with the body model
+- **WHEN** an agent sends a request to `/vertex/v1/projects/p/locations/global/publishers/google/models/allowed-model:generateContent` with body `{"model":"denied-model"}`
+- **THEN** `ext_authz` rejects the request with HTTP `400` and `invalid_request_error` before evaluating any policy rule, and records an audit event with reason `model_mismatch`
 
 #### Scenario: Bedrock singular model path continues to work
 - **WHEN** an agent sends a request to `/bedrock/model/anthropic.claude-sonnet-4/converse`
