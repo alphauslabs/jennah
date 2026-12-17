@@ -425,7 +425,7 @@ func renderedDigest(r *approvalpb.DescribeApprovalByTokenResponse) string {
 // ALLOWS, matching checkCeiling's fail-open at the same seam: there is no caller to
 // limit. The allowlist requirement is unaffected either way, so the worst case is a
 // non-member who an administrator already admitted.
-func (s *approvalService) externalApproversAllowed(ctx context.Context) bool {
+func externalApproversAllowed(ctx context.Context) bool {
 	st, ok := entitlements.From(ctx)
 	if !ok {
 		return true

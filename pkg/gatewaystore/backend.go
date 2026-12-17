@@ -94,6 +94,7 @@ type Policy struct {
 	MCPTools        []string
 	Paths           []string
 	RequireApproval bool
+	Approval        ApprovalTerms
 	CaptureDataset  string
 	CaptureBodies   bool
 	CreatedBy       string
@@ -308,7 +309,26 @@ func ValidatePolicy(p Policy) error {
 	if p.CaptureBodies && strings.TrimSpace(p.CaptureDataset) == "" {
 		return fmt.Errorf("%w: capture_bodies requires capture_dataset", ErrInvalidRule)
 	}
-	return nil
+	_, err := p.Approval.Normalize(p.RequireApproval, p.MCPTools)
+	return err
+}
+
+// NormalizePolicy validates p and returns it as both backends store it.
+func NormalizePolicy(p Policy) (Policy, error) {
+	if err := ValidatePolicy(p); err != nil {
+		return Policy{}, err
+	}
+	terms, err := p.Approval.Normalize(p.RequireApproval, p.MCPTools)
+	if err != nil {
+		return Policy{}, err
+	}
+	p.Approval = terms
+	p.Roles = NormalizeStringSlice(p.Roles)
+	p.KeyIDs = NormalizeStringSlice(p.KeyIDs)
+	p.Models = NormalizeStringSlice(p.Models)
+	p.MCPTools = NormalizeStringSlice(p.MCPTools)
+	p.Paths = NormalizeStringSlice(p.Paths)
+	return p, nil
 }
 
 // ValidateBudget checks that b carries valid identifiers, scope, period, and

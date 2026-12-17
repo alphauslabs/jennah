@@ -4,10 +4,10 @@ Prerequisite (met): `harden-gateway-request-extraction` is implemented and archi
 
 ## 1. Policy API and storage
 
-- [ ] 1.1 In `alphauslabs/jennah-api`, add `approvers`, `approval_quorum`, and `approval_ttl_seconds` to the gateway policy message and its upsert request (design D1), release the next minor version, and bump `jennah-sdk-go` in `go.mod`. Verify `buf lint` and breaking-change checks pass and that the Go, TypeScript, and Python SDKs are published.
-- [ ] 1.2 Add the three fields to `gatewaystore.Policy`, the Spanner and PostgreSQL DDL (idempotent `ADD COLUMN IF NOT EXISTS`), reads, writes, and `ValidatePolicy`. Verify with conformance cases on both backends for round trip, defaults, each refusal in the spec, and a policy row written before the columns existed.
-- [ ] 1.3 Map the fields in `jennah/services/gateway.go`, checking addressability and the external-approver grant on upsert. Verify with service tests for a member, an allowlisted address, an unknown address, and a tier without external approvers.
-- [ ] 1.4 Add `approvers`, `approvalQuorum`, and `approvalTTL` to `GatewayPolicyConfig`, and `maxApprovalRequestsPerHour` to `GatewayConfig`, with startup validation and a commented example in `deploy/postgres/config.example.yaml`. Verify with config tests, including the existing check that commented blocks use known fields.
+- [x] 1.1 In `alphauslabs/jennah-api`, add `approvers`, `approval_quorum`, and `approval_ttl_seconds` to the gateway policy message and its upsert request (design D1), release the next minor version, and bump `jennah-sdk-go` in `go.mod`. Verify `buf lint` and breaking-change checks pass and that the Go, TypeScript, and Python SDKs are published.
+- [x] 1.2 Add the three fields to `gatewaystore.Policy`, the Spanner and PostgreSQL DDL (idempotent `ADD COLUMN IF NOT EXISTS`), reads, writes, and `ValidatePolicy`. Verify with conformance cases on both backends for round trip, defaults, each refusal in the spec, and a policy row written before the columns existed.
+- [x] 1.3 Map the fields in `jennah/services/gateway.go`, checking addressability and the external-approver grant on upsert. Verify with service tests for a member, an allowlisted address, an unknown address, and a tier without external approvers.
+- [x] 1.4 Add `approvers`, `approvalQuorum`, and `approvalTTL` to `GatewayPolicyConfig`, and `maxApprovalRequestsPerHour` to `GatewayConfig`, with startup validation and a commented example in `deploy/postgres/config.example.yaml`. Verify with config tests, including the existing check that commented blocks use known fields.
 
 ## 2. Approval lookup and use (`pkg/approvals`)
 
@@ -17,7 +17,7 @@ Prerequisite (met): `harden-gateway-request-extraction` is implemented and archi
 
 ## 3. The action (`pkg/gateway`)
 
-- [ ] 3.1 Add `pkg/gateway/action.go` with the canonical JSON walk, its limits, and the digest (design D2 and D3). Verify with table tests covering key order, whitespace, string escapes, `1` against `1.0` and `1e0`, huge exponents, type differences, array order, nested repeated keys, unpaired surrogates, invalid UTF-8, integers beyond float64 precision, size and depth limits, and absent arguments; a test that changing each digest input changes the digest; and a fuzz test that canonical output is stable.
+- [x] 3.1 Add `pkg/gateway/action.go` with the canonical JSON walk, its limits, and the digest (design D2 and D3). Verify with table tests covering key order, whitespace, string escapes, `1` against `1.0` and `1e0`, huge exponents, type differences, array order, nested repeated keys, unpaired surrogates, invalid UTF-8, integers beyond float64 precision, size and depth limits, and absent arguments; a test that changing each digest input changes the digest; and a fuzz test that canonical output is stable.
 - [ ] 3.2 Keep the raw `params.arguments`, the raw JSON-RPC `id`, and the untrimmed tool name on `RequestInfo` in `ParseBody`. Verify with unit tests that arguments and `id` are kept byte for byte and never reach a log line or a `gatewaystore.Event`, and that both are marked absent when the facts come from gateway metadata.
 
 ## 4. Asking and admitting

@@ -26,6 +26,11 @@ var ControlPlaneDDL = []string{
 		PRIMARY KEY (enterprise_id, policy_id)
 	)`,
 
+	// Who a policy asks for approval.
+	`ALTER TABLE gateway_policies ADD COLUMN IF NOT EXISTS approvers TEXT[] NOT NULL DEFAULT '{}'`,
+	`ALTER TABLE gateway_policies ADD COLUMN IF NOT EXISTS approval_quorum TEXT NOT NULL DEFAULT ''`,
+	`ALTER TABLE gateway_policies ADD COLUMN IF NOT EXISTS approval_ttl_seconds BIGINT NOT NULL DEFAULT 0`,
+
 	`CREATE INDEX IF NOT EXISTS idx_gateway_policies_order
 		ON gateway_policies (enterprise_id, priority ASC, policy_id ASC)`,
 

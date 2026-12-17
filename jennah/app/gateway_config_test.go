@@ -1,9 +1,14 @@
 package app
 
 import (
+	"reflect"
+	"strings"
 	"testing"
+	"time"
 
+	"github.com/alphauslabs/jennah/pkg/approvals"
 	"github.com/alphauslabs/jennah/pkg/gateway"
+	"github.com/alphauslabs/jennah/pkg/gatewaystore"
 )
 
 func TestResolveGatewayDefaultsAndValidation(t *testing.T) {
@@ -137,6 +142,61 @@ func TestResolveGatewayRemoteAccess(t *testing.T) {
 		}
 		if err == nil && got.RequireAuth != tc.cfg.RequireAuth {
 			t.Errorf("%s: RequireAuth = %v", name, got.RequireAuth)
+		}
+	}
+}
+
+func TestResolveGatewayApprovalTerms(t *testing.T) {
+	refunds := func(edit func(*GatewayPolicyConfig)) *Config {
+		p := GatewayPolicyConfig{ID: "refunds", MCPTools: []string{"refund:*"}, RequireApproval: true, Approvers: []string{" Dana@acme.example"}}
+		if edit != nil {
+			edit(&p)
+		}
+		return &Config{Gateway: &GatewayConfig{Enabled: true, Policies: []GatewayPolicyConfig{p}}}
+	}
+
+	got, err := refunds(nil).ResolveGateway()
+	if err != nil {
+		t.Fatalf("defaults: %v", err)
+	}
+	want := gatewaystore.ApprovalTerms{Approvers: []string{"dana@acme.example"}, Quorum: approvals.QuorumAnyOne, TTL: 72 * time.Hour}
+	if !reflect.DeepEqual(got.Policy.Rules[0].Approval, want) || got.MaxApprovalRequestsPerHour != 60 {
+		t.Fatalf("defaults: terms %+v, limit %d", got.Policy.Rules[0].Approval, got.MaxApprovalRequestsPerHour)
+	}
+
+	zero, negative := 0, -1
+	cfg := refunds(func(p *GatewayPolicyConfig) { p.ApprovalQuorum, p.ApprovalTTL = "All", "720h" })
+	cfg.Gateway.MaxApprovalRequestsPerHour = &zero
+	got, err = cfg.ResolveGateway()
+	if err != nil {
+		t.Fatalf("every field: %v", err)
+	}
+	if terms := got.Policy.Rules[0].Approval; terms.Quorum != approvals.QuorumAll || terms.TTL != 720*time.Hour || got.MaxApprovalRequestsPerHour != 0 {
+		t.Fatalf("every field: terms %+v, limit %d", terms, got.MaxApprovalRequestsPerHour)
+	}
+
+	// A model rule may still leave the approvers out.
+	if _, err := refunds(func(p *GatewayPolicyConfig) { p.MCPTools, p.Models, p.Approvers = nil, []string{"*opus*"}, nil }).ResolveGateway(); err != nil {
+		t.Errorf("model rule without approvers: %v", err)
+	}
+
+	cfg = refunds(nil)
+	cfg.Gateway.MaxApprovalRequestsPerHour = &negative
+	if _, err := cfg.ResolveGateway(); err == nil {
+		t.Error("negative limit: expected an error")
+	}
+	for name, edit := range map[string]func(*GatewayPolicyConfig){
+		"tools without approvers":    func(p *GatewayPolicyConfig) { p.Approvers = nil },
+		"approvers without approval": func(p *GatewayPolicyConfig) { p.RequireApproval = false },
+		"approvers without id":       func(p *GatewayPolicyConfig) { p.ID = " " },
+		"not an address":             func(p *GatewayPolicyConfig) { p.Approvers = []string{"dana"} },
+		"unknown quorum":             func(p *GatewayPolicyConfig) { p.ApprovalQuorum = "two" },
+		"not a duration":             func(p *GatewayPolicyConfig) { p.ApprovalTTL = "3 days" },
+		"zero lifetime":              func(p *GatewayPolicyConfig) { p.ApprovalTTL = "0s" },
+		"lifetime over 30 days":      func(p *GatewayPolicyConfig) { p.ApprovalTTL = "721h" },
+	} {
+		if _, err := refunds(edit).ResolveGateway(); err == nil || !strings.Contains(err.Error(), "gateway.policies[0]") {
+			t.Errorf("%s: err = %v, want one naming the policy", name, err)
 		}
 	}
 }

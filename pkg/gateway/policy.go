@@ -10,6 +10,8 @@ import (
 	"fmt"
 	"path"
 	"strings"
+
+	"github.com/alphauslabs/jennah/pkg/gatewaystore"
 )
 
 // Effect is the outcome of a gateway policy rule or default policy.
@@ -46,6 +48,7 @@ type Rule struct {
 	MCPTools         []string
 	Paths            []string
 	RequireApproval  bool
+	Approval         gatewaystore.ApprovalTerms
 	CaptureDataset   string
 	CaptureBodies    bool
 	OperatorEnforced bool
@@ -71,6 +74,7 @@ type Decision struct {
 	PolicyID        string
 	Reason          string
 	RequireApproval bool
+	Approval        gatewaystore.ApprovalTerms
 	CaptureDataset  string
 	CaptureBodies   bool
 }
@@ -139,6 +143,7 @@ func evalRules(rules []Rule, in PolicyInput, keep func(Rule) bool, prefix string
 			Allowed:         true,
 			PolicyID:        id,
 			RequireApproval: r.RequireApproval,
+			Approval:        r.Approval,
 			CaptureDataset:  r.CaptureDataset,
 			CaptureBodies:   r.CaptureBodies,
 		}, true

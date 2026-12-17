@@ -154,7 +154,7 @@ func (s *approvalService) CreateApproval(ctx context.Context, in *approvalpb.Cre
 		// The tier grant for addressing non-members. Resolved here (entitlements are
 		// the service layer's business) and enforced in the store (only it knows,
 		// inside the creating transaction, which approvers turned out to be external).
-		AllowExternalApprovers: s.externalApproversAllowed(ctx),
+		AllowExternalApprovers: externalApproversAllowed(ctx),
 	})
 	if err != nil {
 		return nil, approvalError(err)

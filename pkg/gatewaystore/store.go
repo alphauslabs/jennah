@@ -45,7 +45,8 @@ func (s *Store) ListPolicies(ctx context.Context, enterpriseID string) ([]Policy
 	stmt := spanner.Statement{
 		SQL: `SELECT PolicyId, Priority, Enabled, Effect, Description,
 		             Roles, KeyIds, Models, McpTools, Paths,
-		             RequireApproval, CaptureDataset, CaptureBodies,
+		             RequireApproval, Approvers, ApprovalQuorum, ApprovalTtlSeconds,
+		             CaptureDataset, CaptureBodies,
 		             CreatedBy, CreatedAt, UpdatedAt
 		      FROM GatewayPolicies
 		      WHERE EnterpriseId = @ent
@@ -70,11 +71,14 @@ func (s *Store) ListPolicies(ctx context.Context, enterpriseID string) ([]Policy
 			effect                        string
 			desc, captureDS, createdBy    spanner.NullString
 			roles, keys, models, mcp, pth []string
+			quorum                        spanner.NullString
+			ttlSeconds                    spanner.NullInt64
 		)
 		if err := row.Columns(
 			&p.PolicyID, &priority, &p.Enabled, &effect, &desc,
 			&roles, &keys, &models, &mcp, &pth,
-			&p.RequireApproval, &captureDS, &p.CaptureBodies,
+			&p.RequireApproval, &p.Approval.Approvers, &quorum, &ttlSeconds,
+			&captureDS, &p.CaptureBodies,
 			&createdBy, &p.CreatedAt, &p.UpdatedAt,
 		); err != nil {
 			return nil, fmt.Errorf("gatewaystore: scan policy: %w", err)
@@ -88,6 +92,8 @@ func (s *Store) ListPolicies(ctx context.Context, enterpriseID string) ([]Policy
 		p.Models = nonNilStrings(models)
 		p.MCPTools = nonNilStrings(mcp)
 		p.Paths = nonNilStrings(pth)
+		p.Approval.Quorum = quorum.StringVal
+		p.Approval.TTL = time.Duration(ttlSeconds.Int64) * time.Second
 		p.CaptureDataset = captureDS.StringVal
 		p.CreatedBy = createdBy.StringVal
 		out = append(out, p)
@@ -97,18 +103,14 @@ func (s *Store) ListPolicies(ctx context.Context, enterpriseID string) ([]Policy
 
 // UpsertPolicy creates or replaces one policy for p.EnterpriseID.
 func (s *Store) UpsertPolicy(ctx context.Context, p Policy) (Policy, error) {
-	if err := ValidatePolicy(p); err != nil {
+	p, err := NormalizePolicy(p)
+	if err != nil {
 		return Policy{}, err
 	}
-	p.Roles = NormalizeStringSlice(p.Roles)
-	p.KeyIDs = NormalizeStringSlice(p.KeyIDs)
-	p.Models = NormalizeStringSlice(p.Models)
-	p.MCPTools = NormalizeStringSlice(p.MCPTools)
-	p.Paths = NormalizeStringSlice(p.Paths)
 	now := s.now()
 
 	var saved Policy
-	_, err := s.client.ReadWriteTransaction(ctx, func(ctx context.Context, tx *spanner.ReadWriteTransaction) error {
+	_, err = s.client.ReadWriteTransaction(ctx, func(ctx context.Context, tx *spanner.ReadWriteTransaction) error {
 		createdAt := now
 		createdBy := p.CreatedBy
 		row, err := tx.ReadRow(ctx, "GatewayPolicies", spanner.Key{p.EnterpriseID, p.PolicyID}, []string{"CreatedAt", "CreatedBy"})
@@ -130,23 +132,26 @@ func (s *Store) UpsertPolicy(ctx context.Context, p Policy) (Policy, error) {
 
 		return tx.BufferWrite([]*spanner.Mutation{
 			spanner.InsertOrUpdateMap("GatewayPolicies", map[string]any{
-				"EnterpriseId":    p.EnterpriseID,
-				"PolicyId":        p.PolicyID,
-				"Priority":        int64(p.Priority),
-				"Enabled":         p.Enabled,
-				"Effect":          string(p.Effect),
-				"Description":     nullString(p.Description),
-				"Roles":           p.Roles,
-				"KeyIds":          p.KeyIDs,
-				"Models":          p.Models,
-				"McpTools":        p.MCPTools,
-				"Paths":           p.Paths,
-				"RequireApproval": p.RequireApproval,
-				"CaptureDataset":  nullString(p.CaptureDataset),
-				"CaptureBodies":   p.CaptureBodies,
-				"CreatedBy":       nullString(p.CreatedBy),
-				"CreatedAt":       p.CreatedAt,
-				"UpdatedAt":       p.UpdatedAt,
+				"EnterpriseId":       p.EnterpriseID,
+				"PolicyId":           p.PolicyID,
+				"Priority":           int64(p.Priority),
+				"Enabled":            p.Enabled,
+				"Effect":             string(p.Effect),
+				"Description":        nullString(p.Description),
+				"Roles":              p.Roles,
+				"KeyIds":             p.KeyIDs,
+				"Models":             p.Models,
+				"McpTools":           p.MCPTools,
+				"Paths":              p.Paths,
+				"RequireApproval":    p.RequireApproval,
+				"Approvers":          p.Approval.Approvers,
+				"ApprovalQuorum":     nullString(p.Approval.Quorum),
+				"ApprovalTtlSeconds": nullPositiveInt64(int64(p.Approval.TTL / time.Second)),
+				"CaptureDataset":     nullString(p.CaptureDataset),
+				"CaptureBodies":      p.CaptureBodies,
+				"CreatedBy":          nullString(p.CreatedBy),
+				"CreatedAt":          p.CreatedAt,
+				"UpdatedAt":          p.UpdatedAt,
 			}),
 		})
 	})

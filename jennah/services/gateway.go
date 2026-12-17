@@ -3,11 +3,13 @@ package services
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
 	gatewaypb "github.com/alphauslabs/jennah-sdk-go/jennah/gateway/v1"
 	"github.com/alphauslabs/jennah/jennah/app"
+	"github.com/alphauslabs/jennah/pkg/approvals"
 	"github.com/alphauslabs/jennah/pkg/authctx"
 	"github.com/alphauslabs/jennah/pkg/gateway"
 	"github.com/alphauslabs/jennah/pkg/gatewaystore"
@@ -58,20 +60,23 @@ func (s *gatewayService) operatorPolicies(cfg app.ResolvedGatewayConfig) []*gate
 			id = "operator-rule"
 		}
 		out = append(out, &gatewaypb.GatewayPolicy{
-			PolicyId:         id,
-			Priority:         int32(i + 1),
-			Enabled:          true,
-			Effect:           effectToProto(gatewaystore.Effect(r.Effect)),
-			Description:      r.Description,
-			Roles:            r.Roles,
-			KeyIds:           r.KeyIDs,
-			Models:           r.Models,
-			McpTools:         r.MCPTools,
-			Paths:            r.Paths,
-			RequireApproval:  r.RequireApproval,
-			CaptureDataset:   r.CaptureDataset,
-			CaptureBodies:    r.CaptureBodies,
-			OperatorEnforced: true,
+			PolicyId:           id,
+			Priority:           int32(i + 1),
+			Enabled:            true,
+			Effect:             effectToProto(gatewaystore.Effect(r.Effect)),
+			Description:        r.Description,
+			Roles:              r.Roles,
+			KeyIds:             r.KeyIDs,
+			Models:             r.Models,
+			McpTools:           r.MCPTools,
+			Paths:              r.Paths,
+			RequireApproval:    r.RequireApproval,
+			Approvers:          r.Approval.Approvers,
+			ApprovalQuorum:     policyQuorumToProto(r.Approval.Quorum),
+			ApprovalTtlSeconds: int32(r.Approval.TTL / time.Second),
+			CaptureDataset:     r.CaptureDataset,
+			CaptureBodies:      r.CaptureBodies,
+			OperatorEnforced:   true,
 		})
 	}
 	return out
@@ -153,7 +158,11 @@ func (s *gatewayService) UpsertGatewayPolicy(ctx context.Context, in *gatewaypb.
 	if err != nil {
 		return nil, status.Error(codes.InvalidArgument, err.Error())
 	}
-	saved, err := st.UpsertPolicy(ctx, gatewaystore.Policy{
+	quorum, err := policyQuorumFromProto(in.GetApprovalQuorum())
+	if err != nil {
+		return nil, err
+	}
+	policy, err := gatewaystore.NormalizePolicy(gatewaystore.Policy{
 		EnterpriseID:    id.EnterpriseID,
 		PolicyID:        strings.TrimSpace(in.GetPolicyId()),
 		Priority:        in.GetPriority(),
@@ -166,10 +175,22 @@ func (s *gatewayService) UpsertGatewayPolicy(ctx context.Context, in *gatewaypb.
 		MCPTools:        in.GetMcpTools(),
 		Paths:           in.GetPaths(),
 		RequireApproval: in.GetRequireApproval(),
-		CaptureDataset:  strings.TrimSpace(in.GetCaptureDataset()),
-		CaptureBodies:   in.GetCaptureBodies(),
-		CreatedBy:       id.UserID,
+		Approval: gatewaystore.ApprovalTerms{
+			Approvers: in.GetApprovers(),
+			Quorum:    quorum,
+			TTL:       time.Duration(in.GetApprovalTtlSeconds()) * time.Second,
+		},
+		CaptureDataset: strings.TrimSpace(in.GetCaptureDataset()),
+		CaptureBodies:  in.GetCaptureBodies(),
+		CreatedBy:      id.UserID,
 	})
+	if err != nil {
+		return nil, mapGatewayStoreErr(err)
+	}
+	if err := s.checkApprovers(ctx, id.EnterpriseID, policy.Approval.Approvers); err != nil {
+		return nil, err
+	}
+	saved, err := st.UpsertPolicy(ctx, policy)
 	if err != nil {
 		return nil, mapGatewayStoreErr(err)
 	}
@@ -177,6 +198,32 @@ func (s *gatewayService) UpsertGatewayPolicy(ctx context.Context, in *gatewaypb.
 		s.appdata.GatewayServer.InvalidateEnterprise(id.EnterpriseID)
 	}
 	return &gatewaypb.UpsertGatewayPolicyResponse{Policy: policyToProto(saved)}, nil
+}
+
+// checkApprovers refuses a policy whose approvers the enterprise may not address
+// today. Creating the approval checks again, because membership, the allowlist,
+// and the plan can change after the policy is saved.
+func (s *gatewayService) checkApprovers(ctx context.Context, enterpriseID string, emails []string) error {
+	if len(emails) == 0 {
+		return nil
+	}
+	if s.appdata.ApprovalStore == nil {
+		return status.Error(codes.FailedPrecondition, "Approvals are not configured on this deployment.")
+	}
+	for _, email := range emails {
+		ok, external, err := s.appdata.ApprovalStore.IsAddressable(ctx, enterpriseID, email)
+		if err != nil {
+			glog.Errorf("UpsertGatewayPolicy: addressability for ent=%s: %v", enterpriseID, err)
+			return status.Error(codes.Internal, "The approvers could not be checked.")
+		}
+		if !ok {
+			return approvalError(&approvals.UnaddressableError{Email: email})
+		}
+		if external && !externalApproversAllowed(ctx) {
+			return approvalError(fmt.Errorf("%w: %s", approvals.ErrExternalApproversNotEntitled, email))
+		}
+	}
+	return nil
 }
 
 func (s *gatewayService) DeleteGatewayPolicy(ctx context.Context, in *gatewaypb.DeleteGatewayPolicyRequest) (*gatewaypb.DeleteGatewayPolicyResponse, error) {
@@ -613,22 +660,51 @@ func pricingStatusToProto(p gatewaystore.PricingStatus) gatewaypb.GatewayPricing
 	}
 }
 
+// policyQuorumFromProto refuses a rule this build does not know, so that it is
+// never saved as any one.
+func policyQuorumFromProto(q gatewaypb.GatewayApprovalQuorum) (string, error) {
+	switch q {
+	case gatewaypb.GatewayApprovalQuorum_GATEWAY_APPROVAL_QUORUM_UNSPECIFIED:
+		return "", nil
+	case gatewaypb.GatewayApprovalQuorum_GATEWAY_APPROVAL_QUORUM_ANY_ONE:
+		return approvals.QuorumAnyOne, nil
+	case gatewaypb.GatewayApprovalQuorum_GATEWAY_APPROVAL_QUORUM_ALL:
+		return approvals.QuorumAll, nil
+	default:
+		return "", status.Errorf(codes.InvalidArgument, "Approval quorum %v is not one this platform accepts.", q)
+	}
+}
+
+func policyQuorumToProto(q string) gatewaypb.GatewayApprovalQuorum {
+	switch q {
+	case approvals.QuorumAnyOne:
+		return gatewaypb.GatewayApprovalQuorum_GATEWAY_APPROVAL_QUORUM_ANY_ONE
+	case approvals.QuorumAll:
+		return gatewaypb.GatewayApprovalQuorum_GATEWAY_APPROVAL_QUORUM_ALL
+	default:
+		return gatewaypb.GatewayApprovalQuorum_GATEWAY_APPROVAL_QUORUM_UNSPECIFIED
+	}
+}
+
 func policyToProto(p gatewaystore.Policy) *gatewaypb.GatewayPolicy {
 	out := &gatewaypb.GatewayPolicy{
-		PolicyId:        p.PolicyID,
-		Priority:        p.Priority,
-		Enabled:         p.Enabled,
-		Effect:          effectToProto(p.Effect),
-		Description:     p.Description,
-		Roles:           p.Roles,
-		KeyIds:          p.KeyIDs,
-		Models:          p.Models,
-		McpTools:        p.MCPTools,
-		Paths:           p.Paths,
-		RequireApproval: p.RequireApproval,
-		CaptureDataset:  p.CaptureDataset,
-		CaptureBodies:   p.CaptureBodies,
-		CreatedBy:       p.CreatedBy,
+		PolicyId:           p.PolicyID,
+		Priority:           p.Priority,
+		Enabled:            p.Enabled,
+		Effect:             effectToProto(p.Effect),
+		Description:        p.Description,
+		Roles:              p.Roles,
+		KeyIds:             p.KeyIDs,
+		Models:             p.Models,
+		McpTools:           p.MCPTools,
+		Paths:              p.Paths,
+		RequireApproval:    p.RequireApproval,
+		Approvers:          p.Approval.Approvers,
+		ApprovalQuorum:     policyQuorumToProto(p.Approval.Quorum),
+		ApprovalTtlSeconds: int32(p.Approval.TTL / time.Second),
+		CaptureDataset:     p.CaptureDataset,
+		CaptureBodies:      p.CaptureBodies,
+		CreatedBy:          p.CreatedBy,
 	}
 	if !p.CreatedAt.IsZero() {
 		out.CreatedAt = timestamppb.New(p.CreatedAt)

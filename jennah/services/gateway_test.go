@@ -46,7 +46,8 @@ func (f *fakeGatewayStore) ListPolicies(_ context.Context, entID string) ([]gate
 }
 
 func (f *fakeGatewayStore) UpsertPolicy(_ context.Context, p gatewaystore.Policy) (gatewaystore.Policy, error) {
-	if err := gatewaystore.ValidatePolicy(p); err != nil {
+	p, err := gatewaystore.NormalizePolicy(p)
+	if err != nil {
 		return gatewaystore.Policy{}, err
 	}
 	if f.policies[p.EnterpriseID] == nil {

@@ -24,6 +24,11 @@ var ControlPlaneDDL = []string{
 		UpdatedAt       TIMESTAMP           NOT NULL,
 	) PRIMARY KEY (EnterpriseId, PolicyId)`,
 
+	// Who a policy asks for approval. NULL on policies saved before these existed.
+	`ALTER TABLE GatewayPolicies ADD COLUMN IF NOT EXISTS Approvers ARRAY<STRING(MAX)>`,
+	`ALTER TABLE GatewayPolicies ADD COLUMN IF NOT EXISTS ApprovalQuorum STRING(16)`,
+	`ALTER TABLE GatewayPolicies ADD COLUMN IF NOT EXISTS ApprovalTtlSeconds INT64`,
+
 	`CREATE TABLE IF NOT EXISTS GatewayBudgets (
 		EnterpriseId STRING(64)  NOT NULL,
 		BudgetId     STRING(128) NOT NULL,

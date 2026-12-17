@@ -22,6 +22,7 @@ func Run(t *testing.T, newEnv func(t *testing.T) Env) {
 	t.Run("PoliciesCRUDAndIsolation", func(t *testing.T) { testPolicies(t, newEnv(t)) })
 	t.Run("BudgetsCRUDAndConflicts", func(t *testing.T) { testBudgets(t, newEnv(t)) })
 	t.Run("EventsDedupAndBudgetUsage", func(t *testing.T) { testEventsAndBudgetUsage(t, newEnv(t)) })
+	t.Run("PolicyApprovalTerms", func(t *testing.T) { testPolicyApproval(t, newEnv(t)) })
 	t.Run("ListEventsPaginationAndFilters", func(t *testing.T) { testListEvents(t, newEnv(t)) })
 	t.Run("GetUsageAggregation", func(t *testing.T) { testGetUsage(t, newEnv(t)) })
 	t.Run("PricesCRUDAndHistory", func(t *testing.T) { testPrices(t, newEnv(t)) })

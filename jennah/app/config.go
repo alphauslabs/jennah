@@ -9,11 +9,13 @@ import (
 	"strings"
 	"time"
 
+	"github.com/alphauslabs/jennah/pkg/approvals"
 	"github.com/alphauslabs/jennah/pkg/cluster"
 	"github.com/alphauslabs/jennah/pkg/cognition"
 	"github.com/alphauslabs/jennah/pkg/dsstore"
 	"github.com/alphauslabs/jennah/pkg/embed"
 	"github.com/alphauslabs/jennah/pkg/gateway"
+	"github.com/alphauslabs/jennah/pkg/gatewaystore"
 	jstorage "github.com/alphauslabs/jennah/pkg/storage"
 	"github.com/golang/glog"
 )
@@ -230,6 +232,9 @@ type GatewayConfig struct {
 	// covered by a USD budget asks for a model that has no price. Callers without
 	// a USD budget are not affected.
 	UnpricedModels string `yaml:"unpricedModels"`
+	// MaxApprovalRequestsPerHour limits how many approvals one caller's held tool
+	// calls can create on each replica (0 = unlimited). Nil defaults to 60.
+	MaxApprovalRequestsPerHour *int `yaml:"maxApprovalRequestsPerHour"`
 	// AuditS3 optionally batches gzipped JSONL audit events to S3 using ambient
 	// AWS SDK v2 credentials. Nil disables S3 export.
 	AuditS3 *GatewayAuditS3Config `yaml:"auditS3"`
@@ -237,19 +242,27 @@ type GatewayConfig struct {
 
 // GatewayPolicyConfig is one YAML policy rule for pkg/gateway.
 type GatewayPolicyConfig struct {
-	ID               string   `yaml:"id"`
-	Effect           string   `yaml:"effect"`
-	Description      string   `yaml:"description"`
-	EnterpriseIDs    []string `yaml:"enterpriseIDs"`
-	Roles            []string `yaml:"roles"`
-	KeyIDs           []string `yaml:"keyIDs"`
-	Models           []string `yaml:"models"`
-	MCPTools         []string `yaml:"mcpTools"`
-	Paths            []string `yaml:"paths"`
-	RequireApproval  bool     `yaml:"requireApproval"`
-	CaptureDataset   string   `yaml:"captureDataset"`
-	CaptureBodies    bool     `yaml:"captureBodies"`
-	OperatorEnforced bool     `yaml:"operatorEnforced"`
+	ID              string   `yaml:"id"`
+	Effect          string   `yaml:"effect"`
+	Description     string   `yaml:"description"`
+	EnterpriseIDs   []string `yaml:"enterpriseIDs"`
+	Roles           []string `yaml:"roles"`
+	KeyIDs          []string `yaml:"keyIDs"`
+	Models          []string `yaml:"models"`
+	MCPTools        []string `yaml:"mcpTools"`
+	Paths           []string `yaml:"paths"`
+	RequireApproval bool     `yaml:"requireApproval"`
+	// Approvers lists the email addresses asked when RequireApproval holds a
+	// request. Required for rules that name MCPTools, and needs an ID.
+	Approvers []string `yaml:"approvers"`
+	// ApprovalQuorum is "anyOne" (default) or "all" of the approvers.
+	ApprovalQuorum string `yaml:"approvalQuorum"`
+	// ApprovalTTL is how long the approvers have to decide, and the approval to be
+	// used (Go duration, default "72h", at most "720h").
+	ApprovalTTL      string `yaml:"approvalTTL"`
+	CaptureDataset   string `yaml:"captureDataset"`
+	CaptureBodies    bool   `yaml:"captureBodies"`
+	OperatorEnforced bool   `yaml:"operatorEnforced"`
 }
 
 // PricingTable returns the server's model prices: ModelPricing, then the
@@ -322,7 +335,9 @@ type ResolvedGatewayConfig struct {
 	EventRetentionDays    int
 	ModelPricing          []GatewayModelPriceConfig
 	AllowUnpricedModels   bool
-	AuditS3               *ResolvedGatewayAuditS3Config
+	// MaxApprovalRequestsPerHour is per caller and replica; 0 is unlimited.
+	MaxApprovalRequestsPerHour int
+	AuditS3                    *ResolvedGatewayAuditS3Config
 }
 
 // resolvePublicControlPlaneURL validates gateway.publicControlPlaneURL. A public
@@ -342,6 +357,38 @@ func resolvePublicControlPlaneURL(g *GatewayConfig) (string, error) {
 		return "", errors.New("gateway.publicControlPlaneURL requires gateway.requireAuth or gateway.sharedSecret")
 	}
 	return u.Scheme + "://" + u.Host, nil
+}
+
+// resolveApprovalTerms reads who a static rule asks for approval. Whether the
+// caller's enterprise may address them is known only when it is asked.
+func resolveApprovalTerms(r GatewayPolicyConfig) (gatewaystore.ApprovalTerms, error) {
+	terms := gatewaystore.ApprovalTerms{Approvers: r.Approvers}
+	switch strings.ToLower(strings.TrimSpace(r.ApprovalQuorum)) {
+	case "":
+	case "anyone":
+		terms.Quorum = approvals.QuorumAnyOne
+	case "all":
+		terms.Quorum = approvals.QuorumAll
+	default:
+		return terms, fmt.Errorf("approvalQuorum %q must be \"anyOne\" or \"all\"", r.ApprovalQuorum)
+	}
+	if raw := strings.TrimSpace(r.ApprovalTTL); raw != "" {
+		d, err := time.ParseDuration(raw)
+		if err != nil || d <= 0 {
+			return terms, fmt.Errorf("approvalTTL %q must be a positive Go duration", raw)
+		}
+		terms.TTL = d
+	}
+	terms, err := terms.Normalize(r.RequireApproval, r.MCPTools)
+	if err != nil {
+		return terms, err
+	}
+	// The ID is part of what an approval covers. Without one it would be the
+	// rule's position, which changes when another rule is added above it.
+	if len(terms.Approvers) > 0 && strings.TrimSpace(r.ID) == "" {
+		return terms, errors.New("a policy that names approvers needs an id")
+	}
+	return terms, nil
 }
 
 // ResolveGateway validates and defaults the gateway configuration.
@@ -364,6 +411,12 @@ func (c *Config) ResolveGateway() (ResolvedGatewayConfig, error) {
 	}
 	if g.MaxRequestsPerMinute < 0 {
 		return ResolvedGatewayConfig{}, fmt.Errorf("gateway.maxRequestsPerMinute %d must be non-negative", g.MaxRequestsPerMinute)
+	}
+	approvalsPerHour := 60
+	if g.MaxApprovalRequestsPerHour != nil {
+		if approvalsPerHour = *g.MaxApprovalRequestsPerHour; approvalsPerHour < 0 {
+			return ResolvedGatewayConfig{}, fmt.Errorf("gateway.maxApprovalRequestsPerHour %d must be non-negative", approvalsPerHour)
+		}
 	}
 	if g.EventRetentionDays < 0 {
 		return ResolvedGatewayConfig{}, fmt.Errorf("gateway.eventRetentionDays %d must be non-negative", g.EventRetentionDays)
@@ -391,6 +444,10 @@ func (c *Config) ResolveGateway() (ResolvedGatewayConfig, error) {
 		if r.CaptureBodies && captureDS == "" {
 			return ResolvedGatewayConfig{}, fmt.Errorf("gateway.policies[%d]: captureBodies requires captureDataset", i)
 		}
+		terms, err := resolveApprovalTerms(r)
+		if err != nil {
+			return ResolvedGatewayConfig{}, fmt.Errorf("gateway.policies[%d]: %w", i, err)
+		}
 		rules = append(rules, gateway.Rule{
 			ID:               strings.TrimSpace(r.ID),
 			Effect:           eff,
@@ -402,6 +459,7 @@ func (c *Config) ResolveGateway() (ResolvedGatewayConfig, error) {
 			MCPTools:         r.MCPTools,
 			Paths:            r.Paths,
 			RequireApproval:  r.RequireApproval,
+			Approval:         terms,
 			CaptureDataset:   captureDS,
 			CaptureBodies:    r.CaptureBodies,
 			OperatorEnforced: r.OperatorEnforced,
@@ -492,14 +550,15 @@ func (c *Config) ResolveGateway() (ResolvedGatewayConfig, error) {
 			DefaultEffect: defEffect,
 			Rules:         rules,
 		},
-		StripAuthHeaders:      stripAuth,
-		StripAuthExcludePaths: excludes,
-		MaxRequestsPerMinute:  g.MaxRequestsPerMinute,
-		PolicyCacheTTL:        cacheTTL,
-		EventRetentionDays:    retentionDays,
-		ModelPricing:          pricing,
-		AllowUnpricedModels:   allowUnpriced,
-		AuditS3:               auditS3,
+		StripAuthHeaders:           stripAuth,
+		StripAuthExcludePaths:      excludes,
+		MaxRequestsPerMinute:       g.MaxRequestsPerMinute,
+		PolicyCacheTTL:             cacheTTL,
+		EventRetentionDays:         retentionDays,
+		ModelPricing:               pricing,
+		MaxApprovalRequestsPerHour: approvalsPerHour,
+		AllowUnpricedModels:        allowUnpriced,
+		AuditS3:                    auditS3,
 	}, nil
 }
 

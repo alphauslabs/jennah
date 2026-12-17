@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -86,5 +87,40 @@ func TestPostgresSweepExpiredEvents(t *testing.T) {
 	}
 	if len(page.Events) != 1 || page.Events[0].EventID != "ev-fresh" {
 		t.Fatalf("remaining events = %+v, want [ev-fresh]", page.Events)
+	}
+}
+
+// TestPostgresUpgradeAddsApprovalTerms migrates a database that already holds a
+// policy saved before approvers existed.
+func TestPostgresUpgradeAddsApprovalTerms(t *testing.T) {
+	const alter = "ALTER TABLE gateway_policies"
+	var before, added []string
+	for _, stmt := range ControlPlaneDDL {
+		if strings.HasPrefix(stmt, alter) {
+			added = append(added, stmt)
+		} else {
+			before = append(before, stmt)
+		}
+	}
+	if len(added) != 3 {
+		t.Fatalf("found %d added policy columns, want 3", len(added))
+	}
+	pool := pgtest.Open(t, before...)
+	ctx := context.Background()
+	if _, err := pool.Exec(ctx, `INSERT INTO gateway_policies (enterprise_id, policy_id, effect, require_approval, mcp_tools)
+		VALUES ('ent-old', 'refunds', 'allow', TRUE, '{refund:*}')`); err != nil {
+		t.Fatalf("insert old policy: %v", err)
+	}
+	for _, stmt := range ControlPlaneDDL {
+		if _, err := pool.Exec(ctx, stmt); err != nil {
+			t.Fatalf("migrate: %v", err)
+		}
+	}
+	list, err := New(pool).ListPolicies(ctx, "ent-old")
+	if err != nil || len(list) != 1 {
+		t.Fatalf("ListPolicies = %v, %v", list, err)
+	}
+	if p := list[0]; !p.RequireApproval || !reflect.DeepEqual(p.Approval, gatewaystore.ApprovalTerms{}) {
+		t.Fatalf("old policy read as %+v", p)
 	}
 }

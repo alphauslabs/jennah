@@ -378,6 +378,7 @@ func (s *Server) loadEnterpriseSnapshot(ctx context.Context, enterpriseID string
 			MCPTools:        p.MCPTools,
 			Paths:           p.Paths,
 			RequireApproval: p.RequireApproval,
+			Approval:        p.Approval,
 			CaptureDataset:  p.CaptureDataset,
 			CaptureBodies:   p.CaptureBodies,
 		})

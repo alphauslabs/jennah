@@ -87,11 +87,19 @@ gateway:
   #     effect: "allow"
   #     models: ["*claude-opus*"]
   #     requireApproval: true
+  #   - id: "approve-refunds"
+  #     effect: "allow"
+  #     mcpTools: ["refund:*"]
+  #     requireApproval: true
+  #     approvers: ["dana@example.com"] # required with mcpTools; members, or addresses on the approver allowlist
+  #     approvalQuorum: "anyOne" # or "all"
+  #     approvalTTL: "72h" # time to decide and to use the approval, at most "720h"
   #   - id: "allow-bedrock-sonnet"
   #     effect: "allow"
   #     models: ["*claude-sonnet*", "anthropic.claude-*"]
   #     captureDataset: "prod-llm-traces"
   #     captureBodies: false
+  # maxApprovalRequestsPerHour: 60 # new approvals per caller, on each replica; 0 is unlimited
   # unpricedModels: "allow" # default "deny": under a USD budget, refuse models that have no price
   # modelPricing: # add or override prices, in micro-USD (1 USD = 1000000) per 1M tokens
   #   - pattern: "custom-vllm-*"
