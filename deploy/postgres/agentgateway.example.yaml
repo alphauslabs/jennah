@@ -60,6 +60,8 @@ binds:
       - path:
           pathPrefix: /mcp
       policies:
+        # Do not turn on the extAuthz cache on a route whose tools need approval.
+        # A cached answer would let one approval cover several calls.
         extAuthz:
           host: jennah:8085
           protocol:

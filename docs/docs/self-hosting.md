@@ -237,10 +237,7 @@ When `gateway.enabled: true` is set in `config.yaml`, Jennah serves both Envoy v
 - **Models with no price:** The built-in table prices specific Claude, OpenAI, Gemini, and Amazon Nova models, and not models released after it. When a USD cap covers the caller, a model with no price is refused with HTTP `403` (`model_unpriced`), because the cap could not limit it. [Add its price](#model-prices), or set `gateway.unpricedModels: "allow"` to let it through at $0. Callers with no USD cap are not affected, and token caps count every model. Traffic for these models shows as `unpriced`.
 - **Telemetry and cost attribution:** `agentgateway` exports OTLP/gRPC spans straight to `jennah:8085` (zero extra collector containers required; place an OpenTelemetry Collector in front if you also want to fan out to Jaeger or Datadog). Jennah computes deterministic micro-USD spend from its [model prices](#model-prices), optionally writes scrubbed traces into an enterprise `captureDataset`, and optionally batches gzipped JSONL audit files to S3 via `gateway.auditS3`.
 
-!!! warning "Known limitation: `requireApproval` is not a hard control yet"
-    A gateway policy with `requireApproval` checks that the ID in `x-jennah-approval-id` belongs to an approval in the same enterprise that is approved and has not expired. It does not check that the approval describes the request being made, who was asked to approve it, or whether it has already been used.
-
-    Do not rely on it as the only safeguard for a sensitive action. Keep the tool or its credentials out of the agent's reach, and have your own code check the approval before it performs the action (see [Human approvals](approvals.md#enforcement-model)). A fix is planned in [`bind-gateway-approvals`](https://github.com/alphauslabs/jennah/tree/main/openspec/changes/bind-gateway-approvals).
+- **Approvals:** A policy with `requireApproval` holds the requests it matches until a person approves. For MCP tool calls, the gateway asks the policy's approvers itself, and each approval lets one identical call through. See [Gateway-enforced approvals](approvals.md#gateway-enforced-approvals).
 
 ### Model prices
 
@@ -423,7 +420,7 @@ With `deny`, requests stop when the gateway cannot reach Jennah or its token is 
 - **Large requests are refused.** `maxBufferSize` is the longest body the gateway can check, 4 MiB here. Longer bodies, JSON batches, and invalid JSON get HTTP `400`.
 - **Repeated JSON keys:** if a body has two `model` keys, the gateway reports the last one. A model server that uses the first would run a model Jennah did not check. If yours does, forward the body on that route instead, as below.
 - **Models Jennah cannot see:** tuned Gemini models (`/tunedModels/...`) and custom Vertex AI endpoints (`/endpoints/...`) do not name a model in the path. Unless the body names one, model rules do not match, and the default effect applies. Use a `paths` rule for them.
-- **MCP routes that use approvals should forward the body.** Approving a tool call properly needs its arguments, which the config above does not send. Jennah does not check them yet (see the limitation above), but a route set up this way is ready for it.
+- **MCP routes whose tools need approval must forward the body.** The approver has to see the tool's arguments, which the config above does not send. Without them, a tool call that needs approval gets HTTP `400`. See [MCP tools that need approval](#mcp-tools-that-need-approval).
 
 To forward the body on a route, replace the `protocol` section of its `extAuthz` block. Everything in the body then reaches Jennah:
 
@@ -435,3 +432,35 @@ To forward the body on a route, replace the `protocol` section of its `extAuthz`
             allowPartialMessage: false
             packAsBytes: true
 ```
+
+#### MCP tools that need approval
+
+Add a route for each MCP server whose tools need approval. This one forwards the body, so the tool's arguments reach Jennah and are emailed to the approvers. Your `llm` route stays as it is, and its prompts stay in your network.
+
+```yaml title="MCP route"
+    - name: tools
+      matches:
+      - path:
+          pathPrefix: /tools
+      policies:
+        # Do not turn on the extAuthz cache here. A cached answer would let one
+        # approval cover several calls.
+        extAuthz:
+          host: jennah-gw.example.com:443
+          policies:
+            backendTLS: {}
+            requestHeaderModifier:
+              set:
+                x-jennah-gateway-secret: "$JENNAH_GATEWAY_TOKEN"
+          protocol:
+            grpc: {}
+          includeRequestBody:
+            maxRequestBytes: 4194304
+            allowPartialMessage: false
+            packAsBytes: true
+          failureMode: deny
+      backends:
+      - host: tools.internal:8000
+```
+
+`tools.internal:8000` stands for your MCP server, which here serves `/tools`. Do not use a path covered by `gateway.stripAuthExcludePaths` (`/mcp` in the example `config.yaml`): on those paths the gateway passes the caller's Jennah API key on to the server.

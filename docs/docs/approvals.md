@@ -36,13 +36,10 @@ POST /v1/approvals/{approval_id}:wait
 
 ## Enforcement model
 
-Jennah records whether a human was asked and what they decided. It does not intercept tool calls or automatically enforce decisions.
-Your application code must check the approval status (e.g., via `:wait`) before executing actions.
+There are two ways to make an action wait for a decision:
 
-Automatic gating of tool calls belongs in an execution engine that can pause steps. The Approvals API handles the decision requests and resolutions.
-
-!!! warning "Gateway policies with `requireApproval`"
-    Self-hosted deployments can require an approval in a gateway policy, but the gateway does not yet check that the approval matches the request. See the [known limitation](self-hosting.md#llm-and-mcp-governance-agentgateway) before using it for sensitive actions.
+- **Your application checks.** It creates the approval, waits for the decision (for example with `:wait`), and only then acts. Jennah records the decision but does not stop an application that skips the check.
+- **The gateway enforces it.** On self-hosted deployments that run `agentgateway`, a policy can hold MCP tool calls until a person approves. The agent cannot skip it. See [Gateway-enforced approvals](#gateway-enforced-approvals).
 
 Application pattern (the credential needs `approval.requests:create` to raise the
 request and `approval.requests:read` to wait on it):
@@ -66,6 +63,69 @@ the `request_approval` tool, and read requests and their decisions with
 `list_approvals` and `get_approval`. In MCP
 configurations, approvers and quorum rules are fixed at the server level and
 cannot be chosen or modified by the model.
+
+## Gateway-enforced approvals
+
+An administrator names the tools and the people to ask in a [gateway policy](self-hosting.md#llm-and-mcp-governance-agentgateway):
+
+```bash
+jnh gateway policies set refunds --mcp-tools 'issue_refund' --require-approval \
+  --approvers dana@acme.example,lee@acme.example --approval-quorum any --approval-ttl 24h
+```
+
+The Web Console has the same settings under **Agent gateway**, then **Policies**. Approvers must be members of the enterprise or on its approver allowlist. The agent needs no permission to create approvals, and cannot choose who is asked.
+
+1. The agent calls the tool. The gateway does not run it, and emails the approvers the tool name and its exact arguments.
+2. The agent gets a tool result that says the call did not run, with the approval ID and its deadline.
+3. A person approves or rejects from the email or the console.
+4. The agent repeats the same call. If it was approved, it runs once.
+
+An approval covers one call by one caller: the same API key or user, tool, arguments, host, and path. Anything different needs its own approval, and so does running the same call again. Changing the policy's approvers, quorum, or lifetime also means asking again. The order of JSON keys and the spacing do not matter.
+
+The lifetime (72 hours by default, at most 30 days) covers both deciding and using the approval. After a rejection, the same call stays blocked until that deadline, and nobody is asked again.
+
+### What the agent receives
+
+A held call gets an ordinary MCP tool result with `isError: true`, over HTTP `200`, because MCP clients show those to the model:
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 7,
+  "result": {
+    "isError": true,
+    "content": [{ "type": "text", "text": "Not executed: waiting for human approval (5ed1dd5e-...), which can be given until 2026-12-19T09:00:00Z. Repeat this exact call after it is approved." }],
+    "_meta": { "jennah/approval": { "reason": "approval_pending", "policy_id": "refunds", "approval_id": "5ed1dd5e-...", "expires_at": "2026-12-19T09:00:00Z" } }
+  }
+}
+```
+
+| `reason` | Meaning |
+| --- | --- |
+| `approval_pending` | Waiting for a decision. Repeat the same call after it is approved. |
+| `approval_rejected` | Rejected or cancelled. The call stays blocked until `expires_at`. |
+| `approval_used` | An identical call used the approval at the same moment. |
+| `approval_rate_limited` | This caller asked for too many approvals in the last hour (`gateway.maxApprovalRequestsPerHour`, 60 for each Jennah node by default), or the enterprise reached its approval limit. Nobody was asked. |
+| `approval_not_configured` | The policy has no approvers who can be asked. An administrator must set them. |
+| `action_unbindable` | The arguments cannot be shown to an approver exactly, for example because a key is repeated. |
+
+Two kinds of call get HTTP `400` instead: one whose JSON-RPC `id` is not a string or an integer, and one from a gateway that does not [forward the body](self-hosting.md#mcp-tools-that-need-approval). The traffic log records every held call as a denial with its reason, and never its arguments. Use it rather than the proxy's access log, where held calls appear as HTTP `200`.
+
+### Limits
+
+- **Secrets in arguments are emailed.** Approvers see every argument, so do not pass secrets to tools that need approval.
+- **Arguments must stay the same.** If the agent adds a timestamp or a new ID on each attempt, the repeated call never matches its approval.
+- **A failed call still uses its approval.** The gateway cannot tell whether the tool ran, so the next attempt asks again.
+- **Only the tool name and `arguments` are covered**, with the host and path. Do not rely on approvals for a server that takes parameters from the query string or elsewhere in the request.
+- **Approvers can approve their own calls** when they are signed in as a user. API keys can never decide.
+- **Keep the `agentgateway` `extAuthz` cache off** on these routes. A cached answer would let one approval cover several calls.
+- **Calls that skip the gateway are not checked.** Make sure agents can reach the tool only through it.
+
+### Requests other than tool calls
+
+A policy can also hold other requests, such as calls to an expensive model. The gateway does not ask anyone about these. The caller creates the approval itself and sends its ID in the `x-jennah-approval-id` header. Without a valid one, the request gets HTTP `403` with the reason in `error.reason`.
+
+If the policy lists approvers, the approval must have been sent to exactly those people with the same quorum. It is **not** tied to the content of the request and can be used until it expires, so use tool policies for sensitive actions.
 
 ## Creating a request
 

@@ -414,6 +414,18 @@ jq -r '.approval.answer.choiceIds[0]' answer.json
 
 With `-o json`, the response includes the approval object and its `answer` field (`choiceIds`, `choiceLabels`, and `text`). Declined or expired questions omit `answer`, so scripts should check `.approval.status` first. In table output, the answer is displayed at the top. `jnh approvals wait <approval-id>` formats question responses identically, and exceeding `--wait-timeout` (or `--timeout` on `wait`) while the question remains pending returns an error.
 
+## Requiring approval for agent tools
+
+`jnh gateway policies set` can make the gateway ask people before an MCP tool runs. It needs `jnh login`, because API keys cannot change policies:
+
+```bash
+jnh gateway policies set refunds --mcp-tools 'issue_refund' --require-approval \
+  --approvers dana@acme.example,lee@acme.example --approval-quorum any --approval-ttl 24h
+jnh gateway policies list # the APPROVAL column shows who is asked
+```
+
+`set` replaces the whole policy, so pass every option again when you change one. See [Gateway-enforced approvals](approvals.md#gateway-enforced-approvals).
+
 ## Shell completion
 
 Generate shell autocompletion scripts for your shell:
