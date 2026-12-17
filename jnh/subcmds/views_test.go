@@ -76,6 +76,9 @@ func allViews() []viewFacts {
 		factsOf("stepPlain", stepPlainView),
 		factsOf("stepScope", stepScopeView),
 		factsOf("stepScopePlain", stepScopePlainView),
+		factsOf("gatewayPrice", gatewayPriceView),
+		factsOf("gatewayPriceChange", gatewayPriceChangeView),
+		factsOf("gatewayPriceResolution", gatewayPriceResolutionView),
 	}
 }
 

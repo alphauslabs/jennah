@@ -16,8 +16,8 @@
 
 ## 4. Service and CLI
 
-- [ ] 4.1 Implement the four RPCs, their permissions, and the entitlement, and clear the price cache on changes
-- [ ] 4.2 Add `jnh gateway prices list|set|delete|check|history`, with rates in USD per 1M tokens
+- [x] 4.1 Implement the four RPCs, their permissions, and the entitlement, and clear the price cache on changes
+- [x] 4.2 Add `jnh gateway prices list|set|delete|check|history`, with rates in USD per 1M tokens
 
 ## 5. Console and documentation
 

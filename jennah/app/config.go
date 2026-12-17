@@ -252,6 +252,22 @@ type GatewayPolicyConfig struct {
 	OperatorEnforced bool     `yaml:"operatorEnforced"`
 }
 
+// PricingTable returns the server's model prices: ModelPricing, then the
+// built-in table.
+func (c ResolvedGatewayConfig) PricingTable() *gateway.PricingTable {
+	overrides := make([]gateway.ModelPrice, 0, len(c.ModelPricing))
+	for _, p := range c.ModelPricing {
+		overrides = append(overrides, gateway.ModelPrice{
+			Pattern:                p.Pattern,
+			InputMicrosPer1M:       p.InputMicrosPer1M,
+			OutputMicrosPer1M:      p.OutputMicrosPer1M,
+			CachedInputMicrosPer1M: p.CachedInputMicrosPer1M,
+			Long:                   (*gateway.LongContextPrice)(p.LongContext),
+		})
+	}
+	return gateway.NewPricingTable(overrides)
+}
+
 // GatewayModelPriceConfig declares micro-USD per 1M token rates for a model
 // name or '*' glob pattern.
 type GatewayModelPriceConfig struct {

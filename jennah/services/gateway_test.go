@@ -141,6 +141,7 @@ func (f *fakeGatewayStore) SetPrice(_ context.Context, p gatewaystore.Price) (ga
 }
 
 func (f *fakeGatewayStore) DeletePrice(_ context.Context, entID, pattern, by string) (bool, error) {
+	pattern = gatewaystore.NormalizePricePattern(pattern)
 	old, ok := f.prices[entID][pattern]
 	if ok {
 		delete(f.prices[entID], pattern)

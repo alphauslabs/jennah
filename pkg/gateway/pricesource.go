@@ -183,3 +183,19 @@ func modelPriceFromTerms(pattern string, t gatewaystore.PriceTerms) ModelPrice {
 	}
 	return p
 }
+
+// Terms returns the rates of p in their stored form.
+func (p ModelPrice) Terms() gatewaystore.PriceTerms {
+	t := gatewaystore.PriceTerms{
+		InputMicrosPer1M:       p.InputMicrosPer1M,
+		OutputMicrosPer1M:      p.OutputMicrosPer1M,
+		CachedInputMicrosPer1M: p.CachedInputMicrosPer1M,
+	}
+	if l := p.Long; l != nil {
+		t.LongAboveInputTokens = l.AboveInputTokens
+		t.LongInputMicrosPer1M = l.InputMicrosPer1M
+		t.LongOutputMicrosPer1M = l.OutputMicrosPer1M
+		t.LongCachedInputMicrosPer1M = l.CachedInputMicrosPer1M
+	}
+	return t
+}

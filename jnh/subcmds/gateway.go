@@ -22,12 +22,13 @@ import (
 func GatewayCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "gateway",
-		Short: "Manage LLM and MCP gateway policies, budgets, remote gateway tokens, and traffic telemetry",
+		Short: "Manage LLM and MCP gateway policies, budgets, model prices, remote gateway tokens, and traffic telemetry",
 	}
 	cmd.AddCommand(
 		gatewayStatusCmd(),
 		gatewayPoliciesCmd(),
 		gatewayBudgetsCmd(),
+		gatewayPricesCmd(),
 		gatewayTokensCmd(),
 		gatewayEventsCmd(),
 		gatewayUsageCmd(),

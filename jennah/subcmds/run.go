@@ -557,22 +557,9 @@ func run(ctx context.Context, done chan error) {
 			Tokens:       appdata.GatewayStore,
 		})
 		appdata.GatewayAuth = gwAuth
-		pricingOverrides := make([]gateway.ModelPrice, 0, len(gwCfg.ModelPricing))
-		for _, p := range gwCfg.ModelPricing {
-			price := gateway.ModelPrice{
-				Pattern:                p.Pattern,
-				InputMicrosPer1M:       p.InputMicrosPer1M,
-				OutputMicrosPer1M:      p.OutputMicrosPer1M,
-				CachedInputMicrosPer1M: p.CachedInputMicrosPer1M,
-			}
-			if p.LongContext != nil {
-				price.Long = (*gateway.LongContextPrice)(p.LongContext)
-			}
-			pricingOverrides = append(pricingOverrides, price)
-		}
 		// Shared by ext_authz and OTLP, so that both use the same price.
 		prices := gateway.NewPriceSource(gateway.PriceSourceConfig{
-			Table:    gateway.NewPricingTable(pricingOverrides),
+			Table:    gwCfg.PricingTable(),
 			Store:    appdata.GatewayStore,
 			CacheTTL: gwCfg.PolicyCacheTTL,
 		})

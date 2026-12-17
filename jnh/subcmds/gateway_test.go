@@ -66,15 +66,22 @@ func gatewayCall(t *testing.T, apiKey string, format Format, answers map[string]
 		_, _ = io.WriteString(w, body)
 	}))
 	defer srv.Close()
+	stdout, stderr, err = gatewayRun(t, srv.URL, apiKey, format, args...)
+	return stdout, stderr, calls, err
+}
+
+// gatewayRun runs a `jnh gateway` command against the HTTP API at endpoint.
+func gatewayRun(t *testing.T, endpoint, apiKey string, format Format, args ...string) (stdout, stderr string, err error) {
+	t.Helper()
 	resetPresentation(t) // restores at the end of the test, so set it for each call
 	pres = presentation{format: FormatTable}
 	if format != "" {
 		pres.format = format
 	}
 	t.Setenv("JENNAH_API_KEY", apiKey)
-	defer setEndpoint(t, srv.URL)()
+	defer setEndpoint(t, endpoint)()
 	path := isolateCredentials(t)
-	writeFixture(t, path, `{"endpoint":"`+srv.URL+`","access_token":"at_test","refresh_token":"rt_test","token_type":"Bearer","expires_at":4102444800}`)
+	writeFixture(t, path, `{"endpoint":"`+endpoint+`","access_token":"at_test","refresh_token":"rt_test","token_type":"Bearer","expires_at":4102444800}`)
 	stderr = captureStderr(t, func() {
 		stdout = captureStdout(t, func() {
 			cmd := GatewayCmd()
@@ -85,7 +92,7 @@ func gatewayCall(t *testing.T, apiKey string, format Format, answers map[string]
 			err = cmd.Execute()
 		})
 	})
-	return stdout, stderr, calls, err
+	return stdout, stderr, err
 }
 
 const gatewayTokenList = `{"tokens":[{"tokenId":"tok-aws","name":"aws-prod","last4":"wxyz","createdAt":"2026-12-17T00:00:00Z"},` +

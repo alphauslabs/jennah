@@ -497,6 +497,8 @@ func mapGatewayStoreErr(err error) error {
 	switch {
 	case errors.Is(err, gatewaystore.ErrInvalidRule):
 		return status.Error(codes.InvalidArgument, err.Error())
+	case errors.Is(err, gatewaystore.ErrPriceLimit):
+		return status.Errorf(codes.FailedPrecondition, "This enterprise already has %d prices. Delete one, or use a pattern that covers several models.", gatewaystore.MaxPricesPerEnterprise)
 	case errors.Is(err, gatewaystore.ErrBudgetConflict):
 		return status.Error(codes.AlreadyExists, err.Error())
 	case errors.Is(err, gatewaystore.ErrPolicyNotFound), errors.Is(err, gatewaystore.ErrBudgetNotFound):
