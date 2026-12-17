@@ -31,9 +31,7 @@ const preMigration = `{
 
 func isolateCredentials(t *testing.T) string {
 	t.Helper()
-	dir := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", dir)
-	return filepath.Join(dir, "jennah", "credentials")
+	return filepath.Join(isolateConfigDir(t), "jennah", "credentials")
 }
 
 func writeFixture(t *testing.T, path, content string) {
@@ -258,8 +256,7 @@ func TestDeleteCredentialsIsIdempotent(t *testing.T) {
 // The path the CLI writes to is the one the SDK reads from. If these ever
 // diverge, a login in one client stops authenticating the other.
 func TestCredentialsPathIsTheSharedLocation(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", dir)
+	dir := isolateConfigDir(t)
 
 	got, err := credentialsPath()
 	if err != nil {

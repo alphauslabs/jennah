@@ -205,7 +205,7 @@ func TestBridgeListsTheEndpointsSurface(t *testing.T) {
 // An access token that expires mid-session is renewed and the refused message is
 // sent once more, so the host sees the result and not the refusal.
 func TestBridgeRenewsAnExpiredSession(t *testing.T) {
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	isolateConfigDir(t)
 	t.Setenv("JENNAH_API_KEY", "")
 	p := newBridgePlatform(t) // /mcp accepts only a token issued by its refresh
 	if err := saveCredentials(&Credentials{Session: credentials.Session{
