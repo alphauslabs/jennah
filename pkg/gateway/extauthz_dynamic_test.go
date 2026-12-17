@@ -82,6 +82,21 @@ func (m *memGatewayStore) GetUsage(_ context.Context, _ string, _, _ time.Time) 
 func (m *memGatewayStore) SweepExpiredEvents(_ context.Context, _ time.Time) (int64, error) {
 	return 0, nil
 }
+func (m *memGatewayStore) CreateToken(_ context.Context, tok gatewaystore.GatewayToken) (gatewaystore.GatewayToken, error) {
+	return tok, nil
+}
+func (m *memGatewayStore) ListTokens(_ context.Context, _ string, _ bool) ([]gatewaystore.GatewayToken, error) {
+	return nil, nil
+}
+func (m *memGatewayStore) RevokeToken(_ context.Context, _, _ string) (bool, error) {
+	return false, nil
+}
+func (m *memGatewayStore) GetTokenByHash(_ context.Context, _ string) (gatewaystore.GatewayToken, error) {
+	return gatewaystore.GatewayToken{}, gatewaystore.ErrTokenNotFound
+}
+func (m *memGatewayStore) TouchToken(_ context.Context, _, _ string, _ time.Time) error {
+	return nil
+}
 
 func TestDynamicPolicyPrecedenceCacheAndFailClosed(t *testing.T) {
 	signer := testSigner(t)

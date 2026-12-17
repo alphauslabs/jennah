@@ -86,11 +86,14 @@ var ControlPlaneDDL = []string{
 		output_tokens   BIGINT      NOT NULL DEFAULT 0,
 		cached_tokens   BIGINT      NOT NULL DEFAULT 0,
 		usd_micros      BIGINT      NOT NULL DEFAULT 0,
-		pricing_status  TEXT        NOT NULL DEFAULT 'na',
-		capture_dataset TEXT        NOT NULL DEFAULT '',
-		expires_at      TIMESTAMPTZ NOT NULL,
+		pricing_status   TEXT        NOT NULL DEFAULT 'na',
+		capture_dataset  TEXT        NOT NULL DEFAULT '',
+		gateway_token_id TEXT        NOT NULL DEFAULT '',
+		expires_at       TIMESTAMPTZ NOT NULL,
 		PRIMARY KEY (enterprise_id, event_id)
 	)`,
+
+	`ALTER TABLE gateway_events ADD COLUMN IF NOT EXISTS gateway_token_id TEXT NOT NULL DEFAULT ''`,
 
 	`CREATE INDEX IF NOT EXISTS idx_gateway_events_order
 		ON gateway_events (enterprise_id, occurred_at DESC, event_id DESC)`,
@@ -101,4 +104,20 @@ var ControlPlaneDDL = []string{
 
 	`CREATE INDEX IF NOT EXISTS idx_gateway_events_expires_at
 		ON gateway_events (expires_at)`,
+
+	`CREATE TABLE IF NOT EXISTS gateway_tokens (
+		enterprise_id TEXT        NOT NULL,
+		token_id      TEXT        NOT NULL,
+		name          TEXT        NOT NULL,
+		token_hash    TEXT        NOT NULL,
+		last4         TEXT        NOT NULL DEFAULT '',
+		created_by    TEXT        NOT NULL DEFAULT '',
+		created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+		last_used_at  TIMESTAMPTZ,
+		revoked_at    TIMESTAMPTZ,
+		PRIMARY KEY (enterprise_id, token_id)
+	)`,
+
+	`CREATE UNIQUE INDEX IF NOT EXISTS idx_gateway_tokens_hash
+		ON gateway_tokens (token_hash)`,
 }

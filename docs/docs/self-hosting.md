@@ -24,7 +24,7 @@ make dev-up
 
 All local Compose ports bind to `127.0.0.1` only, and PostgreSQL data persists across `make dev-down` / `make dev-up` via the `postgres_data` volume (run `make dev-clean` to wipe volumes). If you override `JENNAH_PROXY_PORT`, `JENNAH_CONSOLE_PORT`, or `DEX_PORT`, update the matching URLs in `deploy/postgres/config.example.yaml` and `deploy/postgres/dex.example.yaml` as well.
 
-Open `http://localhost:3001` and click **Continue with Local SSO (Dex)** using the static development credentials (`dev@localhost` / `dev`), or sign in from the CLI:
+Open `http://localhost:3001` and click **Continue with Local SSO (Dex)** using the static development credentials (`dev@localhost` / `dev`), or sign in from the CLI (install `jnh` via [CLI scripting and automation](cli.md) or run `make` to build `./bin/jnh`):
 
 ```sh
 jnh login --endpoint http://localhost:8090 --provider oidc
@@ -32,12 +32,13 @@ jnh login --endpoint http://localhost:8090 --provider oidc
 
 ### Headless bootstrap (API-key-only mode)
 
-For CI pipelines, scripts, or local testing without configuring an OAuth or OIDC provider, mint a local root user, enterprise, and `jennah_sk_` API key with `jennah bootstrap`:
+`make dev-up` automatically prints a bootstrapped `JENNAH_API_KEY`. For CI pipelines, scripts, or minting an additional `jennah_sk_` API key without configuring an OAuth or OIDC provider, run `jennah bootstrap` and verify with `jnh` (substitute `./bin/jnh` for `jnh` if you built from source):
 
 ```sh
 export JENNAH_ENDPOINT=http://127.0.0.1:8090
 export JENNAH_API_KEY=$(
-  docker compose run --rm --no-deps jennah bootstrap \
+  docker compose -f deploy/postgres/docker-compose.yml \
+    run --rm --no-deps jennah bootstrap \
     --config /etc/jennah/config.yaml --raw
 )
 jnh doctor --gateway http://127.0.0.1:3000 --require-auth
@@ -125,7 +126,7 @@ Self-hosted OSS deployments start with server-side embeddings and `memory:form` 
 
 To enable semantic vector recall, managed vector commits (`memory:commit` without precomputed vectors), and `memory:form` on PostgreSQL or YugabyteDB, configure `embeddingProvider` under `dataPlane.regions.<id>` (and optionally under `datastore.locations.<id>` for managed dataset vector columns). Ensure `embeddingDimensions` matches your model's output width before running `jennah migrate` (Jennah probes the model at startup and refuses to start on a dimension mismatch):
 
-For local Docker Compose testing without an external API key, you can start the bundled Hugging Face TEI CPU container via `scripts/dev-up.sh --embed` (exposing `http://tei:80/v1` with `BAAI/bge-small-en-v1.5` at `384` dimensions).
+For local Docker Compose testing without an external API key, set `embeddingDimensions: 384`, `embeddingProvider: "openai_compatible"`, `embeddingBaseURL: "http://tei:80/v1"`, and `embeddingModel: "BAAI/bge-small-en-v1.5"` in `deploy/postgres/config.example.yaml` (run `make dev-clean` first if an existing database volume already has different dimensions), then start the bundled Hugging Face TEI CPU container via `scripts/dev-up.sh --embed`.
 
 - **OpenAI-compatible (`"openai_compatible"`):** Works with Ollama, Hugging Face TEI, vLLM, SGLang, `agentgateway`, OpenAI, and compatible `/v1/embeddings` servers:
 
@@ -232,3 +233,8 @@ When `gateway.enabled: true` is set in `config.yaml`, Jennah serves both Envoy v
 - **Dynamic policies:** Manage priority-ordered allow/deny rules per enterprise in the Web Console (`/` **LLM proxy**) or via `jnh gateway policies set`. Static YAML rules with `operatorEnforced: true` always run first as read-only guardrails.
 - **Fail-closed budgets:** Configure UTC daily or monthly token and USD spend caps (enterprise-wide or per API key) via Console `/` or `jnh gateway budgets set`. Exhausted caps return HTTP `429` (`budget_exceeded`).
 - **Telemetry and cost attribution:** `agentgateway` exports OTLP/gRPC spans straight to `jennah:8085` (zero extra collector containers required; place an OpenTelemetry Collector in front if you also want to fan out to Jaeger or Datadog). Jennah computes deterministic micro-USD spend from its built-in pricing table merged with `gateway.modelPricing`, optionally writes scrubbed traces into an enterprise `captureDataset`, and optionally batches gzipped JSONL audit files to S3 via `gateway.auditS3`.
+
+!!! warning "Known limitation: `requireApproval` is not a hard control yet"
+    A gateway policy with `requireApproval` checks that the ID in `x-jennah-approval-id` belongs to an approval in the same enterprise that is approved and has not expired. It does not check that the approval describes the request being made, who was asked to approve it, or whether it has already been used.
+
+    Do not rely on it as the only safeguard for a sensitive action. Keep the tool or its credentials out of the agent's reach, and have your own code check the approval before it performs the action (see [Human approvals](approvals.md#enforcement-model)). A fix is planned in [`bind-gateway-approvals`](https://github.com/alphauslabs/jennah/tree/main/openspec/changes/bind-gateway-approvals).

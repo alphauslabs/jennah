@@ -176,6 +176,32 @@ func NewAPIKey() (raw, hash, last4 string, err error) {
 // secret), for lookup against the stored KeyHash.
 func HashAPIKey(raw string) string { return sha256Hex(raw) }
 
+// GatewayTokenPrefix marks an opaque enterprise-scoped remote gateway token
+// presented by customer-hosted agentgateway instances on ext_authz and OTLP
+// calls. It is distinct from APIKeyPrefix so a gateway token is never accepted
+// as a caller API key on public RPCs.
+const GatewayTokenPrefix = "jennah_gw_"
+
+// GenerateGatewayToken returns a new opaque remote gateway token, its sha256
+// hex hash (the only thing stored), and a short non-secret display fragment
+// (the last 4 chars of the random part) for listings.
+func GenerateGatewayToken() (raw, hash, last4 string, err error) {
+	r, err := randString(32) // 32 bytes = 256 bits of entropy
+	if err != nil {
+		return "", "", "", err
+	}
+	raw = GatewayTokenPrefix + r
+	last4 = r
+	if len(r) > 4 {
+		last4 = r[len(r)-4:]
+	}
+	return raw, HashGatewayToken(raw), last4, nil
+}
+
+// HashGatewayToken returns the sha256 hex hash of a remote gateway token (the
+// full prefixed secret), for lookup against the stored TokenHash.
+func HashGatewayToken(raw string) string { return sha256Hex(raw) }
+
 // InviteTokenPrefix marks an opaque enterprise-invite token. It is not a bearer
 // credential (invites are accepted via a dedicated RPC, not the auth header);
 // the prefix just makes an invite link recognizable and distinct from an API key.

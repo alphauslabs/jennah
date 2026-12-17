@@ -2,13 +2,13 @@
 
 ## 1. Protobuf API and SDKs (`alphauslabs/jennah-api` and SDK repos)
 
-- [ ] 1.1 Add `GatewayToken`, `CreateGatewayToken` (`POST /v1/gateway/tokens`), `ListGatewayTokens` (`GET /v1/gateway/tokens`), `RevokeGatewayToken` (`DELETE /v1/gateway/tokens/{token_id}`), `GetGatewayStatusResponse.control_plane_endpoint`, `GatewayEvent.gateway_token_id`, and `ListGatewayEventsRequest.gateway_token_id` to `jennah/gateway/v1/gateway.proto` in `alphauslabs/jennah-api`, and verify `buf lint` and codegen pass cleanly.
-- [ ] 1.2 Tag `v0.84.0` on `alphauslabs/jennah-api`, verify CI publishes `jennah-sdk-go`, `jennah-sdk-ts`, and `jennah-sdk-py` plus the `openapi.yaml` release asset, and bump `github.com/alphauslabs/jennah-sdk-go` to `v0.84.0` in `alphauslabs/jennah/go.mod`.
+- [x] 1.1 Add `GatewayToken`, `CreateGatewayToken` (`POST /v1/gateway/tokens`), `ListGatewayTokens` (`GET /v1/gateway/tokens`), `RevokeGatewayToken` (`DELETE /v1/gateway/tokens/{token_id}`), `GetGatewayStatusResponse.control_plane_endpoint`, `GatewayEvent.gateway_token_id`, and `ListGatewayEventsRequest.gateway_token_id` to `jennah/gateway/v1/gateway.proto` in `alphauslabs/jennah-api`, and verify `buf lint` and codegen pass cleanly.
+- [x] 1.2 Tag `v0.84.0` on `alphauslabs/jennah-api`, verify CI publishes `jennah-sdk-go`, `jennah-sdk-ts`, and `jennah-sdk-py` plus the `openapi.yaml` release asset, and bump `github.com/alphauslabs/jennah-sdk-go` to `v0.84.0` in `alphauslabs/jennah/go.mod`.
 
 ## 2. Gateway Token Storage (`pkg/gatewaystore`)
 
-- [ ] 2.1 Add `GatewayTokenPrefix` (`"jennah_gw_"`) and `GenerateGatewayToken` helper in `pkg/token` (matching `GenerateAPIKey` with SHA-256 hashing and `last4`), and verify with unit tests in `pkg/token`.
-- [ ] 2.2 Add `GatewayToken` model, `CreateToken`, `ListTokens`, `RevokeToken`, `GetTokenByHash`, and `TouchToken` methods, and `GatewayTokenID` on `Event` and `EventFilter` to `gatewaystore.Backend`, plus DDL for `GatewayTokens` / `gateway_tokens` and idempotent `ADD COLUMN IF NOT EXISTS` for `GatewayTokenId` / `gateway_token_id` on events. Verify both Spanner and PostgreSQL implementations pass new shared conformance tests (including `ListEvents` filtering by `GatewayTokenID`) against the Spanner emulator and PostgreSQL 16, and verify tenancy guard tests in `pkg/gatewaystore/postgres/tenancy_guard_test.go` pass.
+- [x] 2.1 Add `GatewayTokenPrefix` (`"jennah_gw_"`) and `GenerateGatewayToken` helper in `pkg/token` (matching `GenerateAPIKey` with SHA-256 hashing and `last4`), and verify with unit tests in `pkg/token`.
+- [x] 2.2 Add `GatewayToken` model, `CreateToken`, `ListTokens`, `RevokeToken`, `GetTokenByHash`, and `TouchToken` methods, and `GatewayTokenID` on `Event` and `EventFilter` to `gatewaystore.Backend`, plus DDL for `GatewayTokens` / `gateway_tokens` and idempotent `ADD COLUMN IF NOT EXISTS` for `GatewayTokenId` / `gateway_token_id` on events. Verify both Spanner and PostgreSQL implementations pass new shared conformance tests (including `ListEvents` filtering by `GatewayTokenID`) against the Spanner emulator and PostgreSQL 16, and verify tenancy guard tests in `pkg/gatewaystore/postgres/tenancy_guard_test.go` pass.
 
 ## 3. Control-Plane Auth, Tenant Binding, and Gemini Path Extraction (`pkg/gateway`)
 

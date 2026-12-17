@@ -11,33 +11,11 @@ Everything runs on one transactional **PostgreSQL 16+** database (`pgvector`, `t
 
 ## Architecture
 
-```text
-┌─────────────────────────────────────────────────────────────────┐
-│ Agents, IDEs, apps, jnh CLI, and Web Console                    │
-│ LLM / MCP requests, memory, datasets, approvals, and governance │
-└────────────────┬───────────────────────────────┬────────────────┘
-                 │ LLM & MCP traffic             │ HTTP/JSON & /mcp
-                 ▼                               ▼
-┌────────────────┴──────────────┐ ┌──────────────┴────────────────┐
-│ agentgateway (data plane)     │ │ jennah-proxy (:8090)          │
-│ LLM routing, MCP federation   │ │ REST gateway and MCP server   │
-└───────┬───────────────┬───────┘ └──────────────┬────────────────┘
-        │ allowed       │ ext_authz & OTLP       │ gRPC (:8080)
-        │ upstream      │ (:8085)                │
-        ▼               ▼                        ▼
-┌───────┴───────┐ ┌─────┴────────────────────────┴────────────────┐
-│ Upstream LLMs │ │ Jennah control plane (:8080 gRPC, :8085 gw)   │
-│ Bedrock,      │ │   RBAC, OIDC, and scoped API keys             │
-│ Vertex,       │ │   Gateway policies, budgets, and OTLP audit   │
-│ OpenAI, MCP   │ │   Memory, datasets, and Ed25519 approvals     │
-└───────────────┘ └──────────────────────┬────────────────────────┘
-                                         │ transactional SQL
-                                         ▼
-                  ┌──────────────────────┴────────────────────────┐
-                  │ PostgreSQL 16+ (pgvector), YugabyteDB (YSQL), │
-                  │ or Google Cloud Spanner                       │
-                  └───────────────────────────────────────────────┘
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/docs/assets/architecture-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/docs/assets/architecture-light.svg">
+  <img alt="Jennah architecture: clients send LLM and MCP calls to agentgateway (:3000), which gets an ext_authz decision from the Jennah control plane (:8085), forwards allowed calls to models, MCP servers, or jennah-proxy, and exports OTLP spans for audit. Clients also reach Jennah through jennah-proxy (:8090, REST and MCP) or directly over gRPC (:8080). State lives in PostgreSQL 16+, YugabyteDB, or Google Cloud Spanner." src="docs/docs/assets/architecture-light.svg">
+</picture>
 
 ## Quickstart (PostgreSQL + `agentgateway`)
 
@@ -49,14 +27,15 @@ make dev-up
 
 (`make dev-up` runs `scripts/dev-up.sh`, handles `:5432` port collisions automatically, waits for services to become ready, and prints a freshly bootstrapped `JENNAH_API_KEY`. Run `make dev-down` to stop containers while preserving volumes, `make dev-clean` to remove volumes too, or see [deploy/postgres/README.md](deploy/postgres/README.md) for host-native runs, Dex/OIDC details, embeddings, and formation model setup.)
 
-Sign in to the Web Console at `http://localhost:3001` by clicking **Continue with Local SSO (Dex)** (`dev@localhost` / `dev`), or sign in from the CLI with `jnh login --provider oidc --endpoint http://127.0.0.1:8090`.
+Sign in to the Web Console at `http://localhost:3001` by clicking **Continue with Local SSO (Dex)** (`dev@localhost` / `dev`), or sign in from the CLI with `jnh login --provider oidc --endpoint http://127.0.0.1:8090` (install `jnh` via [the CLI guide](docs/docs/cli.md), or run `make` to build `./bin/jnh` locally).
 
-For headless scripting or API-key-only testing, mint a local `jennah_sk_` API key with `jennah bootstrap` and verify the stack with `jnh`:
+`make dev-up` already prints a freshly bootstrapped `JENNAH_API_KEY`. To mint an additional local `jennah_sk_` API key later (or for headless scripting) and verify the stack with `jnh` (substitute `./bin/jnh` if you built from source):
 
 ```bash
 export JENNAH_ENDPOINT=http://127.0.0.1:8090
 export JENNAH_API_KEY=$(
-  docker compose run --rm --no-deps jennah bootstrap \
+  docker compose -f deploy/postgres/docker-compose.yml \
+    run --rm --no-deps jennah bootstrap \
     --config /etc/jennah/config.yaml --raw
 )
 jnh doctor --gateway http://127.0.0.1:3000 --require-auth
@@ -68,7 +47,7 @@ In production, replace the local Dex block in `deploy/postgres/config.example.ya
 Optional local Compose profiles:
 
 - **Approval emails ([Mailpit](https://mailpit.axllent.org/), `http://localhost:8025`):** uncomment the Mailpit `mail:` SMTP block in `deploy/postgres/config.example.yaml` and run `scripts/dev-up.sh --mail`.
-- **Server-side embeddings (Hugging Face TEI CPU, `http://127.0.0.1:8088/v1`):** run `scripts/dev-up.sh --embed` and set `embeddingDimensions: 384`, `embeddingProvider: "openai_compatible"`, `embeddingBaseURL: "http://tei:80/v1"`, and `embeddingModel: "BAAI/bge-small-en-v1.5"` in `deploy/postgres/config.example.yaml` before `jennah migrate` (without an embedder, `memory query --text` and MCP `recall_memory` automatically fall back to PostgreSQL `tsvector` lexical search).
+- **Server-side embeddings (Hugging Face TEI CPU, `http://127.0.0.1:8088/v1`):** first set `embeddingDimensions: 384`, `embeddingProvider: "openai_compatible"`, `embeddingBaseURL: "http://tei:80/v1"`, and `embeddingModel: "BAAI/bge-small-en-v1.5"` in `deploy/postgres/config.example.yaml` (run `make dev-clean` first if a PostgreSQL volume already exists with different dimensions), then run `scripts/dev-up.sh --embed` so `jennah migrate` creates 384-dimension columns (without an embedder, `memory query --text` and MCP `recall_memory` automatically fall back to PostgreSQL `tsvector` lexical search).
 
 ## Components
 

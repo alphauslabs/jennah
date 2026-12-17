@@ -197,11 +197,11 @@ h2 {
   margin-bottom: 28px;
 }
 
-/* The mark is the lp/ tree logo (public/jennah-logo.png, 176x192) drawn as a
-   background so callers stay a bare <span>. Sizes below keep that 11:12 ratio. */
+/* The mark is the lp/ tree logo (public/jennah-logo.png, 1:1 square) drawn as a
+   background so callers stay a bare <span>. */
 .brand-mark {
   flex: none;
-  width: 29px;
+  width: 32px;
   height: 32px;
   background: url("/jennah-logo.png") center / contain no-repeat;
 }
@@ -209,7 +209,7 @@ h2 {
 /* Auth cards (login, invite) centre the brand as a focal point, so the mark
    runs larger there than in the sidebar. */
 .brand .brand-mark {
-  width: 37px;
+  width: 40px;
   height: 40px;
 }
 

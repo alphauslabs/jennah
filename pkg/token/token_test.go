@@ -168,3 +168,32 @@ func TestRefreshTokenHash(t *testing.T) {
 		t.Fatal("HashRefreshToken not stable")
 	}
 }
+
+func TestGenerateGatewayToken(t *testing.T) {
+	raw1, hash1, last4_1, err := GenerateGatewayToken()
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw2, hash2, _, err := GenerateGatewayToken()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(raw1) <= len(GatewayTokenPrefix)+16 {
+		t.Fatalf("gateway token too short: %q", raw1)
+	}
+	if raw1[:len(GatewayTokenPrefix)] != GatewayTokenPrefix {
+		t.Fatalf("prefix mismatch: got %q, want prefix %q", raw1, GatewayTokenPrefix)
+	}
+	if raw1[:len(APIKeyPrefix)] == APIKeyPrefix {
+		t.Fatalf("gateway token must not share API key prefix")
+	}
+	if last4_1 != raw1[len(raw1)-4:] {
+		t.Fatalf("last4 = %q, want %q", last4_1, raw1[len(raw1)-4:])
+	}
+	if HashGatewayToken(raw1) != hash1 || len(hash1) != 64 {
+		t.Fatalf("unexpected hash: %q", hash1)
+	}
+	if raw1 == raw2 || hash1 == hash2 {
+		t.Fatal("expected distinct random gateway tokens")
+	}
+}
