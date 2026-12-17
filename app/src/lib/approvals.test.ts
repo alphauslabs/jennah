@@ -12,6 +12,7 @@ import {
   EXPIRY_NOTE_ANY,
   approvalReadOutcome,
   decisionLabel,
+  payloadText,
 } from "./approvals";
 import { PERMISSIONS, capabilitiesFor } from "./perms";
 
@@ -449,4 +450,13 @@ test("decisionLabel names each decision", () => {
   assert.equal(decisionLabel("DECISION_VALUE_APPROVE"), "Approved");
   assert.equal(decisionLabel("DECISION_VALUE_REJECT"), "Rejected");
   assert.equal(decisionLabel("DECISION_VALUE_ANSWER"), "Answered");
+});
+
+test("payloadText writes hidden characters as escapes and keeps the rest", () => {
+  const payload = { to: "acct\u202e9012\u200b", tag: "\u{e0041}", name: "山田　太郎 é" };
+  const text = payloadText(payload);
+  assert.ok(text.includes("acct\\u202e9012\\u200b"));
+  assert.ok(text.includes("\\udb40\\udc41"));
+  assert.ok(text.includes('\n  "name": "山田　太郎 é"'));
+  assert.deepEqual(JSON.parse(text), payload);
 });

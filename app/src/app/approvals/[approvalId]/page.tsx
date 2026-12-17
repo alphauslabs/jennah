@@ -9,6 +9,7 @@ import {
   deliveryClass,
   deliveryLabel,
   kindLabel,
+  payloadText,
   quorumSummary,
   statusClass,
   statusLabel,
@@ -88,7 +89,7 @@ function ApprovalDetail({
   const quorum = quorumSummary(a.requiredApprovals, a.approvalsRecorded, a.approvers.length);
   const pending = a.status === "APPROVAL_STATUS_PENDING";
   const emailOf = new Map(a.approvers.map((ap) => [ap.approverId, ap.email]));
-  const payload = a.payload == null ? "" : JSON.stringify(a.payload, null, 2);
+  const payload = a.payload == null ? "" : payloadText(a.payload);
 
   return (
     <>

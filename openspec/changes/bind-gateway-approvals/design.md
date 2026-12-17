@@ -88,9 +88,10 @@ The budget and price checks move ahead of the approval step, which then runs las
 
 `gateway.Config` gains an `ApprovalRequester` interface, implemented in `jennah/services` by extracting the shared part of `CreateApproval`. `pkg/gateway` keeps no knowledge of mail, entitlements, or templates.
 
-- Entitlements are resolved from the authenticated identity and attached to the context before ceilings and the external-approver grant are evaluated. Without this they would be treated as unrestricted.
-- Delivery runs on a bounded background worker after the create commits, and never inside `Check`. When the worker queue is full or the process stops, claims are released and the sweep sends them.
+- Entitlements are resolved from the authenticated identity and attached to the context before ceilings and the external-approver grant are evaluated. Without this they would be treated as unrestricted. A self-hosted server without plans grants the enterprise tier here, because the gateway reads the stored trial tier from the key.
+- Delivery runs on a bounded background worker after the create commits, and never inside `Check`. When the worker queue is full or the process stops, claims are released and the sweep sends them. A batch that waited until it can no longer finish within its claim is released too, so that a message is not sent twice.
 - The title is `Approve tool call: <tool>`. The summary names the policy and states that the payload is the exact call received. The payload is `{"gateway_action": {host, path, tool, arguments}}`.
+- The email and the console write characters that are invisible or reorder text as `\uXXXX`, so that arguments cannot look like something else to the approver. This applies to every approval payload.
 - The approval is attributed to the caller, so the existing email opening identifies the API key or member. The caller needs no approval permission, because the policy, not the caller, decided to ask.
 
 Because the approval ceilings are report-only, `gateway.maxApprovalRequestsPerHour` (default 60 per caller, 0 for unlimited) limits creation with an in-memory bucket on each replica, like the existing request limiter.

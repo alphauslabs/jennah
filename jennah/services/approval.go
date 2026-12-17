@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf16"
 
 	approvalpb "github.com/alphauslabs/jennah-sdk-go/jennah/approval/v1"
 	"github.com/alphauslabs/jennah/jennah/app"
@@ -124,14 +126,7 @@ func (s *approvalService) CreateApproval(ctx context.Context, in *approvalpb.Cre
 		return nil, err
 	}
 
-	// Counted ceilings, checked before the write so a refused creation writes
-	// nothing and mails nobody.
-	if err := s.checkApprovalCeilings(ctx, id.EnterpriseID, len(approversIn)); err != nil {
-		return nil, err
-	}
-
-	res, err := st.Create(ctx, approvals.CreateInput{
-		EnterpriseID:                id.EnterpriseID,
+	create := approvals.CreateInput{
 		RequestKey:                  in.GetRequestKey(),
 		AgentID:                     agentID,
 		Kind:                        kind,
@@ -149,13 +144,15 @@ func (s *approvalService) CreateApproval(ctx context.Context, in *approvalpb.Cre
 		OnExpire:                    onExpire,
 		NotifyRunID:                 in.GetNotifyRunId(),
 		NotifySignalName:            in.GetNotifySignalName(),
-		CreatedByUserID:             creatorUserID(id),
-		CreatedByKeyID:              creatorKeyID(id),
-		// The tier grant for addressing non-members. Resolved here (entitlements are
-		// the service layer's business) and enforced in the store (only it knows,
-		// inside the creating transaction, which approvers turned out to be external).
-		AllowExternalApprovers: externalApproversAllowed(ctx),
-	})
+	}
+	setCreator(ctx, id, &create)
+
+	// Counted ceilings, checked before the write so a refused creation writes
+	// nothing and mails nobody.
+	if err := s.checkApprovalCeilings(ctx, id.EnterpriseID, len(approversIn)); err != nil {
+		return nil, err
+	}
+	res, err := st.Create(ctx, create)
 	if err != nil {
 		return nil, approvalError(err)
 	}
@@ -184,6 +181,17 @@ func (s *approvalService) CreateApproval(ctx context.Context, in *approvalpb.Cre
 	}, nil
 }
 
+// setCreator fills what the caller's identity and plan decide.
+func setCreator(ctx context.Context, id *authctx.Identity, in *approvals.CreateInput) {
+	in.EnterpriseID = id.EnterpriseID
+	in.CreatedByUserID = creatorUserID(id)
+	in.CreatedByKeyID = creatorKeyID(id)
+	// The tier grant for addressing non-members. Resolved here (entitlements are
+	// the service layer's business) and enforced in the store (only it knows,
+	// inside the creating transaction, which approvers turned out to be external).
+	in.AllowExternalApprovers = externalApproversAllowed(ctx)
+}
+
 // deliverInline attempts each approver's notification immediately after commit and
 // records the outcome.
 //
@@ -198,6 +206,11 @@ func (s *approvalService) CreateApproval(ctx context.Context, in *approvalpb.Cre
 // approver this request cannot reach in time is released to the sweep rather than
 // sent while the sweep may also send it (fix-delivery-double-send).
 func (s *approvalService) deliverInline(ctx context.Context, a *approvals.Approval, tokens []approvals.MintedToken) {
+	s.sendClaims(ctx, createdClaims(a, tokens))
+}
+
+// createdClaims returns the notifications that creating a claimed for its caller.
+func createdClaims(a *approvals.Approval, tokens []approvals.MintedToken) []*approvals.Delivery {
 	byID := map[string]*approvals.Approver{}
 	for _, ap := range a.Approvers {
 		byID[ap.ApproverID] = ap
@@ -219,7 +232,7 @@ func (s *approvalService) deliverInline(ctx context.Context, a *approvals.Approv
 			Approval:     a,
 		})
 	}
-	s.sendClaims(ctx, claims)
+	return claims
 }
 
 // requester names who in the enterprise raised an approval, for the opening of
@@ -709,10 +722,10 @@ func (s *approvalService) releaseClaims(ctx context.Context, claims []*approvals
 	defer cancel()
 	n, err := s.appdata.ApprovalStore.ReleaseClaims(octx, claims)
 	if err != nil {
-		glog.Warningf("delivery: send budget spent, releasing %d unsent claim(s) failed (sent after the claim hold): %v", len(claims), err)
+		glog.Warningf("delivery: releasing %d unsent claim(s) failed (sent after the claim hold): %v", len(claims), err)
 		return
 	}
-	glog.Warningf("delivery: send budget spent, released %d of %d unsent claim(s)", n, len(claims))
+	glog.Warningf("delivery: released %d of %d unsent claim(s)", n, len(claims))
 }
 
 // DescribeApprovalByToken renders one approval to the holder of its emailed token.
@@ -1072,7 +1085,30 @@ func prettyJSON(s string) string {
 	if err := enc.Encode(v); err != nil {
 		return s
 	}
-	return strings.TrimSuffix(b.String(), "\n")
+	return escapeInvisible(strings.TrimSuffix(b.String(), "\n"))
+}
+
+// escapeInvisible writes characters that do not show, or that reorder the text
+// around them, as \uXXXX, so a payload cannot look like something it is not. s is
+// JSON, where these occur only inside strings.
+func escapeInvisible(s string) string {
+	hidden := func(r rune) bool {
+		return r != '\n' && unicode.In(r, unicode.Cc, unicode.Cf, unicode.Co, unicode.Zl, unicode.Zp)
+	}
+	if !strings.ContainsFunc(s, hidden) {
+		return s
+	}
+	var b strings.Builder
+	for _, r := range s {
+		if !hidden(r) {
+			b.WriteRune(r)
+			continue
+		}
+		for _, unit := range utf16.Encode([]rune{r}) {
+			fmt.Fprintf(&b, `\u%04x`, unit)
+		}
+	}
+	return b.String()
 }
 
 // approvalError maps the store's typed errors onto gRPC codes and caller-facing

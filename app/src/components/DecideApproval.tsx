@@ -11,6 +11,7 @@ import {
   statusLabel,
   isQuestion,
   answerSummary,
+  payloadText,
   type LinkState,
   type Question,
   type Answer,
@@ -398,7 +399,7 @@ function Request({ view }: { view: View }) {
         // against the dark background.
         <div className="codeblock codeblock--wrap">
           <pre>
-            <code>{JSON.stringify(view.payload, null, 2)}</code>
+            <code>{payloadText(view.payload)}</code>
           </pre>
         </div>
       )}

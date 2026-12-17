@@ -461,3 +461,14 @@ export function decisionLabel(d: string): string {
       return d.replace(/^DECISION_VALUE_/, "").toLowerCase() || "Unknown";
   }
 }
+
+// payloadText prints a payload for an approver. Characters that do not show, or
+// that reorder the text around them, are written as \uXXXX, as in the email, so a
+// payload cannot look like something it is not.
+export function payloadText(payload: unknown): string {
+  return JSON.stringify(payload, null, 2).replace(/[\p{Cc}\p{Cf}\p{Co}\p{Zl}\p{Zp}]/gu, (c) =>
+    c === "\n"
+      ? c
+      : Array.from({ length: c.length }, (_, i) => "\\u" + c.charCodeAt(i).toString(16).padStart(4, "0")).join(""),
+  );
+}

@@ -82,6 +82,17 @@ type RequestInfo struct {
 	// GatewayTokenID is the gateway token that authenticated the call. Check sets
 	// it from the credential, never from the request.
 	GatewayTokenID string
+	// call is the tools/call as received. Nil for any other request, and when the
+	// gateway sent only facts about the body. Never logged or recorded.
+	call *toolCall
+}
+
+// toolCall holds parts of a tools/call byte for byte. A part the body does not
+// have is nil.
+type toolCall struct {
+	id        json.RawMessage
+	tool      json.RawMessage
+	arguments json.RawMessage
 }
 
 // ExtractRequest reads the path and headers: credential, approval ID, client
@@ -349,6 +360,9 @@ func extractFromJSONBody(body []byte, info *RequestInfo) (bodyModel string, ok b
 	}
 	if isMCP(jsonrpc, info.Path) && method != "" {
 		info.MCPMethod = method
+		if method == methodToolsCall {
+			info.call = &toolCall{id: fields["id"]}
+		}
 		if method == methodToolsCall && len(fields["params"]) > 0 {
 			params, ok := topLevelFields(fields["params"])
 			if !ok {
@@ -360,7 +374,9 @@ func extractFromJSONBody(body []byte, info *RequestInfo) (bodyModel string, ok b
 					return "", false
 				}
 				info.MCPTool = name
+				info.call.tool = raw
 			}
+			info.call.arguments = params["arguments"]
 		}
 	}
 	return model, true
