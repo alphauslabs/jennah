@@ -94,6 +94,18 @@ func TestEnterprisePriceTermsAreCharged(t *testing.T) {
 
 // One price source serves the refusal and the recorded cost, for one enterprise
 // at a time, and a change reaches both without a restart.
+// spanStore keeps the events of exported spans apart from the denials that the
+// server records in the background.
+type spanStore struct {
+	*memGatewayStore
+	spans []gatewaystore.Event
+}
+
+func (s *spanStore) RecordEvent(_ context.Context, ev gatewaystore.Event, _ bool) (bool, error) {
+	s.spans = append(s.spans, ev)
+	return true, nil
+}
+
 func TestEnterprisePricesInCheckAndRecordedCost(t *testing.T) {
 	ctx := context.Background()
 	now := time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC)
@@ -112,7 +124,8 @@ func TestEnterprisePricesInCheckAndRecordedCost(t *testing.T) {
 		t.Fatalf("NewServer: %v", err)
 	}
 	defer srv.Close()
-	rec := NewOTLPReceiver(OTLPConfig{Store: st, Prices: srv.Prices(), Now: clock})
+	spans := &spanStore{memGatewayStore: st}
+	rec := NewOTLPReceiver(OTLPConfig{Store: spans, Prices: srv.Prices(), Now: clock})
 
 	check := func(ent, model string) (typev3.StatusCode, string) {
 		t.Helper()
@@ -125,16 +138,16 @@ func TestEnterprisePricesInCheckAndRecordedCost(t *testing.T) {
 	}
 	export := func(ent string, attrs ...*commonpb.KeyValue) (*gatewaystore.Event, int64) {
 		t.Helper()
-		before := len(st.events)
+		before := len(spans.spans)
 		resp, err := rec.Export(ctx, &coltracepb.ExportTraceServiceRequest{ResourceSpans: []*tracepb.ResourceSpans{{ScopeSpans: []*tracepb.ScopeSpans{{
 			Spans: []*tracepb.Span{{Attributes: append(attrs, strAttr(HeaderOrgID, ent))}}}}}}})
 		if err != nil {
 			t.Fatalf("Export: %v", err)
 		}
-		if len(st.events) == before {
+		if len(spans.spans) == before {
 			return nil, resp.GetPartialSuccess().GetRejectedSpans()
 		}
-		return &st.events[len(st.events)-1], resp.GetPartialSuccess().GetRejectedSpans()
+		return &spans.spans[len(spans.spans)-1], resp.GetPartialSuccess().GetRejectedSpans()
 	}
 	usage := func(model string) []*commonpb.KeyValue {
 		return []*commonpb.KeyValue{strAttr("gen_ai.response.model", model), intAttr("gen_ai.usage.input_tokens", 1_000_000)}
