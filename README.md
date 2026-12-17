@@ -8,14 +8,14 @@
 
 Jennah gives engineering teams a single self-hostable control plane for autonomous AI agents: unified memory (execution logs, exact scoped vectors, lexical search, and bi-temporal knowledge graphs), user-defined datasets, cryptographic human approvals, scoped RBAC, and an Envoy v3 `ext_authz` governance gateway built for [agentgateway](https://github.com/agentgateway/agentgateway).
 
-Everything runs on one transactional **PostgreSQL 16+** database (`pgvector`, `tsvector`, and SQL CTE graph queries under `REPEATABLE READ` snapshots), with **YugabyteDB** (v2025.2+ YSQL via `storage.driver: "postgres"`) and **Google Cloud Spanner** supported as first-class distributed SQL options verified by the same conformance test suite.
+Everything runs on one transactional **PostgreSQL 16+** database (`pgvector`, `tsvector`, and SQL CTE graph queries under `REPEATABLE READ` snapshots), with **Google Cloud Spanner** and **YugabyteDB** (v2025.2+ YSQL via `storage.driver: "postgres"`) supported as first-class distributed SQL options verified by the same conformance test suite.
 
 ## Architecture
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/docs/assets/architecture-dark.svg">
   <source media="(prefers-color-scheme: light)" srcset="docs/docs/assets/architecture-light.svg">
-  <img alt="Jennah architecture: clients send LLM and MCP calls to agentgateway (:3000), which gets an ext_authz decision from the Jennah control plane (:8085), forwards allowed calls to models, MCP servers, or jennah-proxy, and exports OTLP spans for audit. Clients also reach Jennah through jennah-proxy (:8090, REST and MCP) or directly over gRPC (:8080). State lives in PostgreSQL 16+, YugabyteDB, or Google Cloud Spanner." src="docs/docs/assets/architecture-light.svg">
+  <img alt="Jennah architecture: clients send LLM and MCP calls to agentgateway (:3000), which gets an ext_authz decision from the Jennah control plane (:8085), forwards allowed calls to models, MCP servers, or jennah-proxy, and exports OTLP spans for audit. Clients also reach Jennah through jennah-proxy (:8090, REST and MCP) or directly over gRPC (:8080). State lives in PostgreSQL 16+, Google Cloud Spanner, or YugabyteDB." src="docs/docs/assets/architecture-light.svg">
 </picture>
 
 ## Quickstart (PostgreSQL + `agentgateway`)
@@ -79,7 +79,7 @@ External callers should use the canonical public API and semver-stable client SD
 
 ## Building and testing from source
 
-Prerequisites: Go 1.27+, Docker (for PostgreSQL 16+, YugabyteDB, and Spanner emulator tests), and Node.js 22+ (for the web console).
+Prerequisites: Go 1.27+, Docker (for PostgreSQL 16+, Spanner emulator, and YugabyteDB tests), and Node.js 22+ (for the web console).
 
 ```bash
 # Build all Go binaries into bin/ (CGO_ENABLED=0 by default)
