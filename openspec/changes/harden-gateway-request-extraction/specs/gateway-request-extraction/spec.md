@@ -1,22 +1,25 @@
 ## ADDED Requirements
 
 ### Requirement: The target model is resolved from the request path or body only
-`ext_authz` SHALL resolve the target model from a recognized model path (the Bedrock `/model/<id>/...` form here; other changes may add forms) or from the body's `model` field, matched exactly as written, and SHALL NOT read it from any client header. A path model and a body model that name different models SHALL make the request invalid; each path form defines which body spellings name its model. The MCP tool SHALL come from `params.name` of a `tools/call` body, matched exactly as written.
+`ext_authz` SHALL resolve the target model from a recognized model path (Bedrock `/model/<id>/...` here; other changes may add forms) or from the body's `model` field, matched exactly as written, and SHALL NOT read it from any client header. The MCP tool SHALL come from `params.name` of a `tools/call` body, matched exactly as written.
 
 #### Scenario: Client header names an allowed model while the body names a denied one
 - **WHEN** a request to `/v1/chat/completions` carries header `x-jennah-model: allowed-cheap-model` and body `{"model":"denied-expensive-model"}` under a policy that allows only `allowed-cheap-model`
 - **THEN** `ext_authz` evaluates `denied-expensive-model` and rejects the request with HTTP `403` and `policy_denied`
 
-#### Scenario: Differently cased model key
-- **WHEN** a request body is `{"model":"denied-expensive-model","MODEL":"allowed-cheap-model"}` under a policy that allows only `allowed-cheap-model`
-- **THEN** `ext_authz` evaluates `denied-expensive-model`, the key the provider reads, and rejects the request with HTTP `403`
-
 #### Scenario: Differently cased tool name
 - **WHEN** a `/mcp` request body is `{"jsonrpc":"2.0","method":"tools/call","params":{"name":"shell:exec","NAME":"memory:query"}}` under a rule that denies tools matching `shell:*`
 - **THEN** `ext_authz` evaluates `shell:exec`, the key the MCP server reads, and rejects the request with HTTP `403`
 
+### Requirement: A path model and a body model must name the same model
+When both the request path and the body name a model and the two name different models, `ext_authz` SHALL treat the request as invalid and reject it with HTTP `400` and `invalid_request_error` before any policy rule runs, with audit reason `model_mismatch`. The Bedrock form compares the two byte for byte; a later path form defines which body spellings name its model.
+
 #### Scenario: Path model and body model disagree
 - **WHEN** a request to `/model/allowed-cheap-model/converse` carries body `{"model":"denied-expensive-model"}`
+- **THEN** `ext_authz` rejects the request with HTTP `400` and `invalid_request_error` before evaluating any policy rule, and records an audit event with reason `model_mismatch`
+
+#### Scenario: Path and body differ only in case
+- **WHEN** a request to `/model/anthropic.claude-sonnet-4/converse` carries body `{"model":"Anthropic.Claude-Sonnet-4"}`
 - **THEN** `ext_authz` rejects the request with HTTP `400` and `invalid_request_error` before evaluating any policy rule, and records an audit event with reason `model_mismatch`
 
 ### Requirement: A request body that cannot be parsed is rejected before policy evaluation
