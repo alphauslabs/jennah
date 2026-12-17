@@ -3,7 +3,7 @@
 
 ## Jennah
 
-**Open-source AI Agent System of Record and Governance Gateway (Apache 2.0).**
+**Open-source governance gateway and system of record for AI agents**
 
 Jennah gives engineering teams a single self-hostable control plane for autonomous AI agents: unified memory (execution logs, exact scoped vectors, lexical search, and bi-temporal knowledge graphs), user-defined datasets, cryptographic human approvals, scoped RBAC, and an Envoy v3 `ext_authz` governance gateway built for [agentgateway](https://github.com/agentgateway/agentgateway).
 
