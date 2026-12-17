@@ -4,7 +4,7 @@ This directory contains the self-contained Docker Compose stack for running Jenn
 
 ## 1. Fastest path: Docker Compose (`make dev-up`)
 
-Prerequisites: Docker Engine or Docker Desktop with the Compose v2 plugin (`docker compose version` works) and `curl`. On macOS, Docker Desktop, OrbStack, or `colima` with the `docker` and `docker-compose` formulae all work. Without the `buildx` plugin, Docker falls back to its classic builder with a warning; the images still build.
+Prerequisites: Docker Engine or Docker Desktop with the Compose v2 plugin (`docker compose version` works) and `curl`. On macOS, Docker Desktop, OrbStack, or `colima` with the `docker` and `docker-compose` formulae (register the Compose plugin as `brew info docker-compose` describes, via `cliPluginsExtraDirs` in `~/.docker/config.json`) all work. Without the `buildx` plugin, Docker falls back to its classic builder with a warning; the images still build.
 
 From the repository root:
 
