@@ -259,6 +259,17 @@ type GatewayModelPriceConfig struct {
 	InputMicrosPer1M       int64  `yaml:"inputMicrosPer1M"`
 	OutputMicrosPer1M      int64  `yaml:"outputMicrosPer1M"`
 	CachedInputMicrosPer1M int64  `yaml:"cachedInputMicrosPer1M"`
+	// LongContext optionally sets the rates for long prompts.
+	LongContext *GatewayLongContextPriceConfig `yaml:"longContext"`
+}
+
+// GatewayLongContextPriceConfig declares the rates for every token of a request
+// whose input is longer than AboveInputTokens.
+type GatewayLongContextPriceConfig struct {
+	AboveInputTokens       int64 `yaml:"aboveInputTokens"`
+	InputMicrosPer1M       int64 `yaml:"inputMicrosPer1M"`
+	OutputMicrosPer1M      int64 `yaml:"outputMicrosPer1M"`
+	CachedInputMicrosPer1M int64 `yaml:"cachedInputMicrosPer1M"`
 }
 
 // GatewayAuditS3Config configures optional gzipped JSONL audit batching to S3.
@@ -390,11 +401,20 @@ func (c *Config) ResolveGateway() (ResolvedGatewayConfig, error) {
 		if p.InputMicrosPer1M < 0 || p.OutputMicrosPer1M < 0 || p.CachedInputMicrosPer1M < 0 {
 			return ResolvedGatewayConfig{}, fmt.Errorf("gateway.modelPricing[%d]: rates must be non-negative", i)
 		}
+		if l := p.LongContext; l != nil {
+			if l.AboveInputTokens <= 0 {
+				return ResolvedGatewayConfig{}, fmt.Errorf("gateway.modelPricing[%d].longContext.aboveInputTokens must be positive", i)
+			}
+			if l.InputMicrosPer1M < 0 || l.OutputMicrosPer1M < 0 || l.CachedInputMicrosPer1M < 0 {
+				return ResolvedGatewayConfig{}, fmt.Errorf("gateway.modelPricing[%d].longContext: rates must be non-negative", i)
+			}
+		}
 		pricing = append(pricing, GatewayModelPriceConfig{
 			Pattern:                pat,
 			InputMicrosPer1M:       p.InputMicrosPer1M,
 			OutputMicrosPer1M:      p.OutputMicrosPer1M,
 			CachedInputMicrosPer1M: p.CachedInputMicrosPer1M,
+			LongContext:            p.LongContext,
 		})
 	}
 

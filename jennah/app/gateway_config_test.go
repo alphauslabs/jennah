@@ -66,7 +66,7 @@ func TestResolveGatewayDefaultsAndValidation(t *testing.T) {
 				},
 			},
 			ModelPricing: []GatewayModelPriceConfig{
-				{Pattern: "custom-*", InputMicrosPer1M: 100000, OutputMicrosPer1M: 200000},
+				{Pattern: "custom-*", InputMicrosPer1M: 100000, OutputMicrosPer1M: 200000, LongContext: &GatewayLongContextPriceConfig{AboveInputTokens: 200_000, InputMicrosPer1M: 9}},
 			},
 			AuditS3: &GatewayAuditS3Config{
 				Bucket:        "my-audit-bucket",
@@ -82,7 +82,7 @@ func TestResolveGatewayDefaultsAndValidation(t *testing.T) {
 		t.Fatalf("ResolveGateway Tier 2: %v", err)
 	}
 	if got2.OTLPAddr != ":4317" || got2.EventRetentionDays != 30 || !got2.Policy.Rules[0].OperatorEnforced ||
-		len(got2.ModelPricing) != 1 || got2.AuditS3 == nil || got2.AuditS3.Prefix != "gateway/logs" || got2.AuditS3.MaxBatchSize != 250 {
+		len(got2.ModelPricing) != 1 || got2.ModelPricing[0].LongContext == nil || got2.ModelPricing[0].LongContext.InputMicrosPer1M != 9 || got2.AuditS3 == nil || got2.AuditS3.Prefix != "gateway/logs" || got2.AuditS3.MaxBatchSize != 250 {
 		t.Fatalf("unexpected Tier 2 resolved config: %+v", got2)
 	}
 
@@ -92,6 +92,8 @@ func TestResolveGatewayDefaultsAndValidation(t *testing.T) {
 		"invalid policyCacheTTL":   {Enabled: true, PolicyCacheTTL: "nope"},
 		"captureBodies no dataset": {Enabled: true, Policies: []GatewayPolicyConfig{{ID: "p1", Effect: "allow", CaptureBodies: true}}},
 		"empty pricing pattern":    {Enabled: true, ModelPricing: []GatewayModelPriceConfig{{Pattern: ""}}},
+		"long prompt threshold":    {Enabled: true, ModelPricing: []GatewayModelPriceConfig{{Pattern: "m", LongContext: &GatewayLongContextPriceConfig{InputMicrosPer1M: 5}}}},
+		"negative long rate":       {Enabled: true, ModelPricing: []GatewayModelPriceConfig{{Pattern: "m", LongContext: &GatewayLongContextPriceConfig{AboveInputTokens: 1, OutputMicrosPer1M: -5}}}},
 		"negative pricing rate":    {Enabled: true, ModelPricing: []GatewayModelPriceConfig{{Pattern: "gpt-*", InputMicrosPer1M: -5}}},
 		"invalid unpricedModels":   {Enabled: true, UnpricedModels: "maybe"},
 		"auditS3 missing bucket":   {Enabled: true, AuditS3: &GatewayAuditS3Config{Prefix: "p"}},

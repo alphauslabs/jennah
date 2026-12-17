@@ -1,0 +1,185 @@
+package gateway
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/alphauslabs/jennah/pkg/gatewaystore"
+	"github.com/hashicorp/golang-lru/simplelru"
+)
+
+// PriceOrigin says where a model's price comes from, in lookup order.
+type PriceOrigin int
+
+const (
+	PriceOriginNone PriceOrigin = iota
+	PriceOriginEnterprise
+	PriceOriginServer
+	PriceOriginBuiltIn
+)
+
+// errPricesUnavailable wraps every failure to read an enterprise's prices.
+var errPricesUnavailable = errors.New("gateway: enterprise prices unavailable")
+
+// PriceSourceConfig wires dependencies into PriceSource.
+type PriceSourceConfig struct {
+	// Table holds the server's prices. Nil uses the built-in table only.
+	Table *PricingTable
+	// Store holds the enterprises' own prices. Nil means there are none.
+	Store gatewaystore.Backend
+	// CacheTTL bounds how long an enterprise's prices stay cached (default 5s).
+	CacheTTL time.Duration
+	Now      func() time.Time
+}
+
+// PriceSource resolves a model's price for one enterprise: its own prices
+// first, then the server's. ext_authz and OTLP ingestion share one, so the
+// price that lets a request through is the price its cost is recorded at.
+type PriceSource struct {
+	cfg   PriceSourceConfig
+	mu    sync.Mutex
+	cache *simplelru.LRU
+}
+
+type cachedPrices struct {
+	loadedAt time.Time
+	prices   *EnterprisePrices
+}
+
+// NewPriceSource constructs a PriceSource from cfg.
+func NewPriceSource(cfg PriceSourceConfig) *PriceSource {
+	if cfg.Table == nil {
+		cfg.Table = NewPricingTable(nil)
+	}
+	if cfg.CacheTTL <= 0 {
+		cfg.CacheTTL = defaultPolicyCacheTTL
+	}
+	if cfg.Now == nil {
+		cfg.Now = time.Now
+	}
+	cache, err := simplelru.NewLRU(defaultEnterpriseCacheSize, nil)
+	if err != nil {
+		panic(err) // Only a non-positive size fails.
+	}
+	return &PriceSource{cfg: cfg, cache: cache}
+}
+
+// Table returns the server's prices.
+func (s *PriceSource) Table() *PricingTable { return s.cfg.Table }
+
+// For returns enterpriseID's prices, at most CacheTTL old. It fails rather than
+// fall back to the server's prices, because recorded costs are permanent.
+func (s *PriceSource) For(ctx context.Context, enterpriseID string) (*EnterprisePrices, error) {
+	if s.cfg.Store == nil {
+		return NewEnterprisePrices(s.cfg.Table, nil), nil
+	}
+	now := s.cfg.Now()
+	s.mu.Lock()
+	v, ok := s.cache.Get(enterpriseID)
+	s.mu.Unlock()
+	if ok {
+		if c := v.(*cachedPrices); now.Sub(c.loadedAt) < s.cfg.CacheTTL {
+			return c.prices, nil
+		}
+	}
+	rows, err := s.cfg.Store.ListPrices(ctx, enterpriseID)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", errPricesUnavailable, err)
+	}
+	prices := NewEnterprisePrices(s.cfg.Table, rows)
+	s.mu.Lock()
+	s.cache.Add(enterpriseID, &cachedPrices{loadedAt: now, prices: prices})
+	s.mu.Unlock()
+	return prices, nil
+}
+
+// Invalidate makes the next For call read enterpriseID's prices again.
+func (s *PriceSource) Invalidate(enterpriseID string) {
+	s.mu.Lock()
+	s.cache.Remove(enterpriseID)
+	s.mu.Unlock()
+}
+
+// EnterprisePrices is one enterprise's prices over the server's. It does not
+// change once built.
+type EnterprisePrices struct {
+	exact    map[string]ModelPrice
+	patterns []ModelPrice // most literal characters first
+	table    *PricingTable
+}
+
+// NewEnterprisePrices combines an enterprise's stored prices with table.
+func NewEnterprisePrices(table *PricingTable, rows []gatewaystore.Price) *EnterprisePrices {
+	e := &EnterprisePrices{exact: map[string]ModelPrice{}, table: table}
+	for _, r := range rows {
+		p := modelPriceFromTerms(r.Pattern, r.Terms)
+		if strings.Contains(r.Pattern, "*") {
+			e.patterns = append(e.patterns, p)
+		} else {
+			e.exact[r.Pattern] = p
+		}
+	}
+	literals := func(p ModelPrice) int { return len(p.Pattern) - strings.Count(p.Pattern, "*") }
+	slices.SortFunc(e.patterns, func(a, b ModelPrice) int {
+		if d := literals(b) - literals(a); d != 0 {
+			return d
+		}
+		return strings.Compare(a.Pattern, b.Pattern)
+	})
+	return e
+}
+
+// Lookup returns the price of model and where it comes from, or
+// PriceOriginNone when it has no price.
+func (e *EnterprisePrices) Lookup(model string) (ModelPrice, PriceOrigin) {
+	m := strings.ToLower(strings.TrimSpace(model))
+	if m == "" {
+		return ModelPrice{}, PriceOriginNone
+	}
+	for _, name := range []string{m, undatedModel(m)} {
+		if p, ok := e.exact[name]; ok {
+			return p, PriceOriginEnterprise
+		}
+	}
+	for _, p := range e.patterns {
+		if GlobMatch(p.Pattern, m) {
+			return p, PriceOriginEnterprise
+		}
+	}
+	return e.table.lookup(m)
+}
+
+// Compute returns the micro-USD cost of one request; see computeCost.
+func (e *EnterprisePrices) Compute(model string, inputTokens, outputTokens, cachedTokens int64) (int64, gatewaystore.PricingStatus) {
+	if !chargeable(model, inputTokens, outputTokens, cachedTokens) {
+		return 0, gatewaystore.PricingNotApplicable
+	}
+	price, origin := e.Lookup(model)
+	if origin == PriceOriginNone {
+		return 0, gatewaystore.PricingUnpriced
+	}
+	return computeCost(price, inputTokens, outputTokens, cachedTokens), gatewaystore.PricingPriced
+}
+
+func modelPriceFromTerms(pattern string, t gatewaystore.PriceTerms) ModelPrice {
+	p := ModelPrice{
+		Pattern:                pattern,
+		InputMicrosPer1M:       t.InputMicrosPer1M,
+		OutputMicrosPer1M:      t.OutputMicrosPer1M,
+		CachedInputMicrosPer1M: t.CachedInputMicrosPer1M,
+	}
+	if t.LongAboveInputTokens > 0 {
+		p.Long = &LongContextPrice{
+			AboveInputTokens:       t.LongAboveInputTokens,
+			InputMicrosPer1M:       t.LongInputMicrosPer1M,
+			OutputMicrosPer1M:      t.LongOutputMicrosPer1M,
+			CachedInputMicrosPer1M: t.LongCachedInputMicrosPer1M,
+		}
+	}
+	return p
+}

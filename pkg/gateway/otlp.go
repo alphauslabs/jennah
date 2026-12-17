@@ -21,7 +21,7 @@ type OTLPConfig struct {
 	// local development only.
 	Auth               *GatewayAuthenticator
 	Store              gatewaystore.Backend
-	Pricing            *PricingTable
+	Prices             *PriceSource // nil uses the prices in Store, then the built-in table
 	Capturer           *DatasetCapturer
 	S3Sink             *S3AuditSink
 	OnUsageUpdated     func(enterpriseID string)
@@ -41,14 +41,14 @@ var _ coltracepb.TraceServiceServer = (*OTLPReceiver)(nil)
 
 // NewOTLPReceiver constructs an OTLPReceiver from cfg.
 func NewOTLPReceiver(cfg OTLPConfig) *OTLPReceiver {
-	if cfg.Pricing == nil {
-		cfg.Pricing = NewPricingTable(nil)
-	}
 	if cfg.EventRetentionDays <= 0 {
 		cfg.EventRetentionDays = gatewaystore.DefaultEventRetentionDays
 	}
 	if cfg.Now == nil {
 		cfg.Now = time.Now
+	}
+	if cfg.Prices == nil {
+		cfg.Prices = NewPriceSource(PriceSourceConfig{Store: cfg.Store, Now: cfg.Now})
 	}
 	if cfg.Auth == nil {
 		cfg.Auth = NewGatewayAuthenticator(GatewayAuthConfig{})
@@ -83,6 +83,12 @@ func (r *OTLPReceiver) Export(ctx context.Context, req *coltracepb.ExportTraceSe
 					continue
 				}
 				ev.GatewayTokenID = gw.TokenID
+				if err := r.price(ctx, &ev, requestedModels(resAttrs, sp)); err != nil {
+					glog.Warningf("gateway otlp: price lookup failed for enterprise %s trace=%s span=%s: %v",
+						ev.EnterpriseID, ev.TraceID, ev.SpanID, err)
+					rejected++
+					continue
+				}
 				inserted, err := r.cfg.Store.RecordEvent(ctx, ev, true)
 				if err != nil {
 					glog.Warningf("gateway otlp: RecordEvent failed for enterprise %s trace=%s span=%s: %v",
@@ -130,6 +136,44 @@ func (r *OTLPReceiver) Export(ctx context.Context, req *coltracepb.ExportTraceSe
 	return resp, nil
 }
 
+// price sets ev's cost and pricing status. When the provider answers under a
+// name that has no price, it uses the price of the model that was requested,
+// which is the one ext_authz checked.
+func (r *OTLPReceiver) price(ctx context.Context, ev *gatewaystore.Event, requested []string) error {
+	ev.USDMicros, ev.PricingStatus = 0, gatewaystore.PricingNotApplicable
+	if !chargeable(ev.Model, ev.InputTokens, ev.OutputTokens, ev.CachedTokens) {
+		return nil
+	}
+	prices, err := r.cfg.Prices.For(ctx, ev.EnterpriseID)
+	if err != nil {
+		return err
+	}
+	for _, model := range append([]string{ev.Model}, requested...) {
+		ev.USDMicros, ev.PricingStatus = prices.Compute(model, ev.InputTokens, ev.OutputTokens, ev.CachedTokens)
+		if ev.PricingStatus == gatewaystore.PricingPriced {
+			return nil
+		}
+	}
+	ev.PricingStatus = gatewaystore.PricingUnpriced
+	return nil
+}
+
+// requestedModels returns the names under which a span's model was requested.
+func requestedModels(resAttrs map[string]*commonpb.AnyValue, sp *tracepb.Span) []string {
+	spanAttrs := attrsToMap(sp.GetAttributes())
+	var out []string
+	for _, key := range []string{"gen_ai.request.model", HeaderModel} {
+		for _, attrs := range []map[string]*commonpb.AnyValue{spanAttrs, resAttrs} {
+			if m := firstString(attrs, key); m != "" {
+				out = append(out, m)
+				break
+			}
+		}
+	}
+	return out
+}
+
+// parseSpan reads one span into an event. The caller prices it.
 func (r *OTLPReceiver) parseSpan(resAttrs map[string]*commonpb.AnyValue, sp *tracepb.Span) (gatewaystore.Event, bool, string, string, bool) {
 	attrs := make(map[string]*commonpb.AnyValue, len(resAttrs)+len(sp.GetAttributes()))
 	for k, v := range resAttrs {
@@ -189,20 +233,6 @@ func (r *OTLPReceiver) parseSpan(resAttrs map[string]*commonpb.AnyValue, sp *tra
 		reason = sp.GetStatus().GetMessage()
 	}
 
-	usdMicros, pricingStatus := r.cfg.Pricing.Compute(model, inputTok, outputTok, cachedTok)
-	if pricingStatus == gatewaystore.PricingUnpriced {
-		// The provider can answer under a name that has no price. Use the
-		// requested model's price, which is the one ext_authz checked.
-		for _, key := range []string{"gen_ai.request.model", HeaderModel} {
-			if m := firstString(attrs, key); m != "" {
-				if micros, st := r.cfg.Pricing.Compute(m, inputTok, outputTok, cachedTok); st == gatewaystore.PricingPriced {
-					usdMicros, pricingStatus = micros, st
-					break
-				}
-			}
-		}
-	}
-
 	captureBodies := firstBool(attrs, "x-jennah-capture-bodies", "jennah.capture_bodies", "capture_bodies")
 	promptText := firstString(attrs, "gen_ai.prompt", "gen_ai.input.messages")
 	respText := firstString(attrs, "gen_ai.completion", "gen_ai.output.messages")
@@ -245,8 +275,6 @@ func (r *OTLPReceiver) parseSpan(resAttrs map[string]*commonpb.AnyValue, sp *tra
 		InputTokens:    inputTok,
 		OutputTokens:   outputTok,
 		CachedTokens:   cachedTok,
-		USDMicros:      usdMicros,
-		PricingStatus:  pricingStatus,
 		CaptureDataset: firstString(attrs, HeaderCaptureDataset, "jennah.capture_dataset", "capture_dataset"),
 		ExpiresAt:      occurredAt.Add(time.Duration(r.cfg.EventRetentionDays) * 24 * time.Hour),
 	}

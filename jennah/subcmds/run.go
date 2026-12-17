@@ -559,14 +559,23 @@ func run(ctx context.Context, done chan error) {
 		appdata.GatewayAuth = gwAuth
 		pricingOverrides := make([]gateway.ModelPrice, 0, len(gwCfg.ModelPricing))
 		for _, p := range gwCfg.ModelPricing {
-			pricingOverrides = append(pricingOverrides, gateway.ModelPrice{
+			price := gateway.ModelPrice{
 				Pattern:                p.Pattern,
 				InputMicrosPer1M:       p.InputMicrosPer1M,
 				OutputMicrosPer1M:      p.OutputMicrosPer1M,
 				CachedInputMicrosPer1M: p.CachedInputMicrosPer1M,
-			})
+			}
+			if p.LongContext != nil {
+				price.Long = (*gateway.LongContextPrice)(p.LongContext)
+			}
+			pricingOverrides = append(pricingOverrides, price)
 		}
-		pricing := gateway.NewPricingTable(pricingOverrides)
+		// Shared by ext_authz and OTLP, so that both use the same price.
+		prices := gateway.NewPriceSource(gateway.PriceSourceConfig{
+			Table:    gateway.NewPricingTable(pricingOverrides),
+			Store:    appdata.GatewayStore,
+			CacheTTL: gwCfg.PolicyCacheTTL,
+		})
 
 		gwSrv, err := gateway.NewServer(gateway.Config{
 			Auth:                  gwAuth,
@@ -582,7 +591,7 @@ func run(ctx context.Context, done chan error) {
 			Approvals:             appdata.ApprovalStore,
 			Store:                 appdata.GatewayStore,
 			Extensions:            appdata.Extensions,
-			Pricing:               pricing,
+			Prices:                prices,
 			AllowUnpricedModels:   gwCfg.AllowUnpricedModels,
 		})
 		if err != nil {
@@ -610,7 +619,7 @@ func run(ctx context.Context, done chan error) {
 		otlpRec := gateway.NewOTLPReceiver(gateway.OTLPConfig{
 			Auth:               gwAuth,
 			Store:              appdata.GatewayStore,
-			Pricing:            pricing,
+			Prices:             prices,
 			Capturer:           capturer,
 			S3Sink:             s3Sink,
 			OnUsageUpdated:     gwSrv.InvalidateEnterprise,

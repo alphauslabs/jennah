@@ -136,7 +136,7 @@ func TestUnpricedModelUnderUSDBudget(t *testing.T) {
 				st.budgets["ent-b"] = append(st.budgets["ent-b"], gatewaystore.BudgetWithUsage{Budget: b})
 			}
 			srv, err := NewServer(Config{Signer: signer, Keys: keys, Store: st, Policy: PolicySet{DefaultEffect: EffectAllow},
-				Pricing: tc.pricing, AllowUnpricedModels: tc.allow})
+				Prices: NewPriceSource(PriceSourceConfig{Table: tc.pricing, Store: st}), AllowUnpricedModels: tc.allow})
 			if err != nil {
 				t.Fatalf("NewServer: %v", err)
 			}
@@ -186,12 +186,16 @@ func TestSpanPricedByRequestedModel(t *testing.T) {
 		{"only the requested name has a price", "gpt-6.2-sol", "internal-build-7", 2000, gatewaystore.PricingPriced},
 		{"neither has a price", "new-model", "internal-build-7", 0, gatewaystore.PricingUnpriced},
 	} {
-		ev, _, _, _, ok := rec.parseSpan(nil, &tracepb.Span{Attributes: []*commonpb.KeyValue{
+		sp := &tracepb.Span{Attributes: []*commonpb.KeyValue{
 			strAttr(HeaderOrgID, "ent-a"),
 			strAttr("gen_ai.request.model", tc.request),
 			strAttr("gen_ai.response.model", tc.response),
 			intAttr("gen_ai.usage.input_tokens", 1000),
-		}})
+		}}
+		ev, _, _, _, ok := rec.parseSpan(nil, sp)
+		if err := rec.price(context.Background(), &ev, requestedModels(nil, sp)); err != nil {
+			t.Fatalf("%s: price: %v", tc.name, err)
+		}
 		if !ok || ev.Model != tc.response || ev.USDMicros != tc.micros || ev.PricingStatus != tc.status {
 			t.Errorf("%s: model %q, (%d, %s), want (%d, %s)", tc.name, ev.Model, ev.USDMicros, ev.PricingStatus, tc.micros, tc.status)
 		}

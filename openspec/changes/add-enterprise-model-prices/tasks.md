@@ -10,9 +10,9 @@
 
 ## 3. Pricing (`pkg/gateway`)
 
-- [ ] 3.1 Add `PriceSource` with the lookup order, match order, and cache from D2 and D3
-- [ ] 3.2 Use it in `ext_authz` and OTLP ingestion, with the failure behavior from D4 and the new `model_unpriced` message
-- [ ] 3.3 Add long-prompt rates to `gateway.modelPricing` and the example configuration
+- [x] 3.1 Add `PriceSource` with the lookup order, match order, and cache from D2 and D3
+- [x] 3.2 Use it in `ext_authz` and OTLP ingestion, with the failure behavior from D4 and the new `model_unpriced` message
+- [x] 3.3 Add long-prompt rates to `gateway.modelPricing` and the example configuration
 
 ## 4. Service and CLI
 

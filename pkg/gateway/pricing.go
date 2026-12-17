@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"regexp"
 	"strings"
 
 	"github.com/alphauslabs/jennah/pkg/gatewaystore"
@@ -50,52 +51,72 @@ func NewPricingTable(overrides []ModelPrice) *PricingTable {
 	}
 }
 
-// Lookup finds the first matching ModelPrice for model, preferring exact
-// matches in overrides, then glob matches in overrides, then defaults.
+// Lookup finds the price of model, preferring exact matches in overrides, then
+// glob matches in overrides, then defaults.
 func (t *PricingTable) Lookup(model string) (ModelPrice, bool) {
 	m := strings.ToLower(strings.TrimSpace(model))
 	if m == "" {
 		return ModelPrice{}, false
 	}
-	if t == nil {
-		return lookupSlice(DefaultModelPricing, m)
-	}
-	if p, ok := lookupSlice(t.overrides, m); ok {
-		return p, true
-	}
-	return lookupSlice(t.defaults, m)
+	p, origin := t.lookup(m)
+	return p, origin != PriceOriginNone
 }
 
-func lookupSlice(entries []ModelPrice, lowerModel string) (ModelPrice, bool) {
-	// Prefer exact match first within the tier.
-	for _, e := range entries {
-		pat := strings.ToLower(e.Pattern)
-		if !strings.Contains(pat, "*") && pat == lowerModel {
-			return e, true
+func (t *PricingTable) lookup(lowerModel string) (ModelPrice, PriceOrigin) {
+	if t == nil {
+		t = &PricingTable{defaults: DefaultModelPricing}
+	}
+	if p, ok := lookupSlice(t.overrides, lowerModel, undatedModel(lowerModel)); ok {
+		return p, PriceOriginServer
+	}
+	if p, ok := lookupSlice(t.defaults, lowerModel); ok {
+		return p, PriceOriginBuiltIn
+	}
+	return ModelPrice{}, PriceOriginNone
+}
+
+var modelDateSuffix = regexp.MustCompile(`[-@]20\d{2}(-?)\d{2}(-?)\d{2}$`)
+
+// undatedModel removes the release date that providers add to a model name, so
+// that a price for "gpt-5.5" covers an answer from "gpt-5.5-2026-04-23".
+func undatedModel(model string) string {
+	return modelDateSuffix.ReplaceAllString(model, "")
+}
+
+// lookupSlice returns the entry named exactly lowerModel, then the one named by
+// each of alsoExact, then the first whose pattern matches lowerModel.
+func lookupSlice(entries []ModelPrice, lowerModel string, alsoExact ...string) (ModelPrice, bool) {
+	for _, name := range append([]string{lowerModel}, alsoExact...) {
+		for _, e := range entries {
+			if strings.ToLower(e.Pattern) == name {
+				return e, true
+			}
 		}
 	}
 	for _, e := range entries {
-		pat := strings.ToLower(e.Pattern)
-		if GlobMatch(pat, lowerModel) {
+		if GlobMatch(strings.ToLower(e.Pattern), lowerModel) {
 			return e, true
 		}
 	}
 	return ModelPrice{}, false
 }
 
-// Compute calculates deterministic integer micro-USD spend for an event.
-// inputTokens includes cachedTokens, as the OpenTelemetry GenAI conventions
-// define and agentgateway reports for every provider. Non-LLM or zero-token
-// calls return PricingNotApplicable; unknown models with token usage return
-// (0, PricingUnpriced) and never fabricate cost.
+// Compute returns the micro-USD cost of one request; see computeCost. Non-LLM
+// or zero-token calls return PricingNotApplicable; unknown models with token
+// usage return (0, PricingUnpriced) and never fabricate cost.
 func (t *PricingTable) Compute(model string, inputTokens, outputTokens, cachedTokens int64) (int64, gatewaystore.PricingStatus) {
-	if strings.TrimSpace(model) == "" || (inputTokens <= 0 && outputTokens <= 0 && cachedTokens <= 0) {
-		return 0, gatewaystore.PricingNotApplicable
-	}
-	price, ok := t.Lookup(model)
-	if !ok {
-		return 0, gatewaystore.PricingUnpriced
-	}
+	return NewEnterprisePrices(t, nil).Compute(model, inputTokens, outputTokens, cachedTokens)
+}
+
+// chargeable reports whether a request used tokens of a model.
+func chargeable(model string, inputTokens, outputTokens, cachedTokens int64) bool {
+	return strings.TrimSpace(model) != "" && (inputTokens > 0 || outputTokens > 0 || cachedTokens > 0)
+}
+
+// computeCost calculates deterministic integer micro-USD spend at price.
+// inputTokens includes cachedTokens, as the OpenTelemetry GenAI conventions
+// define and agentgateway reports for every provider.
+func computeCost(price ModelPrice, inputTokens, outputTokens, cachedTokens int64) int64 {
 	inputTokens = max(inputTokens, 0)
 	outputTokens = max(outputTokens, 0)
 	cachedTokens = max(cachedTokens, 0)
@@ -114,5 +135,5 @@ func (t *PricingTable) Compute(model string, inputTokens, outputTokens, cachedTo
 		cached = in
 	}
 	// Divide with rounding down on micro-USD (1 USD = 1,000,000 micros).
-	return (uncached*in + outputTokens*out + cachedTokens*cached) / 1_000_000, gatewaystore.PricingPriced
+	return (uncached*in + outputTokens*out + cachedTokens*cached) / 1_000_000
 }

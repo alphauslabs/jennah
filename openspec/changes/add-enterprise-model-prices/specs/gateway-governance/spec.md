@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: Enterprise prices are looked up before server prices
-Jennah SHALL look up a model's price in the enterprise's own prices, then `gateway.modelPricing`, then the built-in table, and use the first match. Within the enterprise's prices, an exact name SHALL win over a pattern, and the pattern with the most literal characters SHALL win over other patterns. The `model_unpriced` refusal and cost recording SHALL use the same lookup.
+Jennah SHALL look up a model's price in the enterprise's own prices, then `gateway.modelPricing`, then the built-in table, and use the first match. Within the enterprise's prices, an exact name SHALL win, then the same name without a release date, then the pattern with the most literal characters. The `model_unpriced` refusal and cost recording SHALL use the same lookup.
 
 #### Scenario: Negotiated rate replaces a list price
 - **WHEN** an enterprise sets its own price for `gpt-6.2-sol` and a span reports usage of that model
@@ -14,6 +14,10 @@ Jennah SHALL look up a model's price in the enterprise's own prices, then `gatew
 #### Scenario: Exact name wins over a pattern
 - **WHEN** an enterprise has prices for `gemini-*` and `gemini-4-neon`
 - **THEN** usage of `gemini-4-neon` takes the second price
+
+#### Scenario: Provider answers with a dated model name
+- **WHEN** an enterprise sets a price for `gpt-5.5` and a span reports usage of `gpt-5.5-2026-04-23`
+- **THEN** usage takes the enterprise's price and not the list price
 
 #### Scenario: Prices do not cross enterprises
 - **WHEN** enterprise `ent-a` sets a price for `my-model` and enterprise `ent-b` does not

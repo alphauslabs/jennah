@@ -98,6 +98,11 @@ gateway:
   #     inputMicrosPer1M: 50000
   #     outputMicrosPer1M: 100000
   #     cachedInputMicrosPer1M: 10000
+  #     longContext: # optional: rates for every token of a request with a longer input
+  #       aboveInputTokens: 200000
+  #       inputMicrosPer1M: 100000
+  #       outputMicrosPer1M: 150000
+  #       cachedInputMicrosPer1M: 20000
   # auditS3:
   #   bucket: "my-jennah-gateway-audit-bucket"
   #   prefix: "gateway-audit"

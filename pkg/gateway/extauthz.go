@@ -79,8 +79,9 @@ type Config struct {
 	Approvals  ApprovalLookup
 	Store      gatewaystore.Backend
 	Extensions *extension.Registry
-	// Pricing tells which models have a price. Nil uses the built-in table.
-	Pricing *PricingTable
+	// Prices tells which models have a price. Nil uses the enterprises' prices in
+	// Store, then the built-in table.
+	Prices *PriceSource
 	// AllowUnpricedModels lets callers covered by a USD budget use models that
 	// have no price. Their spend counts as zero, so the budget never stops them.
 	AllowUnpricedModels bool
@@ -122,6 +123,9 @@ func NewServer(cfg Config) (*Server, error) {
 	}
 	if cfg.PolicyCacheTTL <= 0 {
 		cfg.PolicyCacheTTL = defaultPolicyCacheTTL
+	}
+	if cfg.Prices == nil {
+		cfg.Prices = NewPriceSource(PriceSourceConfig{Store: cfg.Store, CacheTTL: cfg.PolicyCacheTTL, Now: cfg.Now})
 	}
 	if cfg.EventRetentionDays <= 0 {
 		cfg.EventRetentionDays = gatewaystore.DefaultEventRetentionDays
@@ -185,6 +189,9 @@ func (s *Server) InvalidateEnterprise(enterpriseID string) {
 	s.cacheMu.Unlock()
 }
 
+// Prices returns the price source shared with OTLP ingestion.
+func (s *Server) Prices() *PriceSource { return s.cfg.Prices }
+
 // Check evaluates one proxied HTTP/LLM/MCP request from agentgateway.
 func (s *Server) Check(ctx context.Context, req *authv3.CheckRequest) (*authv3.CheckResponse, error) {
 	gw, err := s.cfg.Auth.Authenticate(ctx)
@@ -242,10 +249,7 @@ func (s *Server) Check(ctx context.Context, req *authv3.CheckRequest) (*authv3.C
 	if s.cfg.Store != nil {
 		snap, err = s.loadEnterpriseSnapshot(ctx, id.EnterpriseID)
 		if err != nil {
-			// Fail closed whenever the configured policy/budget store is unreachable.
-			glog.Errorf("gateway ext_authz: store lookup failed for enterprise %s: %v", id.EnterpriseID, err)
-			s.emitAudit(ctx, id, info, "deny", "gateway_store_unavailable", "")
-			return deniedResponse(codes.Unavailable, typev3.StatusCode_ServiceUnavailable, "gateway_store_unavailable", "Gateway policy store is temporarily unavailable.", "", "", false), nil
+			return s.storeUnavailable(ctx, id, info, err), nil
 		}
 	}
 
@@ -311,7 +315,11 @@ func (s *Server) Check(ctx context.Context, req *authv3.CheckRequest) (*authv3.C
 			s.enqueueDenial(id, role, info, dec.PolicyID, "budget_exceeded", int32(typev3.StatusCode_TooManyRequests))
 			return deniedResponse(codes.ResourceExhausted, typev3.StatusCode_TooManyRequests, "budget_exceeded", msg, dec.PolicyID, exceeded.BudgetID, false), nil
 		}
-		if b, msg := s.checkPriced(snap.budgets, id, info.Model); b != nil {
+		b, msg, err := s.checkPriced(ctx, snap.budgets, id, info.Model)
+		if err != nil {
+			return s.storeUnavailable(ctx, id, info, err), nil
+		}
+		if b != nil {
 			s.emitAudit(ctx, id, info, "deny", "model_unpriced", dec.PolicyID)
 			s.enqueueDenial(id, role, info, dec.PolicyID, "model_unpriced", int32(typev3.StatusCode_Forbidden))
 			return deniedResponse(codes.PermissionDenied, typev3.StatusCode_Forbidden, "model_unpriced", msg, dec.PolicyID, b.BudgetID, false), nil
@@ -320,6 +328,14 @@ func (s *Server) Check(ctx context.Context, req *authv3.CheckRequest) (*authv3.C
 
 	s.emitAudit(ctx, id, info, "allow", "", dec.PolicyID)
 	return s.allowResponse(id, role, info, dec), nil
+}
+
+// storeUnavailable fails closed when what the gateway store holds for the
+// caller's enterprise cannot be read.
+func (s *Server) storeUnavailable(ctx context.Context, id *authctx.Identity, info RequestInfo, err error) *authv3.CheckResponse {
+	glog.Errorf("gateway ext_authz: store lookup failed for enterprise %s: %v", id.EnterpriseID, err)
+	s.emitAudit(ctx, id, info, "deny", "gateway_store_unavailable", "")
+	return deniedResponse(codes.Unavailable, typev3.StatusCode_ServiceUnavailable, "gateway_store_unavailable", "Gateway policy store is temporarily unavailable.", "", "", false)
 }
 
 func (s *Server) loadEnterpriseSnapshot(ctx context.Context, enterpriseID string) (*enterpriseSnapshot, error) {
@@ -415,22 +431,26 @@ func budgetCovers(b *gatewaystore.Budget, id *authctx.Identity) bool {
 // checkPriced returns the USD budget that makes a model without a price
 // refused, or nil. Such a model's spend would count as zero, so the budget
 // could never stop it.
-func (s *Server) checkPriced(budgets []gatewaystore.BudgetWithUsage, id *authctx.Identity, model string) (*gatewaystore.Budget, string) {
+func (s *Server) checkPriced(ctx context.Context, budgets []gatewaystore.BudgetWithUsage, id *authctx.Identity, model string) (*gatewaystore.Budget, string, error) {
 	if s.cfg.AllowUnpricedModels || model == "" {
-		return nil, ""
+		return nil, "", nil
 	}
 	for i := range budgets {
 		b := &budgets[i].Budget
 		if b.MaxUSDMicros <= 0 || !budgetCovers(b, id) {
 			continue
 		}
-		if _, ok := s.cfg.Pricing.Lookup(model); ok {
-			return nil, ""
+		prices, err := s.cfg.Prices.For(ctx, id.EnterpriseID)
+		if err != nil {
+			return nil, "", err
 		}
-		return b, fmt.Sprintf("Model %q has no price in Jennah, so USD budget %q cannot limit it. Use a priced model, or ask the Jennah operator to add its price under gateway.modelPricing.",
-			model, b.BudgetID)
+		if _, origin := prices.Lookup(model); origin != PriceOriginNone {
+			return nil, "", nil
+		}
+		return b, fmt.Sprintf("Model %q has no price in Jennah, so USD budget %q cannot limit it. Use a priced model, or ask an enterprise admin to add its price in the Jennah console or with \"jnh gateway prices set\".",
+			model, b.BudgetID), nil
 	}
-	return nil, ""
+	return nil, "", nil
 }
 
 func (s *Server) enqueueDenial(id *authctx.Identity, role string, info RequestInfo, policyID, reason string, httpStatus int32) {

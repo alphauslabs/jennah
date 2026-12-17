@@ -20,8 +20,10 @@
 
 A separate price ID, as budgets have, would allow two entries for one pattern and an undefined winner.
 
-### D2: Exact name, then the longest pattern
+### D2: Exact name, then the dated name, then the longest pattern
 The server configuration uses list order, but stored prices have none. The most literal characters wins, and ties go to alphabetical order, so the result never depends on storage order.
+
+Providers often answer a request for `gpt-5.5` as `gpt-5.5-2026-04-23`. The built-in table lists dated versions, so without the middle step a negotiated price would lose to the list price. The same step applies to exact names in `gateway.modelPricing`.
 
 ### D3: One shared price source with its own cache
 A `PriceSource` in `pkg/gateway` holds each enterprise's prices for `policyCacheTTL` and is used by both `Server` and `OTLPReceiver`. It is separate from the policy and budget snapshot, because every recorded span clears that snapshot. Setting or deleting a price clears it on the node that handled the call, and other nodes follow within the cache lifetime.
