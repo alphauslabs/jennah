@@ -1,11 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import RemoteGateways from "@/components/RemoteGateways";
 import {
   budgetPercent,
   budgetState,
   formatTokenCount,
   formatUsdMicros,
+  gatewayName,
   parseCommaPatterns,
   windowSinceIso,
   type GatewayBudget,
@@ -15,6 +17,7 @@ import {
   type GatewayEvent,
   type GatewayPolicy,
   type GatewayStatus,
+  type GatewayToken,
   type GatewayUsage,
   type GatewayWindowRange,
 } from "@/lib/gateway";
@@ -27,7 +30,12 @@ interface Props {
   initialBudgets: GatewayBudget[];
   initialEvents: GatewayEvent[];
   initialNextPageToken: string;
+  // null when the tokens could not be loaded.
+  initialTokens: GatewayToken[] | null;
   gatewayPublicURL: string;
+  // The backend refuses writes other than deletes on a plan without the feature.
+  planIncludesIt: boolean;
+  billingHref?: string;
   canReadPolicies: boolean;
   canManagePolicies: boolean;
   canReadBudgets: boolean;
@@ -35,7 +43,7 @@ interface Props {
   canReadEvents: boolean;
 }
 
-type Tab = "overview" | "policies" | "budgets" | "connect";
+type Tab = "overview" | "policies" | "budgets" | "gateways" | "connect";
 
 export default function AgentGateway(props: Props) {
   const defaultTab: Tab = props.canReadEvents
@@ -60,6 +68,11 @@ export default function AgentGateway(props: Props) {
   const [filterOutcome, setFilterOutcome] = useState("");
   const [filterModel, setFilterModel] = useState("");
   const [filterKeyId, setFilterKeyId] = useState("");
+  const [filterGateway, setFilterGateway] = useState("");
+
+  const [tokens, setTokens] = useState<GatewayToken[]>(props.initialTokens ?? []);
+  const canWritePolicies = props.canManagePolicies && props.planIncludesIt;
+  const canWriteBudgets = props.canManageBudgets && props.planIncludesIt;
 
   const [policies, setPolicies] = useState<GatewayPolicy[]>(props.initialPolicies);
   const [operatorPolicies] = useState<GatewayPolicy[]>(props.initialOperatorPolicies);
@@ -107,6 +120,7 @@ export default function AgentGateway(props: Props) {
         if (filterOutcome) qs.set("outcome", filterOutcome);
         if (filterModel.trim()) qs.set("model", filterModel.trim());
         if (filterKeyId.trim()) qs.set("keyId", filterKeyId.trim());
+        if (filterGateway) qs.set("gatewayTokenId", filterGateway);
         tasks.push(
           fetch(`/api/gateway/events?${qs.toString()}`)
             .then(async (res) => {
@@ -135,7 +149,7 @@ export default function AgentGateway(props: Props) {
       await Promise.all(tasks);
       setLastRefreshed(new Date().toISOString().slice(11, 19) + " UTC");
     }
-  }, [tab, range, pagedEvents, filterOutcome, filterModel, filterKeyId, props.canReadEvents, props.canReadBudgets]);
+  }, [tab, range, pagedEvents, filterOutcome, filterModel, filterKeyId, filterGateway, props.canReadEvents, props.canReadBudgets]);
 
   useEffect(() => {
     if (!autoRefresh) return;
@@ -181,6 +195,7 @@ export default function AgentGateway(props: Props) {
       if (filterOutcome) qs.set("outcome", filterOutcome);
       if (filterModel.trim()) qs.set("model", filterModel.trim());
       if (filterKeyId.trim()) qs.set("keyId", filterKeyId.trim());
+      if (filterGateway) qs.set("gatewayTokenId", filterGateway);
       const res = await fetch(`/api/gateway/events?${qs.toString()}`);
       if (res.ok) {
         const page = (await res.json()) as { events: GatewayEvent[]; nextPageToken: string };
@@ -380,6 +395,20 @@ const client = new Anthropic({
 
   return (
     <div>
+      {!props.planIncludesIt && (
+        <section className="card">
+          <p style={{ margin: 0 }}>
+            Agent gateway governance is included in the Pro, Scale, Team, and Enterprise plans. On your current plan
+            you can view and delete what is already here, but not add or change policies, budgets, or gateway tokens.
+            {props.billingHref ? (
+              <>
+                {" "}
+                <a href={props.billingHref}>See your plan</a>.
+              </>
+            ) : null}
+          </p>
+        </section>
+      )}
       <div className="gw-tabs" role="tablist" aria-label="Agent gateway sections">
         {props.canReadEvents && (
           <button
@@ -412,6 +441,17 @@ const client = new Anthropic({
             onClick={() => setTab("budgets")}
           >
             Budgets ({budgets.length})
+          </button>
+        )}
+        {props.canReadPolicies && (
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === "gateways"}
+            className={`btn small${tab === "gateways" ? " is-on" : ""}`}
+            onClick={() => setTab("gateways")}
+          >
+            Remote gateways ({tokens.filter((t) => !t.revokedAt).length})
           </button>
         )}
         <button
@@ -563,6 +603,22 @@ const client = new Anthropic({
                 value={filterKeyId}
                 onChange={(e) => setFilterKeyId(e.target.value)}
               />
+              {tokens.length > 0 && (
+                <select
+                  className="gw-select"
+                  aria-label="Filter by gateway"
+                  value={filterGateway}
+                  onChange={(e) => setFilterGateway(e.target.value)}
+                >
+                  <option value="">All gateways</option>
+                  {tokens.map((t) => (
+                    <option key={t.tokenId} value={t.tokenId}>
+                      {t.name}
+                      {t.revokedAt ? " (revoked)" : ""}
+                    </option>
+                  ))}
+                </select>
+              )}
               <button
                 type="button"
                 className="btn small primary"
@@ -584,6 +640,7 @@ const client = new Anthropic({
                     <tr>
                       <th>Time (UTC)</th>
                       <th>Outcome</th>
+                      <th>Gateway</th>
                       <th>Model / Tool</th>
                       <th>Policy / Reason</th>
                       <th>HTTP</th>
@@ -601,6 +658,7 @@ const client = new Anthropic({
                         <td>
                           <span className={`gw-pill gw-pill-${ev.outcome}`}>{ev.outcome}</span>
                         </td>
+                        <td>{gatewayName(ev.gatewayTokenId, tokens)}</td>
                         <td>
                           <code>{ev.model || ev.mcpTool || ev.path || "-"}</code>
                         </td>
@@ -744,12 +802,16 @@ const client = new Anthropic({
                         </td>
                         {props.canManagePolicies && (
                           <td style={{ whiteSpace: "nowrap" }}>
-                            <button type="button" className="btn small" onClick={() => editPolicy(p)}>
-                              Edit
-                            </button>{" "}
-                            <button type="button" className="btn small" onClick={() => togglePolicy(p)}>
-                              {p.enabled ? "Disable" : "Enable"}
-                            </button>{" "}
+                            {canWritePolicies && (
+                              <>
+                                <button type="button" className="btn small" onClick={() => editPolicy(p)}>
+                                  Edit
+                                </button>{" "}
+                                <button type="button" className="btn small" onClick={() => togglePolicy(p)}>
+                                  {p.enabled ? "Disable" : "Enable"}
+                                </button>{" "}
+                              </>
+                            )}
                             <button type="button" className="btn small danger" onClick={() => removePolicy(p.policyId)}>
                               Delete
                             </button>
@@ -762,7 +824,7 @@ const client = new Anthropic({
               </div>
             )}
 
-            {props.canManagePolicies && (
+            {canWritePolicies && (
               <form onSubmit={savePolicy}>
                 <h3 style={{ fontSize: 14, marginBottom: 10 }}>Create or update policy</h3>
                 <div className="gw-form-grid">
@@ -978,9 +1040,11 @@ const client = new Anthropic({
 
                     {props.canManageBudgets && (
                       <div style={{ marginTop: 10, display: "flex", gap: 6 }}>
-                        <button type="button" className="btn small" onClick={() => editBudget(b)}>
-                          Edit
-                        </button>
+                        {canWriteBudgets && (
+                          <button type="button" className="btn small" onClick={() => editBudget(b)}>
+                            Edit
+                          </button>
+                        )}
                         <button type="button" className="btn small danger" onClick={() => removeBudget(b.budgetId)}>
                           Delete
                         </button>
@@ -998,7 +1062,7 @@ const client = new Anthropic({
             </section>
           )}
 
-          {props.canManageBudgets && (
+          {canWriteBudgets && (
             <section className="card">
               <h2>Create or update budget</h2>
               <form onSubmit={saveBudget}>
@@ -1094,6 +1158,17 @@ const client = new Anthropic({
             </section>
           )}
         </div>
+      )}
+
+      {tab === "gateways" && props.canReadPolicies && (
+        <RemoteGateways
+          tokens={tokens}
+          onTokens={setTokens}
+          loadFailed={props.initialTokens === null}
+          controlPlaneEndpoint={props.status.controlPlaneEndpoint}
+          canCreate={canWritePolicies}
+          canRevoke={props.canManagePolicies}
+        />
       )}
 
       {tab === "connect" && (

@@ -5,11 +5,15 @@ import {
   budgetState,
   formatTokenCount,
   formatUsdMicros,
+  gatewayName,
   normalizeBudget,
   normalizeEvent,
   normalizeStatus,
+  normalizeToken,
   normalizeUsage,
   parseCommaPatterns,
+  planIncludesGateway,
+  remoteGatewayConfig,
   windowSinceIso,
 } from "./gateway";
 
@@ -84,4 +88,41 @@ test("parseCommaPatterns and windowSinceIso handle edge cases", () => {
   const now = new Date("2026-12-16T00:00:00.000Z");
   assert.equal(windowSinceIso("24h", now), "2026-12-15T00:00:00.000Z");
   assert.equal(windowSinceIso("7d", now), "2026-12-09T00:00:00.000Z");
+});
+
+test("gateway tokens, and the gateway an event came through, are normalized", () => {
+  const t = normalizeToken({ tokenId: "t1", name: "aws-prod", last4: "wxyz", lastUsedAt: null, rawToken: "jennah_gw_x" });
+  assert.deepEqual(t, {
+    tokenId: "t1", name: "aws-prod", last4: "wxyz", createdBy: "", createdAt: "", lastUsedAt: "", revokedAt: "",
+  });
+  assert.equal(normalizeEvent({ gatewayTokenId: "t1" }).gatewayTokenId, "t1");
+  assert.equal(normalizeStatus({ controlPlaneEndpoint: "https://gw.example.com" }).controlPlaneEndpoint, "https://gw.example.com");
+  assert.equal(gatewayName("t1", [t]), "aws-prod");
+  assert.equal(gatewayName("t2", [t]), "t2");
+  assert.equal(gatewayName("", [t]), "local");
+});
+
+test("gateway governance is offered on paid plans and when no tier is reported", () => {
+  for (const tier of ["pro", "scale", "team", "enterprise", ""]) assert.equal(planIncludesGateway(tier), true, tier);
+  for (const tier of ["free", "trial"]) assert.equal(planIncludesGateway(tier), false, tier);
+});
+
+test("the remote gateway config keeps bodies local, fails closed, and holds no secret", () => {
+  const cfg = remoteGatewayConfig("https://jennah-gw.example.com");
+  assert.match(cfg, /jennah\.request_source: metadata/);
+  assert.doesNotMatch(cfg, /includeRequestBody/);
+  assert.match(cfg, /failureMode: deny/);
+  assert.doesNotMatch(cfg, /failureMode: allow/);
+  assert.doesNotMatch(cfg, /jennah_gw_/);
+  // Both connections, checks and usage reports, sign in and use TLS.
+  assert.equal(cfg.match(/host: jennah-gw\.example\.com:443\n/g)?.length, 2);
+  assert.equal(cfg.match(/backendTLS: \{\}/g)?.length, 2);
+  assert.equal(cfg.match(/x-jennah-gateway-secret: "\$JENNAH_GATEWAY_TOKEN"/g)?.length, 2);
+});
+
+test("the remote gateway config follows the endpoint's scheme and port", () => {
+  assert.match(remoteGatewayConfig("https://gw.example.com:8443"), /host: gw\.example\.com:8443\n/);
+  const local = remoteGatewayConfig("");
+  assert.equal(local.match(/host: jennah:8085\n/g)?.length, 2);
+  assert.doesNotMatch(local, /backendTLS/);
 });

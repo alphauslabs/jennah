@@ -37,6 +37,20 @@ export interface GatewayStatus {
   eventRetentionDays: number;
   bodyRedactionActive: boolean;
   operatorPolicies: GatewayPolicy[];
+  // Address remote gateways connect to, or "" when the deployment sets none.
+  controlPlaneEndpoint: string;
+}
+
+// A remote gateway's credential, as metadata. revokedAt and lastUsedAt are ""
+// when unset.
+export interface GatewayToken {
+  tokenId: string;
+  name: string;
+  last4: string;
+  createdBy: string;
+  createdAt: string;
+  lastUsedAt: string;
+  revokedAt: string;
 }
 
 export interface GatewayBudgetUsage {
@@ -88,6 +102,7 @@ export interface GatewayEvent {
   usdMicros: number;
   pricingStatus: GatewayPricingStatus;
   captureDataset: string;
+  gatewayTokenId: string;
 }
 
 export interface GatewayModelUsage {
@@ -248,6 +263,20 @@ export function normalizeStatus(raw: unknown): GatewayStatus {
     eventRetentionDays: asNum(o.eventRetentionDays) || 90,
     bodyRedactionActive: asBool(o.bodyRedactionActive),
     operatorPolicies: ops,
+    controlPlaneEndpoint: asStr(o.controlPlaneEndpoint),
+  };
+}
+
+export function normalizeToken(raw: unknown): GatewayToken {
+  const o = asObj(raw);
+  return {
+    tokenId: asStr(o.tokenId),
+    name: asStr(o.name),
+    last4: asStr(o.last4),
+    createdBy: asStr(o.createdBy),
+    createdAt: asStr(o.createdAt),
+    lastUsedAt: asStr(o.lastUsedAt),
+    revokedAt: asStr(o.revokedAt),
   };
 }
 
@@ -304,6 +333,7 @@ export function normalizeEvent(raw: unknown): GatewayEvent {
     usdMicros: asNum(o.usdMicros),
     pricingStatus: normalizePricingStatus(o.pricingStatus),
     captureDataset: asStr(o.captureDataset),
+    gatewayTokenId: asStr(o.gatewayTokenId),
   };
 }
 
@@ -353,6 +383,102 @@ export function normalizeUsage(raw: unknown): GatewayUsage {
 }
 
 // Display helpers.
+
+// gatewayName names the gateway a request came through: its token's name, the
+// token id when that token is not in the list, or "local" for a gateway that
+// uses no token.
+export function gatewayName(tokenId: string, tokens: GatewayToken[]): string {
+  if (!tokenId) return "local";
+  return tokens.find((t) => t.tokenId === tokenId)?.name || tokenId;
+}
+
+// The plans that include gateway governance. The backend enforces this; here it
+// only decides whether to offer the forms. An empty tier is an older backend that
+// does not report one, so nothing is hidden there.
+export function planIncludesGateway(tier: string): boolean {
+  return tier === "" || ["pro", "scale", "team", "enterprise"].includes(tier);
+}
+
+// remoteGatewayConfig is the agentgateway v1.8.1 config for a gateway in the
+// customer's own network. It has no includeRequestBody: the gateway reads the
+// body itself and sends Jennah only the facts under jennah.request, so prompts do
+// not leave that network. Nothing in it is secret: agentgateway fills in the
+// $VARIABLES from its environment, and does not start when one is unset.
+export function remoteGatewayConfig(controlPlaneEndpoint: string): string {
+  const url = new URL(controlPlaneEndpoint || "http://jennah:8085");
+  const tls = url.protocol === "https:";
+  const host = `${url.hostname}:${url.port || (tls ? "443" : "80")}`;
+  // Sign-in for one connection to Jennah, indented to sit under its host.
+  const signIn = (pad: string) =>
+    [
+      "policies:",
+      ...(tls ? ["  backendTLS: {}"] : []),
+      "  requestHeaderModifier:",
+      "    set:",
+      '      x-jennah-gateway-secret: "$JENNAH_GATEWAY_TOKEN"',
+    ]
+      .map((l) => pad + l)
+      .join("\n");
+  return `frontendPolicies:
+  http:
+    # Longest request the gateway can check. A longer one is refused.
+    maxBufferSize: 4194304
+  tracing:
+    host: ${host}
+${signIn("    ")}
+    protocol: grpc
+    randomSampling: true
+    attributes:
+      x-jennah-org-id: "extauthz.org_id"
+      x-jennah-actor-id: "extauthz.actor_id"
+      x-jennah-auth-type: "extauthz.auth_type"
+      x-jennah-key-id: "extauthz.key_id"
+      x-jennah-role: "extauthz.role"
+      x-jennah-policy-id: "extauthz.policy_id"
+      x-jennah-model: "extauthz.model"
+      x-jennah-mcp-tool: "extauthz.mcp_tool"
+      x-jennah-capture-dataset: "extauthz.capture_dataset"
+      x-jennah-capture-bodies: "extauthz.capture_bodies"
+
+binds:
+- port: 3000
+  listeners:
+  - routes:
+    - name: llm
+      matches:
+      - path:
+          pathPrefix: /v1/
+      policies:
+        # Give every route you add this same extAuthz block.
+        extAuthz:
+          host: ${host}
+${signIn("          ")}
+          protocol:
+            grpc:
+              context:
+                jennah.request_source: metadata
+              metadata:
+                # Do not wrap this in default(...): it would hide a body the
+                # gateway could not read, and the request would go unchecked.
+                jennah.request: |
+                  size(request.body) == 0 ? {"body": "empty"} :
+                  type(json(request.body)) != map ? {"body": "other"} : {
+                    "body": "object",
+                    "model": has(json(request.body).model) ? json(request.body).model : "",
+                    "jsonrpc": has(json(request.body).jsonrpc) ? json(request.body).jsonrpc : "",
+                    "method": has(json(request.body).method) ? json(request.body).method : "",
+                    "tool": has(json(request.body).params) && has(json(request.body).params.name) ? json(request.body).params.name : ""
+                  }
+          failureMode: deny
+        backendAuth:
+          key: "$OPENAI_API_KEY"
+      backends:
+      - ai:
+          name: openai
+          provider:
+            openAI: {}
+`;
+}
 
 export function formatUsdMicros(micros: number): string {
   if (micros === 0) return "$0.00";

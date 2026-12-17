@@ -2817,6 +2817,7 @@ import {
   normalizeEvent,
   normalizePolicy,
   normalizeStatus,
+  normalizeToken,
   normalizeUsage,
   outcomeToProtoEnum,
   periodToProtoEnum,
@@ -2829,6 +2830,7 @@ import {
   type GatewayPolicy,
   type GatewayPolicyList,
   type GatewayStatus,
+  type GatewayToken,
   type GatewayUsage,
 } from "./gateway";
 
@@ -2841,6 +2843,7 @@ export type {
   GatewayPolicy,
   GatewayPolicyList,
   GatewayStatus,
+  GatewayToken,
   GatewayUsage,
 };
 
@@ -2988,6 +2991,37 @@ export async function deleteGatewayBudget(
   return j["deleted"] === true;
 }
 
+// listGatewayTokens includes revoked tokens, so that past traffic keeps its
+// gateway's name.
+export async function listGatewayTokens(accessToken: string): Promise<GatewayToken[]> {
+  const j = await rpc(
+    accessToken,
+    "gateway",
+    "listGatewayTokens",
+    { includeRevoked: true },
+    "list gateway tokens failed",
+    "reason",
+  );
+  return Array.isArray(j["tokens"]) ? j["tokens"].map(normalizeToken) : [];
+}
+
+// createGatewayToken returns the raw token, which the platform shows only here.
+export async function createGatewayToken(
+  accessToken: string,
+  name: string,
+): Promise<{ token: GatewayToken; rawToken: string }> {
+  const j = await rpc(accessToken, "gateway", "createGatewayToken", { name }, "create gateway token failed", "message");
+  return {
+    token: normalizeToken(j["token"]),
+    rawToken: typeof j["rawToken"] === "string" ? j["rawToken"] : "",
+  };
+}
+
+export async function revokeGatewayToken(accessToken: string, tokenId: string): Promise<boolean> {
+  const j = await rpc(accessToken, "gateway", "revokeGatewayToken", { tokenId }, "revoke gateway token failed", "reason");
+  return j["revoked"] === true;
+}
+
 export interface ListGatewayEventsInput {
   pageSize?: number;
   pageToken?: string;
@@ -2995,6 +3029,7 @@ export interface ListGatewayEventsInput {
   model?: string;
   mcpTool?: string;
   keyId?: string;
+  gatewayTokenId?: string;
   since?: string;
   until?: string;
 }
@@ -3010,6 +3045,7 @@ export async function listGatewayEvents(
   if (input.model) body.model = input.model;
   if (input.mcpTool) body.mcpTool = input.mcpTool;
   if (input.keyId) body.keyId = input.keyId;
+  if (input.gatewayTokenId) body.gatewayTokenId = input.gatewayTokenId;
   if (input.since) body.since = input.since;
   if (input.until) body.until = input.until;
 

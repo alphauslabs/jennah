@@ -2,7 +2,7 @@ import { requireIdentity } from "@/lib/guard";
 import { capabilitiesFor } from "@/lib/perms";
 import { getConfig } from "@/lib/config";
 import * as backend from "@/lib/backend";
-import { windowSinceIso, type GatewayStatus } from "@/lib/gateway";
+import { planIncludesGateway, windowSinceIso, type GatewayStatus } from "@/lib/gateway";
 import AppShell from "@/components/AppShell";
 import AgentGateway from "@/components/AgentGateway";
 import { consoleExtensions } from "@/extensions";
@@ -50,6 +50,7 @@ export default async function AgentGatewayPage() {
     eventRetentionDays: 90,
     bodyRedactionActive: false,
     operatorPolicies: [],
+    controlPlaneEndpoint: "",
   };
 
   if (caps.readGatewayPolicies) {
@@ -98,7 +99,7 @@ export default async function AgentGatewayPage() {
     );
   }
 
-  const [usage, policyList, budgets, eventPage] = await Promise.all([
+  const [usage, policyList, budgets, eventPage, gatewayTokens] = await Promise.all([
     caps.readGatewayEvents
       ? backend.getGatewayUsage(token, { since: windowSinceIso("24h") }).catch(() => null)
       : Promise.resolve(null),
@@ -119,6 +120,9 @@ export default async function AgentGatewayPage() {
     caps.readGatewayEvents
       ? backend.listGatewayEvents(token, { pageSize: 50 }).catch(() => ({ events: [], nextPageToken: "" }))
       : Promise.resolve({ events: [], nextPageToken: "" }),
+    caps.readGatewayPolicies
+      ? backend.listGatewayTokens(token).catch(() => null)
+      : Promise.resolve([]),
   ]);
 
   return (
@@ -138,7 +142,10 @@ export default async function AgentGatewayPage() {
         initialBudgets={budgets}
         initialEvents={eventPage.events}
         initialNextPageToken={eventPage.nextPageToken}
+        initialTokens={gatewayTokens}
         gatewayPublicURL={cfg.gatewayPublicURL}
+        planIncludesIt={planIncludesGateway(id.entitlement.tier)}
+        billingHref={consoleExtensions.billingHref}
         canReadPolicies={caps.readGatewayPolicies}
         canManagePolicies={caps.manageGatewayPolicies}
         canReadBudgets={caps.readGatewayBudgets}

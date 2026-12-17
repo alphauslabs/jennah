@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 
-const ROUTES = ["policies/route.ts", "budgets/route.ts", "events/route.ts", "usage/route.ts"];
+const ROUTES = ["policies/route.ts", "budgets/route.ts", "events/route.ts", "usage/route.ts", "tokens/route.ts", "tokens/[tokenId]/route.ts"];
 
 test("every gateway BFF route requires a fresh session token and maps 403", () => {
   for (const rel of ROUTES) {
@@ -21,4 +21,14 @@ test("gateway policies and budgets BFF routes expose GET, PUT, and DELETE", () =
     assert.match(src, /export async function PUT/, `${rel} missing PUT`);
     assert.match(src, /export async function DELETE/, `${rel} missing DELETE`);
   }
+});
+
+test("gateway token routes list, create, and revoke, and the events route filters by gateway", () => {
+  const read = (rel: string) => fs.readFileSync(path.join(import.meta.dirname, rel), "utf8");
+  const tokens = read("tokens/route.ts");
+  assert.match(tokens, /export async function GET/);
+  assert.match(tokens, /export async function POST/);
+  assert.match(tokens, /"Cache-Control": "no-store"/, "the raw token must not be cached");
+  assert.match(read("tokens/[tokenId]/route.ts"), /export async function DELETE/);
+  assert.match(read("events/route.ts"), /gatewayTokenId: sp\.get\("gatewayTokenId"\)/);
 });

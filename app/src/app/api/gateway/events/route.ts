@@ -20,6 +20,7 @@ export async function GET(req: NextRequest) {
       model: sp.get("model")?.trim() || undefined,
       mcpTool: sp.get("mcpTool")?.trim() || undefined,
       keyId: sp.get("keyId")?.trim() || undefined,
+      gatewayTokenId: sp.get("gatewayTokenId")?.trim() || undefined,
       since: sp.get("since")?.trim() || undefined,
       until: sp.get("until")?.trim() || undefined,
     });
