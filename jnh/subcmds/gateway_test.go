@@ -196,3 +196,58 @@ func TestGatewayStatusShowsTheRemoteEndpoint(t *testing.T) {
 		t.Fatalf("status = %q, %v", out, err)
 	}
 }
+
+func TestGatewayPolicyApprovers(t *testing.T) {
+	policy := `{"policyId":"refunds","effect":"GATEWAY_EFFECT_ALLOW","enabled":true,"mcpTools":["refund:*"],"requireApproval":true,` +
+		`"approvers":["a@x.com","b@x.com"],"approvalQuorum":"GATEWAY_APPROVAL_QUORUM_ALL","approvalTtlSeconds":5400}`
+	answers := map[string]string{
+		"PUT /v1/gateway/policies/refunds": `{"policy":` + policy + `}`,
+		"GET /v1/gateway/policies":         `{"policies":[` + policy + `,{"policyId":"old","requireApproval":true},{"policyId":"plain"}]}`,
+	}
+	set := func(extra ...string) (string, []string, error) {
+		args := append([]string{"policies", "set", "refunds", "--mcp-tools", "refund:*", "--require-approval"}, extra...)
+		out, _, calls, err := gatewayCall(t, "", "", answers, args...)
+		return out, calls, err
+	}
+
+	out, calls, err := set("--approvers", "a@x.com,b@x.com", "--approval-quorum", "all", "--approval-ttl", "90m")
+	if err != nil || len(calls) != 1 {
+		t.Fatalf("set = %v, %v", calls, err)
+	}
+	for _, want := range []string{`"approvers":["a@x.com","b@x.com"]`, `"approvalQuorum":"GATEWAY_APPROVAL_QUORUM_ALL"`, `"approvalTtlSeconds":5400`} {
+		if !strings.Contains(calls[0], want) {
+			t.Errorf("request %s lacks %s", calls[0], want)
+		}
+	}
+	if !strings.Contains(out, "all of a@x.com,b@x.com within 1h30m0s") {
+		t.Errorf("output %q does not say who is asked", out)
+	}
+
+	// Unset flags are left to the server, which picks the defaults.
+	if _, calls, err = set("--approvers", "a@x.com"); err != nil || len(calls) != 1 ||
+		strings.Contains(calls[0], "approvalQuorum") || strings.Contains(calls[0], "approvalTtlSeconds") {
+		t.Errorf("defaults = %v, %v", calls, err)
+	}
+	for _, bad := range [][]string{{"--approval-quorum", "most"}, {"--approval-ttl", "-1h"}, {"--approval-ttl", "1500ms"}} {
+		if _, calls, err = set(bad...); err == nil || len(calls) != 0 {
+			t.Errorf("%v = %v, %v, want a local error", bad, calls, err)
+		}
+	}
+
+	params.DryRun = true
+	out, calls, err = set("--approvers", "a@x.com", "--approval-quorum", "any", "--approval-ttl", "24h")
+	params.DryRun = false
+	if !errors.Is(err, ErrDryRun) || len(calls) != 0 {
+		t.Fatalf("dry run = %v, %v", calls, err)
+	}
+	for _, want := range []string{"a@x.com", "GATEWAY_APPROVAL_QUORUM_ANY_ONE", "86400"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("dry run %q lacks %q", out, want)
+		}
+	}
+
+	out, _, _, err = gatewayCall(t, "", "", answers, "policies", "list")
+	if err != nil || !strings.Contains(out, "APPROVAL") || !strings.Contains(out, "required, no approvers") {
+		t.Errorf("list = %q, %v", out, err)
+	}
+}

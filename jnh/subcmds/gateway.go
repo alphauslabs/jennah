@@ -160,6 +160,9 @@ func gatewayPoliciesSetCmd() *cobra.Command {
 		mcpTools        []string
 		paths           []string
 		requireApproval bool
+		approvers       []string
+		approvalQuorum  string
+		approvalTTL     time.Duration
 		captureDataset  string
 		captureBodies   bool
 	)
@@ -171,6 +174,13 @@ func gatewayPoliciesSetCmd() *cobra.Command {
 			eff, err := parseGatewayEffectFlag(effect)
 			if err != nil {
 				return err
+			}
+			quorum, err := parseGatewayQuorumFlag(approvalQuorum)
+			if err != nil {
+				return err
+			}
+			if approvalTTL < 0 || approvalTTL%time.Second != 0 {
+				return fmt.Errorf("--approval-ttl must be a positive number of whole seconds, got %v", approvalTTL)
 			}
 			pid := strings.TrimSpace(args[0])
 			req := &gatewaypb.UpsertGatewayPolicyRequest{
@@ -187,6 +197,10 @@ func gatewayPoliciesSetCmd() *cobra.Command {
 				RequireApproval: requireApproval,
 				CaptureDataset:  captureDataset,
 				CaptureBodies:   captureBodies,
+
+				Approvers:          approvers,
+				ApprovalQuorum:     quorum,
+				ApprovalTtlSeconds: int32(min(approvalTTL/time.Second, math.MaxInt32)),
 			}
 			if params.DryRun {
 				return printDryRun(http.MethodPut, "/v1/gateway/policies/"+url.PathEscape(pid), req)
@@ -215,10 +229,41 @@ func gatewayPoliciesSetCmd() *cobra.Command {
 	f.StringSliceVar(&models, "models", nil, "model glob patterns to match (for example, *opus*)")
 	f.StringSliceVar(&mcpTools, "mcp-tools", nil, "MCP tool glob patterns to match")
 	f.StringSliceVar(&paths, "paths", nil, "request path glob patterns to match")
-	f.BoolVar(&requireApproval, "require-approval", false, "require an approved x-jennah-approval-id header")
+	f.BoolVar(&requireApproval, "require-approval", false, "hold matching requests for human approval. Jennah asks --approvers about each MCP tool call; other requests need x-jennah-approval-id")
+	f.StringSliceVar(&approvers, "approvers", nil, "emails of the people to ask (comma-separated or repeatable); required with --require-approval and --mcp-tools")
+	f.StringVar(&approvalQuorum, "approval-quorum", "", "who must approve: any (the default, one approver decides) or all")
+	f.DurationVar(&approvalTTL, "approval-ttl", 0, "how long approvers have to answer, and an approval stays usable (server default when unset, at most 720h)")
 	f.StringVar(&captureDataset, "capture-dataset", "", "optional enterprise dataset ID for trace capture")
 	f.BoolVar(&captureBodies, "capture-bodies", false, "also capture prompt and response text (requires --capture-dataset)")
 	return cmd
+}
+
+func parseGatewayQuorumFlag(v string) (gatewaypb.GatewayApprovalQuorum, error) {
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case "":
+		return gatewaypb.GatewayApprovalQuorum_GATEWAY_APPROVAL_QUORUM_UNSPECIFIED, nil
+	case "any":
+		return gatewaypb.GatewayApprovalQuorum_GATEWAY_APPROVAL_QUORUM_ANY_ONE, nil
+	case "all":
+		return gatewaypb.GatewayApprovalQuorum_GATEWAY_APPROVAL_QUORUM_ALL, nil
+	}
+	return 0, fmt.Errorf("unknown --approval-quorum %q (want any or all)", v)
+}
+
+// gatewayPolicyApproval is who a policy asks, such as "any of a@x.com,b@x.com
+// within 72h0m0s".
+func gatewayPolicyApproval(p *gatewaypb.GatewayPolicy) string {
+	switch {
+	case !p.GetRequireApproval():
+		return "-"
+	case len(p.GetApprovers()) == 0:
+		return "required, no approvers"
+	}
+	who := "any of "
+	if p.GetApprovalQuorum() == gatewaypb.GatewayApprovalQuorum_GATEWAY_APPROVAL_QUORUM_ALL {
+		who = "all of "
+	}
+	return who + strings.Join(p.GetApprovers(), ",") + " within " + (time.Duration(p.GetApprovalTtlSeconds()) * time.Second).String()
 }
 
 func gatewayPoliciesDeleteCmd() *cobra.Command {
@@ -843,6 +888,7 @@ var gatewayPolicyView = view[*gatewaypb.GatewayPolicy]{
 		}},
 		{name: "models", header: "MODELS", value: func(p *gatewaypb.GatewayPolicy) string { return dashIfEmpty(strings.Join(p.GetModels(), ",")) }},
 		{name: "paths", header: "PATHS", value: func(p *gatewaypb.GatewayPolicy) string { return dashIfEmpty(strings.Join(p.GetPaths(), ",")) }},
+		{name: "approval", header: "APPROVAL", value: gatewayPolicyApproval},
 	},
 }
 

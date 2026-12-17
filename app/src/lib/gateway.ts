@@ -8,6 +8,9 @@ export type GatewayOutcome = "allow" | "deny" | "error";
 export type GatewayPricingStatus = "priced" | "unpriced" | "na";
 export type GatewayWindowRange = "24h" | "7d" | "30d";
 
+// any: one approver decides. all: every approver must approve.
+export type GatewayApprovalQuorum = "any" | "all";
+
 export interface GatewayPolicy {
   policyId: string;
   priority: number;
@@ -20,6 +23,9 @@ export interface GatewayPolicy {
   mcpTools: string[];
   paths: string[];
   requireApproval: boolean;
+  approvers: string[];
+  approvalQuorum: GatewayApprovalQuorum;
+  approvalTtlSeconds: number; // 0 when the policy names no approvers
   captureDataset: string;
   captureBodies: boolean;
   operatorEnforced: boolean;
@@ -225,6 +231,39 @@ export function normalizeEffect(v: unknown): GatewayEffect {
   return "allow";
 }
 
+export function normalizeQuorum(v: unknown): GatewayApprovalQuorum {
+  const s = asStr(v).toUpperCase();
+  return s === "GATEWAY_APPROVAL_QUORUM_ALL" || s === "ALL" ? "all" : "any";
+}
+
+// approvalTermsToProto returns the approval fields of a policy write. Terms without
+// approvers are refused by the server, so they are sent only together.
+export function approvalTermsToProto(p: {
+  requireApproval?: boolean;
+  approvers?: string[];
+  approvalQuorum?: GatewayApprovalQuorum;
+  approvalTtlSeconds?: number;
+}): Record<string, unknown> {
+  if (!p.requireApproval || !p.approvers?.length) return {};
+  return {
+    approvers: p.approvers,
+    approvalQuorum: p.approvalQuorum === "all" ? "GATEWAY_APPROVAL_QUORUM_ALL" : "GATEWAY_APPROVAL_QUORUM_ANY_ONE",
+    approvalTtlSeconds: Math.max(0, Math.round(p.approvalTtlSeconds ?? 0)),
+  };
+}
+
+// needsApprovers reports a policy that blocks the tool calls it holds, because it
+// has nobody to ask.
+export function needsApprovers(p: Pick<GatewayPolicy, "requireApproval" | "approvers" | "effect" | "mcpTools" | "models">): boolean {
+  if (!p.requireApproval || p.approvers.length > 0 || p.effect === "deny") return false;
+  return p.mcpTools.length > 0 || p.models.length === 0;
+}
+
+// formatHours writes a lifetime for the policy table and form: 259200 is "72".
+export function formatHours(seconds: number): string {
+  return String(Number((seconds / 3600).toFixed(4)));
+}
+
 export function effectToProtoEnum(e: GatewayEffect): string {
   return e === "deny" ? "GATEWAY_EFFECT_DENY" : "GATEWAY_EFFECT_ALLOW";
 }
@@ -285,6 +324,9 @@ export function normalizePolicy(raw: unknown): GatewayPolicy {
     mcpTools: asStrList(o.mcpTools),
     paths: asStrList(o.paths),
     requireApproval: asBool(o.requireApproval),
+    approvers: asStrList(o.approvers),
+    approvalQuorum: normalizeQuorum(o.approvalQuorum),
+    approvalTtlSeconds: asNum(o.approvalTtlSeconds),
     captureDataset: asStr(o.captureDataset),
     captureBodies: asBool(o.captureBodies),
     operatorEnforced: asBool(o.operatorEnforced),

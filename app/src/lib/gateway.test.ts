@@ -3,7 +3,11 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import {
+  approvalTermsToProto,
   emptyPriceForm,
+  formatHours,
+  needsApprovers,
+  normalizePolicy,
   formatRate,
   isPriceTerms,
   normalizePrice,
@@ -204,4 +208,44 @@ test("price history and lookups keep absent sides apart from zero prices", () =>
   assert.equal(formatRate(82_500), "$0.0825");
   assert.equal(formatRate(1_800_000), "$1.80");
   assert.equal(formatRate(0), "$0.00");
+});
+
+test("a policy keeps its approvers through a read and a write", () => {
+  const p = normalizePolicy({
+    policyId: "refunds",
+    effect: "GATEWAY_EFFECT_ALLOW",
+    mcpTools: ["refund:*"],
+    requireApproval: true,
+    approvers: ["dana@acme.com", "lee@acme.com"],
+    approvalQuorum: "GATEWAY_APPROVAL_QUORUM_ALL",
+    approvalTtlSeconds: 5400,
+  });
+  assert.equal(p.approvalQuorum, "all");
+  assert.equal(formatHours(p.approvalTtlSeconds), "1.5");
+  assert.equal(needsApprovers(p), false);
+  assert.deepEqual(approvalTermsToProto(p), {
+    approvers: ["dana@acme.com", "lee@acme.com"],
+    approvalQuorum: "GATEWAY_APPROVAL_QUORUM_ALL",
+    approvalTtlSeconds: 5400,
+  });
+  assert.deepEqual(approvalTermsToProto({ ...p, requireApproval: false }), {});
+  assert.deepEqual(approvalTermsToProto({ ...p, approvers: [] }), {});
+  assert.equal(
+    approvalTermsToProto({ requireApproval: true, approvers: ["a@x.com"] }).approvalQuorum,
+    "GATEWAY_APPROVAL_QUORUM_ANY_ONE",
+  );
+});
+
+test("formatHours keeps whole hours and short lifetimes readable", () => {
+  assert.equal(formatHours(259200), "72");
+  assert.equal(Math.round(Number(formatHours(61)) * 3600), 61);
+});
+
+test("a policy that holds tool calls with nobody to ask is flagged", () => {
+  const held = { requireApproval: true, mcpTools: ["refund:*"] };
+  assert.equal(needsApprovers(normalizePolicy(held)), true);
+  assert.equal(needsApprovers(normalizePolicy({ requireApproval: true })), true);
+  assert.equal(needsApprovers(normalizePolicy({ requireApproval: true, models: ["*opus*"] })), false);
+  assert.equal(needsApprovers(normalizePolicy({ ...held, requireApproval: false })), false);
+  assert.equal(needsApprovers(normalizePolicy({ ...held, effect: "GATEWAY_EFFECT_DENY" })), false);
 });

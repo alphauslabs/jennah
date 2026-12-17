@@ -543,7 +543,8 @@ func gatewayTokenToProto(t gatewaystore.GatewayToken) *gatewaypb.GatewayToken {
 func mapGatewayStoreErr(err error) error {
 	switch {
 	case errors.Is(err, gatewaystore.ErrInvalidRule):
-		return status.Error(codes.InvalidArgument, err.Error())
+		// The console and CLI show this, so keep only the part that says what to fix.
+		return status.Error(codes.InvalidArgument, strings.TrimPrefix(err.Error(), gatewaystore.ErrInvalidRule.Error()+": "))
 	case errors.Is(err, gatewaystore.ErrPriceLimit):
 		return status.Errorf(codes.FailedPrecondition, "This enterprise already has %d prices. Delete one, or use a pattern that covers several models.", gatewaystore.MaxPricesPerEnterprise)
 	case errors.Is(err, gatewaystore.ErrBudgetConflict):

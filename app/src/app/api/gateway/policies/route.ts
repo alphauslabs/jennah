@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/session";
 import { freshAccessToken } from "@/lib/auth";
 import * as backend from "@/lib/backend";
-import { parseCommaPatterns } from "@/lib/gateway";
+import { normalizeQuorum, parseCommaPatterns } from "@/lib/gateway";
 
 export async function GET() {
   const session = await getSession();
@@ -64,13 +64,19 @@ export async function PUT(req: NextRequest) {
       mcpTools: toList(body.mcpTools),
       paths: toList(body.paths),
       requireApproval: body.requireApproval === true,
+      approvers: toList(body.approvers),
+      approvalQuorum: normalizeQuorum(body.approvalQuorum),
+      approvalTtlSeconds: Number(body.approvalTtlSeconds) || 0,
       captureDataset: String(body.captureDataset ?? "").trim(),
       captureBodies: body.captureBodies === true,
     });
     return NextResponse.json({ policy });
   } catch (e) {
     if (e instanceof backend.BackendError) {
-      if (e.status === 403) return NextResponse.json({ error: "forbidden" }, { status: 403 });
+      if (e.status === 403) {
+        // A plan that does not allow approvers outside the enterprise says so here.
+        return NextResponse.json({ error: "forbidden", message: e.serverMessage }, { status: 403 });
+      }
       if (e.status === 400) {
         return NextResponse.json({ error: "invalid", message: e.serverMessage }, { status: 400 });
       }

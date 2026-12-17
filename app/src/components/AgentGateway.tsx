@@ -6,11 +6,14 @@ import RemoteGateways from "@/components/RemoteGateways";
 import {
   budgetPercent,
   budgetState,
+  formatHours,
   formatTokenCount,
   formatUsdMicros,
   gatewayName,
+  needsApprovers,
   parseCommaPatterns,
   windowSinceIso,
+  type GatewayApprovalQuorum,
   type GatewayBudget,
   type GatewayBudgetPeriod,
   type GatewayBudgetScope,
@@ -94,6 +97,9 @@ export default function AgentGateway(props: Props) {
   const [polMcpTools, setPolMcpTools] = useState("");
   const [polPaths, setPolPaths] = useState("");
   const [polRequireApproval, setPolRequireApproval] = useState(false);
+  const [polApprovers, setPolApprovers] = useState("");
+  const [polQuorum, setPolQuorum] = useState<GatewayApprovalQuorum>("any");
+  const [polTtlHours, setPolTtlHours] = useState("72");
   const [polCaptureDataset, setPolCaptureDataset] = useState("");
   const [polCaptureBodies, setPolCaptureBodies] = useState(false);
   const [polSaving, setPolSaving] = useState(false);
@@ -235,6 +241,9 @@ export default function AgentGateway(props: Props) {
     setPolMcpTools(p.mcpTools.join(", "));
     setPolPaths(p.paths.join(", "));
     setPolRequireApproval(p.requireApproval);
+    setPolApprovers(p.approvers.join(", "));
+    setPolQuorum(p.approvalQuorum);
+    setPolTtlHours(p.approvalTtlSeconds > 0 ? formatHours(p.approvalTtlSeconds) : "72");
     setPolCaptureDataset(p.captureDataset);
     setPolCaptureBodies(p.captureBodies);
     setPolError("");
@@ -260,6 +269,9 @@ export default function AgentGateway(props: Props) {
           mcpTools: parseCommaPatterns(polMcpTools),
           paths: parseCommaPatterns(polPaths),
           requireApproval: polRequireApproval,
+          approvers: parseCommaPatterns(polApprovers),
+          approvalQuorum: polQuorum,
+          approvalTtlSeconds: Math.round(Number(polTtlHours) * 3600),
           captureDataset: polCaptureDataset.trim(),
           captureBodies: polCaptureBodies,
         }),
@@ -277,6 +289,9 @@ export default function AgentGateway(props: Props) {
       setPolMcpTools("");
       setPolPaths("");
       setPolRequireApproval(false);
+      setPolApprovers("");
+      setPolQuorum("any");
+      setPolTtlHours("72");
       setPolCaptureDataset("");
       setPolCaptureBodies(false);
       await refreshPolicies();
@@ -293,7 +308,8 @@ export default function AgentGateway(props: Props) {
       body: JSON.stringify({ ...p, enabled: !p.enabled }),
     });
     if (!res.ok) {
-      setPolError("Failed to toggle policy.");
+      const err = (await res.json().catch(() => ({}))) as { message?: string };
+      setPolError(err.message || "Failed to toggle policy.");
       return;
     }
     await refreshPolicies();
@@ -822,7 +838,20 @@ const client = new Anthropic({
                             p.keyIds.length === 0 && <span className="muted">all requests</span>}
                         </td>
                         <td style={{ fontSize: 12.5 }}>
-                          {p.requireApproval && <div>approval required</div>}
+                          {p.requireApproval && (
+                            <div>
+                              approval required
+                              {p.approvers.length > 0 && (
+                                <>
+                                  {" "}from {p.approvalQuorum === "all" ? "all" : "any"} of <code>{p.approvers.join(", ")}</code> within{" "}
+                                  {formatHours(p.approvalTtlSeconds)} h
+                                </>
+                              )}
+                            </div>
+                          )}
+                          {needsApprovers(p) && (
+                            <div className="gw-error">No approvers, so the tool calls it holds are blocked. Edit it to add some.</div>
+                          )}
                           {p.captureDataset && (
                             <div>
                               capture: <code>{p.captureDataset}</code>
@@ -999,6 +1028,53 @@ const client = new Anthropic({
                     Capture prompt and response text
                   </label>
                 </div>
+
+                {polRequireApproval && (
+                  <>
+                    <div className="gw-form-grid">
+                      <div className="gw-field">
+                        <label htmlFor="pol-approvers">Approver emails (comma-separated)</label>
+                        <input
+                          id="pol-approvers"
+                          className="gw-input"
+                          placeholder="dana@acme.com, lee@acme.com"
+                          value={polApprovers}
+                          onChange={(e) => setPolApprovers(e.target.value)}
+                        />
+                      </div>
+                      <div className="gw-field">
+                        <label htmlFor="pol-quorum">Who must approve</label>
+                        <select
+                          id="pol-quorum"
+                          className="gw-select"
+                          value={polQuorum}
+                          onChange={(e) => setPolQuorum(e.target.value as GatewayApprovalQuorum)}
+                        >
+                          <option value="any">Any one approver</option>
+                          <option value="all">All approvers</option>
+                        </select>
+                      </div>
+                      <div className="gw-field">
+                        <label htmlFor="pol-ttl">Approval expires after (hours)</label>
+                        <input
+                          id="pol-ttl"
+                          type="number"
+                          min="0.0167"
+                          max="720"
+                          step="any"
+                          required
+                          className="gw-input"
+                          value={polTtlHours}
+                          onChange={(e) => setPolTtlHours(e.target.value)}
+                        />
+                      </div>
+                    </div>
+                    <div className="gw-notice">
+                      Approvers are emailed the tool name and its exact arguments, so anything secret in them is emailed
+                      too. Each approval lets one identical call through.
+                    </div>
+                  </>
+                )}
 
                 {polCaptureBodies && (
                   <div className="gw-notice">

@@ -2811,6 +2811,7 @@ export async function removeMemoryVocabulary(
 // ---------------------------------------------------------------------------
 
 import {
+  approvalTermsToProto,
   effectToProtoEnum,
   normalizeBudget,
   normalizeEffect,
@@ -2826,6 +2827,7 @@ import {
   outcomeToProtoEnum,
   periodToProtoEnum,
   scopeToProtoEnum,
+  type GatewayApprovalQuorum,
   type GatewayBudget,
   type GatewayBudgetPeriod,
   type GatewayBudgetScope,
@@ -2891,6 +2893,9 @@ export interface UpsertGatewayPolicyInput {
   mcpTools?: string[];
   paths?: string[];
   requireApproval?: boolean;
+  approvers?: string[];
+  approvalQuorum?: GatewayApprovalQuorum;
+  approvalTtlSeconds?: number;
   captureDataset?: string;
   captureBodies?: boolean;
 }
@@ -2915,11 +2920,12 @@ export async function upsertGatewayPolicy(
       mcpTools: input.mcpTools ?? [],
       paths: input.paths ?? [],
       requireApproval: input.requireApproval ?? false,
+      ...approvalTermsToProto(input),
       captureDataset: input.captureDataset ?? "",
       captureBodies: input.captureBodies ?? false,
     },
     "upsert gateway policy failed",
-    "reason",
+    "message",
   );
   return normalizePolicy(j["policy"]);
 }

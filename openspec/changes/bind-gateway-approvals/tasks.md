@@ -32,8 +32,8 @@ Prerequisite (met): `harden-gateway-request-extraction` is implemented and archi
 
 ## 5. CLI, console, and documentation
 
-- [ ] 5.1 Add `--approvers`, `--approval-quorum`, and `--approval-ttl` to `jnh gateway policies set`, show them in policy output, and correct the `--require-approval` help. Verify with `jnh` tests, including `--dry-run` output.
-- [ ] 5.2 Add approvers, quorum, and lifetime to the policy form and table in `app/src/components/AgentGateway.tsx`, `app/src/lib/gateway.ts`, `app/src/lib/backend.ts`, and the policies route, and flag tool policies that have no approvers. Verify `npm test`, `npx tsc --noEmit`, and `npm run build` pass.
+- [x] 5.1 Add `--approvers`, `--approval-quorum`, and `--approval-ttl` to `jnh gateway policies set`, show them in policy output, and correct the `--require-approval` help. Verify with `jnh` tests, including `--dry-run` output.
+- [x] 5.2 Add approvers, quorum, and lifetime to the policy form and table in `app/src/components/AgentGateway.tsx`, `app/src/lib/gateway.ts`, `app/src/lib/backend.ts`, and the policies route, and flag tool policies that have no approvers. Verify `npm test`, `npx tsc --noEmit`, and `npm run build` pass.
 - [ ] 5.3 Update `docs/docs/approvals.md` (correct "Enforcement model", and add a section on gateway-enforced approvals covering the flow, the reasons, single use, rejection, and the limits in design "Risks"), `docs/docs/cli.md`, the gateway section of `docs/docs/self-hosting.md` (with an MCP route that forwards the body for remote gateways, in the console config too if it gains one), and a comment in `deploy/postgres/agentgateway.example.yaml` saying that the `extAuthz` cache must stay off on routes with approval policies. Verify `mkdocs build --strict` passes.
 
 ## 6. Integration verification

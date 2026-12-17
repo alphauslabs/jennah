@@ -469,3 +469,10 @@ func TestGatewayServiceTokens(t *testing.T) {
 		t.Fatalf("revoke with the gateway disabled: %v", err)
 	}
 }
+
+func TestInvalidGatewaySettingsSayOnlyWhatToFix(t *testing.T) {
+	err := mapGatewayStoreErr(fmt.Errorf("%w: name is required", gatewaystore.ErrInvalidRule))
+	if s := status.Convert(err); s.Code() != codes.InvalidArgument || s.Message() != "name is required" {
+		t.Errorf("got %v %q", s.Code(), s.Message())
+	}
+}
