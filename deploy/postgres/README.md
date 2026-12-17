@@ -38,6 +38,10 @@ Add `--mail` (`scripts/dev-up.sh --mail`) to also start Mailpit (`http://localho
 
 `jennah` logs its per-request `ext_authz` decisions (`gateway ext_authz: outcome=...`) only at verbosity 1 (`-v=1`).
 
+### Gateways in another network
+
+The Compose stack runs `agentgateway` next to `jennah` and does not make it sign in. To run `agentgateway` in another network, such as a customer's VPC, turn on `requireAuth` and `publicControlPlaneURL` in the `gateway:` block of your config, then create a gateway token for it. Once `requireAuth` is on, the gateway in this stack needs a credential too. See [Remote gateways in your own network](../../docs/docs/self-hosting.md#remote-gateways-in-your-own-network) for the steps, the `agentgateway` config, and what it sends to Jennah.
+
 ### Ports and services
 
 | Service | Host Port (override env) | Purpose |

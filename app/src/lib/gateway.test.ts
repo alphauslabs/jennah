@@ -1,5 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import {
   budgetPercent,
   budgetState,
@@ -125,4 +127,11 @@ test("the remote gateway config follows the endpoint's scheme and port", () => {
   const local = remoteGatewayConfig("");
   assert.equal(local.match(/host: jennah:8085\n/g)?.length, 2);
   assert.doesNotMatch(local, /backendTLS/);
+});
+
+test("the self-hosting guide shows the same remote gateway config as the console", (t) => {
+  const guide = path.join(import.meta.dirname, "../../../docs/docs/self-hosting.md");
+  // The console also builds from a copy of app/ without the docs.
+  if (!fs.existsSync(guide)) return t.skip("docs not present");
+  assert.ok(fs.readFileSync(guide, "utf8").includes("\n" + remoteGatewayConfig("https://jennah-gw.example.com") + "```\n"));
 });

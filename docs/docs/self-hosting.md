@@ -232,11 +232,180 @@ Single-node deployments default to `cluster.backend: "none"`. For multi-node hig
 
 When `gateway.enabled: true` is set in `config.yaml`, Jennah serves both Envoy v3 `ext_authz` (`Authorization/Check`) and native OTLP/gRPC `TraceService` (`Export`) on `gateway.extAuthzAddr` (default `:8085`; set `gateway.otlpAddr` to bind OTLP on a separate port).
 
-- **Dynamic policies:** Manage priority-ordered allow/deny rules per enterprise in the Web Console (`/` **LLM proxy**) or via `jnh gateway policies set`. Static YAML rules with `operatorEnforced: true` always run first as read-only guardrails.
-- **Fail-closed budgets:** Configure UTC daily or monthly token and USD spend caps (enterprise-wide or per API key) via Console `/` or `jnh gateway budgets set`. Exhausted caps return HTTP `429` (`budget_exceeded`).
+- **Dynamic policies:** Manage priority-ordered allow/deny rules per enterprise in the Web Console (`/` **Agent gateway**) or via `jnh gateway policies set`. Static YAML rules with `operatorEnforced: true` always run first as read-only guardrails.
+- **Fail-closed budgets:** Configure UTC daily or monthly token and USD spend caps (enterprise-wide or per API key) via Console `/` or `jnh gateway budgets set`. Exhausted caps return HTTP `429` (`budget_exceeded`). A model with no price counts as $0, so a USD cap does not limit it. The built-in table has no Gemini prices and may not have the newest models from other providers: add yours under `gateway.modelPricing`, or use a token cap, which counts every model. Traffic for these models shows as `unpriced`.
 - **Telemetry and cost attribution:** `agentgateway` exports OTLP/gRPC spans straight to `jennah:8085` (zero extra collector containers required; place an OpenTelemetry Collector in front if you also want to fan out to Jaeger or Datadog). Jennah computes deterministic micro-USD spend from its built-in pricing table merged with `gateway.modelPricing`, optionally writes scrubbed traces into an enterprise `captureDataset`, and optionally batches gzipped JSONL audit files to S3 via `gateway.auditS3`.
 
 !!! warning "Known limitation: `requireApproval` is not a hard control yet"
     A gateway policy with `requireApproval` checks that the ID in `x-jennah-approval-id` belongs to an approval in the same enterprise that is approved and has not expired. It does not check that the approval describes the request being made, who was asked to approve it, or whether it has already been used.
 
     Do not rely on it as the only safeguard for a sensitive action. Keep the tool or its credentials out of the agent's reach, and have your own code check the approval before it performs the action (see [Human approvals](approvals.md#enforcement-model)). A fix is planned in [`bind-gateway-approvals`](https://github.com/alphauslabs/jennah/tree/main/openspec/changes/bind-gateway-approvals).
+
+### Remote gateways in your own network
+
+You can run `agentgateway` in one network and Jennah in another, for example `agentgateway` in your AWS VPC and Jennah in a central account. The gateway asks Jennah about each request and reports usage afterwards. Requests to your model providers go straight from the gateway, and prompts and replies stay in its network.
+
+Each remote gateway signs in with its own **gateway token** (`jennah_gw_...`). A token works for one enterprise only and does not expire. Create one per gateway, so that you can tell their traffic apart and revoke one on its own.
+
+#### 1. Expose Jennah to the gateway
+
+Run `jennah migrate` after upgrading to create the gateway token table, then set:
+
+```yaml
+gateway:
+  enabled: true
+  extAuthzAddr: ":8085"
+  requireAuth: true # refuse gateways without a token
+  publicControlPlaneURL: "https://jennah-gw.example.com"
+```
+
+`publicControlPlaneURL` is the address gateways connect to. The console fills it into the config it gives you, and Jennah does not start if you set it without `requireAuth` or `sharedSecret`. Put a load balancer that terminates TLS and supports gRPC over HTTP/2 in front of `:8085`.
+
+With `requireAuth`, a gateway running next to Jennah must sign in too. Give it a gateway token, or set `gateway.sharedSecret` and send that. The shared secret is accepted for every enterprise, so do not give it to a remote gateway.
+
+#### 2. Create a token
+
+In the Web Console, open **Agent gateway**, then **Remote gateways**. Or use the CLI, signed in with `jnh login` (API keys cannot create or revoke gateway tokens):
+
+```bash
+jnh gateway tokens create aws-prod
+jnh gateway tokens list
+jnh gateway events --gateway <token-id>
+jnh gateway tokens revoke <token-id>
+```
+
+The token is shown once. A revoked token stops working within about 15 seconds on every Jennah node. On Jennah Cloud, creating tokens, policies, and budgets needs a Pro, Scale, Team, or Enterprise plan.
+
+#### 3. Run agentgateway
+
+This is the config the console gives you, for `agentgateway` v1.8.1 and OpenAI chat completions. Set `JENNAH_GATEWAY_TOKEN` and `OPENAI_API_KEY` in its environment. It does not start if either is missing.
+
+```yaml title="agentgateway.yaml"
+frontendPolicies:
+  http:
+    # Longest request the gateway can check. A longer one is refused.
+    maxBufferSize: 4194304
+  tracing:
+    host: jennah-gw.example.com:443
+    policies:
+      backendTLS: {}
+      requestHeaderModifier:
+        set:
+          x-jennah-gateway-secret: "$JENNAH_GATEWAY_TOKEN"
+    protocol: grpc
+    randomSampling: true
+    attributes:
+      x-jennah-org-id: "extauthz.org_id"
+      x-jennah-actor-id: "extauthz.actor_id"
+      x-jennah-auth-type: "extauthz.auth_type"
+      x-jennah-key-id: "extauthz.key_id"
+      x-jennah-role: "extauthz.role"
+      x-jennah-policy-id: "extauthz.policy_id"
+      x-jennah-model: "extauthz.model"
+      x-jennah-mcp-tool: "extauthz.mcp_tool"
+      x-jennah-capture-dataset: "extauthz.capture_dataset"
+      x-jennah-capture-bodies: "extauthz.capture_bodies"
+
+binds:
+- port: 3000
+  listeners:
+  - routes:
+    - name: llm
+      matches:
+      - path:
+          pathPrefix: /v1/
+      policies:
+        # Give every route you add this same extAuthz block.
+        extAuthz:
+          host: jennah-gw.example.com:443
+          policies:
+            backendTLS: {}
+            requestHeaderModifier:
+              set:
+                x-jennah-gateway-secret: "$JENNAH_GATEWAY_TOKEN"
+          protocol:
+            grpc:
+              context:
+                jennah.request_source: metadata
+              metadata:
+                # Do not wrap this in default(...): it would hide a body the
+                # gateway could not read, and the request would go unchecked.
+                jennah.request: |
+                  size(request.body) == 0 ? {"body": "empty"} :
+                  type(json(request.body)) != map ? {"body": "other"} : {
+                    "body": "object",
+                    "model": has(json(request.body).model) ? json(request.body).model : "",
+                    "jsonrpc": has(json(request.body).jsonrpc) ? json(request.body).jsonrpc : "",
+                    "method": has(json(request.body).method) ? json(request.body).method : "",
+                    "tool": has(json(request.body).params) && has(json(request.body).params.name) ? json(request.body).params.name : ""
+                  }
+          failureMode: deny
+        backendAuth:
+          key: "$OPENAI_API_KEY"
+      backends:
+      - ai:
+          name: openai
+          provider:
+            openAI: {}
+```
+
+Your applications then call the gateway with a Jennah API key, as they would call OpenAI.
+
+A route without the `extAuthz` block is not checked at all, so give every route you add the same block. For Gemini, add this route to `routes`. Jennah reads the model from the path:
+
+```yaml title="Gemini route"
+    - name: gemini
+      matches:
+      - path:
+          pathPrefix: /v1beta/
+      policies:
+        # Add the extAuthz block from the llm route here.
+        ai:
+          routes:
+            ":generateContent": generateContent
+            ":streamGenerateContent": generateContent
+            ":countTokens": geminiCountTokens
+        backendAuth:
+          key: "$GEMINI_API_KEY"
+      backends:
+      - ai:
+          name: gemini
+          provider:
+            gemini: {}
+```
+
+#### What Jennah receives
+
+| Sent to Jennah | Not sent |
+| :--- | :--- |
+| The model, MCP tool, and MCP method names from the request body | The rest of the request body, including prompts and tool arguments |
+| The request's path, query string, and headers, including the caller's Jennah API key | Replies |
+| Usage: token counts, status, timing, and the IDs of the caller and policy | Your provider keys, when the gateway holds them as above |
+
+All request headers are sent, so do not put sensitive text in custom headers. Because the config does not report prompt or reply text, a policy that captures it into a dataset stores only the request's details for these gateways.
+
+#### Keep `failureMode: deny`
+
+With `deny`, requests stop when the gateway cannot reach Jennah or its token is revoked.
+
+!!! danger "`failureMode: allow` turns all checks off when Jennah does not answer"
+    With `allow`, the gateway sends those requests on with no policy, approval, or budget applied. It also passes the caller's Jennah API key to your model provider, because removing the key is part of Jennah's answer. Revoking a token does not stop a gateway set this way: stop the gateway itself.
+
+#### Limits
+
+- **Do not wrap `jennah.request` in `default(...)`.** If the gateway cannot read a body, Jennah must see that and refuse the request. `default(...)` hides the failure, and the request passes without its model being checked.
+- **Large requests are refused.** `maxBufferSize` is the longest body the gateway can check, 4 MiB here. Longer bodies, JSON batches, and invalid JSON get HTTP `400`.
+- **Repeated JSON keys:** if a body has two `model` keys, the gateway reports the last one. A model server that uses the first would run a model Jennah did not check. If yours does, forward the body on that route instead, as below.
+- **Models Jennah cannot see:** tuned Gemini models (`/tunedModels/...`) and custom Vertex AI endpoints (`/endpoints/...`) do not name a model in the path. Unless the body names one, model rules do not match, and the default effect applies. Use a `paths` rule for them.
+- **MCP routes that use approvals should forward the body.** Approving a tool call properly needs its arguments, which the config above does not send. Jennah does not check them yet (see the limitation above), but a route set up this way is ready for it.
+
+To forward the body on a route, replace the `protocol` section of its `extAuthz` block. Everything in the body then reaches Jennah:
+
+```yaml title="Forward the body on one route"
+          protocol:
+            grpc: {}
+          includeRequestBody:
+            maxRequestBytes: 4194304
+            allowPartialMessage: false
+            packAsBytes: true
+```
