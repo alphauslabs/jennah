@@ -44,6 +44,9 @@ binds:
           name: bedrock
           provider:
             bedrock:
+              # Keep in step with AWS_REGION in the agentgateway container.
+              # Newer Claude models need an inference profile id (for example
+              # us.anthropic.claude-haiku-5-5), not the bare model id.
               region: us-east-1
 
     # Governed Jennah remote MCP server (memory, datasets, and human approvals).

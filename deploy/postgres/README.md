@@ -4,6 +4,8 @@ This directory contains the self-contained Docker Compose stack for running Jenn
 
 ## 1. Fastest path: Docker Compose (`make dev-up`)
 
+Prerequisites: Docker Engine or Docker Desktop with the Compose v2 plugin (`docker compose version` works) and `curl`. On macOS, Docker Desktop, OrbStack, or `colima` with the `docker` and `docker-compose` formulae all work. Without the `buildx` plugin, Docker falls back to its classic builder with a warning; the images still build.
+
 From the repository root:
 
 ```bash
@@ -29,6 +31,12 @@ make dev-clean
 ```
 
 Add `--mail` (`scripts/dev-up.sh --mail`) to also start Mailpit (`http://localhost:8025`) after uncommenting the Mailpit `mail:` block in `config.example.yaml`, or `--embed` (`scripts/dev-up.sh --embed`) to start a local Hugging Face TEI CPU embedding server (`http://127.0.0.1:8088/v1`) after updating `embeddingDimensions` and `embeddingProvider` in `config.example.yaml` (see [Embeddings and Memory Formation](#embeddings-and-memory-formation)).
+
+### Bedrock region and model ids
+
+`agentgateway.example.yaml` pins the Bedrock backend to `region: us-east-1`. To use another region, change that value (or point the `agentgateway` service at a copy of the file through a Compose override) and export the matching `AWS_REGION` before `make dev-up`; the `agentgateway` container takes `AWS_REGION`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, and `AWS_SESSION_TOKEN` from your shell. Newer Claude models on Bedrock accept only an inference profile id, not the bare model id: for example `us.anthropic.claude-haiku-5-5` in `us-east-1` or `jp.anthropic.claude-haiku-5-5` in `ap-northeast-1`. `aws bedrock list-inference-profiles --region <region>` lists the ids your account can use; with a bare id Bedrock answers `400` ("on-demand throughput isn't supported").
+
+`jennah` logs its per-request `ext_authz` decisions (`gateway ext_authz: outcome=...`) only at verbosity 1 (`-v=1`).
 
 ### Ports and services
 
