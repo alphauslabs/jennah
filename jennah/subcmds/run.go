@@ -928,7 +928,9 @@ func runExtAuthzGrpc(ctx context.Context, addr string, srv authv3.AuthorizationS
 	if err != nil {
 		glog.Fatalf("gateway ext_authz listen %s failed: %v", addr, err)
 	}
-	gs := grpc.NewServer()
+	// Twice the example agentgateway maxRequestBytes (4 MiB): grpc-go's default
+	// is exactly 4 MiB, which a complete body plus headers would exceed.
+	gs := grpc.NewServer(grpc.MaxRecvMsgSize(8 << 20))
 	authv3.RegisterAuthorizationServer(gs, srv)
 	hs := health.NewServer()
 	hs.SetServingStatus("", healthpb.HealthCheckResponse_SERVING)
@@ -960,7 +962,8 @@ func runOTLPGrpc(ctx context.Context, addr string, otlp coltracepb.TraceServiceS
 	if err != nil {
 		glog.Fatalf("gateway OTLP listen %s failed: %v", addr, err)
 	}
-	gs := grpc.NewServer()
+	// Same 8 MiB limit as the ext_authz server, so both OTLP paths accept the same export.
+	gs := grpc.NewServer(grpc.MaxRecvMsgSize(8 << 20))
 	coltracepb.RegisterTraceServiceServer(gs, otlp)
 	hs := health.NewServer()
 	hs.SetServingStatus("", healthpb.HealthCheckResponse_SERVING)

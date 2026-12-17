@@ -5,6 +5,7 @@ import (
 	"crypto/subtle"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -198,10 +199,20 @@ func (s *Server) Check(ctx context.Context, req *authv3.CheckRequest) (*authv3.C
 		return deniedResponse(codes.Unauthenticated, typev3.StatusCode_Unauthorized, "authentication_error", "Invalid or expired Jennah credential.", "", "", false), nil
 	}
 
+	// Parsed only now, so an unauthenticated caller never costs a body walk and
+	// a rate-limited denial still records the model and tool it was throttled on.
+	ParseBody(httpReq, &info)
+
 	if !s.allowRate(id.EnterpriseID) {
 		s.emitAudit(ctx, id, info, "deny", "rate_limited", "")
 		s.enqueueDenial(id, "", info, "", "rate_limited", int32(typev3.StatusCode_TooManyRequests))
 		return deniedResponse(codes.ResourceExhausted, typev3.StatusCode_TooManyRequests, "rate_limit_error", "Enterprise gateway request rate limit exceeded.", "", "", false), nil
+	}
+
+	if info.Invalid != "" {
+		s.emitAudit(ctx, id, info, "deny", info.Invalid, "")
+		s.enqueueDenial(id, "", info, "", info.Invalid, int32(typev3.StatusCode_BadRequest))
+		return deniedResponse(codes.InvalidArgument, typev3.StatusCode_BadRequest, "invalid_request_error", invalidRequestMessage(info.Invalid), "", "", false), nil
 	}
 
 	var role string
@@ -523,6 +534,17 @@ func (s *Server) allowResponse(id *authctx.Identity, role string, info RequestIn
 		remove = append(remove, HeaderCaptureDataset)
 	}
 
+	// Client x-jennah-* headers Jennah does not set must not reach upstream.
+	injected := make(map[string]bool, len(headers))
+	for _, h := range headers {
+		injected[h.GetHeader().GetKey()] = true
+	}
+	for _, name := range info.ClientHeaders {
+		if !injected[name] && !slices.Contains(remove, name) {
+			remove = append(remove, name)
+		}
+	}
+
 	if s.cfg.StripAuthHeaders && !pathExcluded(info.Path, s.cfg.StripAuthExcludePaths) {
 		remove = append(remove, "authorization", "x-api-key")
 	}
@@ -549,6 +571,18 @@ func (s *Server) allowResponse(id *authctx.Identity, role string, info RequestIn
 			},
 		},
 		DynamicMetadata: dynMeta,
+	}
+}
+
+// invalidRequestMessage is the client-facing text for a RequestInfo.Invalid reason.
+func invalidRequestMessage(reason string) string {
+	switch reason {
+	case InvalidBody:
+		return "Request body is not a single JSON object the gateway can evaluate: it may have been cut by the proxy's includeRequestBody limit, or it repeats a top-level key."
+	case InvalidModelMismatch:
+		return "The model in the request path does not match the model in the request body."
+	default:
+		return "Request cannot be evaluated by the gateway."
 	}
 }
 

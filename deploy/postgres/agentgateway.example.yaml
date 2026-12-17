@@ -36,8 +36,11 @@ binds:
             grpc: {}
           failureMode: deny
           includeRequestBody:
-            maxRequestBytes: 65536
-            allowPartialMessage: true
+            # Jennah reads the model and MCP tool from the body, so it must arrive
+            # whole. Size for the longest prompt: over the limit is rejected here,
+            # truncated is rejected by Jennah before any policy rule runs.
+            maxRequestBytes: 4194304
+            allowPartialMessage: false
             packAsBytes: true
       backends:
       - ai:
@@ -63,8 +66,11 @@ binds:
             grpc: {}
           failureMode: deny
           includeRequestBody:
-            maxRequestBytes: 65536
-            allowPartialMessage: true
+            # Jennah reads the model and MCP tool from the body, so it must arrive
+            # whole. Size for the longest prompt: over the limit is rejected here,
+            # truncated is rejected by Jennah before any policy rule runs.
+            maxRequestBytes: 4194304
+            allowPartialMessage: false
             packAsBytes: true
       backends:
       - host: jennah-proxy:8090
