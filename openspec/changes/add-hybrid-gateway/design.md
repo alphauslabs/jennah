@@ -46,10 +46,11 @@ Today `jennah` exposes Envoy v3 `ext_authz` and OTLP/gRPC `TraceService` on `:80
 ### D3: Gemini and Vertex native URL-path model extraction
 **Decision:** Extend `extractModelFromPath` in `pkg/gateway/extract.go`:
 1. Keep existing `/model/<id>/...` matching for AWS Bedrock.
-2. Add `/models/<id>` matching for Vertex AI and Gemini native endpoints: take the path segment after `/models/`, strip any trailing `:<action>` suffix (for example, `:generateContent`, `:streamGenerateContent`, `:countTokens`), and URL-unescape.
+2. Add `/models/<id>` matching for Vertex AI and Gemini native endpoints: take the path segment after `/models/`, strip any trailing `:<action>` suffix (for example, `:generateContent`, `:streamGenerateContent`, `:countTokens`), and URL-unescape. Report the form as `gemini` in `RequestInfo.PathForm`.
+3. In `ParseBody` (from `harden-gateway-request-extraction`), for the `gemini` form map a body `model` to `<id>` before the path and body agreement check: `models/<id>` and any full resource name ending in `/models/<id>` (Vertex `projects/<p>/locations/<l>/publishers/google/models/<id>`) both map to `<id>`, so bodies that repeat the path model in either spelling are accepted.
 
 **Alternatives considered:**
-- *Requiring callers to send `x-jennah-model`:* Rejected because standard `google.golang.org/genai` clients do not emit custom headers by default.
+- *Requiring callers to send a model header:* Not available; after `harden-gateway-request-extraction` no client header is a model source, and standard `google.golang.org/genai` clients do not emit custom headers anyway.
 
 ### D4: `GatewayGovernance` entitlement capability mirroring `ByoFormationModel`
 **Decision:** Add `GatewayGovernance bool` to `entitlements.Entitlements` (true on `pro`, `scale`, `team`, and `enterprise`; false on `free` and `trial`) and bind `capGatewayGovernance` in `pkg/entitlemw` to `UpsertGatewayPolicy`, `UpsertGatewayBudget`, and `CreateGatewayToken`.
