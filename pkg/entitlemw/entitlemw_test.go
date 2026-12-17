@@ -499,6 +499,7 @@ func TestGatewayGovernanceCapability(t *testing.T) {
 	gated := []string{
 		gatewaypb.GatewayService_UpsertGatewayPolicy_FullMethodName,
 		gatewaypb.GatewayService_UpsertGatewayBudget_FullMethodName,
+		gatewaypb.GatewayService_SetGatewayPrice_FullMethodName,
 		gatewaypb.GatewayService_CreateGatewayToken_FullMethodName,
 	}
 	isGated := map[string]bool{}
@@ -511,8 +512,8 @@ func TestGatewayGovernanceCapability(t *testing.T) {
 			open = append(open, full)
 		}
 	}
-	if len(open) != 9 {
-		t.Fatalf("ungated gateway methods = %v, want 9: classify the new one here", open)
+	if len(open) != 12 {
+		t.Fatalf("ungated gateway methods = %v, want 12: classify the new one here", open)
 	}
 	for _, id := range []*authctx.Identity{
 		{Tier: string(entitlements.TierTrial), TrialEndsAt: time.Now().Add(time.Hour)},

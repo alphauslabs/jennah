@@ -91,6 +91,31 @@ var ControlPlaneDDL = []string{
 	`CREATE UNIQUE NULL_FILTERED INDEX IF NOT EXISTS GatewayEventsByTraceSpan
 		ON GatewayEvents (EnterpriseId, TraceId, SpanId)`,
 
+	`CREATE TABLE IF NOT EXISTS GatewayPrices (
+		EnterpriseId          STRING(64)  NOT NULL,
+		Pattern               STRING(256) NOT NULL,
+		InputMicros           INT64       NOT NULL,
+		OutputMicros          INT64       NOT NULL,
+		CachedInputMicros     INT64       NOT NULL,
+		LongAboveInputTokens  INT64       NOT NULL,
+		LongInputMicros       INT64       NOT NULL,
+		LongOutputMicros      INT64       NOT NULL,
+		LongCachedInputMicros INT64       NOT NULL,
+		UpdatedBy             STRING(128),
+		CreatedAt             TIMESTAMP   NOT NULL,
+		UpdatedAt             TIMESTAMP   NOT NULL,
+	) PRIMARY KEY (EnterpriseId, Pattern)`,
+
+	`CREATE TABLE IF NOT EXISTS GatewayPriceChanges (
+		EnterpriseId STRING(64)  NOT NULL,
+		ChangedAt    TIMESTAMP   NOT NULL,
+		ChangeId     STRING(64)  NOT NULL,
+		Pattern      STRING(256) NOT NULL,
+		BeforeTerms  STRING(MAX),
+		AfterTerms   STRING(MAX),
+		ChangedBy    STRING(128),
+	) PRIMARY KEY (EnterpriseId, ChangedAt DESC, ChangeId DESC)`,
+
 	`CREATE TABLE IF NOT EXISTS GatewayTokens (
 		EnterpriseId STRING(64)  NOT NULL,
 		TokenId      STRING(128) NOT NULL,

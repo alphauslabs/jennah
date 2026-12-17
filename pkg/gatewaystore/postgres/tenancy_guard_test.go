@@ -29,6 +29,8 @@ func TestEveryPostgresStatementClampsEnterprise(t *testing.T) {
 		// Resolves the owning enterprise from a globally unique SHA-256 token_hash
 		// on incoming remote agentgateway authentication.
 		"GetTokenByHash": true,
+		// Takes an advisory lock named after the enterprise, and reads no table.
+		"beginPriceWrite": true,
 	}
 
 	files, err := filepath.Glob("*.go")

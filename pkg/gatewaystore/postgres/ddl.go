@@ -105,6 +105,33 @@ var ControlPlaneDDL = []string{
 	`CREATE INDEX IF NOT EXISTS idx_gateway_events_expires_at
 		ON gateway_events (expires_at)`,
 
+	`CREATE TABLE IF NOT EXISTS gateway_prices (
+		enterprise_id            TEXT        NOT NULL,
+		pattern                  TEXT        NOT NULL,
+		input_micros             BIGINT      NOT NULL,
+		output_micros            BIGINT      NOT NULL,
+		cached_input_micros      BIGINT      NOT NULL DEFAULT 0,
+		long_above_input_tokens  BIGINT      NOT NULL DEFAULT 0,
+		long_input_micros        BIGINT      NOT NULL DEFAULT 0,
+		long_output_micros       BIGINT      NOT NULL DEFAULT 0,
+		long_cached_input_micros BIGINT      NOT NULL DEFAULT 0,
+		updated_by               TEXT        NOT NULL DEFAULT '',
+		created_at               TIMESTAMPTZ NOT NULL DEFAULT now(),
+		updated_at               TIMESTAMPTZ NOT NULL DEFAULT now(),
+		PRIMARY KEY (enterprise_id, pattern)
+	)`,
+
+	`CREATE TABLE IF NOT EXISTS gateway_price_changes (
+		enterprise_id TEXT        NOT NULL,
+		changed_at    TIMESTAMPTZ NOT NULL,
+		change_id     TEXT        NOT NULL,
+		pattern       TEXT        NOT NULL,
+		before_terms  TEXT,
+		after_terms   TEXT,
+		changed_by    TEXT        NOT NULL DEFAULT '',
+		PRIMARY KEY (enterprise_id, changed_at, change_id)
+	)`,
+
 	`CREATE TABLE IF NOT EXISTS gateway_tokens (
 		enterprise_id TEXT        NOT NULL,
 		token_id      TEXT        NOT NULL,

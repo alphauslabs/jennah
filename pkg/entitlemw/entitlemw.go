@@ -156,10 +156,11 @@ var capabilityByMethod = map[string]Capability{
 	agentpb.MemoryService_PrepareFormationModel_FullMethodName: capByoFormationModel,
 	agentpb.MemoryService_SetFormationModel_FullMethodName:     capByoFormationModel,
 
-	// Gateway governance: writing policies and budgets, and creating remote
-	// gateway tokens. Reading, deleting, and revoking stay ungated (below).
+	// Gateway governance: writing policies, budgets, and prices, and creating
+	// remote gateway tokens. Reading, deleting, and revoking stay ungated (below).
 	gatewaypb.GatewayService_UpsertGatewayPolicy_FullMethodName: capGatewayGovernance,
 	gatewaypb.GatewayService_UpsertGatewayBudget_FullMethodName: capGatewayGovernance,
+	gatewaypb.GatewayService_SetGatewayPrice_FullMethodName:     capGatewayGovernance,
 	gatewaypb.GatewayService_CreateGatewayToken_FullMethodName:  capGatewayGovernance,
 }
 
@@ -331,6 +332,9 @@ var ungatedMethods = map[string]bool{
 	gatewaypb.GatewayService_DeleteGatewayPolicy_FullMethodName: true,
 	gatewaypb.GatewayService_ListGatewayBudgets_FullMethodName:  true,
 	gatewaypb.GatewayService_DeleteGatewayBudget_FullMethodName: true,
+	gatewaypb.GatewayService_ListGatewayPrices_FullMethodName:   true,
+	gatewaypb.GatewayService_ResolveGatewayPrice_FullMethodName: true,
+	gatewaypb.GatewayService_DeleteGatewayPrice_FullMethodName:  true,
 	gatewaypb.GatewayService_ListGatewayEvents_FullMethodName:   true,
 	gatewaypb.GatewayService_GetGatewayUsage_FullMethodName:     true,
 	gatewaypb.GatewayService_ListGatewayTokens_FullMethodName:   true,

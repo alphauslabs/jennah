@@ -76,6 +76,7 @@ var (
 	ErrBudgetNotFound = errors.New("gatewaystore: budget not found")
 	ErrBudgetConflict = errors.New("gatewaystore: budget already exists for target and period")
 	ErrTokenNotFound  = errors.New("gatewaystore: gateway token not found")
+	ErrPriceLimit     = errors.New("gatewaystore: enterprise has the maximum number of prices")
 	ErrInvalidRule    = errors.New("gatewaystore: invalid gateway rule or budget")
 )
 
@@ -250,6 +251,15 @@ type Backend interface {
 	ListBudgets(ctx context.Context, enterpriseID string, now time.Time) ([]BudgetWithUsage, error)
 	UpsertBudget(ctx context.Context, b Budget) (Budget, error)
 	DeleteBudget(ctx context.Context, enterpriseID, budgetID string) (bool, error)
+
+	// ListPrices returns the enterprise's own model prices ordered by pattern.
+	ListPrices(ctx context.Context, enterpriseID string) ([]Price, error)
+	// SetPrice and DeletePrice record every change in the same transaction.
+	// Setting the rates a price already has changes and records nothing.
+	// Creating more than MaxPricesPerEnterprise returns ErrPriceLimit.
+	SetPrice(ctx context.Context, p Price) (Price, error)
+	DeletePrice(ctx context.Context, enterpriseID, pattern, deletedBy string) (bool, error)
+	ListPriceChanges(ctx context.Context, enterpriseID string, limit int) ([]PriceChange, error)
 
 	// RecordEvent persists one gateway audit event. When ev.TraceID and
 	// ev.SpanID are both non-empty, duplicate (enterprise_id, trace_id, span_id)

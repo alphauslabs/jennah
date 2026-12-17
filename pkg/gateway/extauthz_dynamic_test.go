@@ -23,12 +23,16 @@ type memGatewayStore struct {
 	listErr     error
 	listCalls   int
 	budgetCalls int
+	prices      map[string][]gatewaystore.Price
+	priceErr    error
+	priceCalls  int
 }
 
 func newMemGatewayStore() *memGatewayStore {
 	return &memGatewayStore{
 		policies: map[string][]gatewaystore.Policy{},
 		budgets:  map[string][]gatewaystore.BudgetWithUsage{},
+		prices:   map[string][]gatewaystore.Price{},
 	}
 }
 
@@ -64,6 +68,25 @@ func (m *memGatewayStore) UpsertBudget(_ context.Context, b gatewaystore.Budget)
 }
 func (m *memGatewayStore) DeleteBudget(_ context.Context, _, _ string) (bool, error) {
 	return false, nil
+}
+
+func (m *memGatewayStore) ListPrices(_ context.Context, entID string) ([]gatewaystore.Price, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.priceCalls++
+	if m.priceErr != nil {
+		return nil, m.priceErr
+	}
+	return append([]gatewaystore.Price(nil), m.prices[entID]...), nil
+}
+func (m *memGatewayStore) SetPrice(_ context.Context, p gatewaystore.Price) (gatewaystore.Price, error) {
+	return p, nil
+}
+func (m *memGatewayStore) DeletePrice(_ context.Context, _, _, _ string) (bool, error) {
+	return false, nil
+}
+func (m *memGatewayStore) ListPriceChanges(_ context.Context, _ string, _ int) ([]gatewaystore.PriceChange, error) {
+	return nil, nil
 }
 
 func (m *memGatewayStore) RecordEvent(_ context.Context, ev gatewaystore.Event, _ bool) (bool, error) {

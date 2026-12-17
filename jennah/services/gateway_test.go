@@ -3,6 +3,8 @@ package services
 import (
 	"context"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -19,16 +21,19 @@ import (
 )
 
 type fakeGatewayStore struct {
-	policies map[string]map[string]gatewaystore.Policy
-	budgets  map[string]map[string]gatewaystore.Budget
-	events   []gatewaystore.Event
-	tokens   []gatewaystore.GatewayToken
+	policies     map[string]map[string]gatewaystore.Policy
+	budgets      map[string]map[string]gatewaystore.Budget
+	events       []gatewaystore.Event
+	tokens       []gatewaystore.GatewayToken
+	prices       map[string]map[string]gatewaystore.Price
+	priceChanges []gatewaystore.PriceChange
 }
 
 func newFakeGatewayStore() *fakeGatewayStore {
 	return &fakeGatewayStore{
 		policies: map[string]map[string]gatewaystore.Policy{},
 		budgets:  map[string]map[string]gatewaystore.Budget{},
+		prices:   map[string]map[string]gatewaystore.Price{},
 	}
 }
 
@@ -110,6 +115,48 @@ func (f *fakeGatewayStore) DeleteBudget(_ context.Context, entID, budgetID strin
 	}
 	delete(f.budgets[entID], budgetID)
 	return true, nil
+}
+
+func (f *fakeGatewayStore) ListPrices(_ context.Context, entID string) ([]gatewaystore.Price, error) {
+	out := slices.Collect(maps.Values(f.prices[entID]))
+	slices.SortFunc(out, func(a, b gatewaystore.Price) int { return strings.Compare(a.Pattern, b.Pattern) })
+	return out, nil
+}
+
+func (f *fakeGatewayStore) SetPrice(_ context.Context, p gatewaystore.Price) (gatewaystore.Price, error) {
+	p.Pattern = gatewaystore.NormalizePricePattern(p.Pattern)
+	if err := gatewaystore.ValidatePrice(p); err != nil {
+		return gatewaystore.Price{}, err
+	}
+	if f.prices[p.EnterpriseID] == nil {
+		f.prices[p.EnterpriseID] = map[string]gatewaystore.Price{}
+	}
+	change := gatewaystore.PriceChange{EnterpriseID: p.EnterpriseID, Pattern: p.Pattern, After: &p.Terms, ChangedBy: p.UpdatedBy}
+	if old, ok := f.prices[p.EnterpriseID][p.Pattern]; ok {
+		change.Before = &old.Terms
+	}
+	f.priceChanges = slices.Insert(f.priceChanges, 0, change)
+	f.prices[p.EnterpriseID][p.Pattern] = p
+	return p, nil
+}
+
+func (f *fakeGatewayStore) DeletePrice(_ context.Context, entID, pattern, by string) (bool, error) {
+	old, ok := f.prices[entID][pattern]
+	if ok {
+		delete(f.prices[entID], pattern)
+		f.priceChanges = slices.Insert(f.priceChanges, 0, gatewaystore.PriceChange{EnterpriseID: entID, Pattern: pattern, Before: &old.Terms, ChangedBy: by})
+	}
+	return ok, nil
+}
+
+func (f *fakeGatewayStore) ListPriceChanges(_ context.Context, entID string, _ int) ([]gatewaystore.PriceChange, error) {
+	var out []gatewaystore.PriceChange
+	for _, c := range f.priceChanges {
+		if c.EnterpriseID == entID {
+			out = append(out, c)
+		}
+	}
+	return out, nil
 }
 
 func (f *fakeGatewayStore) RecordEvent(_ context.Context, ev gatewaystore.Event, _ bool) (bool, error) {

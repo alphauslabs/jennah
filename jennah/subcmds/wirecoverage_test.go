@@ -140,7 +140,7 @@ var wireExempt = map[string]string{
 	"/jennahapi.approval.v1.ApprovalService/AddApprover":                reasonDeferredApprovals,
 	"/jennahapi.approval.v1.ApprovalService/RemoveApprover":             reasonDeferredApprovals,
 
-	// -- Deferred: the gateway governance surface (9) ------------------------
+	// -- Deferred: the gateway governance surface (16) -----------------------
 	"/jennahapi.gateway.v1.GatewayService/GetGatewayStatus":    reasonDeferredGateway,
 	"/jennahapi.gateway.v1.GatewayService/ListGatewayPolicies": reasonDeferredGateway,
 	"/jennahapi.gateway.v1.GatewayService/UpsertGatewayPolicy": reasonDeferredGateway,
@@ -148,6 +148,10 @@ var wireExempt = map[string]string{
 	"/jennahapi.gateway.v1.GatewayService/ListGatewayBudgets":  reasonDeferredGateway,
 	"/jennahapi.gateway.v1.GatewayService/UpsertGatewayBudget": reasonDeferredGateway,
 	"/jennahapi.gateway.v1.GatewayService/DeleteGatewayBudget": reasonDeferredGateway,
+	"/jennahapi.gateway.v1.GatewayService/ListGatewayPrices":   reasonDeferredGateway,
+	"/jennahapi.gateway.v1.GatewayService/SetGatewayPrice":     reasonDeferredGateway,
+	"/jennahapi.gateway.v1.GatewayService/DeleteGatewayPrice":  reasonDeferredGateway,
+	"/jennahapi.gateway.v1.GatewayService/ResolveGatewayPrice": reasonDeferredGateway,
 	"/jennahapi.gateway.v1.GatewayService/ListGatewayEvents":   reasonDeferredGateway,
 	"/jennahapi.gateway.v1.GatewayService/GetGatewayUsage":     reasonDeferredGateway,
 	"/jennahapi.gateway.v1.GatewayService/CreateGatewayToken":  reasonDeferredGateway,

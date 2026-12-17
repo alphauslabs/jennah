@@ -24,6 +24,8 @@ func Run(t *testing.T, newEnv func(t *testing.T) Env) {
 	t.Run("EventsDedupAndBudgetUsage", func(t *testing.T) { testEventsAndBudgetUsage(t, newEnv(t)) })
 	t.Run("ListEventsPaginationAndFilters", func(t *testing.T) { testListEvents(t, newEnv(t)) })
 	t.Run("GetUsageAggregation", func(t *testing.T) { testGetUsage(t, newEnv(t)) })
+	t.Run("PricesCRUDAndHistory", func(t *testing.T) { testPrices(t, newEnv(t)) })
+	t.Run("PricesConcurrentWrites", func(t *testing.T) { testPricesConcurrent(t, newEnv(t)) })
 	t.Run("TokensCRUDIsolationAndLookup", func(t *testing.T) { testTokens(t, newEnv(t)) })
 }
 

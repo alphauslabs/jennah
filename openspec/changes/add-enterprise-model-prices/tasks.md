@@ -1,12 +1,12 @@
 ## 1. API and SDKs (`alphauslabs/jennah-api`)
 
-- [ ] 1.1 Add the price messages and `ListGatewayPrices`, `SetGatewayPrice`, `DeleteGatewayPrice`, and `ResolveGatewayPrice` (design D1, D6), and check `buf lint`, `buf breaking`, and code generation
-- [ ] 1.2 Release the SDKs and update `jennah-sdk-go` in `go.mod`
+- [x] 1.1 Add the price messages and `ListGatewayPrices`, `SetGatewayPrice`, `DeleteGatewayPrice`, and `ResolveGatewayPrice` (design D1, D6), and check `buf lint`, `buf breaking`, and code generation
+- [x] 1.2 Release the SDKs and update `jennah-sdk-go` in `go.mod`
 
 ## 2. Storage (`pkg/gatewaystore`)
 
-- [ ] 2.1 Add the prices and price changes tables for PostgreSQL and Spanner, with list, set, delete, and history in one transaction, the 500 price limit, and validation
-- [ ] 2.2 Cover both backends in the conformance suite: history content, unchanged sets, limits, concurrent sets, and enterprise isolation
+- [x] 2.1 Add the prices and price changes tables for PostgreSQL and Spanner, with list, set, delete, and history in one transaction, the 500 price limit, and validation
+- [x] 2.2 Cover both backends in the conformance suite: history content, unchanged sets, limits, concurrent sets, and enterprise isolation
 
 ## 3. Pricing (`pkg/gateway`)
 
