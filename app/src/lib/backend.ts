@@ -2816,6 +2816,10 @@ import {
   normalizeEffect,
   normalizeEvent,
   normalizePolicy,
+  normalizePrice,
+  normalizePriceChange,
+  normalizePriceResolution,
+  termsToProto,
   normalizeStatus,
   normalizeToken,
   normalizeUsage,
@@ -2829,6 +2833,10 @@ import {
   type GatewayEventPage,
   type GatewayPolicy,
   type GatewayPolicyList,
+  type GatewayPrice,
+  type GatewayPriceChange,
+  type GatewayPriceResolution,
+  type GatewayPriceTerms,
   type GatewayStatus,
   type GatewayToken,
   type GatewayUsage,
@@ -2989,6 +2997,44 @@ export async function deleteGatewayBudget(
     "reason",
   );
   return j["deleted"] === true;
+}
+
+export async function listGatewayPrices(
+  accessToken: string,
+  includeHistory = false,
+): Promise<{ prices: GatewayPrice[]; history: GatewayPriceChange[] }> {
+  const j = await rpc(accessToken, "gateway", "listGatewayPrices", { includeHistory }, "list gateway prices failed", "reason");
+  return {
+    prices: Array.isArray(j["prices"]) ? j["prices"].map(normalizePrice) : [],
+    history: Array.isArray(j["history"]) ? j["history"].map(normalizePriceChange) : [],
+  };
+}
+
+export async function setGatewayPrice(
+  accessToken: string,
+  pattern: string,
+  terms: GatewayPriceTerms,
+): Promise<GatewayPrice> {
+  const j = await rpc(
+    accessToken,
+    "gateway",
+    "setGatewayPrice",
+    { pattern, terms: termsToProto(terms) },
+    "set gateway price failed",
+    "message",
+  );
+  return normalizePrice(j["price"]);
+}
+
+export async function deleteGatewayPrice(accessToken: string, pattern: string): Promise<boolean> {
+  const j = await rpc(accessToken, "gateway", "deleteGatewayPrice", { pattern }, "delete gateway price failed", "reason");
+  return j["deleted"] === true;
+}
+
+export async function resolveGatewayPrice(accessToken: string, model: string): Promise<GatewayPriceResolution> {
+  return normalizePriceResolution(
+    await rpc(accessToken, "gateway", "resolveGatewayPrice", { model }, "resolve gateway price failed", "reason"),
+  );
 }
 
 // listGatewayTokens includes revoked tokens, so that past traffic keeps its

@@ -99,7 +99,7 @@ export default async function AgentGatewayPage() {
     );
   }
 
-  const [usage, policyList, budgets, eventPage, gatewayTokens] = await Promise.all([
+  const [usage, policyList, budgets, eventPage, gatewayTokens, prices] = await Promise.all([
     caps.readGatewayEvents
       ? backend.getGatewayUsage(token, { since: windowSinceIso("24h") }).catch(() => null)
       : Promise.resolve(null),
@@ -123,6 +123,9 @@ export default async function AgentGatewayPage() {
     caps.readGatewayPolicies
       ? backend.listGatewayTokens(token).catch(() => null)
       : Promise.resolve([]),
+    caps.readGatewayBudgets
+      ? backend.listGatewayPrices(token).then((r) => r.prices).catch(() => null)
+      : Promise.resolve([]),
   ]);
 
   return (
@@ -143,6 +146,7 @@ export default async function AgentGatewayPage() {
         initialEvents={eventPage.events}
         initialNextPageToken={eventPage.nextPageToken}
         initialTokens={gatewayTokens}
+        initialPrices={prices}
         gatewayPublicURL={cfg.gatewayPublicURL}
         planIncludesIt={planIncludesGateway(id.entitlement.tier)}
         billingHref={consoleExtensions.billingHref}

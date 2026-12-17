@@ -21,10 +21,10 @@
 
 ## 5. Console and documentation
 
-- [ ] 5.1 Add the model prices panel with add, edit, delete, check, and history, and the link from unpriced models
-- [ ] 5.2 Document enterprise prices, the lookup order, and the migration in the self-hosting guide
+- [x] 5.1 Add the model prices panel with add, edit, delete, check, and history, and the link from unpriced models
+- [x] 5.2 Document enterprise prices, the lookup order, and the migration in the self-hosting guide
 
 ## 6. Verification
 
-- [ ] 6.1 Run the full Go suite on PostgreSQL and Spanner, the console tests and build, and the docs build
-- [ ] 6.2 With a real `agentgateway`: an unpriced model is refused under a USD budget, setting its price allows it, its cost is recorded at that price, and another enterprise is not affected
+- [x] 6.1 Run the full Go suite on PostgreSQL and Spanner, the console tests and build, and the docs build
+- [x] 6.2 With a real `agentgateway`: an unpriced model is refused under a USD budget, setting its price allows it, its cost is recorded at that price, and another enterprise is not affected

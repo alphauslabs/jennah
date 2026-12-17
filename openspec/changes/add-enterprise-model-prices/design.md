@@ -43,7 +43,7 @@ The rates are `optional` in the API so that a missing one is an error and not a 
 ## Risks / Trade-offs
 
 - **[Risk] An admin sets a price too low and weakens their own cap** -> Accepted, as in D5, and visible in the history.
-- **[Risk] An enterprise price hides a later correction of the built-in table** -> The console shows the server's price beside each enterprise price.
+- **[Risk] An enterprise price hides a later correction of the built-in table** -> Checking a model in the console or with `jnh` shows the server's price that the enterprise price replaces.
 - **[Risk] Resolving a price shows tenants the operator's configured rates** -> They can already work these out from their recorded spend.
 
 ## Migration Plan

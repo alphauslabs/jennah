@@ -3,6 +3,15 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import {
+  emptyPriceForm,
+  formatRate,
+  isPriceTerms,
+  normalizePrice,
+  normalizePriceChange,
+  normalizePriceResolution,
+  parsePriceForm,
+  priceFormFrom,
+  termsToProto,
   budgetPercent,
   budgetState,
   formatTokenCount,
@@ -134,4 +143,65 @@ test("the self-hosting guide shows the same remote gateway config as the console
   // The console also builds from a copy of app/ without the docs.
   if (!fs.existsSync(guide)) return t.skip("docs not present");
   assert.ok(fs.readFileSync(guide, "utf8").includes("\n" + remoteGatewayConfig("https://jennah-gw.example.com") + "```\n"));
+});
+
+test("a price keeps every rate from the form to the platform and back", () => {
+  const form = { input: "2.00", output: "12.00", cached: "0.0825", longAbove: "200000", longInput: "4.00", longOutput: "18.00", longCached: "0.40" };
+  const parsed = parsePriceForm(form);
+  assert.ok("terms" in parsed);
+  const wire = termsToProto(parsed.terms);
+  assert.deepEqual(wire, {
+    rates: { inputMicrosPerMillion: "2000000", outputMicrosPerMillion: "12000000", cachedInputMicrosPerMillion: "82500" },
+    longContextRates: { inputMicrosPerMillion: "4000000", outputMicrosPerMillion: "18000000", cachedInputMicrosPerMillion: "400000" },
+    longContextAboveTokens: "200000",
+  });
+  assert.ok(isPriceTerms(JSON.parse(JSON.stringify(parsed.terms))));
+  assert.deepEqual(priceFormFrom(normalizePrice({ pattern: "m", terms: wire }).terms), form);
+});
+
+test("the price form accepts free models and refuses what would be misread", () => {
+  const parse = (f: Partial<typeof emptyPriceForm>) => parsePriceForm({ ...emptyPriceForm, ...f });
+  const free = parse({ input: "0", output: "0", cached: "0" });
+  assert.deepEqual(free, { terms: { rates: { inputMicros: 0, outputMicros: 0, cachedInputMicros: 0 }, longRates: null, longAboveTokens: 0 } });
+  for (const [f, want] of [
+    [{}, /Input is required/],
+    [{ input: "1" }, /Output is required/],
+    [{ input: "-1", output: "1" }, /between 0 and 1000/],
+    [{ input: "1", output: "1001" }, /between 0 and 1000/],
+    [{ input: "0.0000001", output: "1" }, /smallest rate/],
+    [{ input: "1", output: "1", cached: "0" }, /Cached input cannot be 0/],
+    [{ input: "1", output: "1", longInput: "2", longOutput: "2" }, /start above/],
+    [{ input: "1", output: "1", longAbove: "1.5", longInput: "2", longOutput: "2" }, /start above/],
+    [{ input: "1", output: "1", longAbove: "100", longInput: "2" }, /Long-prompt output is required/],
+  ] as const) {
+    const got = parse(f);
+    assert.ok("error" in got, JSON.stringify(f));
+    assert.match(got.error, want);
+  }
+});
+
+test("the price route refuses terms with a missing rate instead of making a model free", () => {
+  const rates = { inputMicros: 1, outputMicros: 1, cachedInputMicros: 0 };
+  const ok = { rates, longRates: null, longAboveTokens: 0 };
+  assert.ok(isPriceTerms(ok));
+  for (const bad of [null, {}, { ...ok, rates: { inputMicros: 1, cachedInputMicros: 0 } }, { ...ok, rates: { ...rates, inputMicros: "1" } },
+    { ...ok, rates: { ...rates, outputMicros: -1 } }, { ...ok, longRates: {} }, { rates, longAboveTokens: 0 }]) {
+    assert.equal(isPriceTerms(bad), false, JSON.stringify(bad));
+  }
+});
+
+test("price history and lookups keep absent sides apart from zero prices", () => {
+  const zero = { rates: { inputMicrosPerMillion: "0", outputMicrosPerMillion: "0" } };
+  const c = normalizePriceChange({ changeId: "1", pattern: "m", after: zero });
+  assert.equal(c.before, null);
+  assert.equal(c.after?.rates.inputMicros, 0);
+  assert.deepEqual(normalizePriceResolution({ priced: false, source: "GATEWAY_PRICE_SOURCE_UNSPECIFIED" }), {
+    source: "none", pattern: "", terms: null, serverTerms: null,
+  });
+  const r = normalizePriceResolution({ priced: true, source: "GATEWAY_PRICE_SOURCE_BUILT_IN", pattern: "m", terms: zero });
+  assert.equal(r.source, "built_in");
+  assert.equal(r.terms?.rates.outputMicros, 0);
+  assert.equal(formatRate(82_500), "$0.0825");
+  assert.equal(formatRate(1_800_000), "$1.80");
+  assert.equal(formatRate(0), "$0.00");
 });

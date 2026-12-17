@@ -1,0 +1,417 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import {
+  emptyPriceForm,
+  formatRate,
+  parsePriceForm,
+  priceFormFrom,
+  type GatewayPrice,
+  type GatewayPriceChange,
+  type GatewayPriceResolution,
+  type GatewayPriceTerms,
+  type PriceForm,
+} from "@/lib/gateway";
+
+const SOURCES: Record<GatewayPriceResolution["source"], string> = {
+  enterprise: "your enterprise's price",
+  server: "the server's configuration",
+  built_in: "the built-in list price",
+  none: "",
+};
+
+// ModelPrices manages the enterprise's own model prices. addModel opens the form
+// for that model. prices is null when they could not be loaded.
+export default function ModelPrices({
+  prices,
+  onPrices,
+  addModel,
+  canSet,
+  canDelete,
+}: {
+  prices: GatewayPrice[] | null;
+  onPrices: (next: GatewayPrice[]) => void;
+  addModel: string;
+  canSet: boolean;
+  canDelete: boolean;
+}) {
+  const existing = addModel ? prices?.find((p) => p.pattern === addModel.toLowerCase()) : undefined;
+  const [pattern, setPattern] = useState(existing?.pattern ?? addModel);
+  const [editing, setEditing] = useState(existing !== undefined);
+  const [form, setForm] = useState<PriceForm>(existing ? priceFormFrom(existing.terms) : emptyPriceForm);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [saved, setSaved] = useState("");
+  const [confirming, setConfirming] = useState("");
+
+  const [model, setModel] = useState("");
+  const [checked, setChecked] = useState<{ model: string; result: GatewayPriceResolution } | null>(null);
+  const [checkError, setCheckError] = useState("");
+
+  const [history, setHistory] = useState<GatewayPriceChange[] | null>(null);
+  const [historyError, setHistoryError] = useState("");
+
+  // The form can be far below the row or tab that opened it.
+  const rateInput = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (addModel) rateInput.current?.focus();
+  }, [addModel]);
+
+  function edit(p: GatewayPrice | null) {
+    setPattern(p?.pattern ?? "");
+    setForm(p ? priceFormFrom(p.terms) : emptyPriceForm);
+    setEditing(p !== null);
+    setError("");
+    setSaved("");
+    if (p) rateInput.current?.focus();
+  }
+
+  // Reloads what a change made stale: the list, the history if it is open, and
+  // the last check.
+  async function reload() {
+    setChecked(null);
+    const res = await fetch(`/api/gateway/prices${history ? "?history=1" : ""}`);
+    if (!res.ok) throw new Error("reload failed");
+    const data = (await res.json()) as { prices: GatewayPrice[]; history: GatewayPriceChange[] };
+    onPrices(data.prices);
+    if (history) setHistory(data.history);
+  }
+
+  async function change(req: () => Promise<Response>, failed: string, done: () => void) {
+    setError("");
+    setSaved("");
+    setBusy(true);
+    try {
+      const res = await req();
+      if (!res.ok) {
+        const body = (await res.json().catch(() => ({}))) as { message?: string };
+        setError(body.message || failed);
+        return;
+      }
+      done();
+      await reload().catch(() => setError("The change was saved, but the list could not be reloaded. Reload the page."));
+    } catch {
+      setError(failed);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function save(e: React.FormEvent) {
+    e.preventDefault();
+    const parsed = parsePriceForm(form);
+    if ("error" in parsed) {
+      setSaved("");
+      setError(parsed.error);
+      return;
+    }
+    const name = pattern.trim();
+    void change(
+      () =>
+        fetch("/api/gateway/prices", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ pattern: name, terms: parsed.terms }),
+        }),
+      "Failed to save the price.",
+      () => {
+        edit(null);
+        setSaved(`Saved the price of ${name}.`);
+      },
+    );
+  }
+
+  function remove(p: GatewayPrice) {
+    void change(
+      () => fetch(`/api/gateway/prices?pattern=${encodeURIComponent(p.pattern)}`, { method: "DELETE" }),
+      `Failed to delete the price of ${p.pattern}.`,
+      () => {
+        setConfirming("");
+        if (editing && pattern === p.pattern) edit(null);
+      },
+    );
+  }
+
+  async function check(e: React.FormEvent) {
+    e.preventDefault();
+    const name = model.trim();
+    setCheckError("");
+    setChecked(null);
+    try {
+      const res = await fetch(`/api/gateway/prices/resolve?model=${encodeURIComponent(name)}`);
+      if (!res.ok) throw new Error("check failed");
+      setChecked({ model: name, result: (await res.json()) as GatewayPriceResolution });
+    } catch {
+      setCheckError("The price could not be checked. Try again.");
+    }
+  }
+
+  async function showHistory() {
+    setHistoryError("");
+    try {
+      const res = await fetch("/api/gateway/prices?history=1");
+      if (!res.ok) throw new Error("history failed");
+      setHistory(((await res.json()) as { history: GatewayPriceChange[] }).history);
+    } catch {
+      setHistoryError("The change history could not be loaded. Try again.");
+    }
+  }
+
+  const field = (id: keyof PriceForm, label: string, placeholder: string, required = false) => (
+    <div className="gw-field">
+      <label htmlFor={`price-${id}`}>{label}</label>
+      <input
+        id={`price-${id}`}
+        ref={id === "input" ? rateInput : undefined}
+        type="number"
+        min="0"
+        step="any"
+        className="gw-input"
+        required={required}
+        placeholder={placeholder}
+        value={form[id]}
+        onChange={(e) => setForm({ ...form, [id]: e.target.value })}
+      />
+    </div>
+  );
+
+  return (
+    <div>
+      <section className="card">
+        <h2>Model prices</h2>
+        <p className="muted" style={{ marginTop: 0 }}>
+          USD budgets and spend use these prices first, then the server&apos;s. Add one for a model that has no
+          price, or for a rate you negotiated. A change applies to usage recorded from then on. All prices are USD
+          per 1M tokens.
+        </p>
+
+        {error && <div className="gw-error" role="alert">{error}</div>}
+        {saved && <p role="status">{saved}</p>}
+
+        {prices === null ? (
+          <p className="gw-error">Model prices could not be loaded. Reload the page to try again.</p>
+        ) : prices.length === 0 ? (
+          <p className="muted">No prices of your own yet. Every model uses the server&apos;s price.</p>
+        ) : (
+          <div className="gw-table-wrap">
+            <table className="gw-table">
+              <thead>
+                <tr>
+                  <th>Model</th>
+                  <th>Input</th>
+                  <th>Cached input</th>
+                  <th>Output</th>
+                  <th>Long prompts</th>
+                  <th>Updated (UTC)</th>
+                  {canDelete && <th>Actions</th>}
+                </tr>
+              </thead>
+              <tbody>
+                {prices.map((p) => (
+                  <tr key={p.pattern}>
+                    <td style={{ whiteSpace: "nowrap" }}><code>{p.pattern}</code></td>
+                    <td>{formatRate(p.terms.rates.inputMicros)}</td>
+                    <td>{formatRate(p.terms.rates.cachedInputMicros || p.terms.rates.inputMicros)}</td>
+                    <td>{formatRate(p.terms.rates.outputMicros)}</td>
+                    <td>{longPrompts(p.terms) || "-"}</td>
+                    <td style={{ whiteSpace: "nowrap" }}>{when(p.updatedAt)}</td>
+                    {canDelete && (
+                      <td>
+                        {confirming === p.pattern ? (
+                          <>
+                            <div style={{ fontSize: 12.5, marginBottom: 6 }}>
+                              The server&apos;s price applies again. A model it has no price for can be refused
+                              under a USD budget.
+                            </div>
+                            <button type="button" className="btn small danger" disabled={busy} onClick={() => remove(p)}>
+                              {busy ? "Deleting..." : `Delete ${p.pattern}`}
+                            </button>{" "}
+                            <button type="button" className="btn small" disabled={busy} onClick={() => setConfirming("")}>
+                              Cancel
+                            </button>
+                          </>
+                        ) : (
+                          <>
+                            {canSet && (
+                              <>
+                                <button
+                                  type="button"
+                                  className="btn small"
+                                  disabled={busy}
+                                  aria-label={`Edit ${p.pattern}`}
+                                  onClick={() => edit(p)}
+                                >
+                                  Edit
+                                </button>{" "}
+                              </>
+                            )}
+                            <button
+                              type="button"
+                              className="btn small danger"
+                              disabled={busy}
+                              aria-label={`Delete ${p.pattern}`}
+                              onClick={() => setConfirming(p.pattern)}
+                            >
+                              Delete
+                            </button>
+                          </>
+                        )}
+                      </td>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      {canSet && (
+        <section className="card">
+          <h2>{editing ? `Edit ${pattern}` : "Add a price"}</h2>
+          <form onSubmit={save}>
+            <div className="gw-form-grid">
+              <div className="gw-field">
+                <label htmlFor="price-pattern">Model name or pattern</label>
+                <input
+                  id="price-pattern"
+                  className="gw-input"
+                  required
+                  readOnly={editing}
+                  placeholder="gpt-6.2-sol or our-vllm-*"
+                  value={pattern}
+                  onChange={(e) => setPattern(e.target.value)}
+                />
+              </div>
+              {field("input", "Input", "1.80", true)}
+              {field("output", "Output", "14.40", true)}
+              {field("cached", "Cached input (optional)", "same as input")}
+            </div>
+            <p className="muted" style={{ fontSize: 13 }}>
+              Some models cost more for long prompts. Fill these in only if yours does.
+            </p>
+            <div className="gw-form-grid">
+              {field("longAbove", "Above this many input tokens", "200000")}
+              {field("longInput", "Long-prompt input", "4.00")}
+              {field("longOutput", "Long-prompt output", "18.00")}
+              {field("longCached", "Long-prompt cached input", "same as input")}
+            </div>
+            <p className="muted" style={{ fontSize: 13 }}>
+              An exact name also covers that model&apos;s dated versions. In a pattern, <code>*</code> matches any
+              characters. An exact name wins over a pattern.
+            </p>
+            <button type="submit" className="btn primary small" disabled={busy || !pattern.trim()}>
+              {busy && !confirming ? "Saving..." : "Save price"}
+            </button>
+            {editing && (
+              <>
+                {" "}
+                <button type="button" className="btn small" disabled={busy} onClick={() => edit(null)}>
+                  Cancel
+                </button>
+              </>
+            )}
+          </form>
+        </section>
+      )}
+
+      <section className="card">
+        <h2>Check a model</h2>
+        <form onSubmit={check} className="gw-filters">
+          <input
+            className="gw-input"
+            aria-label="Model to check"
+            required
+            placeholder="gpt-6.2-sol"
+            value={model}
+            onChange={(e) => setModel(e.target.value)}
+          />
+          <button type="submit" className="btn small" disabled={!model.trim()}>
+            Check price
+          </button>
+        </form>
+        {checkError && <div className="gw-error" role="alert">{checkError}</div>}
+        {checked && (
+          <div role="status">
+            {checked.result.terms ? (
+              <>
+                <p style={{ margin: 0 }}>
+                  <code>{checked.model}</code> costs <strong>{describe(checked.result.terms)}</strong>, from{" "}
+                  {SOURCES[checked.result.source]} for <code>{checked.result.pattern}</code>.
+                </p>
+                {checked.result.serverTerms && (
+                  <p className="muted" style={{ marginBottom: 0 }}>
+                    It replaces the server&apos;s price: {describe(checked.result.serverTerms)}.
+                  </p>
+                )}
+              </>
+            ) : (
+              <p style={{ margin: 0 }}>
+                <code>{checked.model}</code> has no price, so calls to it can be refused under a USD budget.
+              </p>
+            )}
+          </div>
+        )}
+      </section>
+
+      <section className="card">
+        <h2>Change history</h2>
+        {historyError && <div className="gw-error" role="alert">{historyError}</div>}
+        {history === null ? (
+          <button type="button" className="btn small" onClick={showHistory}>
+            Show history
+          </button>
+        ) : history.length === 0 ? (
+          <p className="muted" style={{ margin: 0 }}>No changes yet.</p>
+        ) : (
+          <>
+            <p className="muted" style={{ marginTop: 0, fontSize: 13 }}>The newest 100 changes.</p>
+            <div className="gw-table-wrap">
+              <table className="gw-table">
+                <thead>
+                  <tr>
+                    <th>Changed (UTC)</th>
+                    <th>Model</th>
+                    <th>Before</th>
+                    <th>After</th>
+                    <th>Changed by</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {history.map((c) => (
+                    <tr key={c.changeId}>
+                      <td style={{ whiteSpace: "nowrap" }}>{when(c.changedAt)}</td>
+                      <td style={{ whiteSpace: "nowrap" }}><code>{c.pattern}</code></td>
+                      <td>{c.before ? describe(c.before) : "no price"}</td>
+                      <td>{c.after ? describe(c.after) : "deleted"}</td>
+                      <td>{c.changedBy}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
+      </section>
+    </div>
+  );
+}
+
+function describe(t: GatewayPriceTerms): string {
+  const { inputMicros, outputMicros, cachedInputMicros } = t.rates;
+  const parts = [`${formatRate(inputMicros)} input`, `${formatRate(outputMicros)} output`];
+  if (cachedInputMicros > 0) parts.push(`${formatRate(cachedInputMicros)} cached input`);
+  const long = longPrompts(t);
+  return parts.join(", ") + (long ? ` (${long})` : "");
+}
+
+function longPrompts(t: GatewayPriceTerms): string {
+  const l = t.longRates;
+  if (!l) return "";
+  const cached = l.cachedInputMicros > 0 ? `, ${formatRate(l.cachedInputMicros)} cached input` : "";
+  return `above ${t.longAboveTokens.toLocaleString("en-US")} tokens: ${formatRate(l.inputMicros)} input, ${formatRate(l.outputMicros)} output${cached}`;
+}
+
+function when(iso: string): string {
+  return iso ? iso.replace("T", " ").slice(0, 16) : "-";
+}

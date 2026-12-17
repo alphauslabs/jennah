@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import ModelPrices from "@/components/ModelPrices";
 import RemoteGateways from "@/components/RemoteGateways";
 import {
   budgetPercent,
@@ -16,6 +17,7 @@ import {
   type GatewayEffect,
   type GatewayEvent,
   type GatewayPolicy,
+  type GatewayPrice,
   type GatewayStatus,
   type GatewayToken,
   type GatewayUsage,
@@ -32,6 +34,8 @@ interface Props {
   initialNextPageToken: string;
   // null when the tokens could not be loaded.
   initialTokens: GatewayToken[] | null;
+  // null when the prices could not be loaded.
+  initialPrices: GatewayPrice[] | null;
   gatewayPublicURL: string;
   // The backend refuses writes other than deletes on a plan without the feature.
   planIncludesIt: boolean;
@@ -43,7 +47,7 @@ interface Props {
   canReadEvents: boolean;
 }
 
-type Tab = "overview" | "policies" | "budgets" | "gateways" | "connect";
+type Tab = "overview" | "policies" | "budgets" | "prices" | "gateways" | "connect";
 
 export default function AgentGateway(props: Props) {
   const defaultTab: Tab = props.canReadEvents
@@ -71,6 +75,9 @@ export default function AgentGateway(props: Props) {
   const [filterGateway, setFilterGateway] = useState("");
 
   const [tokens, setTokens] = useState<GatewayToken[]>(props.initialTokens ?? []);
+  const [prices, setPrices] = useState<GatewayPrice[] | null>(props.initialPrices);
+  // The unpriced model whose price the prices tab opens with.
+  const [priceModel, setPriceModel] = useState("");
   const canWritePolicies = props.canManagePolicies && props.planIncludesIt;
   const canWriteBudgets = props.canManageBudgets && props.planIncludesIt;
 
@@ -399,7 +406,8 @@ const client = new Anthropic({
         <section className="card">
           <p style={{ margin: 0 }}>
             Agent gateway governance is included in the Pro, Scale, Team, and Enterprise plans. On your current plan
-            you can view and delete what is already here, but not add or change policies, budgets, or gateway tokens.
+            you can view and delete what is already here, but not add or change policies, budgets,
+            model prices, or gateway tokens.
             {props.billingHref ? (
               <>
                 {" "}
@@ -441,6 +449,20 @@ const client = new Anthropic({
             onClick={() => setTab("budgets")}
           >
             Budgets ({budgets.length})
+          </button>
+        )}
+        {props.canReadBudgets && (
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === "prices"}
+            className={`btn small${tab === "prices" ? " is-on" : ""}`}
+            onClick={() => {
+              setPriceModel("");
+              setTab("prices");
+            }}
+          >
+            Model prices ({prices?.length ?? 0})
           </button>
         )}
         {props.canReadPolicies && (
@@ -535,7 +557,7 @@ const client = new Anthropic({
               <div className="gw-kpi-sub">
                 {usage && usage.unpricedRequests > 0
                   ? `${usage.unpricedRequests} unpriced model call(s)`
-                  : "From configured pricing table"}
+                  : "From your model prices"}
               </div>
             </div>
           </div>
@@ -567,6 +589,20 @@ const client = new Anthropic({
                             <span className="gw-pill gw-pill-muted" style={{ marginLeft: 6 }}>
                               unpriced
                             </span>
+                          )}
+                          {m.hasUnpriced && m.model && canWriteBudgets && (
+                            <button
+                              type="button"
+                              className="btn small"
+                              style={{ marginLeft: 6 }}
+                              aria-label={`Add a price for ${m.model}`}
+                              onClick={() => {
+                                setPriceModel(m.model);
+                                setTab("prices");
+                              }}
+                            >
+                              Add price
+                            </button>
                           )}
                         </td>
                       </tr>
@@ -1158,6 +1194,17 @@ const client = new Anthropic({
             </section>
           )}
         </div>
+      )}
+
+      {tab === "prices" && props.canReadBudgets && (
+        <ModelPrices
+          key={priceModel}
+          prices={prices}
+          onPrices={setPrices}
+          addModel={priceModel}
+          canSet={canWriteBudgets}
+          canDelete={props.canManageBudgets}
+        />
       )}
 
       {tab === "gateways" && props.canReadPolicies && (

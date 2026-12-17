@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 
-const ROUTES = ["policies/route.ts", "budgets/route.ts", "events/route.ts", "usage/route.ts", "tokens/route.ts", "tokens/[tokenId]/route.ts"];
+const ROUTES = ["policies/route.ts", "budgets/route.ts", "events/route.ts", "usage/route.ts", "tokens/route.ts", "tokens/[tokenId]/route.ts", "prices/route.ts", "prices/resolve/route.ts"];
 
 test("every gateway BFF route requires a fresh session token and maps 403", () => {
   for (const rel of ROUTES) {
@@ -14,8 +14,8 @@ test("every gateway BFF route requires a fresh session token and maps 403", () =
   }
 });
 
-test("gateway policies and budgets BFF routes expose GET, PUT, and DELETE", () => {
-  for (const rel of ["policies/route.ts", "budgets/route.ts"]) {
+test("gateway policies, budgets, and prices BFF routes expose GET, PUT, and DELETE", () => {
+  for (const rel of ["policies/route.ts", "budgets/route.ts", "prices/route.ts"]) {
     const src = fs.readFileSync(path.join(import.meta.dirname, rel), "utf8");
     assert.match(src, /export async function GET/, `${rel} missing GET`);
     assert.match(src, /export async function PUT/, `${rel} missing PUT`);

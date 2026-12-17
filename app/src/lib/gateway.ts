@@ -139,6 +139,49 @@ export interface GatewayUsage {
   byKey: GatewayKeyUsage[];
 }
 
+// Rates are micro-USD per 1M tokens. cachedInputMicros is 0 when cached input is
+// charged at the input rate.
+export interface GatewayPriceRates {
+  inputMicros: number;
+  outputMicros: number;
+  cachedInputMicros: number;
+}
+
+// longRates replace rates for a request with more than longAboveTokens input
+// tokens. null when the price has no such step.
+export interface GatewayPriceTerms {
+  rates: GatewayPriceRates;
+  longRates: GatewayPriceRates | null;
+  longAboveTokens: number;
+}
+
+export interface GatewayPrice {
+  pattern: string;
+  terms: GatewayPriceTerms;
+  updatedBy: string;
+  updatedAt: string;
+}
+
+// before is null for an added price, after for a deleted one.
+export interface GatewayPriceChange {
+  changeId: string;
+  pattern: string;
+  before: GatewayPriceTerms | null;
+  after: GatewayPriceTerms | null;
+  changedBy: string;
+  changedAt: string;
+}
+
+export type GatewayPriceSource = "none" | "enterprise" | "server" | "built_in";
+
+// serverTerms is the server's price that the enterprise's own price replaces.
+export interface GatewayPriceResolution {
+  source: GatewayPriceSource;
+  pattern: string;
+  terms: GatewayPriceTerms | null;
+  serverTerms: GatewayPriceTerms | null;
+}
+
 export interface GatewayPolicyList {
   policies: GatewayPolicy[];
   operatorPolicies: GatewayPolicy[];
@@ -304,6 +347,86 @@ export function normalizeBudget(raw: unknown): GatewayBudget {
     createdAt: asStr(o.createdAt),
     updatedAt: asStr(o.updatedAt),
   };
+}
+
+function normalizeRates(raw: unknown): GatewayPriceRates {
+  const o = asObj(raw);
+  return {
+    inputMicros: asNum(o.inputMicrosPerMillion),
+    outputMicros: asNum(o.outputMicrosPerMillion),
+    cachedInputMicros: asNum(o.cachedInputMicrosPerMillion),
+  };
+}
+
+function normalizeTerms(raw: unknown): GatewayPriceTerms | null {
+  if (!raw || typeof raw !== "object") return null;
+  const o = asObj(raw);
+  return {
+    rates: normalizeRates(o.rates),
+    longRates: o.longContextRates ? normalizeRates(o.longContextRates) : null,
+    longAboveTokens: asNum(o.longContextAboveTokens),
+  };
+}
+
+export function termsToProto(t: GatewayPriceTerms): Record<string, unknown> {
+  const rates = (r: GatewayPriceRates) => ({
+    inputMicrosPerMillion: String(r.inputMicros),
+    outputMicrosPerMillion: String(r.outputMicros),
+    cachedInputMicrosPerMillion: String(r.cachedInputMicros),
+  });
+  return {
+    rates: rates(t.rates),
+    ...(t.longRates ? { longContextRates: rates(t.longRates), longContextAboveTokens: String(t.longAboveTokens) } : {}),
+  };
+}
+
+export function normalizePrice(raw: unknown): GatewayPrice {
+  const o = asObj(raw);
+  return {
+    pattern: asStr(o.pattern),
+    terms: normalizeTerms(o.terms ?? {})!,
+    updatedBy: asStr(o.updatedBy),
+    updatedAt: asStr(o.updatedAt),
+  };
+}
+
+export function normalizePriceChange(raw: unknown): GatewayPriceChange {
+  const o = asObj(raw);
+  return {
+    changeId: asStr(o.changeId),
+    pattern: asStr(o.pattern),
+    before: normalizeTerms(o.before),
+    after: normalizeTerms(o.after),
+    changedBy: asStr(o.changedBy),
+    changedAt: asStr(o.changedAt),
+  };
+}
+
+export function normalizePriceResolution(raw: unknown): GatewayPriceResolution {
+  const o = asObj(raw);
+  const sources: Record<string, GatewayPriceSource> = {
+    GATEWAY_PRICE_SOURCE_ENTERPRISE: "enterprise",
+    GATEWAY_PRICE_SOURCE_SERVER: "server",
+    GATEWAY_PRICE_SOURCE_BUILT_IN: "built_in",
+  };
+  return {
+    source: (asBool(o.priced) && sources[asStr(o.source)]) || "none",
+    pattern: asStr(o.pattern),
+    terms: normalizeTerms(o.terms),
+    serverTerms: normalizeTerms(o.serverTerms),
+  };
+}
+
+// isPriceTerms checks terms that came from a browser. Nothing is filled in: a
+// missing rate must not become 0, which would make the model free.
+export function isPriceTerms(v: unknown): v is GatewayPriceTerms {
+  const count = (n: unknown) => typeof n === "number" && Number.isSafeInteger(n) && n >= 0;
+  const rates = (r: unknown) => {
+    const o = asObj(r);
+    return count(o.inputMicros) && count(o.outputMicros) && count(o.cachedInputMicros);
+  };
+  const o = asObj(v);
+  return rates(o.rates) && count(o.longAboveTokens) && (o.longRates === null || rates(o.longRates));
 }
 
 export function normalizeEvent(raw: unknown): GatewayEvent {
@@ -488,6 +611,80 @@ export function formatUsdMicros(micros: number): string {
     return `$${rounded.toFixed(4)}`;
   }
   return `$${usd.toFixed(2)}`;
+}
+
+// formatRate prints a rate exactly, with at least two decimals.
+export function formatRate(micros: number): string {
+  const [whole, frac] = (micros / 1_000_000).toFixed(6).split(".");
+  return `$${whole}.${frac.replace(/0+$/, "").padEnd(2, "0")}`;
+}
+
+// The price form, as typed. Every field but the first two may be blank.
+export interface PriceForm {
+  input: string;
+  output: string;
+  cached: string;
+  longAbove: string;
+  longInput: string;
+  longOutput: string;
+  longCached: string;
+}
+
+export const emptyPriceForm: PriceForm = {
+  input: "", output: "", cached: "", longAbove: "", longInput: "", longOutput: "", longCached: "",
+};
+
+export function priceFormFrom(t: GatewayPriceTerms): PriceForm {
+  const usd = (micros: number) => formatRate(micros).slice(1);
+  const cached = (r: GatewayPriceRates) => (r.cachedInputMicros > 0 ? usd(r.cachedInputMicros) : "");
+  const l = t.longRates;
+  return {
+    input: usd(t.rates.inputMicros),
+    output: usd(t.rates.outputMicros),
+    cached: cached(t.rates),
+    longAbove: l ? String(t.longAboveTokens) : "",
+    longInput: l ? usd(l.inputMicros) : "",
+    longOutput: l ? usd(l.outputMicros) : "",
+    longCached: l ? cached(l) : "",
+  };
+}
+
+// parsePriceForm returns the terms to save, or what is wrong with the form.
+export function parsePriceForm(f: PriceForm): { terms: GatewayPriceTerms } | { error: string } {
+  let error = "";
+  const fail = (message: string) => {
+    error ||= message;
+    return 0;
+  };
+  const rate = (label: string, raw: string) => {
+    const usd = raw.trim() === "" ? NaN : Number(raw);
+    if (Number.isNaN(usd)) return fail(`${label} is required. Enter 0 if it is free.`);
+    if (usd < 0 || usd > 1000) return fail(`${label} must be between 0 and 1000 USD per 1M tokens.`);
+    const micros = Math.round(usd * 1_000_000);
+    if (micros === 0 && usd > 0) return fail(`${label} is below the smallest rate, 0.000001.`);
+    return micros;
+  };
+  const rates = (prefix: string, input: string, output: string, cached: string): GatewayPriceRates => {
+    const label = (s: string) => (prefix ? `${prefix} ${s}` : s[0].toUpperCase() + s.slice(1));
+    const inputMicros = rate(label("input"), input);
+    const outputMicros = rate(label("output"), output);
+    const cachedInputMicros = cached.trim() === "" ? 0 : rate(label("cached input"), cached);
+    // The platform reads a cached rate of 0 as the input rate, not as free.
+    if (cached.trim() !== "" && cachedInputMicros === 0 && inputMicros !== 0) {
+      fail(`${label("cached input")} cannot be 0. Leave it blank to charge the input rate.`);
+    }
+    return { inputMicros, outputMicros, cachedInputMicros };
+  };
+
+  const terms: GatewayPriceTerms = { rates: rates("", f.input, f.output, f.cached), longRates: null, longAboveTokens: 0 };
+  if ([f.longAbove, f.longInput, f.longOutput, f.longCached].some((s) => s.trim() !== "")) {
+    terms.longAboveTokens = Number(f.longAbove);
+    if (!Number.isSafeInteger(terms.longAboveTokens) || terms.longAboveTokens <= 0) {
+      fail("Long-prompt rates need the number of input tokens they start above.");
+    }
+    terms.longRates = rates("Long-prompt", f.longInput, f.longOutput, f.longCached);
+  }
+  return error ? { error } : { terms };
 }
 
 export function formatTokenCount(tokens: number): string {

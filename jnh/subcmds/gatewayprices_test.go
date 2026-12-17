@@ -36,7 +36,7 @@ func TestGatewayPricesSetRequest(t *testing.T) {
 	// Each of these is refused before anything is sent.
 	for _, args := range []string{
 		"m --input-usd 1", "m --output-usd 1", "m --input-usd -1 --output-usd 1", "m --input-usd NaN --output-usd 1", "m --input-usd 1 --output-usd 1001",
-		"m --input-usd 1 --output-usd 1 --cached-input-usd 0.0000001", "m --input-usd 1 --output-usd 1 --long-input-usd 2 --long-output-usd 2",
+		"m --input-usd 1 --output-usd 1 --cached-input-usd 0", "m --input-usd 1 --output-usd 1 --cached-input-usd 0.0000001", "m --input-usd 1 --output-usd 1 --long-input-usd 2 --long-output-usd 2",
 		"m --input-usd 1 --output-usd 1 --long-above 100 --long-input-usd 2", "m --input-usd 1 --output-usd 1 --long-above 100 --long-input-usd 2 --long-output-usd Inf",
 	} {
 		if _, _, calls, err := gatewayCall(t, "", "", answers, append([]string{"prices", "set"}, strings.Fields(args)...)...); err == nil || len(calls) != 0 {

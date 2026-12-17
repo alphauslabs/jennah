@@ -233,14 +233,39 @@ Single-node deployments default to `cluster.backend: "none"`. For multi-node hig
 When `gateway.enabled: true` is set in `config.yaml`, Jennah serves both Envoy v3 `ext_authz` (`Authorization/Check`) and native OTLP/gRPC `TraceService` (`Export`) on `gateway.extAuthzAddr` (default `:8085`; set `gateway.otlpAddr` to bind OTLP on a separate port).
 
 - **Dynamic policies:** Manage priority-ordered allow/deny rules per enterprise in the Web Console (`/` **Agent gateway**) or via `jnh gateway policies set`. Static YAML rules with `operatorEnforced: true` always run first as read-only guardrails.
-- **Fail-closed budgets:** Configure UTC daily or monthly token and USD spend caps (enterprise-wide or per API key) via Console `/` or `jnh gateway budgets set`. Exhausted caps return HTTP `429` (`budget_exceeded`). USD spend is an estimate from public list prices, so discounts and regional prices can differ from your bill.
-- **Models with no price:** The built-in table prices specific Claude, OpenAI, Gemini, and Amazon Nova models, and not models released after it. When a USD cap covers the caller, a model with no price is refused with HTTP `403` (`model_unpriced`), because the cap could not limit it. Add its price under `gateway.modelPricing`, or set `gateway.unpricedModels: "allow"` to let it through at $0. Callers with no USD cap are not affected, and token caps count every model. Traffic for these models shows as `unpriced`.
-- **Telemetry and cost attribution:** `agentgateway` exports OTLP/gRPC spans straight to `jennah:8085` (zero extra collector containers required; place an OpenTelemetry Collector in front if you also want to fan out to Jaeger or Datadog). Jennah computes deterministic micro-USD spend from its built-in pricing table merged with `gateway.modelPricing`, optionally writes scrubbed traces into an enterprise `captureDataset`, and optionally batches gzipped JSONL audit files to S3 via `gateway.auditS3`.
+- **Fail-closed budgets:** Configure UTC daily or monthly token and USD spend caps (enterprise-wide or per API key) via Console `/` or `jnh gateway budgets set`. Exhausted caps return HTTP `429` (`budget_exceeded`). USD spend is an estimate from [model prices](#model-prices), so set your own for discounts and regional rates.
+- **Models with no price:** The built-in table prices specific Claude, OpenAI, Gemini, and Amazon Nova models, and not models released after it. When a USD cap covers the caller, a model with no price is refused with HTTP `403` (`model_unpriced`), because the cap could not limit it. [Add its price](#model-prices), or set `gateway.unpricedModels: "allow"` to let it through at $0. Callers with no USD cap are not affected, and token caps count every model. Traffic for these models shows as `unpriced`.
+- **Telemetry and cost attribution:** `agentgateway` exports OTLP/gRPC spans straight to `jennah:8085` (zero extra collector containers required; place an OpenTelemetry Collector in front if you also want to fan out to Jaeger or Datadog). Jennah computes deterministic micro-USD spend from its [model prices](#model-prices), optionally writes scrubbed traces into an enterprise `captureDataset`, and optionally batches gzipped JSONL audit files to S3 via `gateway.auditS3`.
 
 !!! warning "Known limitation: `requireApproval` is not a hard control yet"
     A gateway policy with `requireApproval` checks that the ID in `x-jennah-approval-id` belongs to an approval in the same enterprise that is approved and has not expired. It does not check that the approval describes the request being made, who was asked to approve it, or whether it has already been used.
 
     Do not rely on it as the only safeguard for a sensitive action. Keep the tool or its credentials out of the agent's reach, and have your own code check the approval before it performs the action (see [Human approvals](approvals.md#enforcement-model)). A fix is planned in [`bind-gateway-approvals`](https://github.com/alphauslabs/jennah/tree/main/openspec/changes/bind-gateway-approvals).
+
+### Model prices
+
+USD budgets and recorded spend take a model's price from the first of these that has one:
+
+1. The enterprise's own prices, which its admins manage.
+2. `gateway.modelPricing` in `config.yaml`, for every enterprise on the server.
+3. The built-in table of public list prices.
+
+Admins can set prices in the Web Console (**Agent gateway**, then **Model prices**) or with the CLI, signed in with `jnh login` (API keys cannot change prices). Rates are in USD per 1M tokens:
+
+```bash
+jnh gateway prices set gpt-6.2-sol --input-usd 1.80 --output-usd 14.40 --cached-input-usd 0.18
+jnh gateway prices set 'our-vllm-*' --input-usd 0 --output-usd 0
+jnh gateway prices check gpt-6.2-sol # the price a model gets, and where it comes from
+jnh gateway prices history
+```
+
+- **Names:** In a pattern, `*` matches any characters. An exact name also covers that model's dated versions, so `gpt-5.5` covers `gpt-5.5-2026-04-23`. An exact name wins over a pattern. If several patterns match, the enterprise's most specific one is used, and in `config.yaml` the first one listed.
+- **Cached input:** Charged at the input rate unless you set its rate.
+- **Long prompts:** For a model that costs more above a number of input tokens, add `--long-above`, `--long-input-usd`, and `--long-output-usd`, or `longContext` in `config.yaml`.
+- **Timing:** A change reaches every Jennah node within `gateway.policyCacheTTL` (5 seconds by default). It applies to usage recorded from then on, and earlier spend is not recalculated.
+- **Limit:** An enterprise can have up to 500 prices.
+
+Run `jennah migrate` before you start a version that adds enterprise prices. Without their tables, requests under a USD budget are refused with HTTP `503`, and model usage is not recorded.
 
 ### Remote gateways in your own network
 
@@ -275,7 +300,7 @@ jnh gateway events --gateway <token-id>
 jnh gateway tokens revoke <token-id>
 ```
 
-The token is shown once. A revoked token stops working within about 15 seconds on every Jennah node. On Jennah Cloud, creating tokens, policies, and budgets needs a Pro, Scale, Team, or Enterprise plan.
+The token is shown once. A revoked token stops working within about 15 seconds on every Jennah node. On Jennah Cloud, creating tokens, policies, budgets, and model prices needs a Pro, Scale, Team, or Enterprise plan.
 
 #### 3. Run agentgateway
 

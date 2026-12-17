@@ -146,6 +146,15 @@ all of them.`,
 			if !changed("input-usd") || !changed("output-usd") {
 				return errors.New("--input-usd and --output-usd are required (0 means free)")
 			}
+			// The platform reads a cached rate of 0 as "the input rate", not as free.
+			for _, f := range []struct {
+				name         string
+				cached, full float64
+			}{{"cached-input-usd", cached, input}, {"long-cached-input-usd", longCached, longInput}} {
+				if changed(f.name) && f.cached == 0 && f.full != 0 {
+					return fmt.Errorf("--%s cannot be 0: leave it out to charge the input rate", f.name)
+				}
+			}
 			terms := &gatewaypb.GatewayPriceTerms{}
 			var err error
 			if terms.Rates, err = gatewayPriceRates("", input, output, cached); err != nil {
