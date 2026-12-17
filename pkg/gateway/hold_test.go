@@ -626,3 +626,18 @@ func TestHeldCallIsRecordedAsADenialWithoutArguments(t *testing.T) {
 		}
 	}
 }
+
+func TestTimeLeftDoesNotNeedAClock(t *testing.T) {
+	now := time.Date(2026, 12, 17, 18, 0, 0, 0, time.UTC)
+	for left, want := range map[time.Duration]string{
+		10 * time.Second:              "another 0 minutes (until 2026-12-17T18:00:10Z)",
+		time.Minute:                   "another 1 minute (until 2026-12-17T18:01:00Z)",
+		time.Hour - time.Second:       "another 60 minutes (until 2026-12-17T18:59:59Z)",
+		72*time.Hour - time.Second:    "another 72 hours (until 2026-12-20T17:59:59Z)",
+		30*24*time.Hour - time.Second: "another 30 days (until 2027-01-16T17:59:59Z)",
+	} {
+		if got := timeLeft(&approvals.Approval{ExpiresAt: now.Add(left)}, now); got != want {
+			t.Errorf("%v = %q, want %q", left, got, want)
+		}
+	}
+}

@@ -105,7 +105,7 @@ These keep the header check, now with the approver and quorum comparison when th
 For `tools/call`, every reason defined by this capability is returned as HTTP `200`, `application/json`:
 
 ```json
-{"jsonrpc": "2.0", "id": 7, "result": {"isError": true, "content": [{"type": "text", "text": "Not executed: waiting for human approval (apr-1). Repeat this exact call after it is approved."}]}}
+{"jsonrpc": "2.0", "id": 7, "result": {"isError": true, "content": [{"type": "text", "text": "Not executed: waiting for human approval (apr-1), which can be given for another 72 hours (until 2026-12-21T09:00:00Z). Repeat this exact call after it is approved."}]}}
 ```
 
 The MCP specification directs clients to give tool execution errors to the model so that it can act on them. HTTP `403` does not do that: the MCP Go SDK (v1.9.0) starts its OAuth flow when one is configured, and otherwise returns an error holding only the status text unless the body is a JSON-RPC error.
@@ -113,7 +113,7 @@ The MCP specification directs clients to give tool execution errors to the model
 `agentgateway` v1.8.1 forwards the status, headers, and body of a denied `ext_authz` response as given, so this needs no change or extra configuration there. The gRPC status in `CheckResponse` stays non-zero, which is what stops the request; only the HTTP status shown to the client is `200`.
 
 - `ParseBody` keeps the raw JSON-RPC `id`, which is echoed unchanged. A held call without a string or integer `id` cannot be answered this way and gets HTTP `400`.
-- The text is written by the platform. It includes the reason, the approval ID, and the deadline, and never includes arguments. The same values are placed in the result's `_meta` under `jennah/approval` for clients that want them as data.
+- The text is written by the platform. It includes the reason, the approval ID, and the deadline with the time left until it, and never includes arguments. The same values are placed in the result's `_meta` under `jennah/approval` for clients that want them as data.
 - The two HTTP `400` answers are recorded as `tool_call_id_invalid` and `tool_call_not_forwarded` (D10).
 - Deny policies, budgets, and store failures keep their HTTP status. They have the same visibility problem, but changing them affects every gateway caller and is left to a follow-up.
 

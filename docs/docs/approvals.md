@@ -94,7 +94,7 @@ A held call gets an ordinary MCP tool result with `isError: true`, over HTTP `20
   "id": 7,
   "result": {
     "isError": true,
-    "content": [{ "type": "text", "text": "Not executed: waiting for human approval (5ed1dd5e-...), which can be given until 2026-12-19T09:00:00Z. Repeat this exact call after it is approved." }],
+    "content": [{ "type": "text", "text": "Not executed: waiting for human approval (5ed1dd5e-...), which can be given for another 24 hours (until 2026-12-19T09:00:00Z). Repeat this exact call after it is approved." }],
     "_meta": { "jennah/approval": { "reason": "approval_pending", "policy_id": "refunds", "approval_id": "5ed1dd5e-...", "expires_at": "2026-12-19T09:00:00Z" } }
   }
 }

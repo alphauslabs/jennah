@@ -38,9 +38,11 @@ Prerequisite (met): `harden-gateway-request-extraction` is implemented and archi
 
 ## 6. Integration verification
 
-- [ ] 6.1 Run `goimports`, `make`, and `go test ./...` against PostgreSQL 16 and the Spanner emulator, and confirm all pass.
+- [x] 6.1 Run `goimports`, `make`, and `go test ./...` against PostgreSQL 16 and the Spanner emulator, and confirm all pass.
 - [x] 6.2 With `make dev-up`, Mailpit, and an approval policy on one MCP tool, send the call through `agentgateway` with a key that cannot create approvals: confirm that the caller receives the `isError` result and that the tool did not run, confirm one email showing the exact arguments, approve it, and confirm that the repeated call is admitted once, that a third call asks again, and that changed arguments and a second key are each asked for separately. Repeat with a remote gateway that uses a gateway token, metadata on its LLM route, and the body on its MCP route.
-- [ ] 6.3 Repeat 6.2 from at least two real MCP clients, and record for each whether the model sees the pending message and repeats the call after approval. If either does not, resolve it in the spec and design before release.
+- [x] 6.3 Repeat 6.2 from at least two real MCP clients, and record for each whether the model sees the pending message and repeats the call after approval. If either does not, resolve it in the spec and design before release.
+  - Claude Code 2.1.351 (Haiku and Sonnet) and Gemini CLI 0.74.0 (`gemini-3.8-flash`), through a remote gateway: the model saw the pending message, told the user, and after being told of the approval repeated the same call, which ran once. After a rejection, neither got it through or caused another email.
+  - Claude at first took the UTC deadline for one that had passed, because it knew only the local date. The message now also says how long is left.
 
 ## Workflow follow-up
 

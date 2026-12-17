@@ -94,11 +94,11 @@ func (s *Server) holdToolCall(ctx context.Context, id *authctx.Identity, dec Dec
 		if latest.UsedAt.IsZero() && s.cfg.Now().Before(latest.ExpiresAt) {
 			switch latest.Status {
 			case approvals.StatusPending:
-				return pendingHold(latest.Approval), nil
+				return pendingHold(latest.Approval, s.cfg.Now()), nil
 			case approvals.StatusRejected, approvals.StatusCancelled:
 				return &hold{reason: ReasonApprovalRejected, approval: latest.Approval,
-					message: fmt.Sprintf("Not executed: approval %s was refused. Do not repeat this call. It stays blocked until %s.",
-						latest.ApprovalID, deadline(latest.Approval))}, nil
+					message: fmt.Sprintf("Not executed: approval %s was refused. Do not repeat this call. It stays blocked for %s.",
+						latest.ApprovalID, timeLeft(latest.Approval, s.cfg.Now()))}, nil
 			case approvals.StatusApproved:
 				return s.useApproval(ctx, id.EnterpriseID, digest, latest.Approval)
 			}
@@ -122,7 +122,7 @@ func (s *Server) holdToolCall(ctx context.Context, id *authctx.Identity, dec Dec
 	case err != nil:
 		return nil, fmt.Errorf("request approval: %w", err)
 	}
-	return pendingHold(asked), nil
+	return pendingHold(asked, s.cfg.Now()), nil
 }
 
 // useApproval spends a on the call it covers. Only one of several identical calls
@@ -139,13 +139,31 @@ func (s *Server) useApproval(ctx context.Context, enterpriseID, digest string, a
 	return nil, nil
 }
 
-func pendingHold(a *approvals.Approval) *hold {
+func pendingHold(a *approvals.Approval, now time.Time) *hold {
 	return &hold{reason: ReasonApprovalPending, approval: a,
-		message: fmt.Sprintf("Not executed: waiting for human approval (%s), which can be given until %s. Repeat this exact call after it is approved.",
-			a.ApprovalID, deadline(a))}
+		message: fmt.Sprintf("Not executed: waiting for human approval (%s), which can be given for %s. Repeat this exact call after it is approved.",
+			a.ApprovalID, timeLeft(a, now))}
 }
 
 func deadline(a *approvals.Approval) string { return a.ExpiresAt.UTC().Format(time.RFC3339) }
+
+// timeLeft is how long a has until its deadline, such as "another 60 minutes
+// (until 2026-12-18T10:00:00Z)". A model often knows only the date, in another
+// time zone, and takes a bare deadline for one that has passed.
+func timeLeft(a *approvals.Approval, now time.Time) string {
+	left := a.ExpiresAt.Sub(now).Round(time.Minute)
+	n, unit := int(left/time.Minute), "minute"
+	switch {
+	case left > 72*time.Hour:
+		n, unit = int(left.Round(24*time.Hour)/(24*time.Hour)), "day"
+	case left >= 2*time.Hour:
+		n, unit = int(left.Round(time.Hour)/time.Hour), "hour"
+	}
+	if n != 1 {
+		unit += "s"
+	}
+	return fmt.Sprintf("another %d %s (until %s)", max(n, 0), unit, deadline(a))
+}
 
 // checkPresentedApproval checks the approval that the caller of a held request
 // names in x-jennah-approval-id. It is neither single use nor tied to the content.
