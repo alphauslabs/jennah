@@ -11,6 +11,9 @@ import (
 	"github.com/alphauslabs/jennah/pkg/authctx"
 	"github.com/alphauslabs/jennah/pkg/gateway"
 	"github.com/alphauslabs/jennah/pkg/gatewaystore"
+	"github.com/alphauslabs/jennah/pkg/token"
+	"github.com/golang/glog"
+	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -101,6 +104,7 @@ func (s *gatewayService) GetGatewayStatus(ctx context.Context, _ *gatewaypb.GetG
 		EventRetentionDays:   int32(cfg.EventRetentionDays),
 		BodyRedactionActive:  s.appdata != nil && s.appdata.GatewayBodyRedaction,
 		OperatorPolicies:     opPolicies,
+		ControlPlaneEndpoint: cfg.PublicControlPlaneURL,
 	}, nil
 }
 
@@ -296,12 +300,13 @@ func (s *gatewayService) ListGatewayEvents(ctx context.Context, in *gatewaypb.Li
 		return nil, err
 	}
 	f := gatewaystore.EventFilter{
-		PageSize:  int(in.GetPageSize()),
-		PageToken: strings.TrimSpace(in.GetPageToken()),
-		Outcome:   outcomeFromProto(in.GetOutcome()),
-		Model:     strings.TrimSpace(in.GetModel()),
-		MCPTool:   strings.TrimSpace(in.GetMcpTool()),
-		KeyID:     strings.TrimSpace(in.GetKeyId()),
+		PageSize:       int(in.GetPageSize()),
+		PageToken:      strings.TrimSpace(in.GetPageToken()),
+		Outcome:        outcomeFromProto(in.GetOutcome()),
+		Model:          strings.TrimSpace(in.GetModel()),
+		MCPTool:        strings.TrimSpace(in.GetMcpTool()),
+		KeyID:          strings.TrimSpace(in.GetKeyId()),
+		GatewayTokenID: strings.TrimSpace(in.GetGatewayTokenId()),
 	}
 	if in.GetSince() != nil {
 		f.Since = in.GetSince().AsTime().UTC()
@@ -380,6 +385,112 @@ func (s *gatewayService) GetGatewayUsage(ctx context.Context, in *gatewaypb.GetG
 		ByModel:          byModel,
 		ByKey:            byKey,
 	}, nil
+}
+
+// CreateGatewayToken mints a token for one remote agentgateway. The raw token is
+// returned here and never again: only its hash is stored.
+func (s *gatewayService) CreateGatewayToken(ctx context.Context, in *gatewaypb.CreateGatewayTokenRequest) (*gatewaypb.CreateGatewayTokenResponse, error) {
+	id, err := callerIdentity(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if id.ViaAPIKey {
+		return nil, status.Error(codes.PermissionDenied, "API keys cannot create gateway tokens.")
+	}
+	st, err := s.requireStore()
+	if err != nil {
+		return nil, err
+	}
+	raw, hash, last4, err := token.GenerateGatewayToken()
+	if err != nil {
+		glog.Errorf("CreateGatewayToken: enterprise=%s: generate: %v", id.EnterpriseID, err)
+		return nil, status.Error(codes.Internal, "Failed to create the gateway token.")
+	}
+	saved, err := st.CreateToken(ctx, gatewaystore.GatewayToken{
+		EnterpriseID: id.EnterpriseID,
+		TokenID:      uuid.NewString(),
+		Name:         strings.TrimSpace(in.GetName()),
+		TokenHash:    hash,
+		Last4:        last4,
+		CreatedBy:    id.UserID,
+	})
+	if err != nil {
+		return nil, mapGatewayStoreErr(err)
+	}
+	glog.Infof("CreateGatewayToken: enterprise=%s token=%s by=%s", id.EnterpriseID, saved.TokenID, id.UserID)
+	return &gatewaypb.CreateGatewayTokenResponse{Token: gatewayTokenToProto(saved), RawToken: raw}, nil
+}
+
+// ListGatewayTokens returns the enterprise's gateway tokens as metadata, never the
+// raw token or its hash.
+func (s *gatewayService) ListGatewayTokens(ctx context.Context, in *gatewaypb.ListGatewayTokensRequest) (*gatewaypb.ListGatewayTokensResponse, error) {
+	id, err := callerIdentity(ctx)
+	if err != nil {
+		return nil, err
+	}
+	st, err := s.requireStore()
+	if err != nil {
+		return nil, err
+	}
+	rows, err := st.ListTokens(ctx, id.EnterpriseID, in.GetIncludeRevoked())
+	if err != nil {
+		return nil, status.Errorf(codes.Internal, "list gateway tokens: %v", err)
+	}
+	out := make([]*gatewaypb.GatewayToken, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, gatewayTokenToProto(r))
+	}
+	return &gatewaypb.ListGatewayTokensResponse{Tokens: out}, nil
+}
+
+// RevokeGatewayToken revokes a token of the caller's enterprise. It applies to the
+// next call on this node, and on other nodes once their cached copy expires.
+// Revoked is false when the token is unknown or was already revoked.
+func (s *gatewayService) RevokeGatewayToken(ctx context.Context, in *gatewaypb.RevokeGatewayTokenRequest) (*gatewaypb.RevokeGatewayTokenResponse, error) {
+	id, err := callerIdentity(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if id.ViaAPIKey {
+		return nil, status.Error(codes.PermissionDenied, "API keys cannot revoke gateway tokens.")
+	}
+	st, err := s.requireStore()
+	if err != nil {
+		return nil, err
+	}
+	tid := strings.TrimSpace(in.GetTokenId())
+	if tid == "" {
+		return nil, status.Error(codes.InvalidArgument, "token_id is required")
+	}
+	revoked, err := st.RevokeToken(ctx, id.EnterpriseID, tid)
+	if err != nil {
+		return nil, mapGatewayStoreErr(err)
+	}
+	// Even when already revoked: another node may have done it.
+	s.appdata.GatewayAuth.InvalidateToken(id.EnterpriseID, tid)
+	if revoked {
+		glog.Infof("RevokeGatewayToken: enterprise=%s token=%s by=%s", id.EnterpriseID, tid, id.UserID)
+	}
+	return &gatewaypb.RevokeGatewayTokenResponse{Revoked: revoked}, nil
+}
+
+func gatewayTokenToProto(t gatewaystore.GatewayToken) *gatewaypb.GatewayToken {
+	out := &gatewaypb.GatewayToken{
+		TokenId:   t.TokenID,
+		Name:      t.Name,
+		Last4:     t.Last4,
+		CreatedBy: t.CreatedBy,
+	}
+	if !t.CreatedAt.IsZero() {
+		out.CreatedAt = timestamppb.New(t.CreatedAt)
+	}
+	if !t.LastUsedAt.IsZero() {
+		out.LastUsedAt = timestamppb.New(t.LastUsedAt)
+	}
+	if !t.RevokedAt.IsZero() {
+		out.RevokedAt = timestamppb.New(t.RevokedAt)
+	}
+	return out
 }
 
 func mapGatewayStoreErr(err error) error {
@@ -591,6 +702,7 @@ func eventToProto(ev gatewaystore.Event) *gatewaypb.GatewayEvent {
 		UsdMicros:      ev.USDMicros,
 		PricingStatus:  pricingStatusToProto(ev.PricingStatus),
 		CaptureDataset: ev.CaptureDataset,
+		GatewayTokenId: ev.GatewayTokenID,
 	}
 	if !ev.OccurredAt.IsZero() {
 		out.OccurredAt = timestamppb.New(ev.OccurredAt)

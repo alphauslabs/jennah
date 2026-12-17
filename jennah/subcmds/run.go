@@ -553,8 +553,10 @@ func run(ctx context.Context, done chan error) {
 		// Shared by ext_authz and OTLP, so that a revoked token stops working on both.
 		gwAuth := gateway.NewGatewayAuthenticator(gateway.GatewayAuthConfig{
 			SharedSecret: gwCfg.SharedSecret,
+			RequireAuth:  gwCfg.RequireAuth,
 			Tokens:       appdata.GatewayStore,
 		})
+		appdata.GatewayAuth = gwAuth
 		gwSrv, err := gateway.NewServer(gateway.Config{
 			Auth:                  gwAuth,
 			Policy:                gwCfg.Policy,

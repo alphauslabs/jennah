@@ -69,6 +69,8 @@ gateway:
   extAuthzAddr: ":8085"
   # otlpAddr: ":4317" # optional separate OTLP/gRPC port (defaults to sharing extAuthzAddr)
   # sharedSecret: "env://JENNAH_GATEWAY_SHARED_SECRET"
+  # requireAuth: true # for remote gateways: refuse any without sharedSecret or an active jennah_gw_ token
+  # publicControlPlaneURL: "https://jennah-gw.example.com" # address remote gateways use; needs requireAuth or sharedSecret
   defaultEffect: "allow" # or "deny" for strict model/tool allowlisting
   stripAuthHeaders: true
   stripAuthExcludePaths:

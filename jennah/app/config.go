@@ -1,7 +1,9 @@
 package app
 
 import (
+	"errors"
 	"fmt"
+	"net/url"
 	"regexp"
 	"sort"
 	"strings"
@@ -196,6 +198,13 @@ type GatewayConfig struct {
 	// aws-ssm://, or gcp-sm://) that agentgateway must send in gRPC metadata
 	// header x-jennah-gateway-secret on Check and OTLP Export calls.
 	SharedSecret string `yaml:"sharedSecret"`
+	// RequireAuth refuses gateways that present neither SharedSecret nor an active
+	// per-enterprise jennah_gw_ token, even when SharedSecret is empty. Default false.
+	RequireAuth bool `yaml:"requireAuth"`
+	// PublicControlPlaneURL is the address remote agentgateway instances connect to
+	// (for example, "https://jennah-gw.example.com"), shown to admins who set one
+	// up. It requires RequireAuth or SharedSecret.
+	PublicControlPlaneURL string `yaml:"publicControlPlaneURL"`
 	// DefaultEffect is "allow" (default) or "deny" when no rule matches.
 	DefaultEffect string `yaml:"defaultEffect"`
 	// StripAuthHeaders removes incoming authorization and x-api-key headers, and
@@ -272,6 +281,8 @@ type ResolvedGatewayConfig struct {
 	ExtAuthzAddr          string
 	OTLPAddr              string
 	SharedSecret          string
+	RequireAuth           bool
+	PublicControlPlaneURL string
 	Policy                gateway.PolicySet
 	StripAuthHeaders      bool
 	StripAuthExcludePaths []string
@@ -280,6 +291,25 @@ type ResolvedGatewayConfig struct {
 	EventRetentionDays    int
 	ModelPricing          []GatewayModelPriceConfig
 	AuditS3               *ResolvedGatewayAuditS3Config
+}
+
+// resolvePublicControlPlaneURL validates gateway.publicControlPlaneURL. A public
+// address without authentication would let anyone call ext_authz and write usage
+// for any enterprise, so that combination is an error.
+func resolvePublicControlPlaneURL(g *GatewayConfig) (string, error) {
+	raw := strings.TrimSpace(g.PublicControlPlaneURL)
+	if raw == "" {
+		return "", nil
+	}
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Hostname() == "" || u.User != nil ||
+		strings.Trim(u.Path, "/") != "" || u.RawQuery != "" || u.Fragment != "" {
+		return "", fmt.Errorf("gateway.publicControlPlaneURL %q must be an http or https URL with only a host and optional port", raw)
+	}
+	if !g.RequireAuth && strings.TrimSpace(g.SharedSecret) == "" {
+		return "", errors.New("gateway.publicControlPlaneURL requires gateway.requireAuth or gateway.sharedSecret")
+	}
+	return u.Scheme + "://" + u.Host, nil
 }
 
 // ResolveGateway validates and defaults the gateway configuration.
@@ -295,6 +325,10 @@ func (c *Config) ResolveGateway() (ResolvedGatewayConfig, error) {
 	defEffect, err := gateway.ParseEffect(g.DefaultEffect)
 	if err != nil {
 		return ResolvedGatewayConfig{}, fmt.Errorf("gateway.defaultEffect: %w", err)
+	}
+	publicURL, err := resolvePublicControlPlaneURL(g)
+	if err != nil {
+		return ResolvedGatewayConfig{}, err
 	}
 	if g.MaxRequestsPerMinute < 0 {
 		return ResolvedGatewayConfig{}, fmt.Errorf("gateway.maxRequestsPerMinute %d must be non-negative", g.MaxRequestsPerMinute)
@@ -398,10 +432,12 @@ func (c *Config) ResolveGateway() (ResolvedGatewayConfig, error) {
 		excludes = []string{"/mcp"}
 	}
 	return ResolvedGatewayConfig{
-		Enabled:      true,
-		ExtAuthzAddr: addr,
-		OTLPAddr:     strings.TrimSpace(g.OTLPAddr),
-		SharedSecret: strings.TrimSpace(g.SharedSecret),
+		Enabled:               true,
+		ExtAuthzAddr:          addr,
+		OTLPAddr:              strings.TrimSpace(g.OTLPAddr),
+		SharedSecret:          strings.TrimSpace(g.SharedSecret),
+		RequireAuth:           g.RequireAuth,
+		PublicControlPlaneURL: publicURL,
 		Policy: gateway.PolicySet{
 			DefaultEffect: defEffect,
 			Rules:         rules,

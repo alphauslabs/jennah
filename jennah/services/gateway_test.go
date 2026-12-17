@@ -2,6 +2,8 @@ package services
 
 import (
 	"context"
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -10,7 +12,9 @@ import (
 	"github.com/alphauslabs/jennah/pkg/authctx"
 	"github.com/alphauslabs/jennah/pkg/gateway"
 	"github.com/alphauslabs/jennah/pkg/gatewaystore"
+	"github.com/alphauslabs/jennah/pkg/token"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 )
 
@@ -18,6 +22,7 @@ type fakeGatewayStore struct {
 	policies map[string]map[string]gatewaystore.Policy
 	budgets  map[string]map[string]gatewaystore.Budget
 	events   []gatewaystore.Event
+	tokens   []gatewaystore.GatewayToken
 }
 
 func newFakeGatewayStore() *fakeGatewayStore {
@@ -112,10 +117,10 @@ func (f *fakeGatewayStore) RecordEvent(_ context.Context, ev gatewaystore.Event,
 	return true, nil
 }
 
-func (f *fakeGatewayStore) ListEvents(_ context.Context, entID string, _ gatewaystore.EventFilter) (gatewaystore.EventPage, error) {
+func (f *fakeGatewayStore) ListEvents(_ context.Context, entID string, filter gatewaystore.EventFilter) (gatewaystore.EventPage, error) {
 	var out []gatewaystore.Event
 	for _, ev := range f.events {
-		if ev.EnterpriseID == entID {
+		if ev.EnterpriseID == entID && (filter.GatewayTokenID == "" || filter.GatewayTokenID == ev.GatewayTokenID) {
 			out = append(out, ev)
 		}
 	}
@@ -142,21 +147,44 @@ func (f *fakeGatewayStore) SweepExpiredEvents(_ context.Context, _ time.Time) (i
 }
 
 func (f *fakeGatewayStore) CreateToken(_ context.Context, tok gatewaystore.GatewayToken) (gatewaystore.GatewayToken, error) {
+	if err := gatewaystore.ValidateToken(tok); err != nil {
+		return gatewaystore.GatewayToken{}, err
+	}
+	tok.CreatedAt = time.Now().UTC()
+	f.tokens = append(f.tokens, tok)
 	return tok, nil
 }
 
-func (f *fakeGatewayStore) ListTokens(_ context.Context, _ string, _ bool) ([]gatewaystore.GatewayToken, error) {
-	return nil, nil
+func (f *fakeGatewayStore) ListTokens(_ context.Context, entID string, includeRevoked bool) ([]gatewaystore.GatewayToken, error) {
+	var out []gatewaystore.GatewayToken
+	for _, tok := range f.tokens {
+		if tok.EnterpriseID == entID && (includeRevoked || tok.RevokedAt.IsZero()) {
+			out = append(out, tok)
+		}
+	}
+	return out, nil
 }
 
-func (f *fakeGatewayStore) RevokeToken(_ context.Context, _, _ string) (bool, error) {
+func (f *fakeGatewayStore) RevokeToken(_ context.Context, entID, tokenID string) (bool, error) {
+	for i, tok := range f.tokens {
+		if tok.EnterpriseID == entID && tok.TokenID == tokenID && tok.RevokedAt.IsZero() {
+			f.tokens[i].RevokedAt = time.Now().UTC()
+			return true, nil
+		}
+	}
 	return false, nil
 }
 
-func (f *fakeGatewayStore) GetTokenByHash(_ context.Context, _ string) (gatewaystore.GatewayToken, error) {
+func (f *fakeGatewayStore) GetTokenByHash(_ context.Context, hash string) (gatewaystore.GatewayToken, error) {
+	for _, tok := range f.tokens {
+		if tok.TokenHash == hash {
+			return tok, nil
+		}
+	}
 	return gatewaystore.GatewayToken{}, gatewaystore.ErrTokenNotFound
 }
 
+// TouchToken discards the write: it arrives on a background goroutine.
 func (f *fakeGatewayStore) TouchToken(_ context.Context, _, _ string, _ time.Time) error {
 	return nil
 }
@@ -281,5 +309,114 @@ func TestGatewayServiceCRUDAndAPIKeyRefusal(t *testing.T) {
 	usage, err := svc.GetGatewayUsage(adminCtx, &gatewaypb.GetGatewayUsageRequest{})
 	if err != nil || usage.GetTotalTokens() != 1500 || usage.GetUsdMicros() != 450 {
 		t.Fatalf("GetGatewayUsage: (%+v, %v)", usage, err)
+	}
+}
+
+func TestGatewayServiceTokens(t *testing.T) {
+	st := newFakeGatewayStore()
+	auth := gateway.NewGatewayAuthenticator(gateway.GatewayAuthConfig{RequireAuth: true, Tokens: st})
+	svc := NewGateway(context.Background(), &app.Data{
+		Config: app.Config{Gateway: &app.GatewayConfig{
+			Enabled: true, RequireAuth: true, PublicControlPlaneURL: "https://jennah-gw.example.com/",
+		}},
+		GatewayStore: st,
+		GatewayAuth:  auth,
+	})
+	as := func(ent string, viaKey bool) context.Context {
+		return authctx.With(context.Background(), &authctx.Identity{UserID: "u-admin", EnterpriseID: ent, ViaAPIKey: viaKey})
+	}
+	admin, other, apiKey := as("ent-1", false), as("ent-2", false), as("ent-1", true)
+	present := func(raw string) (gateway.GatewayAuthResult, error) {
+		return auth.Authenticate(metadata.NewIncomingContext(context.Background(), metadata.Pairs(gateway.HeaderGatewaySecret, raw)))
+	}
+
+	stat, err := svc.GetGatewayStatus(admin, &gatewaypb.GetGatewayStatusRequest{})
+	if err != nil || stat.GetControlPlaneEndpoint() != "https://jennah-gw.example.com" {
+		t.Fatalf("control_plane_endpoint = %q (%v)", stat.GetControlPlaneEndpoint(), err)
+	}
+
+	// Created once, stored hashed, and usable at once.
+	created, err := svc.CreateGatewayToken(admin, &gatewaypb.CreateGatewayTokenRequest{Name: " aws-prod "})
+	if err != nil {
+		t.Fatalf("CreateGatewayToken: %v", err)
+	}
+	raw, tok := created.GetRawToken(), created.GetToken()
+	if !strings.HasPrefix(raw, token.GatewayTokenPrefix) || tok.GetName() != "aws-prod" || tok.GetCreatedBy() != "u-admin" ||
+		tok.GetTokenId() == "" || !strings.HasSuffix(raw, tok.GetLast4()) || tok.GetCreatedAt() == nil {
+		t.Fatalf("unexpected token: %+v", tok)
+	}
+	if st.tokens[0].TokenHash != token.HashGatewayToken(raw) || strings.Contains(fmt.Sprintf("%+v", st.tokens[0]), raw) {
+		t.Fatal("the store must hold only the hash")
+	}
+	if got, err := present(raw); err != nil || got != (gateway.GatewayAuthResult{EnterpriseID: "ent-1", TokenID: tok.GetTokenId()}) {
+		t.Fatalf("Authenticate = (%+v, %v)", got, err)
+	}
+	for _, name := range []string{"", "  ", strings.Repeat("n", 129)} {
+		if _, err := svc.CreateGatewayToken(admin, &gatewaypb.CreateGatewayTokenRequest{Name: name}); status.Code(err) != codes.InvalidArgument {
+			t.Fatalf("name %q err = %v, want InvalidArgument", name, err)
+		}
+	}
+
+	// API keys may list tokens, but not create or revoke them.
+	if _, err := svc.CreateGatewayToken(apiKey, &gatewaypb.CreateGatewayTokenRequest{Name: "x"}); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("API key create err = %v, want PermissionDenied", err)
+	}
+	if _, err := svc.RevokeGatewayToken(apiKey, &gatewaypb.RevokeGatewayTokenRequest{TokenId: tok.GetTokenId()}); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("API key revoke err = %v, want PermissionDenied", err)
+	}
+	list := func(ctx context.Context, all bool) []*gatewaypb.GatewayToken {
+		t.Helper()
+		resp, err := svc.ListGatewayTokens(ctx, &gatewaypb.ListGatewayTokensRequest{IncludeRevoked: all})
+		if err != nil {
+			t.Fatalf("ListGatewayTokens: %v", err)
+		}
+		if s := resp.String(); strings.Contains(s, raw) || strings.Contains(s, token.HashGatewayToken(raw)) {
+			t.Fatalf("the list exposes the token: %s", s)
+		}
+		return resp.GetTokens()
+	}
+	if len(list(apiKey, false)) != 1 || len(list(other, true)) != 0 {
+		t.Fatal("tokens must be listed for their own enterprise only")
+	}
+
+	// Another enterprise cannot revoke it.
+	if _, err := svc.RevokeGatewayToken(admin, &gatewaypb.RevokeGatewayTokenRequest{}); status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("empty token_id err = %v, want InvalidArgument", err)
+	}
+	if resp, err := svc.RevokeGatewayToken(other, &gatewaypb.RevokeGatewayTokenRequest{TokenId: tok.GetTokenId()}); err != nil || resp.GetRevoked() {
+		t.Fatalf("cross-enterprise revoke = (%v, %v), want revoked=false", resp, err)
+	}
+	if _, err := present(raw); err != nil {
+		t.Fatalf("token stopped working after another enterprise's revoke: %v", err)
+	}
+
+	// A revoked token is refused on the next call, although it was cached.
+	if resp, err := svc.RevokeGatewayToken(admin, &gatewaypb.RevokeGatewayTokenRequest{TokenId: tok.GetTokenId()}); err != nil || !resp.GetRevoked() {
+		t.Fatalf("RevokeGatewayToken = (%v, %v)", resp, err)
+	}
+	if _, err := present(raw); status.Code(err) != codes.Unauthenticated {
+		t.Fatalf("revoked token err = %v, want Unauthenticated", err)
+	}
+	if resp, err := svc.RevokeGatewayToken(admin, &gatewaypb.RevokeGatewayTokenRequest{TokenId: tok.GetTokenId()}); err != nil || resp.GetRevoked() {
+		t.Fatalf("second revoke = (%v, %v), want revoked=false", resp, err)
+	}
+	if all := list(admin, true); len(list(admin, false)) != 0 || len(all) != 1 || all[0].GetRevokedAt() == nil {
+		t.Fatalf("revoked token listing = %v", all)
+	}
+
+	// Events carry the token ID and filter by it.
+	st.events = []gatewaystore.Event{
+		{EnterpriseID: "ent-1", EventID: "e1", GatewayTokenID: "tok-aws"},
+		{EnterpriseID: "ent-1", EventID: "e2", GatewayTokenID: "tok-gcp"},
+	}
+	evs, err := svc.ListGatewayEvents(admin, &gatewaypb.ListGatewayEventsRequest{GatewayTokenId: "tok-aws"})
+	if err != nil || len(evs.GetEvents()) != 1 || evs.GetEvents()[0].GetGatewayTokenId() != "tok-aws" {
+		t.Fatalf("filtered events = (%v, %v)", evs, err)
+	}
+
+	// With the gateway disabled there is no authenticator to notify.
+	off := NewGateway(context.Background(), &app.Data{GatewayStore: st})
+	if _, err := off.RevokeGatewayToken(admin, &gatewaypb.RevokeGatewayTokenRequest{TokenId: "none"}); err != nil {
+		t.Fatalf("revoke with the gateway disabled: %v", err)
 	}
 }

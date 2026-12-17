@@ -180,6 +180,10 @@ type Data struct {
 	// immediately after admin mutations.
 	GatewayServer *gateway.Server
 
+	// GatewayAuth authenticates agentgateway instances when gateway.enabled is
+	// true. GatewayService drops revoked tokens from its cache.
+	GatewayAuth *gateway.GatewayAuthenticator
+
 	// GatewayOTLPEnabled and GatewayBodyRedaction report the active OTLP
 	// receiver and redact.Scrubber status for GetGatewayStatus.
 	GatewayOTLPEnabled   bool

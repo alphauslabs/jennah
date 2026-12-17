@@ -50,7 +50,11 @@ When an `ext_authz` denial or OTLP span arrives authenticated by a `jennah_gw_` 
 - **THEN** the stored event records `gateway_token_id = ""`
 
 ### Requirement: Gateway control plane supports fail-closed remote authentication and endpoint discovery
-When `gateway.requireAuth` is true, `ext_authz` and `OTLPReceiver` SHALL require either a valid `gateway.sharedSecret` or an active `jennah_gw_` token, rejecting missing or invalid credentials with gRPC `Unauthenticated` even when `gateway.sharedSecret` is empty. `GetGatewayStatus` SHALL return the configured `gateway.publicControlPlaneURL` as `control_plane_endpoint`.
+When `gateway.requireAuth` is true, `ext_authz` and `OTLPReceiver` SHALL require either a valid `gateway.sharedSecret` or an active `jennah_gw_` token, rejecting missing or invalid credentials with gRPC `Unauthenticated` even when `gateway.sharedSecret` is empty. `GetGatewayStatus` SHALL return the configured `gateway.publicControlPlaneURL` as `control_plane_endpoint`. Startup SHALL fail when that URL is set without `requireAuth` or `sharedSecret`.
+
+#### Scenario: Public endpoint without authentication
+- **WHEN** `gateway.publicControlPlaneURL` is set while `gateway.requireAuth` is false and `gateway.sharedSecret` is empty
+- **THEN** the server refuses to start, and the error names the settings
 
 #### Scenario: Unauthenticated call is rejected under requireAuth with no shared secret
 - **WHEN** `gateway.requireAuth` is true, `gateway.sharedSecret` is empty, and a client calls `ext_authz` or OTLP `Export` without `x-jennah-gateway-secret`

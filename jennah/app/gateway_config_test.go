@@ -101,3 +101,30 @@ func TestResolveGatewayDefaultsAndValidation(t *testing.T) {
 		}
 	}
 }
+
+func TestResolveGatewayRemoteAccess(t *testing.T) {
+	for name, tc := range map[string]struct {
+		cfg     GatewayConfig
+		want    string
+		wantErr bool
+	}{
+		"unset":                       {GatewayConfig{}, "", false},
+		"with requireAuth":            {GatewayConfig{RequireAuth: true, PublicControlPlaneURL: " https://gw.example.com/ "}, "https://gw.example.com", false},
+		"with sharedSecret":           {GatewayConfig{SharedSecret: "env://S", PublicControlPlaneURL: "http://jennah:8085"}, "http://jennah:8085", false},
+		"public without any auth":     {GatewayConfig{PublicControlPlaneURL: "https://gw.example.com"}, "", true},
+		"public with a blank secret":  {GatewayConfig{SharedSecret: " ", PublicControlPlaneURL: "https://gw.example.com"}, "", true},
+		"no scheme":                   {GatewayConfig{RequireAuth: true, PublicControlPlaneURL: "gw.example.com:443"}, "", true},
+		"no host":                     {GatewayConfig{RequireAuth: true, PublicControlPlaneURL: "https://:443"}, "", true},
+		"with a path":                 {GatewayConfig{RequireAuth: true, PublicControlPlaneURL: "https://gw.example.com/v1"}, "", true},
+		"with credentials in the URL": {GatewayConfig{RequireAuth: true, PublicControlPlaneURL: "https://u:p@gw.example.com"}, "", true},
+	} {
+		tc.cfg.Enabled = true
+		got, err := (&Config{Gateway: &tc.cfg}).ResolveGateway()
+		if (err != nil) != tc.wantErr || got.PublicControlPlaneURL != tc.want {
+			t.Errorf("%s: (%q, %v), want %q, error %v", name, got.PublicControlPlaneURL, err, tc.want, tc.wantErr)
+		}
+		if err == nil && got.RequireAuth != tc.cfg.RequireAuth {
+			t.Errorf("%s: RequireAuth = %v", name, got.RequireAuth)
+		}
+	}
+}
