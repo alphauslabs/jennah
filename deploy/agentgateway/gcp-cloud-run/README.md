@@ -86,6 +86,61 @@ Give every route the same `extAuthz` block, keep `failureMode: deny`, and keep
 `requestTimeout` on it. Every `$NAME` the config uses must be a key in `secrets`,
 or the gateway does not start.
 
+### Scaling
+
+Cloud Run adds and removes instances itself, between `min_instances` (2) and
+`max_instances` (10), so Terraform never changes the running count.
+
+- **`max_concurrency`** (250) is how many requests one instance serves before
+  Cloud Run starts another. A gateway call spends most of its time waiting for
+  the model provider, so an instance can hold many at once. The service holds at
+  most `max_instances` times `max_concurrency` calls; beyond that, calls queue
+  and then fail.
+- **`memory`** (1Gi): the gateway holds each request body, up to 4 MB, while
+  Jennah checks it. Raise memory with `max_concurrency` if your agents send large
+  requests.
+- **`request_timeout`** (300s) is the longest call; a longer one is cut off.
+  Raise it, up to 3600s, if your agents stream long replies or run long MCP
+  calls. Cloud Run removes only instances with no calls left, and on a new
+  deploy the old instances finish their calls, so scaling and deploys do not cut
+  calls short.
+- **Cost:** CPU stays on between requests, so usage reports reach Jennah
+  promptly, and each instance is billed for as long as it runs. Two instances
+  always run. Lowering `min_instances` saves money, but a gateway that is still
+  starting refuses your agents' calls.
+- **Quota:** `max_instances` is also limited by your project's Cloud Run quota in
+  the region.
+- All the instances share one gateway token, so they count as one gateway in
+  Jennah.
+
+The AWS module has the same defaults: 2 to 10 copies, scaling on traffic, and
+300 seconds for the longest call.
+
+### MCP sessions
+
+If your config uses `agentgateway`'s own MCP backends (`mcp:` targets), the
+gateway keeps each client's MCP session in the `Mcp-Session-Id` it returns, so any
+instance can continue it. Without a key that ID is only base64: clients can read the
+upstream servers' session IDs in it, and edit them. Give every instance the same key,
+so the IDs are encrypted and cannot be changed:
+
+```sh
+openssl rand -hex 32 | tr -d '\n' > session-key.txt
+gcloud secrets create agentgateway-session-key --data-file=session-key.txt
+```
+
+```hcl
+  secrets = {
+    # ...
+    SESSION_KEY = "agentgateway-session-key"
+  }
+```
+
+Changing the key ends every open MCP session, and clients start new ones. Routes
+that forward to an MCP server over plain HTTP, as in
+[MCP tools that need approval](../../../docs/docs/gateway.md#mcp-tools-that-need-approval),
+pass the server's own session IDs through and need no key.
+
 ### MCP servers in your VPC
 
 Set `vpc_network` and `vpc_subnetwork`, and the gateway reaches private
@@ -104,8 +159,9 @@ range to reach the MCP servers.
 | `config` | the console's config | agentgateway config (YAML). |
 | `image` | v1.8.1 through the mirror | agentgateway image. Set one to skip the mirror. |
 | `min_instances`, `max_instances` | `2`, `10` | Instances. |
-| `cpu`, `memory` | `1`, `512Mi` | Per instance. |
-| `request_timeout` | `300s` | Longest request. |
+| `cpu`, `memory` | `1`, `1Gi` | Per instance. |
+| `max_concurrency` | `250` | Requests one instance serves at once. |
+| `request_timeout` | `300s` | Longest request, at most `3600s`. |
 | `vpc_network`, `vpc_subnetwork` | `""` | For MCP servers on private addresses. |
 | `deletion_protection` | `true` | Set `false` before `terraform destroy`. |
 | `labels` | `{}` | Labels. |

@@ -71,6 +71,9 @@ resource "google_cloud_run_v2_service" "gateway" {
     service_account = google_service_account.gateway.email
     timeout         = var.request_timeout
     labels          = var.labels
+    # A gateway call spends most of its time waiting on the model provider, so
+    # one instance can hold many at once.
+    max_instance_request_concurrency = var.max_concurrency
 
     scaling {
       min_instance_count = var.min_instances

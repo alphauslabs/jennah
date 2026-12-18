@@ -66,13 +66,24 @@ variable "cpu" {
 }
 
 variable "memory" {
-  description = "Memory per instance."
+  description = "Memory per instance. The gateway holds each request body (up to 4 MB) while Jennah checks it, so raise this with max_concurrency."
   type        = string
-  default     = "512Mi"
+  default     = "1Gi"
+}
+
+variable "max_concurrency" {
+  description = "Most requests one instance serves at once. Cloud Run starts another instance above it."
+  type        = number
+  default     = 250
+
+  validation {
+    condition     = var.max_concurrency >= 1 && var.max_concurrency <= 1000 && floor(var.max_concurrency) == var.max_concurrency
+    error_message = "max_concurrency must be a whole number from 1 to 1000."
+  }
 }
 
 variable "request_timeout" {
-  description = "Longest request, such as a streamed model reply."
+  description = "Longest request, such as a streamed model reply or a long MCP call. A longer one is cut off. At most 3600s."
   type        = string
   default     = "300s"
 }

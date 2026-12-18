@@ -8,8 +8,8 @@ and your provider keys stay in your account. See
 
 It creates:
 
-- An ECS cluster and a Fargate service with two tasks (by default), spread over
-  your subnets' availability zones.
+- An ECS cluster and a Fargate service with two to ten tasks (by default), spread
+  over your subnets' availability zones.
 - An internal Application Load Balancer, reachable only from the networks you
   list in `client_cidrs`. It is never reachable from the internet.
 - Security groups: clients to the load balancer, the load balancer to the tasks,
@@ -17,6 +17,8 @@ It creates:
 - An execution role that can read only the secrets you name and write the
   gateway's logs, and a task role with no permissions.
 - A CloudWatch log group.
+- Application Auto Scaling for the service: 2 to 10 tasks by default, scaling
+  on requests per task (or CPU).
 
 ## Before you start
 
@@ -39,7 +41,9 @@ It creates:
    In private subnets that means a NAT gateway (or VPC endpoints plus a mirror of
    the image). In public subnets, set `assign_public_ip = true`.
 4. **Permissions for Terraform** to manage ECS, Elastic Load Balancing, EC2
-   security groups, IAM roles and role policies, and CloudWatch Logs.
+   security groups, IAM roles and role policies, CloudWatch Logs, and Application
+   Auto Scaling. The first time an account uses Application Auto Scaling for ECS,
+   it also needs `iam:CreateServiceLinkedRole` for its service-linked role.
 
 ## Use
 
@@ -97,6 +101,68 @@ resource "aws_vpc_security_group_egress_rule" "mcp" {
 }
 ```
 
+### Scaling
+
+The service scales by default, as the Cloud Run module does: between
+`desired_count` (2) and `max_count` (10) tasks, adding a task when the load
+balancer sends each one more than `target_requests_per_task` (600) requests a
+minute. Most of a gateway request's time is spent waiting for the model provider,
+so CPU stays low even with plenty of traffic, and requests track load better. To
+scale on CPU instead, set `scale_on = "cpu"` and `target_cpu_percent` (60).
+
+To run a fixed number of tasks, set `max_count` to `desired_count`:
+
+```hcl
+  desired_count = 3
+  max_count     = 3
+```
+
+How the task count is kept:
+
+- Application Auto Scaling always holds the count, so the next
+  `terraform apply` never undoes a scale-out. Changing `desired_count` or
+  `max_count` takes effect on apply, and turning scaling on or off does not
+  replace the service.
+- Adding tasks takes a few minutes: target tracking waits for several minutes of
+  load balancer data, and new tasks then start. Set `desired_count` for the
+  traffic you expect, and let scaling cover peaks.
+- All the tasks share one gateway token, so they count as one gateway in Jennah.
+- When a task stops, on scale-in or a deploy, the load balancer stops sending it
+  new calls. The task then keeps serving the calls it already has for
+  `deregistration_delay` seconds (300 by default) before it stops. Raise it if
+  your agents' calls run longer.
+
+Compared with the Cloud Run module, each task has half the CPU (`cpu = 512`,
+0.5 vCPU, with 1 GB). Fargate gives 1 vCPU only with 2 GB or more, so for the
+same size as a Cloud Run instance set `cpu = 1024` and `memory = 2048`. A task
+also has no limit on calls at once, unlike Cloud Run's `max_concurrency`, so a
+sudden burst lands on the running tasks until scaling catches up.
+
+### MCP sessions
+
+If your config uses `agentgateway`'s own MCP backends (`mcp:` targets), the
+gateway keeps each client's MCP session in the `Mcp-Session-Id` it returns, so any
+task can continue it. Without a key that ID is only base64: clients can read the
+upstream servers' session IDs in it, and edit them. Give every task the same key,
+so the IDs are encrypted and cannot be changed:
+
+```sh
+openssl rand -hex 32 | tr -d '\n' > session-key.txt
+aws secretsmanager create-secret --name agentgateway/session-key --secret-string file://session-key.txt
+```
+
+```hcl
+  secrets = {
+    # ...
+    SESSION_KEY = "arn:aws:secretsmanager:us-east-1:111122223333:secret:agentgateway/session-key-MnOpQr"
+  }
+```
+
+Changing the key ends every open MCP session, and clients start new ones. Routes
+that forward to an MCP server over plain HTTP, as in
+[MCP tools that need approval](../../../docs/docs/gateway.md#mcp-tools-that-need-approval),
+pass the server's own session IDs through and need no key.
+
 ### HTTPS inside your network
 
 Set `certificate_arn` to an ACM certificate to listen on 443 with TLS, and point
@@ -117,7 +183,13 @@ and requests carry callers' Jennah API keys in the clear inside your network.
 | `jennah_gateway_address` | `jennah-gw.alphaus.cloud:443` | Jennah's gateway endpoint. Self-hosted Jennah: your own. |
 | `config` | the console's config | agentgateway config (YAML). |
 | `image` | v1.8.1, pinned by digest | agentgateway image. |
-| `desired_count` | `2` | Gateway tasks. |
+| `desired_count` | `2` | Gateway tasks, and the least when scaling. |
+| `max_count` | `10` | Most tasks when scaling. Equal to `desired_count`: a fixed count. |
+| `scale_on` | `requests` | `requests` or `cpu`. |
+| `target_cpu_percent` | `60` | Average task CPU scaling holds. |
+| `target_requests_per_task` | `600` | Requests per task per minute scaling holds. |
+| `scale_out_cooldown`, `scale_in_cooldown` | `60`, `300` | Seconds between scaling steps. |
+| `deregistration_delay` | `300` | Seconds a stopping task keeps serving its calls. |
 | `cpu`, `memory` | `512`, `1024` | Per task. |
 | `assign_public_ip` | `false` | For public subnets without NAT. |
 | `certificate_arn` | `""` | ACM certificate for HTTPS on 443. |

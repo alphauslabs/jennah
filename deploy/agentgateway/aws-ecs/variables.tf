@@ -74,9 +74,76 @@ variable "image" {
 }
 
 variable "desired_count" {
-  description = "Number of gateway tasks. Keep at least two, so one stopping does not stop your agents."
+  description = "Number of gateway tasks, and the least there are when max_count is set. Keep at least two, so one stopping does not stop your agents."
   type        = number
   default     = 2
+
+  validation {
+    condition     = var.desired_count >= 1 && floor(var.desired_count) == var.desired_count
+    error_message = "desired_count must be a whole number of at least 1."
+  }
+}
+
+variable "max_count" {
+  description = "Most gateway tasks when scaling. Set it to desired_count (or null) to run exactly desired_count tasks."
+  type        = number
+  default     = 10
+}
+
+variable "scale_on" {
+  description = "What scaling tracks: \"requests\" (requests per task per minute, through the load balancer) or \"cpu\" (average CPU of the tasks)."
+  type        = string
+  default     = "requests"
+
+  validation {
+    condition     = contains(["cpu", "requests"], var.scale_on)
+    error_message = "scale_on must be \"cpu\" or \"requests\"."
+  }
+}
+
+variable "target_cpu_percent" {
+  description = "Average task CPU, in percent, that scaling holds when scale_on is \"cpu\"."
+  type        = number
+  default     = 60
+
+  validation {
+    condition     = var.target_cpu_percent > 0 && var.target_cpu_percent <= 100
+    error_message = "target_cpu_percent must be between 1 and 100."
+  }
+}
+
+variable "target_requests_per_task" {
+  description = "Requests per task per minute that scaling holds when scale_on is \"requests\"."
+  type        = number
+  default     = 600
+
+  validation {
+    condition     = var.target_requests_per_task > 0
+    error_message = "target_requests_per_task must be above 0."
+  }
+}
+
+variable "scale_out_cooldown" {
+  description = "Seconds after adding tasks before adding more."
+  type        = number
+  default     = 60
+}
+
+variable "scale_in_cooldown" {
+  description = "Seconds after removing tasks before removing more."
+  type        = number
+  default     = 300
+}
+
+variable "deregistration_delay" {
+  description = "Seconds a task stopping (on scale-in or a deploy) keeps serving the calls it already has, before it is stopped. Streamed model replies and long MCP calls can take minutes."
+  type        = number
+  default     = 300
+
+  validation {
+    condition     = var.deregistration_delay >= 0 && var.deregistration_delay <= 3600
+    error_message = "deregistration_delay must be between 0 and 3600 seconds."
+  }
 }
 
 variable "cpu" {
