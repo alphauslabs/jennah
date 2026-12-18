@@ -290,7 +290,10 @@ Agents call the gateway instead of the model provider, with the caller's own Jen
 import os
 from openai import OpenAI
 
-client = OpenAI(base_url="https://agw.internal/v1", api_key=os.environ["JENNAH_API_KEY"])
+client = OpenAI(
+    base_url="https://agw.internal/v1",
+    api_key=os.environ["JENNAH_API_KEY"],
+)
 ```
 
 Or set `OPENAI_BASE_URL=https://agw.internal/v1` and `OPENAI_API_KEY` to the Jennah API key.

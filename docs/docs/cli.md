@@ -433,18 +433,23 @@ Pass `--require-auth` in CI or local setup checks so an unauthenticated or rejec
 # Inspect deployment gateway status and defaults
 jnh gateway status
 
-# Manage allow/deny policies and gateway-enforced MCP tool approvals
+# Manage allow/deny policies and MCP tool approvals
 jnh gateway policies list
-jnh gateway policies set block-opus --effect deny --priority 10 --models '*opus*'
-jnh gateway policies set refunds --mcp-tools 'issue_refund' --require-approval \
-  --approvers dana@acme.example,lee@acme.example --approval-quorum any --approval-ttl 24h
+jnh gateway policies set block-opus \
+  --effect deny --priority 10 --models '*opus*'
+jnh gateway policies set refunds \
+  --mcp-tools 'issue_refund' --require-approval \
+  --approvers dana@acme.example,lee@acme.example \
+  --approval-quorum any --approval-ttl 24h
 
 # Enforce fail-closed daily or monthly token and USD budgets
 jnh gateway budgets list
-jnh gateway budgets set prod-daily-usd --scope enterprise --period daily --max-usd 50.00
+jnh gateway budgets set prod-daily-usd \
+  --scope enterprise --period daily --max-usd 50.00
 
 # Manage enterprise model prices
-jnh gateway prices set gpt-6.2-sol --input-usd 1.80 --output-usd 14.40 --cached-input-usd 0.18
+jnh gateway prices set gpt-6.2-sol \
+  --input-usd 1.80 --output-usd 14.40 --cached-input-usd 0.18
 jnh gateway prices check gpt-6.2-sol
 jnh gateway prices history
 

@@ -127,7 +127,7 @@ Run the full Apache 2.0 stack locally with Docker Compose, or sign in to hosted 
     ```
 
     !!! info "Enterprise / Jennah Cloud"
-        New Jennah Cloud enterprises start with a 30-day trial at Pro allowances and continue on the Free plan when the trial ends. Hosted remote gateways (`jennah-gw.alphaus.cloud:443`) require a Pro, Scale, Team, or Enterprise plan. See [Plans, billing, and overage](https://getjennah.alphaus.cloud/docs/plans-and-billing/) and [Agent gateway in Jennah Cloud](https://getjennah.alphaus.cloud/docs/agent-gateway-cloud/).
+        New Jennah Cloud enterprises start with a 30-day trial at Pro allowances and continue on the Free plan when the trial ends. Hosted remote gateways (`jennah-gw.alphaus.cloud:443`) are included in the Trial, Pro, Scale, Team, and Enterprise plans. See [Plans, billing, and overage](https://getjennah.alphaus.cloud/docs/plans-and-billing/) and [Agent gateway in Jennah Cloud](https://getjennah.alphaus.cloud/docs/agent-gateway-cloud/).
 
 ### Generate an API key
 
