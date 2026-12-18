@@ -590,12 +590,27 @@ export function gatewayModuleURL(path: string): string {
   return `https://github.com/alphauslabs/jennah/tree/${GATEWAY_MODULES_REF}/${path}`;
 }
 
+// The Docker network and host port for a gateway started next to the local
+// Docker Compose stack (deploy/postgres). Compose names the network after that
+// folder, and the stack's own agentgateway already listens on 3000.
+export const LOCAL_STACK_NETWORK = "postgres_default";
+export const LOCAL_STACK_GATEWAY_PORT = 3002;
+
+// gatewayPort is the host port the docker command publishes the gateway on.
+export function gatewayPort(localStack: boolean): number {
+  return localStack ? LOCAL_STACK_GATEWAY_PORT : 3000;
+}
+
 // gatewayDockerRun starts one gateway with the config saved as
 // agentgateway.yaml in the current folder. docker passes the two variables on
-// from the shell that runs it.
-export function gatewayDockerRun(): string {
+// from the shell that runs it. With localStack, the deployment has no public
+// gateway address, so the config names Jennah by its Compose service name: the
+// gateway joins the Compose network to resolve it, on a port the stack's own
+// gateway does not use.
+export function gatewayDockerRun(localStack = false): string {
+  const port = gatewayPort(localStack);
   return [
-    "docker run --rm -p 3000:3000 \\",
+    `docker run --rm ${localStack ? `--network ${LOCAL_STACK_NETWORK} ` : ""}-p ${port}:3000 \\`,
     "  -e JENNAH_GATEWAY_TOKEN -e OPENAI_API_KEY \\",
     '  -v "$PWD/agentgateway.yaml:/config.yaml:ro" \\',
     `  ${AGENTGATEWAY_IMAGE} -f /config.yaml`,

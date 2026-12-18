@@ -6,6 +6,7 @@ import SecretDialog from "@/components/SecretDialog";
 import {
   GATEWAY_MODULES,
   gatewayDockerRun,
+  gatewayPort,
   gatewayModuleURL,
   remoteGatewayConfig,
   type GatewayToken,
@@ -195,9 +196,17 @@ export default function RemoteGateways({
       <h3 style={{ fontSize: 14, marginBottom: 4 }}>Run it</h3>
       <p className="muted" style={{ marginTop: 0, fontSize: 13 }}>
         To try it, save the config as <code>agentgateway.yaml</code>, set the two variables in your shell, and run
-        one gateway with Docker. Agents then send requests to port 3000 with their Jennah API key.
+        one gateway with Docker. Agents then send requests to port {gatewayPort(!controlPlaneEndpoint)} with their
+        Jennah API key.
+        {!controlPlaneEndpoint && (
+          <>
+            {" "}
+            The command joins the local Docker Compose stack&apos;s network, where the config&apos;s Jennah address
+            resolves, and uses port {gatewayPort(true)} because the stack&apos;s own gateway uses 3000.
+          </>
+        )}
       </p>
-      <CopyBlock code={gatewayDockerRun()} />
+      <CopyBlock code={gatewayDockerRun(!controlPlaneEndpoint)} />
       <p className="muted" style={{ fontSize: 13, marginBottom: 4 }}>
         To run it in your cloud, use one of these Terraform modules. Each runs two or more copies behind an address
         that only your network can reach, scales with traffic, and reads the token and provider keys from your

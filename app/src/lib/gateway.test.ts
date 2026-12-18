@@ -33,6 +33,9 @@ import {
   GATEWAY_MODULES,
   GATEWAY_MODULES_REF,
   gatewayDockerRun,
+  gatewayPort,
+  LOCAL_STACK_GATEWAY_PORT,
+  LOCAL_STACK_NETWORK,
   gatewayModuleURL,
   windowSinceIso,
 } from "./gateway";
@@ -291,4 +294,24 @@ test("the gateway guide has the section the console links to", (t) => {
   const guide = path.join(import.meta.dirname, "../../../docs/docs/gateway.md");
   if (!fs.existsSync(guide)) return t.skip("docs not present");
   assert.match(fs.readFileSync(guide, "utf8"), /\n## Remote gateways in your own network\n/);
+});
+
+test("the docker command joins the local stack's network when there is no public address", (t) => {
+  const local = gatewayDockerRun(true);
+  assert.match(local, new RegExp(`^docker run --rm --network ${LOCAL_STACK_NETWORK} -p ${LOCAL_STACK_GATEWAY_PORT}:3000 `));
+  assert.ok(!gatewayDockerRun().includes("--network"));
+  assert.equal(gatewayPort(false), 3000);
+  assert.equal(gatewayPort(true), LOCAL_STACK_GATEWAY_PORT);
+  // The config without a public address names Jennah by its Compose service.
+  assert.match(remoteGatewayConfig(""), /host: jennah:8085\n/);
+
+  const compose = path.join(import.meta.dirname, "../../../deploy/postgres/docker-compose.yml");
+  // The console also builds from a copy of app/ without deploy/.
+  if (!fs.existsSync(compose)) return t.skip("deploy not present");
+  const file = fs.readFileSync(compose, "utf8");
+  // Compose names the network after the folder unless the file names the project.
+  assert.equal(`${path.basename(path.dirname(compose))}_default`, LOCAL_STACK_NETWORK);
+  assert.doesNotMatch(file, /^name:/m, "a project name would rename the network");
+  assert.match(file, /^  jennah:\n/m, "the config's Jennah address is the jennah service");
+  assert.ok(file.includes('"127.0.0.1:${AGENTGATEWAY_PORT:-3000}:3000"'), "the stack's own gateway publishes 3000");
 });
