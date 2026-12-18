@@ -419,6 +419,14 @@ func testGetUsage(t *testing.T, env Env) {
 			KeyID: "k2", Model: "claude-sonnet", Outcome: gatewaystore.OutcomeDeny,
 			Reason: "budget_exceeded", PricingStatus: gatewaystore.PricingNotApplicable,
 		},
+		// An approval admitting a call: ext_authz records it, and the gateway's
+		// trace of the same call is counted instead. Must be excluded everywhere,
+		// so key k3 does not appear.
+		{
+			EnterpriseID: "ent-sum", EventID: "u-admit", OccurredAt: base.Add(4 * time.Minute),
+			KeyID: "k3", Model: "claude-sonnet", Outcome: gatewaystore.OutcomeAllow,
+			Reason: gatewaystore.AdmissionReasonPrefix + "appr-1", PricingStatus: gatewaystore.PricingNotApplicable,
+		},
 		// Outside window: must be excluded.
 		{
 			EnterpriseID: "ent-sum", EventID: "u-old", OccurredAt: base.Add(-48 * time.Hour),

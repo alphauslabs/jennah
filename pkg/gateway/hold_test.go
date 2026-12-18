@@ -370,6 +370,9 @@ func TestApprovedCallIsAdmittedOnceConcurrently(t *testing.T) {
 	if ok != 1 {
 		t.Fatalf("%d calls admitted, want 1", ok)
 	}
+	if got := e.admissions(); len(got) != 1 {
+		t.Fatalf("%d admission events, want one for the admitted call", len(got))
+	}
 
 	// Losing the race asks nobody.
 	e = newHoldEnv(t, nil)
@@ -624,6 +627,68 @@ func TestHeldCallIsRecordedAsADenialWithoutArguments(t *testing.T) {
 		if strings.Contains(fmt.Sprintf("%+v", v), "s3cret") {
 			t.Errorf("the arguments were recorded: %+v", v)
 		}
+	}
+}
+
+// admissions returns the events ext_authz recorded for approvals admitting calls,
+// after draining its queue.
+func (e *holdEnv) admissions() []gatewaystore.Event {
+	e.t.Helper()
+	e.srv.Close()
+	var out []gatewaystore.Event
+	for _, ev := range e.store.events {
+		if strings.HasPrefix(ev.Reason, gatewaystore.AdmissionReasonPrefix) {
+			out = append(out, ev)
+		}
+	}
+	return out
+}
+
+func TestAdmittedToolCallIsRecordedWithItsApproval(t *testing.T) {
+	e := newHoldEnv(t, nil)
+	refund := sent{args: `{"card":"s3cret-argument"}`}
+	e.wantHeld(e.call(refund), ReasonApprovalPending, "apr-1")
+	e.held.decide("apr-1", approvals.StatusApproved)
+	e.wantAdmitted(e.call(refund))
+	// Not admitted: a new approval is asked for, then a refused one holds it.
+	e.wantHeld(e.call(refund), ReasonApprovalPending, "apr-2")
+	e.held.decide("apr-2", approvals.StatusRejected)
+	e.wantHeld(e.call(refund), ReasonApprovalRejected, "apr-2")
+
+	got := e.admissions()
+	if len(got) != 1 {
+		t.Fatalf("%d admission events, want 1: %+v", len(got), e.store.events)
+	}
+	ev := got[0]
+	if ev.Outcome != gatewaystore.OutcomeAllow || ev.Reason != "approval_admitted apr-1" || ev.HTTPStatus != 0 ||
+		ev.MCPTool != "refund:create" || ev.MCPMethod != methodToolsCall || ev.PolicyID != "refunds" || ev.KeyID != "key-a" ||
+		ev.InputTokens != 0 || ev.OutputTokens != 0 || ev.USDMicros != 0 || ev.PricingStatus != gatewaystore.PricingNotApplicable {
+		t.Errorf("admission event = %+v", ev)
+	}
+	if strings.Contains(fmt.Sprintf("%+v", e.store.events), "s3cret") {
+		t.Errorf("the arguments were recorded: %+v", e.store.events)
+	}
+	if len(e.store.events) != 4 {
+		t.Errorf("%d events, want 3 held calls and 1 admission: %+v", len(e.store.events), e.store.events)
+	}
+}
+
+func TestAdmissionOnAPresentedApprovalIsRecorded(t *testing.T) {
+	e := newHoldEnv(t, nil)
+	a := &approvals.Approval{EnterpriseID: "ent-1", ApprovalID: "good", RequestKey: "mine", Status: approvals.StatusApproved,
+		Quorum: approvals.QuorumAnyOne, ExpiresAt: e.now.Add(time.Hour), Approvers: []*approvals.Approver{{Email: "dana@acme.example"}}}
+	e.held.list = append(e.held.list, &approvals.GatewayApproval{Approval: a})
+	send := func(approvalID string) *authv3.CheckResponse {
+		return e.check(makeCheckReq("POST", "/v1/messages", map[string]string{"authorization": "Bearer " + holdKeyA, HeaderApprovalID: approvalID}, `{"model":"claude-opus-5-5"}`))
+	}
+	e.wantAdmitted(send("good"))
+	if admitted(send("unknown")) {
+		t.Fatal("an unknown approval admitted a request")
+	}
+
+	got := e.admissions()
+	if len(got) != 1 || got[0].Reason != "approval_admitted good" || got[0].Model != "claude-opus-5-5" || got[0].PolicyID != "opus" {
+		t.Fatalf("admission events = %+v", got)
 	}
 }
 

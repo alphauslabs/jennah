@@ -14,6 +14,7 @@ import (
 
 	"github.com/alphauslabs/jennah/pkg/approvals"
 	"github.com/alphauslabs/jennah/pkg/authctx"
+	"github.com/alphauslabs/jennah/pkg/gatewaystore"
 	authv3 "github.com/envoyproxy/go-control-plane/envoy/service/auth/v3"
 	typev3 "github.com/envoyproxy/go-control-plane/envoy/type/v3"
 	"github.com/hashicorp/golang-lru/simplelru"
@@ -33,7 +34,12 @@ const (
 	ReasonCallNotForwarded = "tool_call_not_forwarded"
 	ReasonCallIDInvalid    = "tool_call_id_invalid"
 	// For requests other than tool calls.
-	ReasonApprovalMissing  = "approval_missing"
+	ReasonApprovalMissing = "approval_missing"
+	// ReasonApprovalAdmitted starts the reason of the allowed event ext_authz
+	// records itself when an approval admits a request, followed by the
+	// approval's ID. Usage summaries do not count these events as requests: the
+	// gateway's trace of the same call is counted.
+	ReasonApprovalAdmitted = gatewaystore.AdmissionReason
 	ReasonApprovalMismatch = "approval_mismatch"
 	ReasonApprovalExpired  = "approval_expired"
 )
@@ -48,35 +54,46 @@ type hold struct {
 	badRequest bool
 }
 
-// checkApproval returns nil when the request that dec holds may proceed. An error
-// means that the approval could not be read or written.
-func (s *Server) checkApproval(ctx context.Context, id *authctx.Identity, dec Decision, info RequestInfo) (*hold, error) {
+// checkApproval returns a nil hold, and the ID of the approval that admits it,
+// when the request that dec holds may proceed. An error means that the approval
+// could not be read or written.
+func (s *Server) checkApproval(ctx context.Context, id *authctx.Identity, dec Decision, info RequestInfo) (*hold, string, error) {
+	var (
+		h   *hold
+		a   *approvals.Approval
+		err error
+	)
 	if info.MCPMethod == methodToolsCall {
-		return s.holdToolCall(ctx, id, dec, info)
+		h, a, err = s.holdToolCall(ctx, id, dec, info)
+	} else {
+		h, a, err = s.checkPresentedApproval(ctx, id, dec, info.ApprovalID)
 	}
-	return s.checkPresentedApproval(ctx, id, dec, info.ApprovalID)
+	if h != nil || err != nil || a == nil {
+		return h, "", err
+	}
+	return nil, a.ApprovalID, nil
 }
 
 // holdToolCall admits a tool call once for each approval of exactly that call,
 // and asks the policy's approvers when there is none.
-func (s *Server) holdToolCall(ctx context.Context, id *authctx.Identity, dec Decision, info RequestInfo) (*hold, error) {
+func (s *Server) holdToolCall(ctx context.Context, id *authctx.Identity, dec Decision, info RequestInfo) (*hold, *approvals.Approval, error) {
 	if info.call == nil {
 		return &hold{reason: ReasonCallNotForwarded, badRequest: true,
-			message: "This tool call needs approval, but the gateway sent Jennah only the tool's name. Configure includeRequestBody in the extAuthz policy of this MCP route."}, nil
+			message: "This tool call needs approval, but the gateway sent Jennah only the tool's name. Configure includeRequestBody in the extAuthz policy of this MCP route."}, nil, nil
 	}
 	if !validCallID(info.call.id) {
 		return &hold{reason: ReasonCallIDInvalid, badRequest: true,
-			message: "This tool call needs approval, and its JSON-RPC id must be a string or an integer."}, nil
+			message: "This tool call needs approval, and its JSON-RPC id must be a string or an integer."}, nil, nil
 	}
 	notConfigured := &hold{reason: ReasonApprovalNotConfigured,
 		message: fmt.Sprintf("Not executed: gateway policy %q requires approval, but it has no approvers who can be asked. An administrator must set its approvers.", dec.PolicyID)}
 	if len(dec.Approval.Approvers) == 0 || s.cfg.Approvals == nil || s.cfg.Requester == nil {
-		return notConfigured, nil
+		return notConfigured, nil, nil
 	}
 	act, err := newAction(info.Host, info.Path, info.call.tool, info.call.arguments)
 	if err != nil {
 		return &hold{reason: ReasonActionUnbindable,
-			message: fmt.Sprintf("Not executed: this call needs approval, but it cannot be shown to an approver exactly: %v.", err)}, nil
+			message: fmt.Sprintf("Not executed: this call needs approval, but it cannot be shown to an approver exactly: %v.", err)}, nil, nil
 	}
 	callerKind, callerID := "user", id.UserID
 	if id.ViaAPIKey {
@@ -86,7 +103,7 @@ func (s *Server) holdToolCall(ctx context.Context, id *authctx.Identity, dec Dec
 
 	latest, err := s.cfg.Approvals.LatestByGatewayAction(ctx, id.EnterpriseID, digest)
 	if err != nil {
-		return nil, fmt.Errorf("look up approval: %w", err)
+		return nil, nil, fmt.Errorf("look up approval: %w", err)
 	}
 	var previousID string
 	if latest != nil {
@@ -94,11 +111,11 @@ func (s *Server) holdToolCall(ctx context.Context, id *authctx.Identity, dec Dec
 		if latest.UsedAt.IsZero() && s.cfg.Now().Before(latest.ExpiresAt) {
 			switch latest.Status {
 			case approvals.StatusPending:
-				return pendingHold(latest.Approval, s.cfg.Now()), nil
+				return pendingHold(latest.Approval, s.cfg.Now()), nil, nil
 			case approvals.StatusRejected, approvals.StatusCancelled:
 				return &hold{reason: ReasonApprovalRejected, approval: latest.Approval,
 					message: fmt.Sprintf("Not executed: approval %s was refused. Do not repeat this call. It stays blocked for %s.",
-						latest.ApprovalID, timeLeft(latest.Approval, s.cfg.Now()))}, nil
+						latest.ApprovalID, timeLeft(latest.Approval, s.cfg.Now()))}, nil, nil
 			case approvals.StatusApproved:
 				return s.useApproval(ctx, id.EnterpriseID, digest, latest.Approval)
 			}
@@ -107,7 +124,7 @@ func (s *Server) holdToolCall(ctx context.Context, id *authctx.Identity, dec Dec
 
 	if !s.asks.allow(id.EnterpriseID+"/"+callerKind+"/"+callerID, s.cfg.Now()) {
 		return &hold{reason: ReasonApprovalRateLimited,
-			message: "Not executed: this call needs approval, and this caller has asked for too many approvals in the last hour. Nobody was asked. Try again later."}, nil
+			message: "Not executed: this call needs approval, and this caller has asked for too many approvals in the last hour. Nobody was asked. Try again later."}, nil, nil
 	}
 	asked, err := s.cfg.Requester.RequestApproval(ctx, ApprovalRequest{
 		Caller: id, PolicyID: dec.PolicyID, Terms: dec.Approval, Digest: digest, PreviousID: previousID,
@@ -115,28 +132,28 @@ func (s *Server) holdToolCall(ctx context.Context, id *authctx.Identity, dec Dec
 	})
 	switch {
 	case errors.Is(err, ErrApprovalNotConfigured):
-		return notConfigured, nil
+		return notConfigured, nil, nil
 	case status.Code(err) == codes.ResourceExhausted:
 		return &hold{reason: ReasonApprovalRateLimited,
-			message: "Not executed: this call needs approval, and this enterprise has reached its approval limit. Nobody was asked."}, nil
+			message: "Not executed: this call needs approval, and this enterprise has reached its approval limit. Nobody was asked."}, nil, nil
 	case err != nil:
-		return nil, fmt.Errorf("request approval: %w", err)
+		return nil, nil, fmt.Errorf("request approval: %w", err)
 	}
-	return pendingHold(asked, s.cfg.Now()), nil
+	return pendingHold(asked, s.cfg.Now()), nil, nil
 }
 
 // useApproval spends a on the call it covers. Only one of several identical calls
 // succeeds.
-func (s *Server) useApproval(ctx context.Context, enterpriseID, digest string, a *approvals.Approval) (*hold, error) {
+func (s *Server) useApproval(ctx context.Context, enterpriseID, digest string, a *approvals.Approval) (*hold, *approvals.Approval, error) {
 	err := s.cfg.Approvals.UseGatewayApproval(ctx, enterpriseID, a.ApprovalID, digest)
 	if errors.Is(err, approvals.ErrAlreadyUsed) {
 		return &hold{reason: ReasonApprovalUsed, approval: a,
-			message: fmt.Sprintf("Not executed: an identical call has just used approval %s. Repeat this call only if it must run a second time, which needs a new approval.", a.ApprovalID)}, nil
+			message: fmt.Sprintf("Not executed: an identical call has just used approval %s. Repeat this call only if it must run a second time, which needs a new approval.", a.ApprovalID)}, nil, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("use approval: %w", err)
+		return nil, nil, fmt.Errorf("use approval: %w", err)
 	}
-	return nil, nil
+	return nil, a, nil
 }
 
 func pendingHold(a *approvals.Approval, now time.Time) *hold {
@@ -167,41 +184,41 @@ func timeLeft(a *approvals.Approval, now time.Time) string {
 
 // checkPresentedApproval checks the approval that the caller of a held request
 // names in x-jennah-approval-id. It is neither single use nor tied to the content.
-func (s *Server) checkPresentedApproval(ctx context.Context, id *authctx.Identity, dec Decision, approvalID string) (*hold, error) {
+func (s *Server) checkPresentedApproval(ctx context.Context, id *authctx.Identity, dec Decision, approvalID string) (*hold, *approvals.Approval, error) {
 	if approvalID == "" {
 		return &hold{reason: ReasonApprovalMissing,
-			message: "This request requires an approved Jennah approval ID in header x-jennah-approval-id."}, nil
+			message: "This request requires an approved Jennah approval ID in header x-jennah-approval-id."}, nil, nil
 	}
 	if s.cfg.Approvals == nil {
-		return &hold{reason: ReasonApprovalNotConfigured, message: "Approval verification is not configured on this deployment."}, nil
+		return &hold{reason: ReasonApprovalNotConfigured, message: "Approval verification is not configured on this deployment."}, nil, nil
 	}
 	res, err := s.cfg.Approvals.Get(ctx, id.EnterpriseID, approvalID)
 	if errors.Is(err, approvals.ErrNotFound) {
 		return &hold{reason: ReasonApprovalMissing,
-			message: fmt.Sprintf("Approval %q was not found for this enterprise.", approvalID)}, nil
+			message: fmt.Sprintf("Approval %q was not found for this enterprise.", approvalID)}, nil, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("look up approval: %w", err)
+		return nil, nil, fmt.Errorf("look up approval: %w", err)
 	}
 	a := res.Approval
 	switch {
 	case a.FromGateway():
 		return &hold{reason: ReasonApprovalMismatch, approval: a,
-			message: fmt.Sprintf("Approval %q covers one tool call and cannot be used for other requests.", approvalID)}, nil
+			message: fmt.Sprintf("Approval %q covers one tool call and cannot be used for other requests.", approvalID)}, nil, nil
 	case len(dec.Approval.Approvers) > 0 && !askedSamePeople(a, dec):
 		return &hold{reason: ReasonApprovalMismatch, approval: a,
-			message: fmt.Sprintf("Approval %q was not put to the approvers of gateway policy %q under its quorum.", approvalID, dec.PolicyID)}, nil
+			message: fmt.Sprintf("Approval %q was not put to the approvers of gateway policy %q under its quorum.", approvalID, dec.PolicyID)}, nil, nil
 	case a.Status == approvals.StatusPending && s.cfg.Now().Before(a.ExpiresAt):
 		return &hold{reason: ReasonApprovalPending, approval: a,
-			message: fmt.Sprintf("Approval %q is still waiting for a decision.", approvalID)}, nil
+			message: fmt.Sprintf("Approval %q is still waiting for a decision.", approvalID)}, nil, nil
 	case a.Status == approvals.StatusRejected, a.Status == approvals.StatusCancelled:
 		return &hold{reason: ReasonApprovalRejected, approval: a,
-			message: fmt.Sprintf("Approval %q was refused.", approvalID)}, nil
+			message: fmt.Sprintf("Approval %q was refused.", approvalID)}, nil, nil
 	case a.Status != approvals.StatusApproved, !s.cfg.Now().Before(a.ExpiresAt):
 		return &hold{reason: ReasonApprovalExpired, approval: a,
-			message: fmt.Sprintf("Approval %q has expired.", approvalID)}, nil
+			message: fmt.Sprintf("Approval %q has expired.", approvalID)}, nil, nil
 	}
-	return nil, nil
+	return nil, a, nil
 }
 
 func askedSamePeople(a *approvals.Approval, dec Decision) bool {

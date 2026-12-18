@@ -335,7 +335,7 @@ func (s *Server) Check(ctx context.Context, req *authv3.CheckRequest) (*authv3.C
 	// Last, so that a call refused for another reason neither asks anyone nor uses
 	// an approval.
 	if dec.RequireApproval {
-		h, err := s.checkApproval(ctx, id, dec, info)
+		h, admittedBy, err := s.checkApproval(ctx, id, dec, info)
 		if err != nil {
 			s.enqueueDenial(id, role, info, dec.PolicyID, "gateway_store_unavailable", int32(typev3.StatusCode_ServiceUnavailable))
 			return s.storeUnavailable(ctx, id, info, err), nil
@@ -346,6 +346,10 @@ func (s *Server) Check(ctx context.Context, req *authv3.CheckRequest) (*authv3.C
 			s.enqueueDenial(id, role, info, dec.PolicyID, h.reason, int32(recorded))
 			return resp, nil
 		}
+		// Recorded here, not left to the gateway's trace, so that an approved call
+		// shows in the traffic log even when it fails after this answer or no trace
+		// arrives.
+		s.enqueueAdmission(id, role, info, dec.PolicyID, admittedBy)
 	}
 
 	s.emitAudit(ctx, id, info, "allow", "", dec.PolicyID)
@@ -477,6 +481,22 @@ func (s *Server) checkPriced(ctx context.Context, budgets []gatewaystore.BudgetW
 }
 
 func (s *Server) enqueueDenial(id *authctx.Identity, role string, info RequestInfo, policyID, reason string, httpStatus int32) {
+	s.enqueueEvent(id, role, info, policyID, gatewaystore.OutcomeDeny, reason, httpStatus)
+}
+
+// enqueueAdmission records that approval approvalID admitted a request. The event
+// has no HTTP status, tokens, or cost: the gateway's trace of the call records
+// its result, and usage summaries count that one.
+func (s *Server) enqueueAdmission(id *authctx.Identity, role string, info RequestInfo, policyID, approvalID string) {
+	if approvalID == "" {
+		return
+	}
+	s.enqueueEvent(id, role, info, policyID, gatewaystore.OutcomeAllow, gatewaystore.AdmissionReasonPrefix+approvalID, 0)
+}
+
+// enqueueEvent queues an event ext_authz records itself, without blocking the
+// check. The queue is bounded; when it is full the event is dropped and counted.
+func (s *Server) enqueueEvent(id *authctx.Identity, role string, info RequestInfo, policyID string, outcome gatewaystore.Outcome, reason string, httpStatus int32) {
 	if s.denials == nil || id == nil || id.EnterpriseID == "" {
 		return
 	}
@@ -499,7 +519,7 @@ func (s *Server) enqueueDenial(id *authctx.Identity, role string, info RequestIn
 		MCPMethod:      info.MCPMethod,
 		MCPTool:        info.MCPTool,
 		PolicyID:       policyID,
-		Outcome:        gatewaystore.OutcomeDeny,
+		Outcome:        outcome,
 		Reason:         reason,
 		HTTPStatus:     httpStatus,
 		PricingStatus:  gatewaystore.PricingNotApplicable,
@@ -510,7 +530,7 @@ func (s *Server) enqueueDenial(id *authctx.Identity, role string, info RequestIn
 	case s.denials <- ev:
 	default:
 		s.droppedDenials.Add(1)
-		glog.Warningf("gateway ext_authz: denial audit queue full; dropped event for enterprise %s", id.EnterpriseID)
+		glog.Warningf("gateway ext_authz: audit queue full; dropped %s event for enterprise %s", outcome, id.EnterpriseID)
 	}
 }
 

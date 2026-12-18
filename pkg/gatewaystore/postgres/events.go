@@ -212,8 +212,9 @@ func (s *Store) GetUsage(ctx context.Context, enterpriseID string, since, until 
 		 FROM gateway_events
 		 WHERE enterprise_id = $1
 		   AND occurred_at >= $2
-		   AND occurred_at < $3`,
-		enterpriseID, since, until,
+		   AND occurred_at < $3
+		   AND NOT (outcome = 'allow' AND left(coalesce(reason, ''), length($4)) = $4)`,
+		enterpriseID, since, until, gatewaystore.AdmissionReasonPrefix,
 	)
 	if err != nil {
 		return gatewaystore.UsageSummary{}, fmt.Errorf("gatewaystore/postgres: get usage: %w", err)

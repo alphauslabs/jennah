@@ -61,6 +61,16 @@ const (
 	OutcomeError Outcome = "error"
 )
 
+// AdmissionReason starts the reason of an allowed event that ext_authz records
+// when an approval admits a request ("approval_admitted <approval ID>"). The
+// gateway's trace of the same call is recorded as well, so usage summaries leave
+// these events out.
+const AdmissionReason = "approval_admitted"
+
+// AdmissionReasonPrefix is what an admission event's reason starts with. Stores
+// match it to leave admission events out of usage summaries.
+const AdmissionReasonPrefix = AdmissionReason + " "
+
 // PricingStatus records whether USD cost attribution matched a pricing entry.
 type PricingStatus string
 

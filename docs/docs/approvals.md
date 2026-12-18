@@ -111,6 +111,8 @@ A held call gets an ordinary MCP tool result with `isError: true`, over HTTP `20
 
 Two kinds of call get HTTP `400` instead: one whose JSON-RPC `id` is not a string or an integer, and one from a gateway that does not [forward the body](gateway.md#mcp-tools-that-need-approval). The traffic log records every held call as a denial with its reason, and never its arguments. Use it rather than the proxy's access log, where held calls appear as HTTP `200`.
 
+When an approval lets a call through, Jennah records that at once, as an allowed row with the reason `approval_admitted` followed by the approval ID. The gateway's own row for the call follows, with its HTTP status, latency, and usage. So an approved call shows as two rows, and only the gateway's is counted in usage. If the call fails after Jennah let it through, for example because the MCP server cannot be reached, the `approval_admitted` row still shows that the approval was used.
+
 ### Limits
 
 - **Secrets in arguments are emailed.** Approvers see every argument, so do not pass secrets to tools that need approval.
@@ -125,7 +127,7 @@ Two kinds of call get HTTP `400` instead: one whose JSON-RPC `id` is not a strin
 
 A policy can also hold other requests, such as calls to an expensive model. The gateway does not ask anyone about these. The caller creates the approval itself and sends its ID in the `x-jennah-approval-id` header. Without a valid one, the request gets HTTP `403` with the reason in `error.reason`.
 
-If the policy lists approvers, the approval must have been sent to exactly those people with the same quorum. It is **not** tied to the content of the request and can be used until it expires, so use tool policies for sensitive actions.
+If the policy lists approvers, the approval must have been sent to exactly those people with the same quorum. It is **not** tied to the content of the request and can be used until it expires, so use tool policies for sensitive actions. Each request it lets through gets its own `approval_admitted` row in the traffic log.
 
 ## Creating a request
 

@@ -685,11 +685,13 @@ func (s *Store) GetUsage(ctx context.Context, enterpriseID string, since, until 
 		      FROM GatewayEvents
 		      WHERE EnterpriseId = @ent
 		        AND OccurredAt >= @since
-		        AND OccurredAt < @until`,
+		        AND OccurredAt < @until
+		        AND NOT (Outcome = 'allow' AND STARTS_WITH(IFNULL(Reason, ''), @admission))`,
 		Params: map[string]any{
-			"ent":   enterpriseID,
-			"since": since,
-			"until": until,
+			"ent":       enterpriseID,
+			"since":     since,
+			"until":     until,
+			"admission": AdmissionReasonPrefix,
 		},
 	}
 	iter := s.client.Single().Query(ctx, stmt)

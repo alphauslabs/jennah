@@ -46,7 +46,7 @@ It creates:
 
 ```hcl
 module "agentgateway" {
-  source = "github.com/alphauslabs/jennah//deploy/agentgateway/gcp-cloud-run?ref=v0.7.4"
+  source = "github.com/alphauslabs/jennah//deploy/agentgateway/gcp-cloud-run?ref=v0.7.5"
 
   project = "my-project"
   region  = "asia-northeast1"
