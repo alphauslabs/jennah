@@ -232,6 +232,11 @@ type GatewayConfig struct {
 	// covered by a USD budget asks for a model that has no price. Callers without
 	// a USD budget are not affected.
 	UnpricedModels string `yaml:"unpricedModels"`
+	// EnforcePlan, on a metered server (Jennah Cloud), refuses the gateway
+	// traffic of an enterprise whose plan stopped including the gateway more than
+	// 14 days ago (gateway-in-trial). Default true. A self-hosted server has no
+	// plans and never refuses for one, whatever this says.
+	EnforcePlan *bool `yaml:"enforcePlan"`
 	// MaxApprovalRequestsPerHour limits how many approvals one caller's held tool
 	// calls can create on each replica (0 = unlimited). Nil defaults to 60.
 	MaxApprovalRequestsPerHour *int `yaml:"maxApprovalRequestsPerHour"`
@@ -335,6 +340,9 @@ type ResolvedGatewayConfig struct {
 	EventRetentionDays    int
 	ModelPricing          []GatewayModelPriceConfig
 	AllowUnpricedModels   bool
+	// EnforcePlan is gateway.enforcePlan, default true. The server also turns it
+	// off when it is unmetered.
+	EnforcePlan bool
 	// MaxApprovalRequestsPerHour is per caller and replica; 0 is unlimited.
 	MaxApprovalRequestsPerHour int
 	AuditS3                    *ResolvedGatewayAuditS3Config
@@ -558,6 +566,7 @@ func (c *Config) ResolveGateway() (ResolvedGatewayConfig, error) {
 		ModelPricing:               pricing,
 		MaxApprovalRequestsPerHour: approvalsPerHour,
 		AllowUnpricedModels:        allowUnpriced,
+		EnforcePlan:                g.EnforcePlan == nil || *g.EnforcePlan,
 		AuditS3:                    auditS3,
 	}, nil
 }

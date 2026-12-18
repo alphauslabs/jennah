@@ -208,6 +208,9 @@ var ControlPlaneDDL = []string{
 		PRIMARY KEY (enterprise_id)
 	)`,
 
+	// gateway_plan_ended_at: see GatewayPlanEndedAt in the Spanner DDL.
+	`ALTER TABLE enterprises ADD COLUMN IF NOT EXISTS gateway_plan_ended_at TIMESTAMPTZ`,
+
 	`ALTER TABLE formation_models ADD COLUMN IF NOT EXISTS openai_base_url TEXT`,
 	`ALTER TABLE formation_models ADD COLUMN IF NOT EXISTS openai_key_ciphertext BYTEA`,
 	`ALTER TABLE formation_models ADD COLUMN IF NOT EXISTS openai_key_hint TEXT`,

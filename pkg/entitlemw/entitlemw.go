@@ -115,7 +115,8 @@ var capByoFormationModel = Capability{
 }
 
 // capGatewayGovernance gates configuring agent gateway governance
-// (add-hybrid-gateway, design D4). The paid tiers grant it; trial and Free do not.
+// (add-hybrid-gateway, design D4). The trial and the paid tiers grant it; Free
+// does not (gateway-in-trial).
 var capGatewayGovernance = Capability{
 	Name:  "GatewayGovernance",
 	Grant: func(e entitlements.Entitlements) bool { return e.GatewayGovernance },

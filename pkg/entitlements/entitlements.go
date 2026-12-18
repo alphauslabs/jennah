@@ -212,9 +212,11 @@ type Entitlements struct {
 	ByoFormationModel bool
 
 	// GatewayGovernance allows configuring agent gateway governance: writing
-	// policies and budgets, and creating remote gateway tokens. Granted on the paid
-	// tiers only. Reading, deleting, and revoking are NOT bound to it, so a
-	// downgraded enterprise can still inspect and clean up its configuration.
+	// policies and budgets, and creating remote gateway tokens. Granted on the trial
+	// and the paid tiers (gateway-in-trial). Reading, deleting, and revoking are NOT
+	// bound to it, so a downgraded enterprise can still inspect and clean up its
+	// configuration. On a metered server, an enterprise whose tier stopped granting
+	// it keeps its gateway traffic for GatewayGrace, then the gateway refuses it.
 	GatewayGovernance bool
 
 	// --- Parameter group — clamped inside the handler ---
@@ -345,6 +347,11 @@ type Entitlements struct {
 	MaxAPIKeys int64
 	// MaxSeats is the most members the enterprise may have.
 	MaxSeats int64
+	// MaxGatewayTokens is the most active (not revoked) remote gateway tokens the
+	// enterprise may have (gateway-in-trial). It is the per-plan gateway count the
+	// pricing page sells. A downgrade that leaves an enterprise above it revokes
+	// nothing; it only refuses new tokens until the count is below it.
+	MaxGatewayTokens int64
 
 	// The application-datastore ceilings (add-app-datastore). These bound what a
 	// TENANT may declare; they are not the fleet-level bounds that protect the
@@ -521,12 +528,15 @@ var catalog = map[Tier]tierDef{
 			MaxScopesPerQuery:   8,
 			// The scan budget and the chunk ceiling are equal, as on every tier. With 5 +
 			// 5 scopes that bounds Free's memory at 250,000 chunks (about 4 GB).
-			MaxScanRowsPerQuery:              25000,
-			MaxChunksPerScope:                25000,
-			MaxAgents:                        5,
-			MaxSubjectScopes:                 5,
-			MaxAPIKeys:                       5,
-			MaxSeats:                         5,
+			MaxScanRowsPerQuery: 25000,
+			MaxChunksPerScope:   25000,
+			MaxAgents:           5,
+			MaxSubjectScopes:    5,
+			MaxAPIKeys:          5,
+			MaxSeats:            5,
+			// Unreachable: Free does not grant GatewayGovernance. Positive, as every
+			// numeric limit on a usable tier is.
+			MaxGatewayTokens:                 2,
 			MaxDatasets:                      2,
 			MaxTablesPerDataset:              10,
 			MaxColumnsPerTable:               64,
@@ -565,8 +575,13 @@ var catalog = map[Tier]tierDef{
 		lifecycle:    LifecycleTimeBounded,
 		transitionTo: TierFree,
 		ent: Entitlements{
-			CustomRoles:         true,
-			Datasets:            true,
+			CustomRoles: true,
+			Datasets:    true,
+			// The trial evaluates the gateway as Pro has it: the capability and Pro's
+			// token limit (gateway-in-trial, design D1). TestTrialGrantsProAllowances
+			// pins both.
+			GatewayGovernance:   true,
+			MaxGatewayTokens:    2,
 			MaxQueryResults:     priorMaxQueryResults,
 			MaxDataQueryResults: priorMaxQueryResults,
 			// A trial is an evaluation of Pro: its COST-BEARING allowances (formations,
@@ -644,6 +659,7 @@ var catalog = map[Tier]tierDef{
 			MaxChunksPerScope:                100000, // = the scan budget, so every admitted scope stays queryable alone; see reportonly.go
 			MaxAPIKeys:                       25,     // UNDECIDED
 			MaxSeats:                         25,     // UNDECIDED
+			MaxGatewayTokens:                 2,      // the pricing page
 			MaxDatasets:                      25,     // UNDECIDED
 			MaxTablesPerDataset:              100,    // UNDECIDED
 			MaxColumnsPerTable:               128,    // UNDECIDED
@@ -695,6 +711,7 @@ var catalog = map[Tier]tierDef{
 			MaxChunksPerScope:                250000, // = the scan budget, so every admitted scope stays queryable alone; see reportonly.go
 			MaxAPIKeys:                       50,     // UNDECIDED
 			MaxSeats:                         50,     // UNDECIDED
+			MaxGatewayTokens:                 6,      // the pricing page
 			MaxDatasets:                      50,     // UNDECIDED
 			MaxTablesPerDataset:              200,    // UNDECIDED
 			MaxColumnsPerTable:               192,    // UNDECIDED
@@ -741,6 +758,7 @@ var catalog = map[Tier]tierDef{
 			MaxChunksPerScope:                500000,    // = the scan budget, so every admitted scope stays queryable alone; see reportonly.go
 			MaxAPIKeys:                       100,       // UNDECIDED
 			MaxSeats:                         100,       // UNDECIDED
+			MaxGatewayTokens:                 20,        // the pricing page
 			MaxDatasets:                      100,       // UNDECIDED
 			MaxTablesPerDataset:              500,       // UNDECIDED
 			MaxColumnsPerTable:               256,       // UNDECIDED
@@ -782,6 +800,7 @@ var catalog = map[Tier]tierDef{
 			MaxChunksPerScope:                1000000,   // = the scan budget, so every admitted scope stays queryable alone; see reportonly.go
 			MaxAPIKeys:                       Unlimited, // UNDECIDED
 			MaxSeats:                         Unlimited, // UNDECIDED
+			MaxGatewayTokens:                 100,       // the pricing page says "custom"; an operator raises it per contract
 			MaxDatasets:                      Unlimited, // UNDECIDED
 			MaxTablesPerDataset:              Unlimited, // UNDECIDED
 			MaxColumnsPerTable:               Unlimited, // UNDECIDED

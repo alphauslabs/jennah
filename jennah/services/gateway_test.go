@@ -12,6 +12,7 @@ import (
 	gatewaypb "github.com/alphauslabs/jennah-sdk-go/jennah/gateway/v1"
 	"github.com/alphauslabs/jennah/jennah/app"
 	"github.com/alphauslabs/jennah/pkg/authctx"
+	"github.com/alphauslabs/jennah/pkg/entitlements"
 	"github.com/alphauslabs/jennah/pkg/gateway"
 	"github.com/alphauslabs/jennah/pkg/gatewaystore"
 	"github.com/alphauslabs/jennah/pkg/token"
@@ -474,5 +475,88 @@ func TestInvalidGatewaySettingsSayOnlyWhatToFix(t *testing.T) {
 	err := mapGatewayStoreErr(fmt.Errorf("%w: name is required", gatewaystore.ErrInvalidRule))
 	if s := status.Convert(err); s.Code() != codes.InvalidArgument || s.Message() != "name is required" {
 		t.Errorf("got %v %q", s.Code(), s.Message())
+	}
+}
+
+// Gateway tokens are limited per plan (gateway-in-trial, design D4).
+func TestGatewayTokenLimit(t *testing.T) {
+	st := newFakeGatewayStore()
+	svc := NewGateway(context.Background(), &app.Data{
+		Config:       app.Config{Gateway: &app.GatewayConfig{Enabled: true}},
+		GatewayStore: st,
+	})
+	on := func(tier entitlements.Tier) context.Context {
+		ctx := authctx.With(context.Background(), &authctx.Identity{UserID: "u-admin", EnterpriseID: "ent-1"})
+		state, _ := entitlements.NewState(tier, time.Time{})
+		return entitlements.With(ctx, &state)
+	}
+	create := func(ctx context.Context) (*gatewaypb.CreateGatewayTokenResponse, error) {
+		return svc.CreateGatewayToken(ctx, &gatewaypb.CreateGatewayTokenRequest{Name: "gw"})
+	}
+
+	// Pro allows 2.
+	pro := on(entitlements.TierPro)
+	first, err := create(pro)
+	if err != nil {
+		t.Fatalf("first token: %v", err)
+	}
+	if _, err := create(pro); err != nil {
+		t.Fatalf("second token: %v", err)
+	}
+	_, err = create(pro)
+	if status.Code(err) != codes.ResourceExhausted || !strings.Contains(status.Convert(err).Message(), "The Pro plan allows 2 active gateway tokens") {
+		t.Fatalf("third token err = %v, want the Pro limit of 2 named", err)
+	}
+	if n := len(st.tokens); n != 2 {
+		t.Fatalf("tokens stored = %d, want 2 (nothing created on refusal)", n)
+	}
+
+	// Revoking one frees its place.
+	if _, err := svc.RevokeGatewayToken(pro, &gatewaypb.RevokeGatewayTokenRequest{TokenId: first.GetToken().GetTokenId()}); err != nil {
+		t.Fatalf("revoke: %v", err)
+	}
+	if _, err := create(pro); err != nil {
+		t.Fatalf("token after a revoke: %v", err)
+	}
+
+	// Scale allows 6; moving back to Pro with more keeps them all and refuses new ones.
+	scale := on(entitlements.TierScale)
+	for range 3 {
+		if _, err := create(scale); err != nil {
+			t.Fatalf("Scale token: %v", err)
+		}
+	}
+	if _, err := create(pro); status.Code(err) != codes.ResourceExhausted {
+		t.Fatalf("token on Pro with 5 active err = %v, want ResourceExhausted", err)
+	}
+	active, _ := st.ListTokens(context.Background(), "ent-1", false)
+	if len(active) != 5 {
+		t.Fatalf("active tokens after the downgrade = %d, want 5 (none revoked)", len(active))
+	}
+	if got, err := svc.GetGatewayStatus(pro, &gatewaypb.GetGatewayStatusRequest{}); err != nil ||
+		got.GetMaxGatewayTokens() != 2 || got.GetActiveGatewayTokens() != 5 {
+		t.Fatalf("status = (%d of %d, %v), want 5 of 2", got.GetActiveGatewayTokens(), got.GetMaxGatewayTokens(), err)
+	}
+}
+
+// A self-hosted server has no plans, so no limit on gateway tokens.
+func TestGatewayTokenLimitUnmetered(t *testing.T) {
+	st := newFakeGatewayStore()
+	svc := NewGateway(context.Background(), &app.Data{
+		Config:       app.Config{Gateway: &app.GatewayConfig{Enabled: true}},
+		GatewayStore: st,
+		Unmetered:    true,
+	})
+	ctx := authctx.With(context.Background(), &authctx.Identity{UserID: "u-admin", EnterpriseID: "ent-1"})
+	state, _ := entitlements.NewState(entitlements.TierEnterprise, time.Time{})
+	ctx = entitlements.With(ctx, &state)
+	for i := range 101 {
+		if _, err := svc.CreateGatewayToken(ctx, &gatewaypb.CreateGatewayTokenRequest{Name: "gw"}); err != nil {
+			t.Fatalf("token %d on a self-hosted server: %v", i+1, err)
+		}
+	}
+	if got, err := svc.GetGatewayStatus(ctx, &gatewaypb.GetGatewayStatusRequest{}); err != nil ||
+		got.GetMaxGatewayTokens() != 0 || got.GetActiveGatewayTokens() != 101 {
+		t.Fatalf("status = (%d of %d, %v), want 101 and no limit", got.GetActiveGatewayTokens(), got.GetMaxGatewayTokens(), err)
 	}
 }

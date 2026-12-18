@@ -45,6 +45,10 @@ export interface GatewayStatus {
   operatorPolicies: GatewayPolicy[];
   // Address remote gateways connect to, or "" when the deployment sets none.
   controlPlaneEndpoint: string;
+  // The most active gateway tokens the plan allows (0 when no limit applies),
+  // and how many the enterprise has.
+  maxGatewayTokens: number;
+  activeGatewayTokens: number;
 }
 
 // A remote gateway's credential, as metadata. revokedAt and lastUsedAt are ""
@@ -349,7 +353,18 @@ export function normalizeStatus(raw: unknown): GatewayStatus {
     bodyRedactionActive: asBool(o.bodyRedactionActive),
     operatorPolicies: ops,
     controlPlaneEndpoint: asStr(o.controlPlaneEndpoint),
+    maxGatewayTokens: asNum(o.maxGatewayTokens),
+    activeGatewayTokens: asNum(o.activeGatewayTokens),
   };
+}
+
+// gatewayStop reads WhoAmI's gateway stop date at now: "grace" while the
+// gateway still runs, "stopped" once it has stopped, or null when no stop applies.
+export function gatewayStop(stopsAt: string, now: number): { state: "grace" | "stopped"; at: string } | null {
+  if (!stopsAt) return null;
+  const t = Date.parse(stopsAt);
+  if (Number.isNaN(t)) return null;
+  return { state: t > now ? "grace" : "stopped", at: stopsAt };
 }
 
 export function normalizeToken(raw: unknown): GatewayToken {
@@ -561,7 +576,7 @@ export function gatewayName(tokenId: string, tokens: GatewayToken[]): string {
 // only decides whether to offer the forms. An empty tier is an older backend that
 // does not report one, so nothing is hidden there.
 export function planIncludesGateway(tier: string): boolean {
-  return tier === "" || ["pro", "scale", "team", "enterprise"].includes(tier);
+  return tier === "" || ["trial", "pro", "scale", "team", "enterprise"].includes(tier);
 }
 
 // The agentgateway image the config is tested with. The AWS Terraform module

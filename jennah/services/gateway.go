@@ -11,6 +11,7 @@ import (
 	"github.com/alphauslabs/jennah/jennah/app"
 	"github.com/alphauslabs/jennah/pkg/approvals"
 	"github.com/alphauslabs/jennah/pkg/authctx"
+	"github.com/alphauslabs/jennah/pkg/entitlements"
 	"github.com/alphauslabs/jennah/pkg/gateway"
 	"github.com/alphauslabs/jennah/pkg/gatewaystore"
 	"github.com/alphauslabs/jennah/pkg/token"
@@ -91,9 +92,11 @@ func callerIdentity(ctx context.Context) (*authctx.Identity, error) {
 }
 
 func (s *gatewayService) GetGatewayStatus(ctx context.Context, _ *gatewaypb.GetGatewayStatusRequest) (*gatewaypb.GetGatewayStatusResponse, error) {
-	if _, err := callerIdentity(ctx); err != nil {
+	id, err := callerIdentity(ctx)
+	if err != nil {
 		return nil, err
 	}
+	maxTokens, activeTokens := s.gatewayTokenCounts(ctx, id.EnterpriseID)
 	cfg := s.resolvedConfig()
 	opPolicies := s.operatorPolicies(cfg)
 	defEffect := gatewaypb.GatewayEffect_GATEWAY_EFFECT_ALLOW
@@ -110,7 +113,34 @@ func (s *gatewayService) GetGatewayStatus(ctx context.Context, _ *gatewaypb.GetG
 		BodyRedactionActive:  s.appdata != nil && s.appdata.GatewayBodyRedaction,
 		OperatorPolicies:     opPolicies,
 		ControlPlaneEndpoint: cfg.PublicControlPlaneURL,
+		MaxGatewayTokens:     maxTokens,
+		ActiveGatewayTokens:  activeTokens,
 	}, nil
+}
+
+// unmetered reports a self-hosted server, which has no plans and so no plan
+// limits on gateway tokens.
+func (s *gatewayService) unmetered() bool { return s.appdata != nil && s.appdata.Unmetered }
+
+// gatewayTokenCounts returns the caller's plan limit on active gateway tokens (0
+// when none applies) and how many the enterprise has. A failed count is logged
+// and shown as 0: the status page must not fail over a count.
+func (s *gatewayService) gatewayTokenCounts(ctx context.Context, enterpriseID string) (max, active int32) {
+	if st, ok := entitlements.From(ctx); ok && !s.unmetered() {
+		if m := st.Ent().MaxGatewayTokens; m > 0 {
+			max = int32(m)
+		}
+	}
+	store, err := s.requireStore()
+	if err != nil {
+		return max, 0
+	}
+	rows, err := store.ListTokens(ctx, enterpriseID, false)
+	if err != nil {
+		glog.Warningf("GetGatewayStatus: enterprise=%s: count tokens: %v", enterpriseID, err)
+		return max, 0
+	}
+	return max, int32(len(rows))
 }
 
 func (s *gatewayService) ListGatewayPolicies(ctx context.Context, _ *gatewaypb.ListGatewayPoliciesRequest) (*gatewaypb.ListGatewayPoliciesResponse, error) {
@@ -447,6 +477,11 @@ func (s *gatewayService) CreateGatewayToken(ctx context.Context, in *gatewaypb.C
 	st, err := s.requireStore()
 	if err != nil {
 		return nil, err
+	}
+	if !s.unmetered() {
+		if err := checkGatewayTokenLimit(ctx, st, id.EnterpriseID); err != nil {
+			return nil, err
+		}
 	}
 	raw, hash, last4, err := token.GenerateGatewayToken()
 	if err != nil {
@@ -787,4 +822,35 @@ func eventToProto(ev gatewaystore.Event) *gatewaypb.GatewayEvent {
 		out.OccurredAt = timestamppb.New(ev.OccurredAt)
 	}
 	return out
+}
+
+// checkGatewayTokenLimit refuses a new gateway token when the enterprise already
+// has as many active (not revoked) tokens as its plan allows (gateway-in-trial,
+// design D4). Revoking one frees its place. Two creates racing past the count can
+// pass the limit by one, which is accepted: the limit is commercial, not a safety
+// bound.
+func checkGatewayTokenLimit(ctx context.Context, st gatewaystore.Backend, enterpriseID string) error {
+	err := checkCeiling(ctx, entitlements.LimitGatewayTokens,
+		func(e entitlements.Entitlements) int64 { return e.MaxGatewayTokens },
+		func(ctx context.Context) (int64, error) {
+			active, err := st.ListTokens(ctx, enterpriseID, false)
+			return int64(len(active)), err
+		}, "gateway tokens")
+	if err == nil {
+		return nil
+	}
+	// Named with the plan, so that the console and jnh can say which plan to move to.
+	state, _ := entitlements.From(ctx)
+	return status.Errorf(codes.ResourceExhausted,
+		"The %s plan allows %d active gateway tokens. Revoke one, or move to a plan with more.",
+		planName(state.Tier), state.Ent().MaxGatewayTokens)
+}
+
+// planName is a tier as the pricing page names it.
+func planName(t entitlements.Tier) string {
+	s := string(t)
+	if s == "" {
+		return "current"
+	}
+	return strings.ToUpper(s[:1]) + s[1:]
 }

@@ -119,6 +119,19 @@ func TestResolveGatewayUnpricedModels(t *testing.T) {
 	}
 }
 
+func TestResolveGatewayEnforcePlan(t *testing.T) {
+	no, yes := false, true
+	for name, c := range map[string]struct {
+		in   *bool
+		want bool
+	}{"unset": {nil, true}, "true": {&yes, true}, "false": {&no, false}} {
+		got, err := (&Config{Gateway: &GatewayConfig{Enabled: true, EnforcePlan: c.in}}).ResolveGateway()
+		if err != nil || got.EnforcePlan != c.want {
+			t.Errorf("enforcePlan %s = (%v, %v), want %v", name, got.EnforcePlan, err, c.want)
+		}
+	}
+}
+
 func TestResolveGatewayRemoteAccess(t *testing.T) {
 	for name, tc := range map[string]struct {
 		cfg     GatewayConfig

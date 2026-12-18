@@ -188,6 +188,10 @@ type Data struct {
 	// receiver and redact.Scrubber status for GetGatewayStatus.
 	GatewayOTLPEnabled   bool
 	GatewayBodyRedaction bool
+	// GatewayEnforcePlan is true when ext_authz refuses the traffic of an
+	// enterprise past its gateway grace (gateway-in-trial), so WhoAmI tells the
+	// console when that happens.
+	GatewayEnforcePlan bool
 
 	// Mailer is the platform's outbound mail path. NEVER nil once run() has built
 	// it: an unconfigured deployment holds the logging implementation, so no caller

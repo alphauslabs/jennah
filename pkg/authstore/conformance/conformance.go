@@ -467,6 +467,8 @@ func Run(t *testing.T, newBackend func(t *testing.T) authstore.Backend) {
 		}
 	})
 
+	t.Run("GatewayGraceStart", func(t *testing.T) { gatewayGraceStart(t, newBackend(t)) })
+
 	t.Run("TierLexicalVocabularyFormationModelsAndBundleGrants", func(t *testing.T) {
 		b := newBackend(t)
 		now := time.Now().UTC().Truncate(time.Microsecond)
@@ -643,4 +645,99 @@ func Run(t *testing.T, newBackend func(t *testing.T) authstore.Backend) {
 			t.Fatalf("RevokeBundleGrant twice err = %v, want ErrGrantAlreadyRevoked", err)
 		}
 	})
+}
+
+// gatewayGraceStart checks that SetTier records when a tier change takes the
+// agent gateway away, clears it when the gateway comes back, and leaves it
+// otherwise, and that GatewayGraceStart falls back to the trial's end
+// (gateway-in-trial, design D3).
+func gatewayGraceStart(t *testing.T, b authstore.Backend) {
+	ctx := context.Background()
+	signup := func() (string, time.Time) {
+		acc, err := b.UpsertAccount(ctx, authstore.UpsertInput{
+			Provider: "google", ProviderUID: "g-gw-" + uuid.NewString(),
+			Email: "gw-" + uuid.NewString() + "@example.com", EmailVerified: true,
+		})
+		if err != nil {
+			t.Fatalf("signup: %v", err)
+		}
+		trialEnds := time.Now().UTC().Add(10 * 24 * time.Hour).Truncate(time.Second)
+		if _, err := b.SetTrialEndsAt(ctx, acc.ActiveEnterpriseID, trialEnds); err != nil {
+			t.Fatalf("SetTrialEndsAt: %v", err)
+		}
+		return acc.ActiveEnterpriseID, trialEnds
+	}
+	token := int64(0)
+	set := func(entID string, tier entitlements.Tier) time.Time {
+		t.Helper()
+		token++
+		before := time.Now().Add(-time.Second)
+		if _, err := b.SetTier(ctx, entID, authstore.TierChange{Tier: tier, Source: "stripe", OrderingToken: token}); err != nil {
+			t.Fatalf("SetTier %s: %v", tier, err)
+		}
+		return before
+	}
+	start := func(entID string) time.Time {
+		t.Helper()
+		got, err := b.GatewayGraceStart(ctx, entID)
+		if err != nil {
+			t.Fatalf("GatewayGraceStart: %v", err)
+		}
+		return got
+	}
+	recent := func(got, after time.Time) bool { return got.After(after) && got.Before(time.Now().Add(time.Second)) }
+
+	// A trial that never had a paid plan: the trial's end.
+	entID, trialEnds := signup()
+	if got := start(entID); !got.Equal(trialEnds) {
+		t.Fatalf("grace start on a trial = %v, want its end %v", got, trialEnds)
+	}
+
+	// Trial to Pro holds it; Pro to Scale and Scale to Pro keep holding it.
+	set(entID, entitlements.TierPro)
+	set(entID, entitlements.TierScale)
+	set(entID, entitlements.TierPro)
+	if got := start(entID); !got.Equal(trialEnds) {
+		t.Fatalf("grace start on Pro = %v, want the trial's end (nothing recorded)", got)
+	}
+
+	// Pro to Cancelled loses it now.
+	before := set(entID, entitlements.TierCancelled)
+	lost := start(entID)
+	if !recent(lost, before) {
+		t.Fatalf("grace start after Pro to Cancelled = %v, want about now", lost)
+	}
+	// Cancelled to Free keeps it: neither tier has the gateway.
+	set(entID, entitlements.TierFree)
+	if got := start(entID); !got.Equal(lost) {
+		t.Fatalf("grace start after Cancelled to Free = %v, want it kept at %v", got, lost)
+	}
+	// Free to Pro clears it, so the trial's end shows again.
+	set(entID, entitlements.TierPro)
+	if got := start(entID); !got.Equal(trialEnds) {
+		t.Fatalf("grace start after a return to Pro = %v, want the record cleared", got)
+	}
+
+	// A running trial moved to Free loses it now.
+	other, _ := signup()
+	before = set(other, entitlements.TierFree)
+	if got := start(other); !recent(got, before) {
+		t.Fatalf("grace start after a running trial moved to Free = %v, want about now", got)
+	}
+
+	// A trial that has already ended does not lose it again when moved to Free:
+	// its grace stays counted from its end.
+	ended, _ := signup()
+	endedAt := time.Now().UTC().Add(-3 * 24 * time.Hour).Truncate(time.Second)
+	if _, err := b.SetTrialEndsAt(ctx, ended, endedAt); err != nil {
+		t.Fatalf("SetTrialEndsAt: %v", err)
+	}
+	set(ended, entitlements.TierFree)
+	if got := start(ended); !got.Equal(endedAt) {
+		t.Fatalf("grace start after an ended trial moved to Free = %v, want its end %v", got, endedAt)
+	}
+
+	if got := start("missing-" + uuid.NewString()); !got.IsZero() {
+		t.Fatalf("grace start of a missing enterprise = %v, want zero", got)
+	}
 }

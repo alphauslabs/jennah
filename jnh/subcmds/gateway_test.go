@@ -134,13 +134,16 @@ func TestGatewayTokensCreate(t *testing.T) {
 }
 
 func TestGatewayTokensList(t *testing.T) {
-	answers := map[string]string{"GET /v1/gateway/tokens": gatewayTokenList}
+	answers := map[string]string{
+		"GET /v1/gateway/tokens": gatewayTokenList,
+		"GET /v1/gateway/status": `{"enabled":true,"maxGatewayTokens":2,"activeGatewayTokens":1}`,
+	}
 	// Reading is data-class, so an API key may do it.
 	out, _, calls, err := gatewayCall(t, "jennah_sk_x", "", answers, "tokens", "list", "--all")
-	if err != nil || len(calls) != 1 || calls[0] != "GET /v1/gateway/tokens?includeRevoked=true" {
+	if err != nil || len(calls) != 2 || calls[0] != "GET /v1/gateway/tokens?includeRevoked=true" || calls[1] != "GET /v1/gateway/status" {
 		t.Fatalf("list --all = %v, %v", calls, err)
 	}
-	for _, want := range []string{"aws-prod", "wxyz", "active", "revoked"} {
+	for _, want := range []string{"aws-prod", "wxyz", "active", "revoked", "Active gateway tokens: 1 of 2 that your plan allows."} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output %q lacks %q", out, want)
 		}
@@ -191,9 +194,14 @@ func TestGatewayEventsByGateway(t *testing.T) {
 }
 
 func TestGatewayStatusShowsTheRemoteEndpoint(t *testing.T) {
-	out, _, _, err := gatewayCall(t, "", "", map[string]string{"GET /v1/gateway/status": `{"enabled":true,"controlPlaneEndpoint":"https://jennah-gw.example.com"}`}, "status")
-	if err != nil || !strings.Contains(out, "https://jennah-gw.example.com") {
+	out, _, _, err := gatewayCall(t, "", "", map[string]string{"GET /v1/gateway/status": `{"enabled":true,"controlPlaneEndpoint":"https://jennah-gw.example.com","maxGatewayTokens":6,"activeGatewayTokens":3}`}, "status")
+	if err != nil || !strings.Contains(out, "https://jennah-gw.example.com") || !strings.Contains(out, "3 of 6") {
 		t.Fatalf("status = %q, %v", out, err)
+	}
+	// Without a limit (a self-hosted server), the count alone.
+	out, _, _, err = gatewayCall(t, "", "", map[string]string{"GET /v1/gateway/status": `{"enabled":true,"activeGatewayTokens":3}`}, "status")
+	if err != nil || strings.Contains(out, " of ") {
+		t.Fatalf("status without a limit = %q, %v", out, err)
 	}
 }
 

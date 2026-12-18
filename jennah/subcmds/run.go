@@ -570,6 +570,7 @@ func run(ctx context.Context, done chan error) {
 			CacheTTL: gwCfg.PolicyCacheTTL,
 		})
 
+		appdata.GatewayEnforcePlan = gwCfg.EnforcePlan && !appdata.Unmetered
 		requester := services.NewGatewayApprovals(ctx, appdata)
 		defer requester.Close()
 		gwSrv, err := gateway.NewServer(gateway.Config{
@@ -589,6 +590,9 @@ func run(ctx context.Context, done chan error) {
 			Extensions:            appdata.Extensions,
 			Prices:                prices,
 			AllowUnpricedModels:   gwCfg.AllowUnpricedModels,
+			// A self-hosted (unmetered) server has no plans to enforce.
+			EnforcePlan: appdata.GatewayEnforcePlan,
+			Plans:       appdata.AuthStore,
 
 			MaxApprovalRequestsPerHour: gwCfg.MaxApprovalRequestsPerHour,
 		})

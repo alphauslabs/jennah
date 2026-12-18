@@ -492,9 +492,10 @@ func TestByoFormationModelCapability(t *testing.T) {
 	}
 }
 
-// Gateway governance (add-hybrid-gateway, design D4): trial and Free are refused
-// writing policies and budgets and creating tokens. Everything a downgraded
-// enterprise needs to inspect and clean up stays reachable on every tier.
+// Gateway governance (gateway-in-trial, design D1): Free, and a trial past its
+// end (which is Free), are refused writing policies and budgets and creating
+// tokens; a running trial is not. Everything a downgraded enterprise needs to
+// inspect and clean up stays reachable on every tier.
 func TestGatewayGovernanceCapability(t *testing.T) {
 	gated := []string{
 		gatewaypb.GatewayService_UpsertGatewayPolicy_FullMethodName,
@@ -516,7 +517,7 @@ func TestGatewayGovernanceCapability(t *testing.T) {
 		t.Fatalf("ungated gateway methods = %v, want 12: classify the new one here", open)
 	}
 	for _, id := range []*authctx.Identity{
-		{Tier: string(entitlements.TierTrial), TrialEndsAt: time.Now().Add(time.Hour)},
+		{Tier: string(entitlements.TierTrial), TrialEndsAt: time.Now().Add(-time.Hour)},
 		{Tier: string(entitlements.TierFree)},
 	} {
 		for _, m := range gated {
@@ -528,6 +529,10 @@ func TestGatewayGovernanceCapability(t *testing.T) {
 			if info.Reason != entitlements.ReasonEntitlementRequired || info.Metadata[entitlements.MetadataEntitlement] != "GatewayGovernance" {
 				t.Fatalf("%s on %s: ErrorInfo = %+v", m, id.Tier, info)
 			}
+			// The refusal names the plans that include the gateway, the trial first.
+			if msg := status.Convert(err).Message(); !strings.Contains(msg, "plans that include it: trial, pro, scale, team, enterprise") {
+				t.Fatalf("%s on %s: message %q does not name the plans with the gateway", m, id.Tier, msg)
+			}
 		}
 		for _, m := range open {
 			if called, _, err := run(withIdentity(id), m); err != nil || !called {
@@ -535,9 +540,13 @@ func TestGatewayGovernanceCapability(t *testing.T) {
 			}
 		}
 	}
-	for _, tier := range []entitlements.Tier{entitlements.TierPro, entitlements.TierScale, entitlements.TierTeam, entitlements.TierEnterprise} {
+	for _, tier := range []entitlements.Tier{entitlements.TierTrial, entitlements.TierPro, entitlements.TierScale, entitlements.TierTeam, entitlements.TierEnterprise} {
 		for _, m := range gated {
-			if called, _, err := run(withIdentity(&authctx.Identity{Tier: string(tier)}), m); err != nil || !called {
+			id := &authctx.Identity{Tier: string(tier)}
+			if tier == entitlements.TierTrial {
+				id.TrialEndsAt = time.Now().Add(time.Hour)
+			}
+			if called, _, err := run(withIdentity(id), m); err != nil || !called {
 				t.Fatalf("%s on %s must be reachable (called=%v err=%v)", m, tier, called, err)
 			}
 		}

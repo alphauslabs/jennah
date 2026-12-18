@@ -222,6 +222,7 @@ func TestFallbackTierIsMostRestrictive(t *testing.T) {
 			{"MaxAgents", atMost(fb.MaxAgents, e.MaxAgents)},
 			{"MaxAPIKeys", atMost(fb.MaxAPIKeys, e.MaxAPIKeys)},
 			{"MaxSeats", atMost(fb.MaxSeats, e.MaxSeats)},
+			{"MaxGatewayTokens", atMost(fb.MaxGatewayTokens, e.MaxGatewayTokens)},
 			{"MaxDatasets", atMost(fb.MaxDatasets, e.MaxDatasets)},
 			{"MaxTablesPerDataset", atMost(fb.MaxTablesPerDataset, e.MaxTablesPerDataset)},
 			{"MaxColumnsPerTable", atMost(fb.MaxColumnsPerTable, e.MaxColumnsPerTable)},
@@ -326,6 +327,7 @@ func TestFreeTierGrants(t *testing.T) {
 		{"MaxSubjectScopes", e.MaxSubjectScopes, 5},
 		{"MaxAPIKeys", e.MaxAPIKeys, 5},
 		{"MaxSeats", e.MaxSeats, 5},
+		{"MaxGatewayTokens", e.MaxGatewayTokens, 2},
 		{"MaxChunksPerScope", e.MaxChunksPerScope, 25000},
 		{"MaxScanRowsPerQuery", e.MaxScanRowsPerQuery, 25000},
 		{"MaxScopesPerQuery", e.MaxScopesPerQuery, 8},
@@ -393,6 +395,8 @@ func TestTrialGrantsProAllowances(t *testing.T) {
 		{"MaxConcurrentFormations", trial.MaxConcurrentFormations, pro.MaxConcurrentFormations},
 		{"MaxScanRowsPerQuery", trial.MaxScanRowsPerQuery, pro.MaxScanRowsPerQuery},
 		{"MaxChunksPerScope", trial.MaxChunksPerScope, pro.MaxChunksPerScope},
+		// gateway-in-trial, design D1: the trial evaluates Pro's gateway.
+		{"MaxGatewayTokens", trial.MaxGatewayTokens, pro.MaxGatewayTokens},
 	} {
 		if c.got != c.want {
 			t.Errorf("trial %s = %d, Pro grants %d", c.field, c.got, c.want)
@@ -409,6 +413,9 @@ func TestTrialGrantsProAllowances(t *testing.T) {
 	}
 	if !trial.Datasets {
 		t.Error("trial must grant the datastore")
+	}
+	if trial.GatewayGovernance != pro.GatewayGovernance {
+		t.Error("trial must grant the gateway as Pro does")
 	}
 }
 
@@ -503,6 +510,7 @@ func TestTierLadderIsMonotonic(t *testing.T) {
 		{"MaxAgents", func(e Entitlements) int64 { return e.MaxAgents }},
 		{"MaxAPIKeys", func(e Entitlements) int64 { return e.MaxAPIKeys }},
 		{"MaxSeats", func(e Entitlements) int64 { return e.MaxSeats }},
+		{"MaxGatewayTokens", func(e Entitlements) int64 { return e.MaxGatewayTokens }},
 		{"MaxQueryResults", func(e Entitlements) int64 { return e.MaxQueryResults }},
 		{"MaxDataQueryResults", func(e Entitlements) int64 { return e.MaxDataQueryResults }},
 		{"MaxDatasets", func(e Entitlements) int64 { return e.MaxDatasets }},
@@ -643,16 +651,28 @@ func TestByoFormationModelPaidTiersOnly(t *testing.T) {
 	}
 }
 
-// TestGatewayGovernancePaidTiersOnly: the paid tiers grant gateway governance, and
-// the trial and Free do not (add-hybrid-gateway, design D4).
-func TestGatewayGovernancePaidTiersOnly(t *testing.T) {
+// TestGatewayGovernanceTrialAndPaidTiers: the trial and the paid tiers grant
+// gateway governance, and Free and Cancelled do not (gateway-in-trial, design D1).
+func TestGatewayGovernanceTrialAndPaidTiers(t *testing.T) {
 	for tier, want := range map[Tier]bool{
-		TierPro: true, TierScale: true, TierTeam: true, TierEnterprise: true,
-		TierTrial: false, TierFree: false, TierCancelled: false,
+		TierTrial: true, TierPro: true, TierScale: true, TierTeam: true, TierEnterprise: true,
+		TierFree: false, TierCancelled: false,
 	} {
 		e, _ := For(tier)
 		if e.GatewayGovernance != want {
 			t.Errorf("%s grants GatewayGovernance=%v, want %v", tier, e.GatewayGovernance, want)
+		}
+	}
+}
+
+// TestGatewayTokenLimits pins the per-plan gateway counts the pricing page sells
+// (gateway-in-trial, design D4).
+func TestGatewayTokenLimits(t *testing.T) {
+	for tier, want := range map[Tier]int64{
+		TierTrial: 2, TierPro: 2, TierScale: 6, TierTeam: 20, TierEnterprise: 100,
+	} {
+		if e, _ := For(tier); e.MaxGatewayTokens != want {
+			t.Errorf("%s MaxGatewayTokens = %d, want %d", tier, e.MaxGatewayTokens, want)
 		}
 	}
 }

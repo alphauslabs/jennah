@@ -19,6 +19,7 @@ export default function RemoteGateways({
   onTokens,
   loadFailed,
   controlPlaneEndpoint,
+  maxTokens,
   canCreate,
   canRevoke,
 }: {
@@ -26,6 +27,8 @@ export default function RemoteGateways({
   onTokens: (next: GatewayToken[]) => void;
   loadFailed: boolean;
   controlPlaneEndpoint: string;
+  // The plan's limit on active tokens, or 0 when none applies.
+  maxTokens: number;
   canCreate: boolean;
   canRevoke: boolean;
 }) {
@@ -34,6 +37,9 @@ export default function RemoteGateways({
   const [error, setError] = useState("");
   const [created, setCreated] = useState<{ name: string; rawToken: string } | null>(null);
   const [confirming, setConfirming] = useState("");
+  // Counted from the list, so it follows creates and revokes on this page.
+  const active = tokens.filter((t) => !t.revokedAt).length;
+  const atLimit = maxTokens > 0 && active >= maxTokens;
 
   async function create(e: React.FormEvent) {
     e.preventDefault();
@@ -158,7 +164,14 @@ export default function RemoteGateways({
         </div>
       )}
 
-      {canCreate && (
+      {maxTokens > 0 && !loadFailed && (
+        <p className="muted" style={{ fontSize: 13 }}>
+          {active} of {maxTokens} active gateway tokens that your plan allows.
+          {atLimit && " To add a gateway, revoke a token or move to a plan with more."}
+        </p>
+      )}
+
+      {canCreate && !atLimit && (
         <form onSubmit={create} className="gw-filters">
           <input
             className="gw-input"

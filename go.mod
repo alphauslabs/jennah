@@ -8,7 +8,7 @@ require (
 	cloud.google.com/go/secretmanager v1.24.0
 	cloud.google.com/go/spanner v1.96.2
 	cloud.google.com/go/storage v1.71.1
-	github.com/alphauslabs/jennah-sdk-go v0.86.0
+	github.com/alphauslabs/jennah-sdk-go v0.87.0
 	github.com/anthropics/anthropic-sdk-go v1.84.0
 	github.com/aws/aws-sdk-go-v2 v1.51.0
 	github.com/aws/aws-sdk-go-v2/config v1.33.24

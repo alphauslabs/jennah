@@ -37,6 +37,7 @@ import {
   LOCAL_STACK_GATEWAY_PORT,
   LOCAL_STACK_NETWORK,
   gatewayModuleURL,
+  gatewayStop,
   windowSinceIso,
 } from "./gateway";
 
@@ -126,8 +127,8 @@ test("gateway tokens, and the gateway an event came through, are normalized", ()
 });
 
 test("gateway governance is offered on paid plans and when no tier is reported", () => {
-  for (const tier of ["pro", "scale", "team", "enterprise", ""]) assert.equal(planIncludesGateway(tier), true, tier);
-  for (const tier of ["free", "trial"]) assert.equal(planIncludesGateway(tier), false, tier);
+  for (const tier of ["trial", "pro", "scale", "team", "enterprise", ""]) assert.equal(planIncludesGateway(tier), true, tier);
+  for (const tier of ["free", "cancelled"]) assert.equal(planIncludesGateway(tier), false, tier);
 });
 
 test("the remote gateway config keeps bodies local, fails closed, and holds no secret", () => {
@@ -314,4 +315,22 @@ test("the docker command joins the local stack's network when there is no public
   assert.doesNotMatch(file, /^name:/m, "a project name would rename the network");
   assert.match(file, /^  jennah:\n/m, "the config's Jennah address is the jennah service");
   assert.ok(file.includes('"127.0.0.1:${AGENTGATEWAY_PORT:-3000}:3000"'), "the stack's own gateway publishes 3000");
+});
+
+test("the gateway status carries the plan's token limit and the active count", () => {
+  const s = normalizeStatus({ enabled: true, maxGatewayTokens: 2, activeGatewayTokens: 1 });
+  assert.equal(s.maxGatewayTokens, 2);
+  assert.equal(s.activeGatewayTokens, 1);
+  const none = normalizeStatus({ enabled: true });
+  assert.equal(none.maxGatewayTokens, 0, "no limit reported reads as no limit");
+});
+
+test("gatewayStop tells the grace from the stop", () => {
+  const now = Date.parse("2027-01-10T00:00:00Z");
+  assert.equal(gatewayStop("", now), null);
+  assert.equal(gatewayStop("not a date", now), null);
+  assert.deepEqual(gatewayStop("2027-01-20T00:00:00Z", now), { state: "grace", at: "2027-01-20T00:00:00Z" });
+  assert.deepEqual(gatewayStop("2027-01-01T00:00:00Z", now), { state: "stopped", at: "2027-01-01T00:00:00Z" });
+  // The server's fail-closed zero time reads as stopped.
+  assert.equal(gatewayStop("0001-01-01T00:00:00Z", now)?.state, "stopped");
 });

@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { Identity } from "@/lib/backend";
 import type { Capabilities } from "@/lib/perms";
 import { consoleExtensions, type ExtensionNavIcon, type ExtensionNavItem } from "@/extensions";
+import GatewayStopStrip from "@/components/GatewayStopStrip";
 
 type CoreNav = "agent-gateway" | "agents" | "subjects" | "datasets" | "approvals" | "team" | "settings";
 type Nav = CoreNav | (string & {});
@@ -59,6 +60,7 @@ export default function AppShell({
       {consoleExtensions.banners.map((Banner, i) => (
         <Banner key={i} entitlement={id.entitlement} activeNav={active} />
       ))}
+      <GatewayStopStrip entitlement={id.entitlement} now={Date.now()} />
 
       <div className="console">
         <aside className="sidebar">

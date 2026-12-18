@@ -1286,6 +1286,9 @@ func (s *service) WhoAmI(ctx context.Context, in *authpb.WhoAmIRequest) (*authpb
 	if !id.TrialEndsAt.IsZero() {
 		ent.TrialEndsAt = timestamppb.New(id.TrialEndsAt)
 	}
+	if stop, ok := s.gatewayStopsAt(ctx, id); ok {
+		ent.GatewayStopsAt = timestamppb.New(stop)
+	}
 	return &authpb.WhoAmIResponse{
 		Identity: &authpb.Identity{
 			UserId:             id.UserID,
@@ -1299,6 +1302,35 @@ func (s *service) WhoAmI(ctx context.Context, in *authpb.WhoAmIRequest) (*authpb
 		Permissions: callerPermissions(ctx),
 		ApiKey:      s.callingAPIKey(ctx, id),
 	}, nil
+}
+
+// gatewayStopsAt reports when the caller's enterprise's agent gateway stops (or
+// stopped) because its plan no longer includes it (gateway-in-trial), for the
+// console's warning. ok is false while the plan includes the gateway, on a server
+// that does not enforce plans, and for an enterprise with no active gateway
+// tokens, which has no gateway to lose. Reads happen only for an enterprise whose
+// plan lacks the gateway; a failed read leaves the date out.
+func (s *service) gatewayStopsAt(ctx context.Context, id *authctx.Identity) (time.Time, bool) {
+	if s.appdata == nil || !s.appdata.GatewayEnforcePlan || s.appdata.AuthStore == nil || s.appdata.GatewayStore == nil {
+		return time.Time{}, false
+	}
+	st, _ := entitlements.NewState(entitlements.Tier(id.Tier), id.TrialEndsAt)
+	if st.Ent().GatewayGovernance {
+		return time.Time{}, false
+	}
+	tokens, err := s.appdata.GatewayStore.ListTokens(ctx, id.EnterpriseID, false)
+	if err != nil || len(tokens) == 0 {
+		if err != nil {
+			glog.Warningf("WhoAmI: enterprise=%s: gateway tokens: %v", id.EnterpriseID, err)
+		}
+		return time.Time{}, false
+	}
+	start, err := s.appdata.AuthStore.GatewayGraceStart(ctx, id.EnterpriseID)
+	if err != nil {
+		glog.Warningf("WhoAmI: enterprise=%s: gateway grace: %v", id.EnterpriseID, err)
+		return time.Time{}, false
+	}
+	return entitlements.GatewayStopsAt(st, start)
 }
 
 // callingAPIKey describes the API key the caller authenticated with, so a key

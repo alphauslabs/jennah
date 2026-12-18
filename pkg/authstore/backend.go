@@ -76,6 +76,9 @@ type Backend interface {
 
 	// Tier provenance and lexical flags.
 	SetTier(ctx context.Context, enterpriseID string, in TierChange) (TierChangeResult, error)
+	// GatewayGraceStart returns when the enterprise's plan stopped including the
+	// agent gateway (gateway-in-trial), or the zero time when that is unknown.
+	GatewayGraceStart(ctx context.Context, enterpriseID string) (time.Time, error)
 	TransitionTimeBounded(ctx context.Context, enterpriseID string, from, to entitlements.Tier) (bool, error)
 	LapsedUnownedTrials(ctx context.Context, now time.Time, limit int) ([]string, error)
 	TierOwnershipFor(ctx context.Context, enterpriseID string) (TierOwnership, error)

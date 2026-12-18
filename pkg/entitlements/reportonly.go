@@ -24,6 +24,9 @@ const (
 	LimitAPIKeys Limit = "api_keys"
 	// LimitSeats is the counted ceiling on members per enterprise.
 	LimitSeats Limit = "seats"
+	// LimitGatewayTokens is the counted ceiling on active remote gateway tokens per
+	// enterprise (gateway-in-trial).
+	LimitGatewayTokens Limit = "gateway_tokens"
 
 	// The application-datastore limits (add-app-datastore).
 
@@ -143,6 +146,12 @@ var enforcing = map[Limit]bool{
 	// actually taken and the only place two accepts racing for the last one can be
 	// serialized.
 	LimitSeats: true,
+
+	// Gateway tokens ship ENFORCING (gateway-in-trial, design D4). The limit is the
+	// pricing page's gateway count, a commercial promise rather than a guess at a
+	// cost bound. Enforcing revokes nothing: an enterprise already above its limit
+	// keeps its tokens and is only refused new ones.
+	LimitGatewayTokens: true,
 
 	// The application-datastore limits all ship report-only, without exception.
 	//

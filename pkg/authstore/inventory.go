@@ -43,9 +43,9 @@ var ControlPlaneInventory = schemachk.Inventory{
 			"Tokens", "UserCode",
 		}},
 		{Name: "Enterprises", Columns: []string{
-			"AccessTokensInvalidBefore", "CreatedAt", "DeletedAt", "EnterpriseId", "LastActiveAt",
-			"LexicalEnabledAt", "LexicalReadyAt", "Name", "OverageMultipleHalves", "RootUserId",
-			"Tier", "TierOrderingToken", "TierSource", "TrialEndsAt", "UpdatedAt",
+			"AccessTokensInvalidBefore", "CreatedAt", "DeletedAt", "EnterpriseId", "GatewayPlanEndedAt",
+			"LastActiveAt", "LexicalEnabledAt", "LexicalReadyAt", "Name", "OverageMultipleHalves",
+			"RootUserId", "Tier", "TierOrderingToken", "TierSource", "TrialEndsAt", "UpdatedAt",
 		}},
 		{Name: "FormationModelChanges", Columns: []string{
 			"Action", "AnthropicKeyHint", "AwsRegion", "ChangedAt", "EnterpriseId",

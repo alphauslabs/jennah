@@ -421,7 +421,7 @@ const client = new Anthropic({
       {!props.planIncludesIt && (
         <section className="card">
           <p style={{ margin: 0 }}>
-            Agent gateway governance is included in the Pro, Scale, Team, and Enterprise plans. On your current plan
+            Agent gateway governance is included in the Trial, Pro, Scale, Team, and Enterprise plans. On your current plan
             you can view and delete what is already here, but not add or change policies, budgets,
             model prices, or gateway tokens.
             {props.billingHref ? (
@@ -1289,6 +1289,7 @@ const client = new Anthropic({
           onTokens={setTokens}
           loadFailed={props.initialTokens === null}
           controlPlaneEndpoint={props.status.controlPlaneEndpoint}
+          maxTokens={props.status.maxGatewayTokens}
           canCreate={canWritePolicies}
           canRevoke={props.canManagePolicies}
         />

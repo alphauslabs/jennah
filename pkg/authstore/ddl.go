@@ -79,6 +79,15 @@ var DDL = []string{
 	// one has to sign in again.
 	`ALTER TABLE Enterprises ADD COLUMN IF NOT EXISTS AccessTokensInvalidBefore TIMESTAMP`,
 
+	// GatewayPlanEndedAt is when a tier change last took the agent gateway away
+	// from this enterprise (gateway-in-trial): SetTier sets it on a change from a
+	// tier that includes the gateway to one that does not, and clears it on a
+	// change to one that does. A trial's own end writes nothing, since TrialEndsAt
+	// records it. A metered server refuses the enterprise's gateway traffic
+	// entitlements.GatewayGrace after it (or after TrialEndsAt when it is NULL).
+	// Nullable and added separately so it applies additively.
+	`ALTER TABLE Enterprises ADD COLUMN IF NOT EXISTS GatewayPlanEndedAt TIMESTAMP`,
+
 	// LexicalEnabledAt is when this enterprise adopted the lexical retrieval channel
 	// (add-hybrid-retrieval). NULL means not adopted, which is every enterprise until
 	// one is deliberately enabled.

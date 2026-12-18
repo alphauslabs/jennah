@@ -51,6 +51,8 @@ export default async function AgentGatewayPage() {
     bodyRedactionActive: false,
     operatorPolicies: [],
     controlPlaneEndpoint: "",
+    maxGatewayTokens: 0,
+    activeGatewayTokens: 0,
   };
 
   if (caps.readGatewayPolicies) {

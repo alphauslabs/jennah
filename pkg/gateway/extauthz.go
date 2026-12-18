@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"sync"
@@ -11,6 +12,7 @@ import (
 	"github.com/alphauslabs/jennah/pkg/approvals"
 	"github.com/alphauslabs/jennah/pkg/authctx"
 	"github.com/alphauslabs/jennah/pkg/authmw"
+	"github.com/alphauslabs/jennah/pkg/entitlements"
 	"github.com/alphauslabs/jennah/pkg/extension"
 	"github.com/alphauslabs/jennah/pkg/gatewaystore"
 	"github.com/alphauslabs/jennah/pkg/token"
@@ -92,7 +94,27 @@ type Config struct {
 	// AllowUnpricedModels lets callers covered by a USD budget use models that
 	// have no price. Their spend counts as zero, so the budget never stops them.
 	AllowUnpricedModels bool
-	Now                 func() time.Time
+	// EnforcePlan refuses the traffic of an enterprise whose plan stopped
+	// including the gateway more than entitlements.GatewayGrace ago, with
+	// plan_required (gateway-in-trial). Metered servers only: a self-hosted server
+	// has no plans. Plans must be set when it is true.
+	EnforcePlan bool
+	// Plans tells when an enterprise's plan stopped including the gateway.
+	// authstore.Backend satisfies it.
+	Plans GatewayPlanLookup
+	Now   func() time.Time
+}
+
+// GatewayPlanLookup tells when an enterprise's plan stopped including the
+// gateway, or the zero time when that is unknown.
+type GatewayPlanLookup interface {
+	GatewayGraceStart(ctx context.Context, enterpriseID string) (time.Time, error)
+}
+
+// graceEntry caches one enterprise's grace start for PolicyCacheTTL.
+type graceEntry struct {
+	loadedAt time.Time
+	start    time.Time
 }
 
 type enterpriseSnapshot struct {
@@ -111,8 +133,9 @@ type Server struct {
 
 	asks *askLimiter
 
-	cacheMu  sync.Mutex
-	entCache *simplelru.LRU
+	cacheMu    sync.Mutex
+	entCache   *simplelru.LRU
+	graceCache *simplelru.LRU // enterpriseID -> graceEntry
 
 	denials        chan gatewaystore.Event
 	denialDone     chan struct{}
@@ -154,15 +177,23 @@ func NewServer(cfg Config) (*Server, error) {
 	if err != nil {
 		return nil, fmt.Errorf("gateway: enterprise policy cache: %w", err)
 	}
+	if cfg.EnforcePlan && cfg.Plans == nil {
+		return nil, errors.New("gateway: EnforcePlan needs Plans")
+	}
+	graceLRU, err := simplelru.NewLRU(defaultEnterpriseCacheSize, nil)
+	if err != nil {
+		return nil, fmt.Errorf("gateway: grace cache: %w", err)
+	}
 	asks, err := newAskLimiter(cfg.MaxApprovalRequestsPerHour)
 	if err != nil {
 		return nil, fmt.Errorf("gateway: approval limiter cache: %w", err)
 	}
 	s := &Server{
-		cfg:      cfg,
-		asks:     asks,
-		limiters: lru,
-		entCache: entLRU,
+		cfg:        cfg,
+		asks:       asks,
+		limiters:   lru,
+		entCache:   entLRU,
+		graceCache: graceLRU,
 	}
 	if cfg.Store != nil {
 		s.denials = make(chan gatewaystore.Event, cfg.DenialQueueSize)
@@ -244,6 +275,21 @@ func (s *Server) Check(ctx context.Context, req *authv3.CheckRequest) (*authv3.C
 		s.emitAudit(ctx, id, info, "deny", "rate_limited", "")
 		s.enqueueDenial(id, "", info, "", "rate_limited", int32(typev3.StatusCode_TooManyRequests))
 		return deniedResponse(codes.ResourceExhausted, typev3.StatusCode_TooManyRequests, "rate_limit_error", "Enterprise gateway request rate limit exceeded.", "", ""), nil
+	}
+
+	// After the rate limit, so that an enterprise refused here records at most
+	// its rate of refusals.
+	if s.cfg.EnforcePlan {
+		stopped, err := s.planStopped(ctx, id)
+		if err != nil {
+			return s.storeUnavailable(ctx, id, info, err), nil
+		}
+		if stopped {
+			s.emitAudit(ctx, id, info, "deny", ReasonPlanRequired, "")
+			s.enqueueDenial(id, "", info, "", ReasonPlanRequired, int32(typev3.StatusCode_Forbidden))
+			return deniedResponse(codes.PermissionDenied, typev3.StatusCode_Forbidden, ReasonPlanRequired,
+				"This enterprise's plan no longer includes the agent gateway. Move to a plan that includes it to restore the gateway.", "", ""), nil
+		}
 	}
 
 	if info.Invalid != "" {
@@ -354,6 +400,38 @@ func (s *Server) Check(ctx context.Context, req *authv3.CheckRequest) (*authv3.C
 
 	s.emitAudit(ctx, id, info, "allow", "", dec.PolicyID)
 	return s.allowResponse(id, role, info, dec), nil
+}
+
+// ReasonPlanRequired is the reason a call is refused because its enterprise's
+// plan stopped including the gateway more than entitlements.GatewayGrace ago.
+const ReasonPlanRequired = "plan_required"
+
+// planStopped reports whether id's enterprise's gateway traffic is refused for
+// its plan. The plan comes from the caller's credential; the grace start is read
+// only when the plan lacks the gateway, and cached for PolicyCacheTTL, so an
+// entitled caller costs no read.
+func (s *Server) planStopped(ctx context.Context, id *authctx.Identity) (bool, error) {
+	st, _ := entitlements.NewState(entitlements.Tier(id.Tier), id.TrialEndsAt)
+	if st.Ent().GatewayGovernance {
+		return false, nil
+	}
+	now := s.cfg.Now()
+	s.cacheMu.Lock()
+	v, ok := s.graceCache.Get(id.EnterpriseID)
+	s.cacheMu.Unlock()
+	var start time.Time
+	if e, _ := v.(graceEntry); ok && now.Sub(e.loadedAt) < s.cfg.PolicyCacheTTL {
+		start = e.start
+	} else {
+		var err error
+		if start, err = s.cfg.Plans.GatewayGraceStart(ctx, id.EnterpriseID); err != nil {
+			return false, err
+		}
+		s.cacheMu.Lock()
+		s.graceCache.Add(id.EnterpriseID, graceEntry{loadedAt: now, start: start})
+		s.cacheMu.Unlock()
+	}
+	return entitlements.GatewayStopped(st, start, now), nil
 }
 
 // storeUnavailable fails closed when what the gateway store holds for the

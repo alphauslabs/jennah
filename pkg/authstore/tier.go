@@ -120,7 +120,7 @@ func (s *Store) SetTier(ctx context.Context, enterpriseID string, in TierChange)
 		out = TierChangeResult{} // reset on transaction retry
 
 		row, rerr := txn.ReadRow(ctx, "Enterprises", spanner.Key{enterpriseID},
-			[]string{"Tier", "TierSource", "TierOrderingToken", "DeletedAt"})
+			[]string{"Tier", "TierSource", "TierOrderingToken", "DeletedAt", "TrialEndsAt"})
 		if spanner.ErrCode(rerr) == codes.NotFound {
 			return ErrEnterpriseNotFound
 		}
@@ -131,8 +131,9 @@ func (s *Store) SetTier(ctx context.Context, enterpriseID string, in TierChange)
 			curTier, curSource spanner.NullString
 			curToken           spanner.NullInt64
 			deletedAt          spanner.NullTime
+			trialEndsAt        spanner.NullTime
 		)
-		if cerr := row.Columns(&curTier, &curSource, &curToken, &deletedAt); cerr != nil {
+		if cerr := row.Columns(&curTier, &curSource, &curToken, &deletedAt, &trialEndsAt); cerr != nil {
 			return cerr
 		}
 		// A tombstoned enterprise is already gone; treat it as not found so a late
@@ -172,7 +173,14 @@ func (s *Store) SetTier(ctx context.Context, enterpriseID string, in TierChange)
 		}
 
 		out.AccessTokensInvalidBefore = now
-		return txn.BufferWrite([]*spanner.Mutation{tierWrite(enterpriseID, in.Tier, in.Source, in.OrderingToken, now)})
+		muts := []*spanner.Mutation{tierWrite(enterpriseID, in.Tier, in.Source, in.OrderingToken, now)}
+		switch GatewayPlanChangeFor(out.PreviousTier, in.Tier, trialEndsAt.Time) {
+		case GatewayPlanLost:
+			muts = append(muts, spanner.UpdateMap("Enterprises", map[string]any{"EnterpriseId": enterpriseID, "GatewayPlanEndedAt": now}))
+		case GatewayPlanHeld:
+			muts = append(muts, spanner.UpdateMap("Enterprises", map[string]any{"EnterpriseId": enterpriseID, "GatewayPlanEndedAt": spanner.NullTime{}}))
+		}
+		return txn.BufferWrite(muts)
 	})
 	if err != nil {
 		return TierChangeResult{}, err
@@ -181,6 +189,49 @@ func (s *Store) SetTier(ctx context.Context, enterpriseID string, in TierChange)
 		enterpriseID, out.PreviousTier, out.Tier, out.PreviousSource, out.Source, in.OrderingToken,
 		out.OwnershipAcquired, out.AccessTokensInvalidBefore.UTC().Format(time.RFC3339Nano))
 	return out, nil
+}
+
+// GatewayPlanChange says what a tier change does to GatewayPlanEndedAt
+// (gateway-in-trial, design D3).
+type GatewayPlanChange int
+
+const (
+	// GatewayPlanKeep leaves it: the change neither takes the gateway away nor
+	// gives it.
+	GatewayPlanKeep GatewayPlanChange = iota
+	// GatewayPlanLost sets it to the change's time: the change takes the gateway
+	// away.
+	GatewayPlanLost
+	// GatewayPlanHeld clears it: the new tier includes the gateway.
+	GatewayPlanHeld
+)
+
+// GatewayPlanChangeFor decides GatewayPlanChange for a change from tier from to
+// tier to, for an enterprise with trialEndsAt. Both tiers are judged as they are
+// in effect, so a trial that has already ended (and so is Free) does not "lose"
+// the gateway again when an operator moves it to Free: its grace stays counted
+// from TrialEndsAt.
+func GatewayPlanChangeFor(from, to entitlements.Tier, trialEndsAt time.Time) GatewayPlanChange {
+	had, _ := entitlements.NewState(from, trialEndsAt)
+	has, _ := entitlements.NewState(to, trialEndsAt)
+	switch {
+	case has.Ent().GatewayGovernance:
+		return GatewayPlanHeld
+	case had.Ent().GatewayGovernance:
+		return GatewayPlanLost
+	default:
+		return GatewayPlanKeep
+	}
+}
+
+// GatewayGraceStart is when an enterprise's plan stopped including the gateway,
+// for entitlements.GatewayStopsAt: gatewayPlanEndedAt when set, otherwise
+// trialEndsAt (zero when neither is known).
+func GatewayGraceStart(gatewayPlanEndedAt, trialEndsAt time.Time) time.Time {
+	if !gatewayPlanEndedAt.IsZero() {
+		return gatewayPlanEndedAt
+	}
+	return trialEndsAt
 }
 
 // tierWrite is the one mutation that changes Enterprises.Tier, shared by SetTier and
@@ -389,4 +440,27 @@ func (s *Store) AccessTokenSuperseded(enterpriseID string, issuedAt time.Time) b
 		return false
 	}
 	return issuedAt.Before(row.AccessTokensInvalidBefore)
+}
+
+// GatewayGraceStart returns when enterpriseID's plan stopped including the
+// gateway (see the package function GatewayGraceStart). It is read only for an
+// enterprise whose plan does not include the gateway, so it is off the path of
+// every entitled call. A missing or deleted enterprise gives the zero time.
+func (s *Store) GatewayGraceStart(ctx context.Context, enterpriseID string) (time.Time, error) {
+	row, err := s.sc.Single().ReadRow(ctx, "Enterprises", spanner.Key{enterpriseID},
+		[]string{"GatewayPlanEndedAt", "TrialEndsAt", "DeletedAt"})
+	if spanner.ErrCode(err) == codes.NotFound {
+		return time.Time{}, nil
+	}
+	if err != nil {
+		return time.Time{}, err
+	}
+	var ended, trial, deleted spanner.NullTime
+	if err := row.Columns(&ended, &trial, &deleted); err != nil {
+		return time.Time{}, err
+	}
+	if deleted.Valid {
+		return time.Time{}, nil
+	}
+	return GatewayGraceStart(ended.Time, trial.Time), nil
 }

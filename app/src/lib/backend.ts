@@ -54,6 +54,9 @@ export interface Entitlement {
   // trial). Defaults to true when the field is absent, matching the backend's
   // fail-open behaviour for tokens minted before the claim existed.
   trialActive: boolean;
+  // When the agent gateway stops (RFC3339) because the plan no longer includes
+  // it, or "" when it does not apply. A time already past means it has stopped.
+  gatewayStopsAt: string;
 }
 
 export interface Identity {
@@ -439,12 +442,13 @@ export async function whoami(accessToken: string): Promise<Identity> {
 // plain proto3 JSON would omit `false`, and that omission is exactly the expired
 // case, which must not fail open.
 function normalizeEntitlement(o: unknown): Entitlement {
-  if (o == null) return { tier: "", trialEndsAt: "", trialActive: true };
+  if (o == null) return { tier: "", trialEndsAt: "", trialActive: true, gatewayStopsAt: "" };
   const e = o as Record<string, unknown>;
   return {
     tier: pick(e, "tier", "tier", ""),
     trialEndsAt: pick(e, "trialEndsAt", "trial_ends_at", ""),
     trialActive: pick<boolean>(e, "trialActive", "trial_active", false) === true,
+    gatewayStopsAt: pick(e, "gatewayStopsAt", "gateway_stops_at", ""),
   };
 }
 
@@ -488,7 +492,7 @@ function normalizeIdentity(o: Record<string, unknown>): Identity {
     activeEnterpriseId: pick(o, "activeEnterpriseId", "active_enterprise_id", ""),
     // Both populated by whoami() from the response's top-level fields.
     permissions: [],
-    entitlement: { tier: "", trialEndsAt: "", trialActive: true },
+    entitlement: { tier: "", trialEndsAt: "", trialActive: true, gatewayStopsAt: "" },
     memberships: memberships.map((m) => {
       const mm = (m ?? {}) as Record<string, unknown>;
       return {

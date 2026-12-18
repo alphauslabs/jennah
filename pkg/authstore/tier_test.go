@@ -324,3 +324,11 @@ func TestTransitionTimeBounded_ConvertedTrialIsUntouched(t *testing.T) {
 		t.Fatalf("converted trial now tier=%q source=%q, want pro / aws-marketplace", own.Tier, own.Source)
 	}
 }
+
+// The PostgreSQL SetTier passes GatewayPlanChange to SQL as a number, so the
+// values are part of its contract.
+func TestGatewayPlanChangeValues(t *testing.T) {
+	if authstore.GatewayPlanKeep != 0 || authstore.GatewayPlanLost != 1 || authstore.GatewayPlanHeld != 2 {
+		t.Fatal("GatewayPlanChange values changed; update the CASE in postgres SetTier")
+	}
+}

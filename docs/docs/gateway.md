@@ -3,7 +3,7 @@
 Jennah governs LLM and MCP traffic at the network edge by pairing [`agentgateway`](https://github.com/agentgateway/agentgateway) with Jennah's Envoy v3 `ext_authz` control plane and native OTLP/gRPC telemetry receiver. Your agents send model and MCP requests to `agentgateway` with their Jennah API key; the gateway asks Jennah before forwarding each call, applies your policies, approvals, and budgets, forwards allowed requests directly to your model providers or MCP servers, and reports usage back to Jennah.
 
 !!! info "Self-hosted OSS and Jennah Cloud"
-    The Agent gateway is included in open-source Jennah (Apache 2.0) with no commercial plan gating. To run `agentgateway` in your own VPC against **Jennah Cloud**, see [Agent gateway in Jennah Cloud](https://getjennah.alphaus.cloud/docs/agent-gateway-cloud/) (requires a Pro, Scale, Team, or Enterprise plan).
+    The Agent gateway is included in open-source Jennah (Apache 2.0) with no commercial plan gating. To run `agentgateway` in your own VPC against **Jennah Cloud**, see [Agent gateway in Jennah Cloud](https://getjennah.alphaus.cloud/docs/agent-gateway-cloud/) (included in the Trial, Pro, Scale, Team, and Enterprise plans).
 
 ## How it works
 
@@ -73,7 +73,15 @@ jnh gateway events --gateway <token-id>
 jnh gateway tokens revoke <token-id>
 ```
 
-The token is shown once. A revoked token stops working within about 15 seconds on every Jennah node. On Jennah Cloud, creating tokens, policies, budgets, and model prices needs a Pro, Scale, Team, or Enterprise plan.
+The token is shown once. A revoked token stops working within about 15 seconds on every Jennah node.
+
+On Jennah Cloud, the gateway depends on your plan:
+
+- Creating tokens, policies, budgets, and model prices needs the Trial, Pro, Scale, Team, or Enterprise plan.
+- Each plan allows a number of active gateway tokens: Trial 2, Pro 2, Scale 6, Team 20, and Enterprise 100. Revoking a token frees its place. `jnh gateway tokens list` and the console show how many you use.
+- If your plan stops including the gateway (your Trial ends, or a plan change removes it), your gateways keep working for 14 days. After that, Jennah refuses their requests with HTTP `403` (`plan_required`). Owners and admins are emailed when the 14 days start and 3 days before they end, and the console shows the date. Move to a plan that includes the gateway to restore it. Your gateways need no change.
+
+A self-hosted Jennah server has no plans and no token limit, and never refuses a request with `plan_required`.
 
 ### 3. Run agentgateway
 

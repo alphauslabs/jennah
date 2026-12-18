@@ -521,7 +521,15 @@ func gatewayTokensListCmd() *cobra.Command {
 			if all {
 				empty = "No gateway tokens."
 			}
-			return printListing(gatewayTokenView, out.GetTokens(), &out, listNotes{empty: empty})
+			// The plan's limit, best effort: the listing does not fail over it.
+			var footer string
+			var st gatewaypb.GetGatewayStatusResponse
+			if err := withRefresh(ctx, cl, creds, func(tok string) (int, error) {
+				return cl.getGatewayStatus(ctx, tok, &st)
+			}); err == nil && st.GetMaxGatewayTokens() > 0 {
+				footer = fmt.Sprintf("Active gateway tokens: %s that your plan allows. Revoking one frees its place.", gatewayTokenCount(&st))
+			}
+			return printListing(gatewayTokenView, out.GetTokens(), &out, listNotes{empty: empty, footer: footer})
 		},
 	}
 	cmd.Flags().BoolVar(&all, "all", false, "include revoked tokens")
@@ -870,7 +878,18 @@ var gatewayStatusView = view[*gatewaypb.GetGatewayStatusResponse]{
 			return strconv.FormatInt(int64(r.GetEventRetentionDays()), 10)
 		}},
 		{name: "controlPlaneEndpoint", header: "REMOTE ENDPOINT", value: func(r *gatewaypb.GetGatewayStatusResponse) string { return dashIfEmpty(r.GetControlPlaneEndpoint()) }},
+		{name: "gatewayTokens", header: "GATEWAY TOKENS", value: gatewayTokenCount},
 	},
+}
+
+// gatewayTokenCount is the enterprise's active gateway tokens against its
+// plan's limit, such as "1 of 2", or the count alone when no limit applies.
+func gatewayTokenCount(r *gatewaypb.GetGatewayStatusResponse) string {
+	n := strconv.FormatInt(int64(r.GetActiveGatewayTokens()), 10)
+	if r.GetMaxGatewayTokens() <= 0 {
+		return n
+	}
+	return n + " of " + strconv.FormatInt(int64(r.GetMaxGatewayTokens()), 10)
 }
 
 var gatewayPolicyView = view[*gatewaypb.GatewayPolicy]{

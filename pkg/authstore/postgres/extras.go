@@ -36,12 +36,13 @@ func (s *Store) SetTier(ctx context.Context, enterpriseID string, in authstore.T
 		curTier, curSource sql.NullString
 		curToken           sql.NullInt64
 		deletedAt          sql.NullTime
+		trialEndsAt        sql.NullTime
 	)
 	err = tx.QueryRow(ctx,
-		`SELECT tier, tier_source, tier_ordering_token, deleted_at
+		`SELECT tier, tier_source, tier_ordering_token, deleted_at, trial_ends_at
 		 FROM enterprises WHERE enterprise_id = $1 FOR UPDATE`,
 		enterpriseID,
-	).Scan(&curTier, &curSource, &curToken, &deletedAt)
+	).Scan(&curTier, &curSource, &curToken, &deletedAt, &trialEndsAt)
 	if errors.Is(err, pgx.ErrNoRows) || (err == nil && deletedAt.Valid) {
 		return authstore.TierChangeResult{}, authstore.ErrEnterpriseNotFound
 	}
@@ -71,12 +72,19 @@ func (s *Store) SetTier(ctx context.Context, enterpriseID string, in authstore.T
 		return authstore.TierChangeResult{}, authstore.ErrTierStaleToken
 	}
 
+	// gateway_plan_ended_at follows authstore.GatewayPlanChangeFor: set on losing
+	// the gateway, cleared on holding it, otherwise kept.
 	if _, err := tx.Exec(ctx,
 		`UPDATE enterprises
 		 SET tier = $2, tier_source = $3, tier_ordering_token = $4,
-		     access_tokens_invalid_before = $5, updated_at = now()
+		     access_tokens_invalid_before = $5, updated_at = now(),
+		     gateway_plan_ended_at = CASE $6::int
+		         WHEN 1 THEN $5
+		         WHEN 2 THEN NULL
+		         ELSE gateway_plan_ended_at END
 		 WHERE enterprise_id = $1`,
 		enterpriseID, string(in.Tier), nullStr(in.Source), in.OrderingToken, now,
+		int(authstore.GatewayPlanChangeFor(out.PreviousTier, in.Tier, trialEndsAt.Time)),
 	); err != nil {
 		return authstore.TierChangeResult{}, err
 	}
@@ -940,4 +948,22 @@ func (s *Store) queryBundleGrants(ctx context.Context, sqlStr string, args ...an
 		out = append(out, g)
 	}
 	return out, rows.Err()
+}
+
+// GatewayGraceStart returns when enterpriseID's plan stopped including the
+// gateway (see authstore.GatewayGraceStart).
+func (s *Store) GatewayGraceStart(ctx context.Context, enterpriseID string) (time.Time, error) {
+	var ended, trial sql.NullTime
+	err := s.pool.QueryRow(ctx,
+		`SELECT gateway_plan_ended_at, trial_ends_at FROM enterprises
+		 WHERE enterprise_id = $1 AND deleted_at IS NULL`,
+		enterpriseID,
+	).Scan(&ended, &trial)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return time.Time{}, nil
+	}
+	if err != nil {
+		return time.Time{}, err
+	}
+	return authstore.GatewayGraceStart(ended.Time, trial.Time), nil
 }
