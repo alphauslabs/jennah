@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import LocalTime from "@/components/LocalTime";
 import {
   emptyPriceForm,
   formatRate,
@@ -202,7 +203,7 @@ export default function ModelPrices({
                   <th>Cached input</th>
                   <th>Output</th>
                   <th>Long prompts</th>
-                  <th>Updated (UTC)</th>
+                  <th>Updated</th>
                   {canDelete && <th>Actions</th>}
                 </tr>
               </thead>
@@ -214,7 +215,7 @@ export default function ModelPrices({
                     <td>{formatRate(p.terms.rates.cachedInputMicros || p.terms.rates.inputMicros)}</td>
                     <td>{formatRate(p.terms.rates.outputMicros)}</td>
                     <td>{longPrompts(p.terms) || "-"}</td>
-                    <td style={{ whiteSpace: "nowrap" }}>{when(p.updatedAt)}</td>
+                    <td style={{ whiteSpace: "nowrap" }}><LocalTime iso={p.updatedAt} /></td>
                     {canDelete && (
                       <td>
                         {confirming === p.pattern ? (
@@ -370,7 +371,7 @@ export default function ModelPrices({
               <table className="gw-table">
                 <thead>
                   <tr>
-                    <th>Changed (UTC)</th>
+                    <th>Changed</th>
                     <th>Model</th>
                     <th>Before</th>
                     <th>After</th>
@@ -380,7 +381,7 @@ export default function ModelPrices({
                 <tbody>
                   {history.map((c) => (
                     <tr key={c.changeId}>
-                      <td style={{ whiteSpace: "nowrap" }}>{when(c.changedAt)}</td>
+                      <td style={{ whiteSpace: "nowrap" }}><LocalTime iso={c.changedAt} /></td>
                       <td style={{ whiteSpace: "nowrap" }}><code>{c.pattern}</code></td>
                       <td>{c.before ? describe(c.before) : "no price"}</td>
                       <td>{c.after ? describe(c.after) : "deleted"}</td>
@@ -412,6 +413,3 @@ function longPrompts(t: GatewayPriceTerms): string {
   return `above ${t.longAboveTokens.toLocaleString("en-US")} tokens: ${formatRate(l.inputMicros)} input, ${formatRate(l.outputMicros)} output${cached}`;
 }
 
-function when(iso: string): string {
-  return iso ? iso.replace("T", " ").slice(0, 16) : "-";
-}

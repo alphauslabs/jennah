@@ -8,10 +8,10 @@ import { fmtDate, fmtDateLocal } from "@/lib/format";
 // (matching the SSR HTML, so hydration is clean) and then swaps to local time
 // in an effect once mounted on the client. The brief UTC→local flip on first
 // paint is expected.
-export default function LocalTime({ iso }: { iso: string }) {
-  const [text, setText] = useState(() => fmtDate(iso));
+export default function LocalTime({ iso, seconds = false }: { iso: string; seconds?: boolean }) {
+  const [text, setText] = useState(() => fmtDate(iso, seconds));
   useEffect(() => {
-    setText(fmtDateLocal(iso));
-  }, [iso]);
+    setText(fmtDateLocal(iso, seconds));
+  }, [iso, seconds]);
   return <span>{text}</span>;
 }

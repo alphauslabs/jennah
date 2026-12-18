@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import LocalTime from "@/components/LocalTime";
 import ModelPrices from "@/components/ModelPrices";
 import RemoteGateways from "@/components/RemoteGateways";
 import {
@@ -27,6 +28,7 @@ import {
   type GatewayWindowRange,
   showGetStarted,
 } from "@/lib/gateway";
+import { fmtTimeLocal } from "@/lib/format";
 
 interface Props {
   status: GatewayStatus;
@@ -162,7 +164,7 @@ export default function AgentGateway(props: Props) {
     }
     if (tasks.length > 0) {
       await Promise.all(tasks);
-      setLastRefreshed(new Date().toISOString().slice(11, 19) + " UTC");
+      setLastRefreshed(fmtTimeLocal(new Date()));
     }
   }, [tab, range, pagedEvents, filterOutcome, filterModel, filterKeyId, filterGateway, props.canReadEvents, props.canReadBudgets]);
 
@@ -729,7 +731,7 @@ const client = new Anthropic({
                 <table className="gw-table">
                   <thead>
                     <tr>
-                      <th>Time (UTC)</th>
+                      <th>Time</th>
                       <th>Outcome</th>
                       <th>Gateway</th>
                       <th>Model / Tool</th>
@@ -744,7 +746,7 @@ const client = new Anthropic({
                     {events.map((ev) => (
                       <tr key={ev.eventId}>
                         <td style={{ whiteSpace: "nowrap" }}>
-                          {ev.occurredAt ? ev.occurredAt.replace("T", " ").slice(0, 19) : "-"}
+                          <LocalTime iso={ev.occurredAt} seconds />
                         </td>
                         <td>
                           <span className={`gw-pill gw-pill-${ev.outcome}`}>{ev.outcome}</span>

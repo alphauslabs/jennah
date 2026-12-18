@@ -8,13 +8,15 @@ const pad = (n: number) => String(n).padStart(2, "0");
 // on the server and on the client's first render; this is the value used for
 // SSR / initial paint, before <LocalTime> swaps in the viewer's local time.
 // Empty input renders a hyphen; unparseable input is returned as-is.
-export function fmtDate(iso: string): string {
+// With seconds, the time carries them too, for lists where several entries
+// fall in the same minute (gateway traffic).
+export function fmtDate(iso: string, seconds = false): string {
   if (!iso) return "-";
   const t = Date.parse(iso);
   if (Number.isNaN(t)) return iso;
   const d = new Date(t);
   const date = `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;
-  const time = `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`;
+  const time = `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}` + (seconds ? `:${pad(d.getUTCSeconds())}` : "");
   return `${date} ${time} UTC`;
 }
 
@@ -22,15 +24,23 @@ export function fmtDate(iso: string): string {
 // It is NOT deterministic across environments, so it must only run on the
 // client after hydration (see <LocalTime>), never during SSR, or it would
 // cause a hydration mismatch.
-export function fmtDateLocal(iso: string): string {
+export function fmtDateLocal(iso: string, seconds = false): string {
   if (!iso) return "-";
   const t = Date.parse(iso);
   if (Number.isNaN(t)) return iso;
   const d = new Date(t);
   const date = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-  const time = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  const time = `${pad(d.getHours())}:${pad(d.getMinutes())}` + (seconds ? `:${pad(d.getSeconds())}` : "");
   const tz = localTzAbbrev(d);
   return tz ? `${date} ${time} ${tz}` : `${date} ${time}`;
+}
+
+// fmtTimeLocal renders only the time of day, with seconds, in the browser's
+// local timezone (e.g. "14:05:09 GMT+9"). Client-only, like fmtDateLocal.
+export function fmtTimeLocal(d: Date): string {
+  const time = `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+  const tz = localTzAbbrev(d);
+  return tz ? `${time} ${tz}` : time;
 }
 
 // localTzAbbrev returns the viewer's local timezone abbreviation for a given

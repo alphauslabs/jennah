@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import CopyBlock from "@/components/CopyBlock";
+import LocalTime from "@/components/LocalTime";
 import SecretDialog from "@/components/SecretDialog";
 import {
   GATEWAY_MODULES,
@@ -113,8 +114,8 @@ export default function RemoteGateways({
                 <th>Name</th>
                 <th>Token</th>
                 <th>Status</th>
-                <th>Created (UTC)</th>
-                <th>Last used (UTC)</th>
+                <th>Created</th>
+                <th>Last used</th>
                 {canRevoke && <th>Actions</th>}
               </tr>
             </thead>
@@ -128,8 +129,8 @@ export default function RemoteGateways({
                       {t.revokedAt ? "revoked" : "active"}
                     </span>
                   </td>
-                  <td style={{ whiteSpace: "nowrap" }}>{when(t.createdAt) || "-"}</td>
-                  <td style={{ whiteSpace: "nowrap" }}>{when(t.lastUsedAt) || "never"}</td>
+                  <td style={{ whiteSpace: "nowrap" }}><LocalTime iso={t.createdAt} /></td>
+                  <td style={{ whiteSpace: "nowrap" }}>{t.lastUsedAt ? <LocalTime iso={t.lastUsedAt} /> : "never"}</td>
                   {canRevoke && (
                     <td>
                       {t.revokedAt ? null : confirming === t.tokenId ? (
@@ -255,6 +256,3 @@ export default function RemoteGateways({
   );
 }
 
-function when(iso: string): string {
-  return iso ? iso.replace("T", " ").slice(0, 16) : "";
-}
