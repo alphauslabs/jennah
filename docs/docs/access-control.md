@@ -125,6 +125,11 @@ also what an API key created without scopes holds.
 | `approval.requests:cancel` | data | no | Withdraw a pending approval |
 | `approval.approvers:read` | data | no | See the approver allowlist |
 | `approval.approvers:manage` | **mgt** | no | Add and remove approvers |
+| `gateway.policies:read` | data | no | Read [agent gateway](gateway.md) status, policies, and remote gateway tokens |
+| `gateway.policies:manage` | **mgt** | no | Create, update, and delete gateway policies, and create and revoke remote gateway tokens |
+| `gateway.budgets:read` | data | no | Read gateway budgets and enterprise [model prices](gateway.md#model-prices) |
+| `gateway.budgets:manage` | **mgt** | no | Create, update, and delete gateway budgets and enterprise model prices |
+| `gateway.events:read` | data | no | Read gateway traffic events and usage summaries |
 
 The `root` and `admin` roles hold all permissions in the catalog.
 

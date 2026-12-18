@@ -142,8 +142,8 @@ test("the remote gateway config follows the endpoint's scheme and port", () => {
   assert.doesNotMatch(local, /backendTLS/);
 });
 
-test("the self-hosting guide shows the same remote gateway config as the console", (t) => {
-  const guide = path.join(import.meta.dirname, "../../../docs/docs/self-hosting.md");
+test("the gateway guide shows the same remote gateway config as the console", (t) => {
+  const guide = path.join(import.meta.dirname, "../../../docs/docs/gateway.md");
   // The console also builds from a copy of app/ without the docs.
   if (!fs.existsSync(guide)) return t.skip("docs not present");
   assert.ok(fs.readFileSync(guide, "utf8").includes("\n" + remoteGatewayConfig("https://jennah-gw.example.com") + "```\n"));

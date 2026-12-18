@@ -41,6 +41,8 @@ var commandDocs = map[string][]string{
 
 	"jnh formation-model": {"byo-model/"},
 	"jnh approvals":       {"approvals/"},
+	"jnh gateway":         {"gateway/"},
+	"jnh doctor":          {"cli/#checking-connectivity-with-jnh-doctor"},
 	"jnh mcp":             {"mcp/"},
 
 	"jnh keys":             {"access-control/#api-keys"},

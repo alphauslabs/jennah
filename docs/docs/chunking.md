@@ -7,8 +7,10 @@ is split into chunks directly affects recall precision and embedding limits.
 ## The embedding input limit
 
 When you commit a chunk with `rawContent` and no `embedding`, Jennah generates
-the vector for you with an embedding model that accepts about **2048 tokens** of
-input.
+the vector for you using the region's configured embedding model. On Jennah Cloud,
+the default model accepts about **2048 tokens** of input. On [self-hosted](self-hosting.md#server-side-embeddings-on-postgresql-yugabytedb)
+deployments, the input token limit depends on the configured `embeddingProvider`
+and `embeddingModel` (and caller-supplied `embedding` vectors are stored as-is).
 
 If content exceeds this limit, the model embeds a prefix and stops. `rawContent`
 is stored and returned in full on a match, but the vector only represents the

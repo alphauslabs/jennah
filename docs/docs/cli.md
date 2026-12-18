@@ -4,7 +4,7 @@ The `jnh` CLI is designed for both interactive terminal use and automated script
 
 ## Installation
 
-`jnh` supports browser-based OAuth (Google and GitHub) and device-code flows for headless or SSH sessions, communicating over standard HTTP/JSON:
+`jnh` supports browser-based OAuth (Google, GitHub, and Generic OIDC via `--provider oidc`) and device-code flows (`--device`) for headless or SSH sessions, communicating over standard HTTP/JSON. Pass `--endpoint` (or set `JENNAH_ENDPOINT`) when targeting a [self-hosted](self-hosting.md) deployment:
 
 === "Homebrew (macOS / Linux)"
 
@@ -414,17 +414,51 @@ jq -r '.approval.answer.choiceIds[0]' answer.json
 
 With `-o json`, the response includes the approval object and its `answer` field (`choiceIds`, `choiceLabels`, and `text`). Declined or expired questions omit `answer`, so scripts should check `.approval.status` first. In table output, the answer is displayed at the top. `jnh approvals wait <approval-id>` formats question responses identically, and exceeding `--wait-timeout` (or `--timeout` on `wait`) while the question remains pending returns an error.
 
-## Requiring approval for agent tools
+## Checking connectivity with `jnh doctor`
 
-`jnh gateway policies set` can make the gateway ask people before an MCP tool runs. It needs `jnh login`, because API keys cannot change policies:
+`jnh doctor` verifies connectivity to your Jennah proxy endpoint, optional `agentgateway` instance, and active credential:
 
 ```bash
-jnh gateway policies set refunds --mcp-tools 'issue_refund' --require-approval \
-  --approvers dana@acme.example,lee@acme.example --approval-quorum any --approval-ttl 24h
-jnh gateway policies list # the APPROVAL column shows who is asked
+jnh doctor
+jnh doctor --gateway http://127.0.0.1:3000 --require-auth
 ```
 
-`set` replaces the whole policy, so pass every option again when you change one. See [Gateway-enforced approvals](approvals.md#gateway-enforced-approvals).
+Pass `--require-auth` in CI or local setup checks so an unauthenticated or rejected credential fails with a non-zero exit code.
+
+## Managing the agent gateway
+
+`jnh gateway` manages LLM and MCP policies, fail-closed token and USD budgets, enterprise model prices, remote gateway tokens, and traffic telemetry (see [Agent gateway](gateway.md)):
+
+```bash
+# Inspect deployment gateway status and defaults
+jnh gateway status
+
+# Manage allow/deny policies and gateway-enforced MCP tool approvals
+jnh gateway policies list
+jnh gateway policies set block-opus --effect deny --priority 10 --models '*opus*'
+jnh gateway policies set refunds --mcp-tools 'issue_refund' --require-approval \
+  --approvers dana@acme.example,lee@acme.example --approval-quorum any --approval-ttl 24h
+
+# Enforce fail-closed daily or monthly token and USD budgets
+jnh gateway budgets list
+jnh gateway budgets set prod-daily-usd --scope enterprise --period daily --max-usd 50.00
+
+# Manage enterprise model prices
+jnh gateway prices set gpt-6.2-sol --input-usd 1.80 --output-usd 14.40 --cached-input-usd 0.18
+jnh gateway prices check gpt-6.2-sol
+jnh gateway prices history
+
+# Mint and revoke tokens for remote gateways
+jnh gateway tokens create aws-prod
+jnh gateway tokens list
+jnh gateway tokens revoke <token-id>
+
+# Inspect traffic events and spend attribution
+jnh gateway events --limit 20
+jnh gateway usage --since 24h
+```
+
+Mutating gateway commands (`policies set`/`delete`, `budgets set`/`delete`, `prices set`/`delete`, and `tokens create`/`revoke`) require an interactive `jnh login` session holding the corresponding management-class permission (`gateway.policies:manage` or `gateway.budgets:manage`) and are rejected locally when an API key is in use. `policies set` replaces the whole policy, so pass every option again when changing one. See [Agent gateway](gateway.md) and [Gateway-enforced approvals](approvals.md#gateway-enforced-approvals).
 
 ## Shell completion
 

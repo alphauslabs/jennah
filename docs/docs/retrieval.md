@@ -5,7 +5,10 @@ Jennah provides two channels for semantic memory retrieval:
 - **Vector retrieval**: Embeds queries and ranks chunks by cosine distance. Vector search identifies content with similar semantic meaning, even when exact terminology differs.
 - **Lexical retrieval**: Matches terms and ranks by whole-word relevance. Lexical search targets exact terms that embedding models may index less distinctively, such as error codes, product SKUs, identifiers, and proper nouns.
 
-Vector retrieval is the default mode. Hybrid retrieval combines vector and lexical channels to query both simultaneously.
+Vector retrieval is the default mode when server-side embeddings are enabled. Hybrid retrieval combines vector and lexical channels to query both simultaneously.
+
+!!! note "Self-hosted PostgreSQL without an embedder"
+    On [self-hosted PostgreSQL and YugabyteDB](self-hosting.md#embeddings-and-memory-formation-models) deployments where `embeddingProvider` is not configured, text queries (`memory:query` without an explicit `RETRIEVAL_MODE_VECTOR_ONLY`, and MCP `recall_memory`) automatically fall back to PostgreSQL `tsvector` lexical search. Requesting `RETRIEVAL_MODE_VECTOR_ONLY` without an embedder or caller-supplied `embedding` returns `UNIMPLEMENTED`.
 
 ## The two channels
 
@@ -13,9 +16,9 @@ Vector retrieval is the default mode. Hybrid retrieval combines vector and lexic
 Vector retrieval embeds `queryText` (or uses a caller-supplied `embedding`) and ranks candidate chunks within the workspace by cosine distance.
 
 ### Lexical retrieval
-Lexical retrieval performs whole-word token matching against `rawContent` and ranks matches by relevance.
+Lexical retrieval performs token matching against `rawContent` and ranks matches by relevance.
 
-Lexical matching operates on whole words rather than substrings or prefixes. Searching for `quota` matches exact token occurrences but does not match prefix variants like `quotas`.
+On Google Cloud Spanner (including Jennah Cloud), lexical matching operates on whole words rather than substrings or prefixes: searching for `quota` matches exact token occurrences and does not match variants like `quotas`. On PostgreSQL and YugabyteDB, lexical retrieval uses PostgreSQL `tsvector` (`english` configuration), which stems English word variants (so `quota` and `quotas` match).
 
 ## Using hybrid mode
 
@@ -181,7 +184,7 @@ candidates reach the reranker, not how they are ordered afterwards.
 
 ## Enabling the lexical channel
 
-Lexical indexing is configured per enterprise. Contact support to enable hybrid retrieval for your organization.
+On Google Cloud Spanner deployments (including Jennah Cloud), lexical indexing is configured per enterprise; contact support to enable hybrid retrieval for your organization. On self-hosted PostgreSQL and YugabyteDB deployments, `tsvector` lexical indexing is created by `jennah migrate` and lexical fallback works automatically when no `embeddingProvider` is configured.
 
 When enabled:
 

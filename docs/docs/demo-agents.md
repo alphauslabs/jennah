@@ -29,11 +29,8 @@ Applies to all demo agents.
 
 **Prerequisites**
 
-- A Jennah API key from an enterprise whose trial is still **active** (or that
-  has been upgraded). If you haven't minted one yet, follow
-  [Getting started](index.md) (**Onboard** → mint an API key) - signing in is
-  all it takes, there's no approval step. The `jennah_sk_` secret is shown
-  **once**.
+- A Jennah API key (or a `jnh login` session for the Python and TypeScript demos). If you have not minted one yet, follow [Getting started](index.md#generate-an-api-key) and grant `demo.*` selectors. The `jennah_sk_` secret is shown **once**.
+- **Self-hosted note:** `memchat` defaults to automated formation (`memory:form`), which requires server-side embeddings and a formation model in `config.yaml` (see [Self-hosting](self-hosting.md#embeddings-and-memory-formation-models)). On a default local `make dev-up` stack without a formation model configured, pass `--authored` (`-authored` in Go) to use direct `memory:commit`, and point the client at your local endpoint (`-endpoint http://127.0.0.1:8090` for Go agents).
 - A chat/reasoning model - **Anthropic**, Claude on **Amazon Bedrock** (an AWS
   profile allowed to call `bedrock:InvokeModel` on the
   `global.anthropic.claude-sonnet-5-5` inference profile), or **Gemini** (via
@@ -192,6 +189,21 @@ you> what do you remember about me?
 ```
 
 [memchat on GitHub :material-github:](https://github.com/nightblue-io/jennah-memchat){ .md-button }
+
+### Testing schema alignment with vocabularies
+
+Without a [vocabulary](vocabulary.md), `memory:form` picks ad-hoc entity names and relationship labels. Declaring a vocabulary steers extraction toward explicit entity classes and relation types (the example [`vocabulary.yaml`](https://github.com/nightblue-io/jennah-memchat/blob/main/vocabulary.yaml) ships in the Go repository and works with the Python, TypeScript, and Go versions of `memchat`):
+
+```sh
+jnh agents create demo.memchat_vocab --wait
+jnh vocabulary declare --scope demo.memchat_vocab \
+  --from-file vocabulary.yaml
+memchat --verbose --agent demo.memchat_vocab
+# TypeScript: memchat-ts --verbose --agent demo.memchat_vocab
+# Go: ./memchat -verbose -agent demo.memchat_vocab
+```
+
+Declaring a vocabulary requires an interactive `jnh login` session holding `agent.vocabulary:manage`. Printing the active vocabulary during `memchat` startup also requires `agent.vocabulary:read` on the API key.
 
 ### memscout
 

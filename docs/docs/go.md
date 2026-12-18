@@ -1,6 +1,6 @@
 # Go SDK
 
-The [`jennah-sdk-go`](https://github.com/alphauslabs/jennah-sdk-go) module provides Go bindings for the Jennah [gRPC API](grpc.md) across agent memory, the application datastore, and human approvals.
+The [`jennah-sdk-go`](https://github.com/alphauslabs/jennah-sdk-go) module provides Go bindings for the Jennah [gRPC API](grpc.md) across agent gateway governance, agent memory, the application datastore, and human approvals.
 
 ```sh
 go get github.com/alphauslabs/jennah-sdk-go
@@ -8,7 +8,7 @@ go get github.com/alphauslabs/jennah-sdk-go
 
 ## Quickstart
 
-Authenticate using `jnh login` (see [CLI overview](cli.md)) or by setting the `JENNAH_API_KEY` environment variable. The following example initializes a client, creates an agent workspace, stores a vector chunk, and performs semantic search:
+Authenticate using `jnh login` (see [CLI overview](cli.md)) or by setting the `JENNAH_API_KEY` environment variable. The following example initializes a client, creates an agent workspace, stores a vector chunk, and performs semantic search (on self-hosted PostgreSQL deployments, omitting `Embedding` requires `embeddingProvider` in `config.yaml`; see [Self-hosting](self-hosting.md#server-side-embeddings-on-postgresql-yugabytedb)):
 
 ```go
 package main
@@ -72,14 +72,18 @@ func main() {
 
 ## Services and stubs
 
-The client exposes all three layers of agent state: `Client.Agent(id)` provides access to agent memory operations (`Memory.Commit` and `Memory.Query` for the unified memory API, plus `Logs`, `Vectors`, and `Graph` for single-section operations), `Client.Datasets` manages the [application datastore](datastore.md), and `Client.Approvals` manages [human approvals and questions](approvals.md). Control-plane services (`Auth`, `Platform`, and Jennah Cloud `Billing`) are also available directly on the client.
+The client exposes the agent state services directly: `Client.Agent(id)` provides access to agent memory operations (`Memory.Commit` and `Memory.Query` for the unified memory API, plus `Logs`, `Vectors`, and `Graph` for single-section operations), `Client.Datasets` manages the [application datastore](datastore.md), and `Client.Approvals` manages [human approvals and questions](approvals.md). Control-plane services (`Auth`, `Platform`, and Jennah Cloud `Billing`) are also available directly on the client.
 
-To invoke gRPC services directly without wrapper methods, instantiate generated stubs using `Client.Conn()`. The underlying connection manages authentication and token renewal for all stubs:
+To invoke gRPC services directly without wrapper methods (such as `ScopeService` or `GatewayService` for [agent gateway](gateway.md) policies, budgets, prices, tokens, and telemetry), instantiate generated stubs using `Client.Conn()`. The underlying connection manages authentication and token renewal for all stubs:
 
 ```go
-import agentpb "github.com/alphauslabs/jennah-sdk-go/jennah/agent/v1"
+import (
+	agentpb "github.com/alphauslabs/jennah-sdk-go/jennah/agent/v1"
+	gatewaypb "github.com/alphauslabs/jennah-sdk-go/jennah/gateway/v1"
+)
 
 scopes := agentpb.NewScopeServiceClient(jc.Conn())
+gateway := gatewaypb.NewGatewayServiceClient(jc.Conn())
 ```
 
 ## Authentication and credentials

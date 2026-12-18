@@ -1,5 +1,5 @@
 site_name: Jennah Documentation
-site_description: "Jennah is the system of record for agent state: what your agents know, the records they work on, and the decisions people made about them, in one consistent backend."
+site_description: "Jennah is the open-source (Apache 2.0) governance gateway and system of record for AI agents: fail-closed LLM and MCP policies and budgets, unified memory, application records, and human approvals in one control plane."
 site_url: https://getjennah.alphaus.cloud/docs/
 copyright: Copyright &copy; 2026 Jennah. All rights reserved.
 
@@ -50,6 +50,8 @@ nav:
     - 'Python SDK': 'python.md'
     - 'TypeScript SDK': 'typescript.md'
     - 'Go SDK': 'go.md'
+  - 'Agent gateway':
+    - 'Overview': 'gateway.md'
   - 'Agent memory':
     - 'Demo agents': 'demo-agents.md'
     - 'Scopes and subjects': 'scopes.md'
@@ -75,7 +77,7 @@ extra:
   - icon: fontawesome/brands/linkedin
     link: https://www.linkedin.com/company/nightblue-io/
   - icon: fontawesome/brands/github
-    link: https://github.com/flowerinthenight
+    link: https://github.com/alphauslabs/jennah
 
 markdown_extensions:
 - admonition

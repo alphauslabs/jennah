@@ -1,105 +1,61 @@
 # Getting started
 
-Jennah is the system of record for **agent state**: what your agents know, the records they work on, and the decisions people made about them, in one consistent backend. Agents connect over HTTP/JSON, [gRPC](grpc.md), the [Python](python.md), [TypeScript](typescript.md), and [Go](go.md) SDKs, the [`jnh` CLI](cli.md), or an [MCP server](mcp.md). Use any model provider and any agent framework, and keep your agents' state when you switch.
+Jennah is an **open-source (Apache 2.0) governance gateway and system of record for AI agents**. It gives engineering teams one control plane for what agents are allowed to call, what they know, the application records they work on, and the human decisions made about them.
 
-This guide covers the three layers of agent state, account setup, CLI configuration, and running the `memchat` reference implementation.
+Agents and operators connect through [`agentgateway`](https://github.com/agentgateway/agentgateway) (Envoy v3 `ext_authz`), HTTP/JSON, [gRPC](grpc.md), the [Python](python.md), [TypeScript](typescript.md), and [Go](go.md) SDKs, the [`jnh` CLI](cli.md), or an [MCP server](mcp.md). Everything runs on one transactional **PostgreSQL 16+** database (`pgvector` and `tsvector`), with **Google Cloud Spanner** and **YugabyteDB** supported as first-class distributed SQL options. Use any model provider and any agent framework, and keep your governance and state when you switch.
 
-| State layer | What it holds | Documentation |
+| Layer | What it handles | Documentation |
 |---|---|---|
-| **Agent memory** | What your agents know: execution logs, vector chunks, and knowledge graphs written atomically and read from a single snapshot | [Forming memory](forming.md), [Retrieval channels](retrieval.md), [Temporal memory](temporal.md) |
-| **Application datastore** | The records your agents work on: relational tables (users, orders, documents) stored alongside agent memory, supporting SQL predicates and vector search in one query | [Application datastore](datastore.md), [Row operations](datastore-rows.md) |
-| **Decisions and approvals** | The decisions people made about them: human approval requests and structured questions with an append-only audit log of prompts and responses | [Approvals](approvals.md) |
+| **Govern (Agent gateway)** | Fail-closed LLM and MCP policies, token and USD budgets, custom model prices, gateway-enforced tool approvals, and OTLP cost telemetry | [Agent gateway](gateway.md), [Approvals](approvals.md#gateway-enforced-approvals) |
+| **Remember (Agent memory)** | Execution logs, vector chunks, lexical search, and bi-temporal knowledge graphs written atomically and read from a single snapshot | [Scopes and subjects](scopes.md), [Forming memory](forming.md), [Retrieval channels](retrieval.md), [Temporal memory](temporal.md) |
+| **Store (Application datastore)** | Relational tables (users, orders, documents, and captured gateway traces) stored alongside agent memory with SQL predicates, joins, and exact vector search | [Application datastore](datastore.md), [Row operations](datastore-rows.md) |
+| **Decide (Approvals)** | Human approval requests and structured questions with an append-only audit log, checked by your application or enforced directly by the gateway | [Approvals](approvals.md) |
 
-Agent memory and the application datastore share the same transactional storage engine, so one query, one transaction, and one snapshot span both. All three state layers share one tenant boundary and [access model](access-control.md).
+![Jennah architecture: clients send LLM and MCP calls to agentgateway (:3000), which gets an ext_authz decision from the Jennah control plane (:8085), forwards allowed calls to models, MCP servers, or jennah-proxy, and exports OTLP spans for audit. Clients also reach Jennah through jennah-proxy (:8090, REST and MCP) or directly over gRPC (:8080). State lives in PostgreSQL 16+, YugabyteDB, or Google Cloud Spanner.](assets/architecture-light.svg#only-light)
+![Jennah architecture: clients send LLM and MCP calls to agentgateway (:3000), which gets an ext_authz decision from the Jennah control plane (:8085), forwards allowed calls to models, MCP servers, or jennah-proxy, and exports OTLP spans for audit. Clients also reach Jennah through jennah-proxy (:8090, REST and MCP) or directly over gRPC (:8080). State lives in PostgreSQL 16+, YugabyteDB, or Google Cloud Spanner.](assets/architecture-dark.svg#only-dark)
 
-## Architecture: three layers of agent state
+## Architecture: four layers, one control plane
 
-### Agent memory: substrate and cognition
+All four layers sit behind one enterprise tenant boundary and one [RBAC and selector model](access-control.md). Agent memory and the application datastore share the same transactional storage engine, so one query, one transaction, and one snapshot span both.
+
+### Govern: LLM and MCP gateway
+
+Pairing [`agentgateway`](https://github.com/agentgateway/agentgateway) with Jennah's Envoy v3 `ext_authz` listener (`:8085`) puts runtime policy, budget, and approval enforcement in front of every model and MCP call. Requests to model providers travel directly from `agentgateway` in your network, while Jennah authorizes each call, strips the caller's Jennah API key before forwarding, and ingests native OTLP/gRPC telemetry for deterministic USD cost attribution. See [Agent gateway](gateway.md).
+
+### Remember: agent memory (substrate and cognition)
 
 For agent memory, Jennah exposes two API surfaces targeting the same storage engine:
 
-- **Substrate (`memory:query` and `memory:commit`)**: The direct, low-latency data plane. Callers explicitly manage and query vector chunks, knowledge graph nodes and edges, execution log steps, and metadata. Substrate operations execute deterministically within milliseconds, giving callers full control over record IDs, chunk boundaries, and supersession lifecycles. Use the substrate when an agent framework already implements chunking and entity extraction, or when deterministic control over stored records is required.
-- **Cognition / Forming (`memory:form`)**: The automated extraction and reconciliation layer. Callers submit raw conversation turns and tool traces. Jennah uses model inference to extract candidate facts and relationships, reconciles them against existing workspace memory to detect contradictions and temporal supersessions, and commits the resulting mutations to the substrate. Processing requires several seconds due to inference, removing the need for external extraction and reconciliation pipelines.
+- **Substrate (`memory:query` and `memory:commit`)**: The direct, low-latency data plane. Callers explicitly manage and query vector chunks, knowledge graph nodes and edges, execution log steps, and metadata. Substrate operations execute deterministically within milliseconds with no LLM required, giving callers full control over record IDs, chunk boundaries, and supersession lifecycles.
+- **Cognition / Forming (`memory:form`)**: The automated extraction and reconciliation layer. Callers submit raw conversation turns and tool traces. Jennah uses model inference to extract candidate facts and relationships, reconciles them against existing workspace memory to detect contradictions and temporal supersessions, and commits the resulting mutations to the substrate.
 
 | Dimension | Substrate (`memory:query` / `memory:commit`) | Cognition (`memory:form`) |
 |---|---|---|
-| **Input** | Pre-chunked vectors, graph nodes/edges, log steps | Raw conversation turns and tool traces |
+| **Input** | Pre-chunked vectors, graph nodes and edges, log steps | Raw conversation turns and tool traces |
 | **Extraction** | Client-managed chunking and entity structuring | Automated LLM fact and relationship extraction |
 | **Reconciliation** | Client-specified supersessions | Automated contradiction detection and supersession |
 | **Latency** | Milliseconds | Seconds (model inference) |
 | **Identifiers** | Client-provided IDs | Deterministic, content-derived IDs |
 | **Use cases** | Structured ingestion, custom pipelines, low write latency | Automated conversation memory without custom pipelines |
 
-Both surfaces target the same storage engine and enforce identical enterprise and workspace isolation boundaries. The cognition engine writes through substrate primitives, allowing manual commits and automated formation to coexist within the same workspace.
+Both surfaces share the same storage engine and isolation boundaries, so direct commits and automated formation coexist inside the same workspace. On self-hosted OSS deployments, `memory:form` and server-side embeddings are optional and disabled by default (see [Self-hosting](self-hosting.md#embeddings-and-memory-formation-models)).
 
-### Application datastore: structured records alongside memory
+### Store: application datastore
 
 Agents rarely operate on conversation memory alone; they also read and mutate business records such as tickets, orders, and inventory. The [application datastore](datastore.md) hosts custom relational tables in the same consistent backend as agent memory. Each dataset is a peer of an agent workspace, supports typed columns (`STRING`, `INT64`, `FLOAT64`, `BOOL`, `TIMESTAMP`, `JSON`, and `VECTOR`), and executes SQL predicates, multi-table joins, and exact vector distance rankings at a single snapshot.
 
-### Decisions and approvals: human-in-the-loop state
+### Decide: human approvals and questions
 
-When an agent prepares to take a side-effect action or needs human input to disambiguate a task, the [Approvals API](approvals.md) routes an approval request ("may I?") or a structured question ("which?" or "what?") to specific people and records who answered, what they saw, and when they decided. Setting `record_to_memory` logs the resolved outcome into the agent's execution log. Jennah records the decision rather than intercepting tool calls; your agent checks the resolved status before proceeding (see [Enforcement model](approvals.md#enforcement-model)).
+When an agent prepares to take a side-effect action or needs human input to disambiguate a task, the [Approvals API](approvals.md) routes an approval request ("may I?") or a structured question ("which?" or "what?") to specific people and records who answered, what they saw, and when they decided in an append-only audit log.
 
-## 1. Authentication and enterprise setup
+Approvals support two enforcement models:
 
-!!! tip "Jennah Cloud (hosted) vs. self-hosted OSS"
-    If you are running the open-source Apache 2.0 server locally with Docker Compose or inside your own VPC (PostgreSQL 16+, YugabyteDB, or Google Cloud Spanner), see [Self-hosting](self-hosting.md) for setup, OIDC, SMTP, and `jennah bootstrap`. The hosted console button below targets **Jennah Cloud** (SaaS).
+- **Application-checked:** Your application creates the approval, waits on `:wait`, and proceeds only when the decision resolves to `APPROVED`.
+- **Gateway-enforced:** An administrator attaches `--require-approval` and a list of approvers to a [gateway policy](gateway.md) for MCP tool calls. `agentgateway` holds the call until a person approves, and each approval admits one identical call. See [Gateway-enforced approvals](approvals.md#gateway-enforced-approvals).
 
-Sign in with Google, GitHub, or (on self-hosted deployments) your configured OIDC identity provider. Your first sign-in creates an enterprise with your account as root administrator, and you can invite teammates later. The console and the `jnh` CLI use your sign-in session; SDK clients and agent runtimes use an API key created after sign-in.
+## 1. Install the CLI (`jnh`)
 
-[Open Jennah Cloud console :material-open-in-new:](https://jennah-app.alphaus.cloud){ .md-button .md-button--primary }
-
-1. Authenticate with **Google**, **GitHub**, or **OIDC** (on self-hosted deployments).
-2. An enterprise workspace is provisioned automatically upon initial sign-in.
-
-!!! info "Enterprise / Jennah Cloud"
-    On hosted Jennah Cloud, new enterprises start with a 30-day trial at Pro allowances and continue on the Free plan when the trial ends. Commercial plan tiers, overage billing, and Free-tier dormancy rules apply only to Jennah Cloud and Jennah Enterprise deployments.
-
-### Generate an API key
-
-API keys authenticate requests from the CLI, client SDKs, and agent runtimes. Keys are scoped to the active enterprise. Generating an API key requires the `iam.apikeys:create` permission, held by the **root** and **admin** roles or granted through a [custom role](access-control.md).
-
-A new key has no access to agent workspaces, datasets, or subject scopes by default. The examples below grant access to `demo.*` because the demo agents create workspaces under that prefix.
-
-=== "Console"
-
-    Navigate to **Settings → API keys**, enter a label (such as `memchat`), enter `demo.*` under **Agent access**, **Dataset access**, and **Subject access**, optionally select permission scopes, then select **Create key** and copy the generated secret key.
-
-=== "CLI"
-
-    After [installing the CLI](#2-install-the-cli) and signing in with `jnh login`:
-
-    ```sh
-    jnh keys create --label memchat \
-      --agents 'demo.*' \
-      --datasets 'demo.*' \
-      --subjects 'demo.*'
-    ```
-
-    Creating an API key requires an interactive login. If `JENNAH_API_KEY` is set in your environment, unset it first.
-
-=== "API"
-
-    ```sh
-    curl -sX POST https://jennah.alphaus.cloud/v1/apikeys \
-      -H "Authorization: Bearer $ACCESS_TOKEN" \
-      -H "Content-Type: application/json" \
-      -d '{
-            "label": "memchat",
-            "agent_selectors": ["demo.*"],
-            "dataset_selectors": ["demo.*"],
-            "subject_selectors": ["demo.*"]
-          }'
-    ```
-
-The generated secret key (prefixed with `jennah_sk_`) is displayed only once upon creation.
-
-!!! warning "Secret key retention"
-    Jennah stores only a one-way cryptographic hash of the API key. If the secret key is lost, the key must be revoked and recreated.
-
-## 2. Install the CLI
-
-`jnh` supports browser-based OAuth (Google and GitHub) and device-code flows for headless or SSH sessions, communicating over standard HTTP/JSON:
+`jnh` communicates with Jennah over HTTP/JSON and supports Google, GitHub, and Generic OIDC logins (browser loopback and `--device` flows for headless or SSH sessions), as well as API keys:
 
 === "Homebrew (macOS / Linux)"
 
@@ -121,268 +77,235 @@ The generated secret key (prefixed with `jennah_sk_`) is displayed only once upo
     irm "$base/install.ps1" | iex
     ```
 
-### Authentication and basic usage
-
-Run the following commands to authenticate and verify access:
+Verify the installation:
 
 ```sh
 jnh version
-
-# Google OAuth (default); use --provider github to switch
-jnh login
-
-# Headless/SSH: outputs a one-time verification code
-jnh login --device
-
-# Display authenticated user identity and active enterprise
-jnh whoami
 ```
 
-Authentication tokens are cached locally and refreshed automatically. Once authenticated, manage agent state across workspaces, datasets, and approvals:
+!!! tip "Version pinning, upgrades, and building from source"
+    Export `JENNAH_VERSION=jnh-v1.2.3` before running the install script to pin a release, or set `JENNAH_INSTALL_DIR` for a custom target directory. Run `jnh upgrade` (or `brew upgrade jnh` on Homebrew) to update. If you cloned `alphauslabs/jennah`, `make` builds `./bin/jnh` directly from source.
+
+## 2. Choose how to run Jennah
+
+Run the full Apache 2.0 stack locally with Docker Compose, or sign in to hosted **Jennah Cloud**:
+
+=== "Self-host locally (Apache 2.0)"
+
+    Prerequisites: Docker Engine or Docker Desktop with Compose v2 and `curl`.
+
+    ```sh
+    git clone https://github.com/alphauslabs/jennah.git
+    cd jennah
+    make dev-up
+    ```
+
+    `make dev-up` starts PostgreSQL 16 (`pgvector`), runs `jennah migrate` and `jennah keygen`, brings up `jennah` (`:8080` gRPC, `:8085` `ext_authz` and OTLP), `jennah-proxy` (`:8090` HTTP/JSON and `/mcp`), `agentgateway` (`:3000`), a bundled local OIDC IdP (`dex` on `:5556`), and the Next.js Web Console (`http://localhost:3001`), and prints a freshly bootstrapped `JENNAH_API_KEY`.
+
+    Sign in to the Web Console at `http://localhost:3001` via **Continue with Local SSO (Dex)** (`dev@localhost` / `dev`), and sign in from the CLI to share that same enterprise (required for management commands like creating policies, budgets, and API keys):
+
+    ```sh
+    jnh login --provider oidc --endpoint http://127.0.0.1:8090
+    jnh doctor --gateway http://127.0.0.1:3000 --require-auth
+    jnh whoami
+    ```
+
+    For headless scripts using the bootstrapped key printed by `make dev-up`, export `JENNAH_ENDPOINT=http://127.0.0.1:8090` and `JENNAH_API_KEY=jennah_sk_...`. See [Self-hosting](self-hosting.md) for production OIDC, SMTP, embeddings, formation models, and YugabyteDB or Cloud Spanner configuration.
+
+=== "Jennah Cloud (hosted)"
+
+    Sign in with Google or GitHub to provision an enterprise automatically with your account as root administrator:
+
+    [Open Jennah Cloud console :material-open-in-new:](https://jennah-app.alphaus.cloud){ .md-button .md-button--primary }
+
+    Then authenticate the CLI:
+
+    ```sh
+    # Google OAuth (default); pass --provider github for GitHub, or --device for headless/SSH
+    jnh login
+    jnh whoami
+    ```
+
+    !!! info "Enterprise / Jennah Cloud"
+        New Jennah Cloud enterprises start with a 30-day trial at Pro allowances and continue on the Free plan when the trial ends. Hosted remote gateways (`jennah-gw.alphaus.cloud:443`) require a Pro, Scale, Team, or Enterprise plan. See [Plans, billing, and overage](https://getjennah.alphaus.cloud/docs/plans-and-billing/) and [Agent gateway in Jennah Cloud](https://getjennah.alphaus.cloud/docs/agent-gateway-cloud/).
+
+### Generate an API key
+
+Interactive users (`jnh login` and the Web Console) authenticate with a session token; SDK clients, agent runtimes, and `agentgateway` callers authenticate with an API key (`jennah_sk_...`). Creating an API key requires an interactive login holding `iam.apikeys:create` (held by `root`, `admin`, or a [custom role](access-control.md)).
+
+A new key reaches no agent workspaces, datasets, or subject scopes by default. Grant explicit selectors per namespace:
+
+=== "Console"
+
+    Open **Settings -> API keys**, enter a label (such as `support-agent`), add selectors under **Agent access**, **Dataset access**, and **Subject access** (for example `demo.*`), optionally narrow permission scopes, select **Create key**, and copy the generated secret.
+
+=== "CLI"
+
+    Unset `JENNAH_API_KEY` first if it is exported in your shell, because API keys cannot create other API keys:
+
+    ```sh
+    jnh keys create --label support-agent \
+      --agents 'demo.*' \
+      --datasets 'demo.*' \
+      --subjects 'demo.*'
+    ```
+
+=== "API"
+
+    ```sh
+    curl -sX POST "${JENNAH_ENDPOINT:-https://jennah.alphaus.cloud}/v1/apikeys" \
+      -H "Authorization: Bearer $ACCESS_TOKEN" \
+      -H "Content-Type: application/json" \
+      -d '{
+            "label": "support-agent",
+            "agent_selectors": ["demo.*"],
+            "dataset_selectors": ["demo.*"],
+            "subject_selectors": ["demo.*"]
+          }'
+    ```
+
+The secret key (`jennah_sk_...`) is displayed only once upon creation.
+
+!!! warning "Secret key retention"
+    Jennah stores only a one-way cryptographic hash of the API key. If the secret is lost, revoke the key and create a new one.
+
+## 3. Five-minute tour across all four layers
+
+Once signed in with `jnh login`, you can exercise all four layers directly from the terminal. Every command below works out of the box on both local `make dev-up` (no external LLM or embedder required) and Jennah Cloud.
+
+### Layer 1: Govern (Agent gateway)
+
+Check gateway status, add a model policy and a fail-closed USD budget, and inspect traffic telemetry (on Jennah Cloud, creating policies and budgets requires a Pro or higher plan):
 
 ```sh
-jnh agents list
-jnh agents create my-agent
-jnh agents memory query my-agent --text "..."
+# Confirm gateway governance is enabled and see defaults
+jnh gateway status
 
-# Inspect application datasets and human approvals
-jnh datasets list
+# Block expensive models across the enterprise
+jnh gateway policies set block-opus \
+  --effect deny --priority 10 --models '*opus*'
+
+# Enforce a fail-closed daily USD cap
+jnh gateway budgets set daily-cap \
+  --scope enterprise --period daily --max-usd 50.00
+
+# Inspect policies, budgets, and recent usage
+jnh gateway policies list
+jnh gateway budgets list
+jnh gateway usage --since 24h
+```
+
+See [Agent gateway](gateway.md) for custom model prices, `agentgateway.yaml` configuration, and connecting remote gateways in your own VPC.
+
+### Layer 2: Remember (Agent memory)
+
+Create an agent workspace, commit an execution log step and knowledge graph facts, inspect stored state, and query it back:
+
+```sh
+jnh agents create demo.assistant
+
+cat > /tmp/mem.json <<'EOF'
+{
+  "log": {
+    "step_id": "step-1",
+    "thought_process": "Recorded customer billing preference.",
+    "tool_used": "memory.commit"
+  },
+  "graph": {
+    "nodes": [
+      { "node_id": "cust-1", "label": "Acme Corp" },
+      { "node_id": "jpy", "label": "Japanese Yen" }
+    ],
+    "edges": [
+      {
+        "edge_id": "e-1",
+        "source_node_id": "cust-1",
+        "target_node_id": "jpy",
+        "relationship_type": "PREFERS_CURRENCY"
+      }
+    ]
+  }
+}
+EOF
+
+jnh agents memory commit demo.assistant --from-file /tmp/mem.json
+jnh agents memory inspect demo.assistant
+```
+
+To let Jennah automatically extract facts, build graph edges, and reconcile contradictions from raw conversation turns, use `memory:form` ([Forming memory](forming.md)) and try the interactive `memchat` agent in [Demo agents](demo-agents.md).
+
+### Layer 3: Store (Application datastore)
+
+Create a dataset, declare a typed relational table, commit rows atomically, and query them:
+
+```sh
+jnh datasets create demo.orders
+
+cat > /tmp/schema.yaml <<'EOF'
+tables:
+  - name: orders
+    columns:
+      - name: order_id
+        type: COLUMN_TYPE_STRING
+      - name: amount_cents
+        type: COLUMN_TYPE_INT64
+    primary_key: [order_id]
+EOF
+
+jnh datasets schema declare demo.orders --from-file /tmp/schema.yaml
+
+cat > /tmp/rows.yaml <<'EOF'
+operations:
+  - table: orders
+    type: OPERATION_TYPE_UPSERT
+    row:
+      columns:
+        order_id: { string_value: "ord-1001" }
+        amount_cents: { int64_value: 4200 }
+EOF
+
+jnh datasets commit demo.orders --from-file /tmp/rows.yaml
+jnh datasets query demo.orders --table orders --where 'amount_cents>1000'
+```
+
+See [Application datastore](datastore.md) and [Row operations](datastore-rows.md) for multi-table joins, vector columns, retention policies, and preconditions.
+
+### Layer 4: Decide (Human approvals)
+
+Create an approval request or structured question, or bind human approval directly to an MCP tool through a gateway policy:
+
+```sh
+# Raise a human approval request
+jnh approvals create \
+  --request-key "refund-ord-1001" \
+  --agent demo.assistant \
+  --title "Refund order ord-1001" \
+  --summary "Customer requested a full refund of $42.00." \
+  --approver dev@localhost \
+  --quorum any --ttl 24h
+
 jnh approvals list
 
-# Update jnh binary to the latest release
-jnh upgrade
+# Or enforce approval at the gateway before an MCP tool runs
+jnh gateway policies set refunds \
+  --mcp-tools 'issue_refund' --require-approval \
+  --approvers dev@localhost --approval-quorum any --approval-ttl 24h
 ```
 
-!!! tip "Version pinning and custom paths"
-    Export `JENNAH_VERSION=jnh-v1.2.3` before running the installation script to pin a specific release version, or set `JENNAH_INSTALL_DIR` to specify a custom target directory.
+Approvers can decide from the Web Console or from emailed capability-token links (on local Docker Compose, enable Mailpit with `scripts/dev-up.sh --mail` to inspect emails at `http://localhost:8025`). See [Approvals](approvals.md).
 
-!!! note "Upgrading Homebrew installations"
-    When `jnh` is installed via Homebrew, use `brew upgrade jnh` rather than `jnh upgrade` so Homebrew tracks updates.
+## 4. Connect your agents
 
-## 3. Reference implementation: memchat
+Once the control plane is running, connect your agents through whichever surface fits your stack:
 
-`memchat` is a reference CLI application demonstrating persistent agent memory. It is available in three implementations with the same behavior: a Python version built on the [Python SDK](python.md), a TypeScript version built on the [TypeScript SDK](typescript.md) (both over gRPC, authenticated with an API key or a `jnh login` session), and a Go version that calls the HTTP/JSON API with an API key (`jennah_sk_`).
-
-By default, `memchat` uses the **cognition** layer (`memory:form`), submitting raw conversation exchanges to Jennah for automated fact extraction, relationship mapping, and contradiction reconciliation. The local chat model only generates conversational responses.
-
-Passing the `--authored` flag (`-authored` in the Go version) switches execution to the **substrate** layer (`memory:commit`). In this mode, the client performs local fact extraction via model tool calling (`remember_fact`) and explicitly commits graph nodes, edges, and vector records.
-
-### Prerequisites
-
-- A valid Jennah API key (from Step 1) on an active enterprise. The Python and TypeScript versions also accept a `jnh login` session.
-- Access to an LLM provider:
-    - **Anthropic**: `ANTHROPIC_API_KEY`
-    - **Claude on Amazon Bedrock**: an AWS profile allowed to call `bedrock:InvokeModel` on the `global.anthropic.claude-sonnet-5-5` inference profile
-    - **Google Gemini via Vertex AI**: Google Cloud project configured with Application Default Credentials (`gcloud auth application-default login`)
-    - **Google Gemini via AI Studio**: `GEMINI_API_KEY` (or `GOOGLE_API_KEY`)
-- Python 3.10 or later, Node.js 22.12 or later, or [Go](https://go.dev/dl/) 1.21 or later.
-
-### Setup and execution
-
-Install or build `memchat`, then set your Jennah API key:
-
-=== "Python"
-
-    ```sh
-    pip install \
-      git+https://github.com/nightblue-io/jennah-memchat-py
-    # API key from Step 1
-    export JENNAH_API_KEY=jennah_sk_...
-    ```
-
-=== "TypeScript"
-
-    ```sh
-    git clone https://github.com/nightblue-io/jennah-memchat-ts/
-    cd jennah-memchat-ts/
-    # Install dependencies and build
-    npm install
-    # Put memchat-ts on your PATH
-    npm install -g .
-    # API key from Step 1
-    export JENNAH_API_KEY=jennah_sk_...
-    ```
-
-    To try it without cloning, `npx github:nightblue-io/jennah-memchat-ts` runs it directly.
-
-=== "Go"
-
-    ```sh
-    git clone https://github.com/nightblue-io/jennah-memchat/
-    cd jennah-memchat/
-    # Build local binary
-    go build -o memchat .
-    # API key from Step 1
-    export JENNAH_API_KEY=jennah_sk_...
-    ```
-
-Configure one model provider:
-
-```sh
-# Provider option A: Anthropic
-export ANTHROPIC_API_KEY=sk-ant-...
-
-# Provider option B: Claude on Amazon Bedrock
-# Nothing to export; when you run it, add:
-#   --provider bedrock --aws-profile my-profile
-
-# Provider option C: Gemini via Vertex AI (GCP project with ADC)
-gcloud auth application-default login
-export GOOGLE_GENAI_USE_VERTEXAI=true
-export GOOGLE_CLOUD_PROJECT=my-gcp-project
-# Optional; defaults to "global"
-export GOOGLE_CLOUD_LOCATION=us-central1
-
-# Provider option D: Gemini via Google AI Studio
-export GEMINI_API_KEY=...                # or GOOGLE_API_KEY
-```
-
-Then run it:
-
-=== "Python"
-
-    ```sh
-    memchat --verbose
-    ```
-
-=== "TypeScript"
-
-    ```sh
-    memchat-ts --verbose
-    ```
-
-=== "Go"
-
-    ```sh
-    ./memchat -verbose
-    ```
-
-The `--provider auto` flag (default) selects Anthropic when `ANTHROPIC_API_KEY` is set, falling back to Gemini if Google Cloud or Gemini credentials are detected. It never selects Bedrock. Provider selection can be forced using `--provider anthropic`, `--provider bedrock`, or `--provider gemini`. With Bedrock, `--aws-region` defaults to `ap-northeast-1`, and `--aws-profile` names the AWS profile that signs requests. Use it rather than `AWS_PROFILE`: when `AWS_ACCESS_KEY_ID` is also exported, it silently takes precedence over `AWS_PROFILE`, and the calls run in that key's account instead. At startup, the application logs the active model configuration (for example, `chat model: anthropic/claude-sonnet-5-5` or `chat model: bedrock/global.anthropic.claude-sonnet-5-5`). The TypeScript version's command is `memchat-ts`, with the same flags. The Go version takes the same flags with a single dash (`-provider`, `-verbose`, `-authored`).
-
-### Memory formation trace
-
-Running with `--verbose` outputs the detailed formation receipt for each dialogue turn, showing extracted candidate records and reconciliation decisions:
-
-```text
-you> Hi, I'm Kenji and I lead the platform team at Nightblue.
-     I live in Sapporo.
-
-memo> Hi Kenji, great to meet you! Leading the platform team at
-      Nightblue from Sapporo sounds like an exciting setup.
-  forming memory from 2 turn(s), key frm_sess_0c0409bf_1 ...
-  new      Kenji leads the platform team at Nightblue.
-  new      Kenji lives in Sapporo.
-  new      Kenji works at Nightblue
-  new      Kenji lives in Sapporo
-  formed: log=1 vec=2(+0 superseded) nodes=4 edges=2(+0 superseded)
-```
-
-In this exchange, the input produces candidates across two storage primitives:
-- **Facts**: Stored as text chunks in vector index space for semantic recall.
-- **Relationships**: Stored as nodes and directed edges in the knowledge graph.
-
-A single statement can yield both fact chunks and graph relationships. Each candidate receives an explicit evaluation decision: `new`, `revised`, `known`, or `rejected`. Without `--verbose`, the interface outputs a summary count (for example, `[formed: 4 new]`).
-
-Because formation runs model inference and candidate retrieval prior to committing, writes require several seconds to complete, compared to millisecond execution times for direct `memory:commit` operations. See [Candidate decisions](forming.md#candidate-decisions) for the complete decision taxonomy.
-
-### Cross-session recall and provenance
-
-Terminating the process (`/exit` or ++ctrl+d++) and restarting it demonstrates persistent memory across sessions. State persistence is maintained by preserving `agent_instance_id` in `memchat-state.json` (removing this file resets state to an uninitialized agent instance):
-
-```text
-you>   recalled 2 fact(s), 2 past snippet(s):
-    · Kenji works at Nightblue
-    · Kenji lives in Sapporo
-    ~ Kenji lives in Sapporo.  [formed by frm_19fb..., turn(s) 0]
-```
-
-The `[formed by ...]` annotation indicates record provenance. Memory produced through `memory:form` attaches reserved, immutable `jennah.*` metadata attributes identifying the originating formation ID and conversation turn index. These system attributes cannot be overwritten by client callers. See [Provenance](forming.md#provenance).
-
-### Contradiction reconciliation and temporal history
-
-When new input contradicts established records, the reconciliation pipeline marks the earlier assertion as superseded (retired) and records the updated fact:
-
-```text
-you> Actually I moved to Tokyo last month.
-  known    Kenji leads the platform team at Nightblue.
-  revised  Kenji lives in Tokyo, having moved there from Sapporo.
-  formed: log=1 vec=0(+1 superseded) nodes=0 edges=0(+0 superseded)
-  [memory] 1 earlier assertion(s) retired by a correction in this turn
-```
-
-During reconciliation, a `revised` decision records the ID of the assertion it supersedes (for example, `(retired fct_8b2bb70a...)`), `known` identifies redundant existing data, and `rejected` records any proposed candidate discarded during validation, along with the reason.
-
-Superseded records are retired rather than permanently deleted. Each record maintains an active validity window; superseding a record closes its validity timestamp range while opening a new validity window for the replacement.
-
-Standard queries return only currently valid records, so asking where Kenji lives now matches the Tokyo record. To see the retired one, query as of an instant before the correction; the table then shows each match's validity window:
-
-```sh
-jnh scopes memory query <agent-id> --limit 1 \
-  --text "where does Kenji live" --as-of-valid 2026-09-01 \
-  --fields content,validAt,invalidAt
-```
-
-```text
-CONTENT                  VALID FROM            VALID TO
-Kenji lives in Sapporo.  2026-08-20T03:12:09Z  2026-10-07T02:41:55Z
-as of valid 2026-09-01T14:59:59.999999999Z
-```
-
-A match with a `VALID TO` has been retired since the instant you asked about. `memory:query` requests accept the same point-in-time and historical retrieval parameters. See [Temporal memory](temporal.md).
-
-### Substrate direct mode
-
-Running `memchat` with the `--authored` flag bypasses automatic cognition and directly exercises the substrate layer. The application uses tool calling (`remember_fact`) to perform local extraction, constructs graph nodes, edges, and vectors with client-managed identifiers, and commits records using `memory:commit`:
-
-```text
-  stored fact: user plays shakuhachi
-  stored fact: user has teacher Watanabe-sensei
-  committed: log=1 vec=1 nodes=2 edges=2 @ 2026-09-22T03:35:47Z
-```
-
-Substrate writes execute with millisecond latency and deterministic record control, placing responsibility for entity extraction, normalization, and supersession logic on the client application.
-
-### Schema alignment with vocabularies
-
-Without schema constraints, formation produces ad-hoc entity names and relation labels based on model completion. Declaring a [vocabulary](vocabulary.md) injects structured entity classes and relationship definitions into the extraction prompt. Vocabularies guide extraction schemas without strictly rejecting out-of-vocabulary entities.
-
-Declaring a vocabulary requires administrative credentials (such as an authenticated CLI session). To configure a workspace with a predefined vocabulary and test it with `memchat` (the example [`vocabulary.yaml`](https://github.com/nightblue-io/jennah-memchat/blob/main/vocabulary.yaml) ships in the Go repository and works with every version):
-
-```sh
-jnh agents create demo.memchat_vocab --wait
-jnh vocabulary declare --scope demo.memchat_vocab \
-  --from-file vocabulary.yaml
-memchat --verbose --agent demo.memchat_vocab
-# TypeScript: memchat-ts --verbose --agent demo.memchat_vocab
-# Go: ./memchat -verbose -agent demo.memchat_vocab
-```
-
-This `vocabulary.yaml` specifies 6 entity classes and 9 relationship types. Applying this configuration changes graph topology during extraction:
-
-| Metric | Without vocabulary | With `vocabulary.yaml` |
-|---|---|---|
-| Nodes | 5 | 6 (identifies `platform team`) |
-| Edges | 4 | 6 (identifies `LEADS` and `PART_OF`) |
-| Classifications | None | All nodes classified |
-
-Without a vocabulary, the statement "I lead the platform team at Nightblue" collapses to `Kenji -WORKS_AT-> Nightblue`, omitting the team entity. Declaring `Team` as a distinct class allows the extraction pipeline to preserve intermediate organizational entities and their relations:
-
-```text
-Kenji         -LEADS->   platform team
-platform team -PART_OF-> Nightblue
-```
-
-Subsequent graph queries can filter traversals and lookups by assigned entity class (for example, `Person`, `Organization`, `Team`, `Place`, `Interest`).
-
-!!! note "Vocabulary read permissions"
-    Printing the active vocabulary during startup requires the `agent.vocabulary:read` permission on the API key. If the key lacks this permission, `memchat` displays an informational notice while extraction continues to apply the declared vocabulary.
+- **MCP hosts (Claude Code, Cursor, Claude Desktop, and hosted agent runtimes):** Connect to `/mcp` on `jennah-proxy` (`http://localhost:8090/mcp` locally or `https://jennah.alphaus.cloud/mcp` on Jennah Cloud), or run `jnh mcp` as a local stdio server. See [MCP server](mcp.md).
+- **Application code (SDKs and gRPC):** Use the [Python SDK](python.md), [TypeScript SDK](typescript.md), [Go SDK](go.md), or raw [gRPC](grpc.md) stubs (`localhost:8080` plaintext locally or `jennah-grpc.alphaus.cloud:443` over TLS on Jennah Cloud).
+- **Reference agents (`memchat` and friends):** Walk through persistent cross-session conversation memory, automatic contradiction reconciliation, temporal history, and vocabulary-aligned extraction with `memchat` (Python, TypeScript, and Go), `memscout`, `memwatch`, `memsteward`, and the LangChain adapter in [Demo agents](demo-agents.md).
 
 ## Next steps
 
-- Consult the [API Reference](https://getjennah.alphaus.cloud/api/) for endpoint specifications.
-- See [Forming memory](forming.md) for details on conversation ingestion, candidate generation, and reconciliation logic.
-- See [Content chunking](chunking.md) and [Retrieval channels](retrieval.md) for configuring vector chunks and substrate queries.
-- See [Memory vocabulary](vocabulary.md) for schema configuration across entity classes and relationship types.
-- See [Application datastore](datastore.md) for relational table schemas, SQL filtering, and hybrid vector queries.
-- See [Approvals](approvals.md) for routing human approval requests, questions, and decision records.
-- Review the memchat source ([Python](https://github.com/nightblue-io/jennah-memchat-py), [TypeScript](https://github.com/nightblue-io/jennah-memchat-ts), [Go](https://github.com/nightblue-io/jennah-memchat)) for implementation examples of `memory:form` and direct `memory:query` / `memory:commit` operations.
+- Review the [API Reference](https://getjennah.alphaus.cloud/api/) for full endpoint and schema specifications.
+- Configure production OIDC, SMTP, embeddings, formation models, and clustering in [Self-hosting](self-hosting.md).
+- Set up policies, budgets, custom model prices, and remote VPC gateways in [Agent gateway](gateway.md).
+- Configure roles, permissions, and resource selectors in [Access control](access-control.md).
+- Dive deeper into [Forming memory](forming.md), [Retrieval channels](retrieval.md), [Temporal memory](temporal.md), [Application datastore](datastore.md), and [Approvals](approvals.md).

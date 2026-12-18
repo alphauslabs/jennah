@@ -572,3 +572,6 @@ can configure bounded staleness to optimize for local replica latency:
 Staleness bounds apply uniformly across all query sections. All three reach
 back at most **50 minutes**: a longer staleness or an older `read_timestamp` is
 refused with `INVALID_ARGUMENT`.
+
+!!! note "Storage backend behavior"
+    Bounded-staleness and historical `read_timestamp` reads are supported on Google Cloud Spanner (including Jennah Cloud). On self-hosted PostgreSQL and YugabyteDB deployments, queries execute at the current `REPEATABLE READ` snapshot and ignore `staleness`.

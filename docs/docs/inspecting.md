@@ -119,6 +119,9 @@ send the same value on every subsequent request:
 Every page then observes the workspace as it was at that instant. The first
 response's `readTimestamp` is the value to pin.
 
+!!! note "Storage backend behavior"
+    Pinning `asOf` across pages relies on physical time-travel reads and is supported on Google Cloud Spanner (including Jennah Cloud). On self-hosted PostgreSQL and YugabyteDB deployments, each `memory:inspect` call reads at its own current `REPEATABLE READ` snapshot.
+
 !!! warning "`asOf` cannot reach back indefinitely"
     Historical reads are bounded to about an hour. Once the pinned `asOf` is older
     than that, requests fail with `INTERNAL` ("Failed to inspect memory."), so for

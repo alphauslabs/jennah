@@ -1,6 +1,6 @@
 # TypeScript SDK
 
-The [`jennah-sdk-ts`](https://github.com/alphauslabs/jennah-sdk-ts) package provides TypeScript bindings for the Jennah [gRPC API](grpc.md) across agent memory, the application datastore, and human approvals. The package includes compiled JavaScript alongside type declarations, supporting both TypeScript and plain JavaScript environments.
+The [`jennah-sdk-ts`](https://github.com/alphauslabs/jennah-sdk-ts) package provides TypeScript bindings for the Jennah [gRPC API](grpc.md) across agent gateway governance, agent memory, the application datastore, and human approvals. The package includes compiled JavaScript alongside type declarations, supporting both TypeScript and plain JavaScript environments.
 
 ```sh
 npm install jennah-sdk-ts
@@ -13,7 +13,7 @@ The SDK requires Node.js 22.12 or later. It is distributed as an ES module and a
 
 ## Quickstart
 
-Authenticate using `jnh login` (see [CLI overview](cli.md)) or by setting the `JENNAH_API_KEY` environment variable. The following example creates an agent workspace, stores a vector chunk, and performs semantic search:
+Authenticate using `jnh login` (see [CLI overview](cli.md)) or by setting the `JENNAH_API_KEY` environment variable. The following example creates an agent workspace, stores a vector chunk, and performs semantic search (on self-hosted PostgreSQL deployments, omitting `embedding` requires `embeddingProvider` in `config.yaml`; see [Self-hosting](self-hosting.md#server-side-embeddings-on-postgresql-yugabytedb)):
 
 ```ts
 import { randomUUID } from "node:crypto";
@@ -73,7 +73,7 @@ API services are available directly on the client, bound to the authenticated co
 
 Requests are plain objects matching generated message definitions, with message types exported from the generated modules (for example, `jennah-sdk-ts/gen/jennah/agent/v1/memory_pb`). Every method accepts an options object as its second argument, supporting `timeoutMs` and `signal` (an `AbortSignal`).
 
-To bind additional or newer services to the client, pass the service descriptor to `client.service(SomeService)`.
+To bind additional or newer services (such as `GatewayService` for [agent gateway](gateway.md) policies, budgets, prices, tokens, and telemetry) to the client, pass the service descriptor to `client.service(SomeService)`.
 
 !!! note "Transport management"
     Custom transports bypass SDK credential resolution and token renewal. Use the services provided by `Client`.

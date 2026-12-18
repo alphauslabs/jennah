@@ -355,9 +355,7 @@ Requirements:
 - On Jennah Cloud, requests count toward the plan's
   [approval limits](approvals.md#quotas-and-limits).
 
-As with the [Approvals API](approvals.md#enforcement-model), Jennah records the
-request and decision, but does not intercept or block tool execution. Critical
-actions should be enforced in the code that executes them.
+When an agent calls `request_approval` on the Jennah MCP server, Jennah records the request and decision without blocking other tool executions; your code should check the resolved status before taking a critical action. To enforce approvals before an MCP tool runs so the agent cannot bypass the check, route that MCP server through `agentgateway` with a `--require-approval` policy (see [Gateway-enforced approvals](approvals.md#gateway-enforced-approvals)).
 
 ## Protocol and standard I/O
 

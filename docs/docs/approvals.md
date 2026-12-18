@@ -39,7 +39,7 @@ POST /v1/approvals/{approval_id}:wait
 There are two ways to make an action wait for a decision:
 
 - **Your application checks.** It creates the approval, waits for the decision (for example with `:wait`), and only then acts. Jennah records the decision but does not stop an application that skips the check.
-- **The gateway enforces it.** On self-hosted deployments that run `agentgateway`, a policy can hold MCP tool calls until a person approves. The agent cannot skip it. See [Gateway-enforced approvals](#gateway-enforced-approvals).
+- **The gateway enforces it.** When agents call MCP tools through `agentgateway` (self-hosted or connected to Jennah Cloud), a policy can hold matching tool calls until a person approves. The agent cannot skip it. See [Gateway-enforced approvals](#gateway-enforced-approvals).
 
 Application pattern (the credential needs `approval.requests:create` to raise the
 request and `approval.requests:read` to wait on it):
@@ -66,7 +66,7 @@ cannot be chosen or modified by the model.
 
 ## Gateway-enforced approvals
 
-An administrator names the tools and the people to ask in a [gateway policy](self-hosting.md#llm-and-mcp-governance-agentgateway):
+An administrator names the tools and the people to ask in a [gateway policy](gateway.md):
 
 ```bash
 jnh gateway policies set refunds --mcp-tools 'issue_refund' --require-approval \
@@ -109,7 +109,7 @@ A held call gets an ordinary MCP tool result with `isError: true`, over HTTP `20
 | `approval_not_configured` | The policy has no approvers who can be asked. An administrator must set them. |
 | `action_unbindable` | The arguments cannot be shown to an approver exactly, for example because a key is repeated. |
 
-Two kinds of call get HTTP `400` instead: one whose JSON-RPC `id` is not a string or an integer, and one from a gateway that does not [forward the body](self-hosting.md#mcp-tools-that-need-approval). The traffic log records every held call as a denial with its reason, and never its arguments. Use it rather than the proxy's access log, where held calls appear as HTTP `200`.
+Two kinds of call get HTTP `400` instead: one whose JSON-RPC `id` is not a string or an integer, and one from a gateway that does not [forward the body](gateway.md#mcp-tools-that-need-approval). The traffic log records every held call as a denial with its reason, and never its arguments. Use it rather than the proxy's access log, where held calls appear as HTTP `200`.
 
 ### Limits
 

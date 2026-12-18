@@ -1,6 +1,6 @@
 # Python SDK
 
-The [`jennah-sdk-py`](https://github.com/alphauslabs/jennah-sdk-py) package provides Python bindings for the Jennah [gRPC API](grpc.md) across agent memory, the application datastore, and human approvals, offering both synchronous and asynchronous clients.
+The [`jennah-sdk-py`](https://github.com/alphauslabs/jennah-sdk-py) package provides Python bindings for the Jennah [gRPC API](grpc.md) across agent gateway governance, agent memory, the application datastore, and human approvals, offering both synchronous and asynchronous clients.
 
 ```sh
 pip install jennah-sdk-py
@@ -8,7 +8,7 @@ pip install jennah-sdk-py
 
 ## Quickstart
 
-Authenticate using `jnh login` (see [CLI overview](cli.md)) or by setting the `JENNAH_API_KEY` environment variable. The following example creates an agent workspace, stores a vector chunk, and performs semantic search:
+Authenticate using `jnh login` (see [CLI overview](cli.md)) or by setting the `JENNAH_API_KEY` environment variable. The following example creates an agent workspace, stores a vector chunk, and performs semantic search (on self-hosted PostgreSQL deployments, omitting `embedding` requires `embeddingProvider` in `config.yaml`; see [Self-hosting](self-hosting.md#server-side-embeddings-on-postgresql-yugabytedb)):
 
 ```python
 import uuid
@@ -92,7 +92,7 @@ API services are accessible directly as stubs bound to the authenticated connect
 | `approvals` | `ApprovalService` | [Operation approvals](approvals.md) workflow |
 | `billing`, `platform` | Platform services | Subscriptions (Jennah Cloud) and platform locations |
 
-To bind additional or newer gRPC stubs to the authenticated channel, pass the stub class to `client.stub(SomeServiceStub)`.
+To bind additional or newer gRPC stubs (such as `GatewayService` for [agent gateway](gateway.md) policies, budgets, prices, tokens, and telemetry) to the authenticated channel, pass the stub class to `client.stub(SomeServiceStub)`.
 
 !!! note "Channel management"
     Manual gRPC channels bypass SDK credential resolution and token refresh interceptors. Use stubs provided by `Client` or `AsyncClient`.
