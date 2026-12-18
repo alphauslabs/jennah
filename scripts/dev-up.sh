@@ -8,14 +8,21 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 COMPOSE_DIR="$ROOT_DIR/deploy/postgres"
 
 PROFILES=()
+DB_LABEL="PostgreSQL:  "
 for arg in "$@"; do
   case "$arg" in
     --mail) PROFILES+=(--profile mail) ;;
     --embed) PROFILES+=(--profile embed) ;;
+    --yugabyte)
+      # Same stack and config, on YugabyteDB YSQL (docker-compose.yugabyte.yml).
+      export COMPOSE_FILE="docker-compose.yml:docker-compose.yugabyte.yml"
+      DB_LABEL="YugabyteDB:  "
+      ;;
     -h|--help)
-      echo "Usage: scripts/dev-up.sh [--mail] [--embed]"
-      echo "  --mail    Also start Mailpit (SMTP :1025, web inbox http://localhost:8025)"
-      echo "  --embed   Also start Hugging Face TEI CPU embedder (http://127.0.0.1:8088/v1)"
+      echo "Usage: scripts/dev-up.sh [--mail] [--embed] [--yugabyte]"
+      echo "  --mail      Also start Mailpit (SMTP :1025, web inbox http://localhost:8025)"
+      echo "  --embed     Also start Hugging Face TEI CPU embedder (http://127.0.0.1:8088/v1)"
+      echo "  --yugabyte  Run the database on YugabyteDB YSQL instead of PostgreSQL"
       exit 0
       ;;
     *)
@@ -98,7 +105,7 @@ Web Console:   http://localhost:${CONSOLE_PORT}
 HTTP / MCP:    http://127.0.0.1:${PROXY_PORT} (MCP: http://127.0.0.1:${PROXY_PORT}/mcp)
 gRPC (h2c):    localhost:${GRPC_PORT} (plaintext; reflection enabled)
 agentgateway:  http://127.0.0.1:${GATEWAY_PORT}
-PostgreSQL:    postgres://jennah:jennah@127.0.0.1:${POSTGRES_PORT}/jennah?sslmode=disable
+${DB_LABEL}  postgres://jennah:jennah@127.0.0.1:${POSTGRES_PORT}/jennah?sslmode=disable
 
 For CLI / API-key scripting (note: bootstrap uses a 'local' enterprise separate
 from Dex OIDC login; sign in with \`${JNH_BIN} login --provider oidc\` to share the same

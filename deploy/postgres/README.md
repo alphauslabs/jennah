@@ -32,6 +32,8 @@ make dev-clean
 
 Add `--mail` (`scripts/dev-up.sh --mail`) to also start Mailpit (`http://localhost:8025`) after uncommenting the Mailpit `mail:` block in `config.example.yaml`, or `--embed` (`scripts/dev-up.sh --embed`) to start a local Hugging Face TEI CPU embedding server (`http://127.0.0.1:8088/v1`) after updating `embeddingDimensions` and `embeddingProvider` in `config.example.yaml` (see [Embeddings and Memory Formation](#embeddings-and-memory-formation)).
 
+To run the same stack on YugabyteDB YSQL instead of PostgreSQL, use `make dev-up-yb` (`scripts/dev-up.sh --yugabyte`). It layers `docker-compose.yugabyte.yml` over the stack: a single-node YugabyteDB 2025.2 serving YSQL on the same address, user, password, and database, so `config.example.yaml` is used unchanged. The first `jennah migrate` takes about a minute on YugabyteDB. `make dev-down` and `make dev-clean` work for either database.
+
 ### Bedrock region and model ids
 
 `agentgateway.example.yaml` pins the Bedrock backend to `region: us-east-1`. To use another region, change that value (or point the `agentgateway` service at a copy of the file through a Compose override) and export the matching `AWS_REGION` before `make dev-up`; the `agentgateway` container takes `AWS_REGION`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, and `AWS_SESSION_TOKEN` from your shell. Newer Claude models on Bedrock accept only an inference profile id, not the bare model id: for example `us.anthropic.claude-haiku-5-5` in `us-east-1` or `jp.anthropic.claude-haiku-5-5` in `ap-northeast-1`. `aws bedrock list-inference-profiles --region <region>` lists the ids your account can use; with a bare id Bedrock answers `400` ("on-demand throughput isn't supported").

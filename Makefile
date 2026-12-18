@@ -16,7 +16,7 @@ BASE = $(CURDIR)
 BINS = $(sort $(patsubst %/,%,$(dir $(shell grep -rl --include='*.go' '^package main' $(BASE) 2> /dev/null | grep -v '/vendor/' | grep -v '/examples/'))))
 BINS := $(filter-out bin vendor,$(notdir $(BINS)))
 
-.PHONY: all clean test test-emulator emulator-up emulator-down dev-up dev-down dev-clean docs hooks secrets $(BINS)
+.PHONY: all clean test test-emulator emulator-up emulator-down dev-up dev-up-yb dev-down dev-clean docs hooks secrets $(BINS)
 all: $(BINS)
 
 # Build the MkDocs site into docs/site/. Source lives in docs/; run
@@ -48,6 +48,10 @@ emulator-down:
 # jennah-proxy, agentgateway, and Next.js Web Console).
 dev-up:
 	@$(BASE)/scripts/dev-up.sh
+
+# The same stack on YugabyteDB YSQL instead of PostgreSQL.
+dev-up-yb:
+	@$(BASE)/scripts/dev-up.sh --yugabyte
 
 dev-down:
 	@$(BASE)/scripts/dev-down.sh

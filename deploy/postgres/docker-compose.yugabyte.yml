@@ -1,0 +1,32 @@
+# Runs the local stack on YugabyteDB YSQL instead of PostgreSQL. Layered over
+# docker-compose.yml by `make dev-up-yb` (scripts/dev-up.sh --yugabyte).
+#
+# YugabyteDB serves YSQL on 5432 with the same user, password, and database as
+# the PostgreSQL service, so config.example.yaml works unchanged. Its pgvector
+# build is the bundled `vector` extension.
+services:
+  postgres:
+    image: yugabytedb/yugabyte:2025.2.9.1-b3
+    hostname: postgres
+    environment: !override
+      YSQL_USER: jennah
+      YSQL_PASSWORD: jennah
+      YSQL_DB: jennah
+    command:
+      - bin/yugabyted
+      - start
+      - --background=false
+      - --ui=false
+      - --advertise_address=postgres
+      - --ysql_port=5432
+    volumes: !override
+      - yugabyte_data:/root/var
+    healthcheck:
+      test: ["CMD-SHELL", "PGPASSWORD=jennah bin/ysqlsh -h postgres -p 5432 -U jennah -d jennah -c 'select 1' >/dev/null"]
+      interval: 5s
+      timeout: 5s
+      retries: 60
+      start_period: 30s
+
+volumes:
+  yugabyte_data: {}

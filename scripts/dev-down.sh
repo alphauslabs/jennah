@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Tear down the local PostgreSQL + Dex + Jennah + agentgateway + Web Console stack.
-# Preserves named volumes (postgres_data, jennah_keys) by default; pass --volumes
-# (or run `make dev-clean`) to delete all local data.
+# Tear down the local PostgreSQL + Dex + Jennah + agentgateway + Web Console stack,
+# whether it runs on PostgreSQL or YugabyteDB (dev-up.sh --yugabyte).
+# Preserves named volumes (postgres_data, yugabyte_data, jennah_keys) by default;
+# pass --volumes (or run `make dev-clean`) to delete all local data.
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -12,7 +13,7 @@ for arg in "$@"; do
     -v|--volumes) DOWN_ARGS+=(-v) ;;
     -h|--help)
       echo "Usage: scripts/dev-down.sh [--volumes]"
-      echo "  -v, --volumes   Also remove named volumes (postgres_data, jennah_keys)"
+      echo "  -v, --volumes   Also remove named volumes (postgres_data, yugabyte_data, jennah_keys)"
       exit 0
       ;;
     *)
@@ -23,4 +24,6 @@ for arg in "$@"; do
 done
 
 cd "$ROOT_DIR/deploy/postgres"
+# Both files, so that --volumes removes either database's volume.
+export COMPOSE_FILE="docker-compose.yml:docker-compose.yugabyte.yml"
 POSTGRES_PORT="${POSTGRES_PORT:-5432}" docker compose "${DOWN_ARGS[@]}"
