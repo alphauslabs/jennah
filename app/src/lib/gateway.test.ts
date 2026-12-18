@@ -29,6 +29,11 @@ import {
   parseCommaPatterns,
   planIncludesGateway,
   remoteGatewayConfig,
+  AGENTGATEWAY_IMAGE,
+  GATEWAY_MODULES,
+  GATEWAY_MODULES_REF,
+  gatewayDockerRun,
+  gatewayModuleURL,
   windowSinceIso,
 } from "./gateway";
 
@@ -257,4 +262,33 @@ test("a policy that holds tool calls with nobody to ask is flagged", () => {
   assert.equal(needsApprovers(normalizePolicy({ requireApproval: true, models: ["*opus*"] })), false);
   assert.equal(needsApprovers(normalizePolicy({ ...held, requireApproval: false })), false);
   assert.equal(needsApprovers(normalizePolicy({ ...held, effect: "GATEWAY_EFFECT_DENY" })), false);
+});
+
+test("the console points to the Terraform modules at the version their READMEs pin", (t) => {
+  const deploy = path.join(import.meta.dirname, "../../../deploy/agentgateway");
+  // The console also builds from a copy of app/ without deploy/.
+  if (!fs.existsSync(deploy)) return t.skip("deploy not present");
+  for (const m of GATEWAY_MODULES) {
+    const readme = fs.readFileSync(path.join(deploy, "..", "..", m.path, "README.md"), "utf8");
+    assert.ok(readme.includes(`//${m.path}?ref=${GATEWAY_MODULES_REF}"`), `${m.path} README pins another version`);
+    assert.equal(gatewayModuleURL(m.path), `https://github.com/alphauslabs/jennah/tree/${GATEWAY_MODULES_REF}/${m.path}`);
+  }
+  const aws = fs.readFileSync(path.join(deploy, "aws-ecs", "variables.tf"), "utf8");
+  assert.ok(aws.includes(`default     = "${AGENTGATEWAY_IMAGE}@sha256:`), "the AWS module runs another agentgateway image");
+});
+
+test("the docker command runs the saved config with both variables", () => {
+  const cmd = gatewayDockerRun();
+  assert.match(cmd, /-e JENNAH_GATEWAY_TOKEN -e OPENAI_API_KEY/);
+  assert.match(cmd, /agentgateway\.yaml:\/config\.yaml:ro/);
+  assert.ok(cmd.endsWith(`${AGENTGATEWAY_IMAGE} -f /config.yaml`));
+  // The config's listener.
+  assert.match(remoteGatewayConfig("https://jennah-gw.example.com"), /- port: 3000\n/);
+  assert.match(cmd, /-p 3000:3000/);
+});
+
+test("the gateway guide has the section the console links to", (t) => {
+  const guide = path.join(import.meta.dirname, "../../../docs/docs/gateway.md");
+  if (!fs.existsSync(guide)) return t.skip("docs not present");
+  assert.match(fs.readFileSync(guide, "utf8"), /\n## Remote gateways in your own network\n/);
 });

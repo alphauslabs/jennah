@@ -564,6 +564,44 @@ export function planIncludesGateway(tier: string): boolean {
   return tier === "" || ["pro", "scale", "team", "enterprise"].includes(tier);
 }
 
+// The agentgateway image the config is tested with. The AWS Terraform module
+// pins the same version.
+export const AGENTGATEWAY_IMAGE = "cr.agentgateway.dev/agentgateway:v1.8.1";
+
+// The Jennah release whose Terraform modules the console points to. Keep it in
+// step with the ?ref= in the module READMEs.
+export const GATEWAY_MODULES_REF = "v0.7.5";
+
+// The Terraform modules that run agentgateway in a customer's cloud.
+export const GATEWAY_MODULES = [
+  {
+    cloud: "AWS",
+    path: "deploy/agentgateway/aws-ecs",
+    runs: "ECS on Fargate behind an internal Application Load Balancer",
+  },
+  {
+    cloud: "Google Cloud",
+    path: "deploy/agentgateway/gcp-cloud-run",
+    runs: "Cloud Run with internal ingress",
+  },
+] as const;
+
+export function gatewayModuleURL(path: string): string {
+  return `https://github.com/alphauslabs/jennah/tree/${GATEWAY_MODULES_REF}/${path}`;
+}
+
+// gatewayDockerRun starts one gateway with the config saved as
+// agentgateway.yaml in the current folder. docker passes the two variables on
+// from the shell that runs it.
+export function gatewayDockerRun(): string {
+  return [
+    "docker run --rm -p 3000:3000 \\",
+    "  -e JENNAH_GATEWAY_TOKEN -e OPENAI_API_KEY \\",
+    '  -v "$PWD/agentgateway.yaml:/config.yaml:ro" \\',
+    `  ${AGENTGATEWAY_IMAGE} -f /config.yaml`,
+  ].join("\n");
+}
+
 // remoteGatewayConfig is the agentgateway v1.8.1 config for a gateway in the
 // customer's own network. It has no includeRequestBody: the gateway reads the
 // body itself and sends Jennah only the facts under jennah.request, so prompts do
