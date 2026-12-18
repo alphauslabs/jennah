@@ -67,5 +67,9 @@ func main() {
 	params.Version = version
 	rootCmd.AddCommand(subcmds.ExtraCommands()...)
 	cobra.EnableCommandSorting = false
-	rootCmd.Execute()
+	// Cobra has already printed the error. Exit non-zero so a script, a release job,
+	// or a container that waits on this command can tell that it failed.
+	if err := rootCmd.Execute(); err != nil {
+		os.Exit(1)
+	}
 }
