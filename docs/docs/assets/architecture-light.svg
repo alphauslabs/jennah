@@ -63,20 +63,20 @@
   <rect x="905.0" y="216" width="62" height="24" rx="12" class="pill" /><text x="936" y="232" class="label mid">gRPC</text>
 
   <!-- agentgateway -->
-  <rect x="48" y="192" width="480" height="76" rx="12" class="card" />
-  <g transform="translate(68, 208)" class="icon"><path d="M 9 1.5 L 16 4.5 V 9.5 C 16 13.8 12.9 16.7 9 18 C 5.1 16.7 2 13.8 2 9.5 V 4.5 Z" /><path d="M 6.5 9.8 L 8.3 11.6 L 12 7.8" /></g>
+  <rect x="48" y="192" width="480" height="76" rx="12" class="hero" />
+  <g transform="translate(68, 208)" class="gold-icon"><path d="M 9 1.5 L 16 4.5 V 9.5 C 16 13.8 12.9 16.7 9 18 C 5.1 16.7 2 13.8 2 9.5 V 4.5 Z" /><path d="M 6.5 9.8 L 8.3 11.6 L 12 7.8" /></g>
   <text x="96" y="223" class="title mono">agentgateway</text>
   <text x="96" y="248" class="muted">Data plane: LLM routing &amp; MCP federation</text>
-  <rect x="454" y="206" width="58" height="24" rx="12" class="chip" />
-  <text x="483" y="222" class="label mono mid">:3000</text>
+  <rect x="454" y="206" width="58" height="24" rx="12" class="gold-pill" />
+  <text x="483" y="222" class="label mono mid gold-text">:3000</text>
 
   <!-- jennah-proxy -->
-  <rect x="632" y="192" width="252" height="76" rx="12" class="card" />
-  <g transform="translate(650, 209)" class="icon"><path d="M 3 6 H 15 M 12 3 L 15 6 L 12 9 M 15 13 H 3 M 6 10 L 3 13 L 6 16" /></g>
+  <rect x="632" y="192" width="252" height="76" rx="12" class="hero" />
+  <g transform="translate(650, 209)" class="gold-icon"><path d="M 3 6 H 15 M 12 3 L 15 6 L 12 9 M 15 13 H 3 M 6 10 L 3 13 L 6 16" /></g>
   <text x="677" y="223" class="title mono">jennah-proxy</text>
   <text x="677" y="248" class="muted">REST &amp; remote MCP</text>
-  <rect x="810" y="206" width="58" height="24" rx="12" class="chip" />
-  <text x="839" y="222" class="label mono mid">:8090</text>
+  <rect x="810" y="206" width="58" height="24" rx="12" class="gold-pill" />
+  <text x="839" y="222" class="label mono mid gold-text">:8090</text>
 
   <!-- Gateway and proxy traffic -->
   <path d="M 528 230 H 627" class="flow" marker-end="url(#arrow)" />
