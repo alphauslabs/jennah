@@ -82,7 +82,8 @@ This is the config the console gives you, for `agentgateway` v1.8.1 and OpenAI c
 ```yaml title="agentgateway.yaml"
 frontendPolicies:
   http:
-    # Longest request the gateway can check. A longer one is refused.
+    # Longest request the gateway can check. A longer one
+    # is refused.
     maxBufferSize: 4194304
   tracing:
     host: jennah-gw.example.com:443
@@ -114,7 +115,7 @@ binds:
       - path:
           pathPrefix: /v1/
       policies:
-        # Give every route you add this same extAuthz block.
+        # Give every route you add this extAuthz block.
         extAuthz:
           host: jennah-gw.example.com:443
           policies:
@@ -122,8 +123,9 @@ binds:
             requestHeaderModifier:
               set:
                 x-jennah-gateway-secret: "$JENNAH_GATEWAY_TOKEN"
-            # Holding a call for approval takes a few seconds. The default
-            # timeout is shorter, and a check that times out is refused.
+            # Holding a call for approval takes a few seconds.
+            # The default timeout is shorter, and a check that
+            # times out is refused.
             http:
               requestTimeout: 10s
           protocol:
@@ -131,16 +133,25 @@ binds:
               context:
                 jennah.request_source: metadata
               metadata:
-                # Do not wrap this in default(...): it would hide a body the
-                # gateway could not read, and the request would go unchecked.
+                # Do not wrap this in default(...): it would
+                # hide a body the gateway could not read, and
+                # the request would go unchecked.
                 jennah.request: |
-                  size(request.body) == 0 ? {"body": "empty"} :
-                  type(json(request.body)) != map ? {"body": "other"} : {
+                  size(request.body) == 0
+                  ? {"body": "empty"}
+                  : type(json(request.body)) != map
+                  ? {"body": "other"}
+                  : {
                     "body": "object",
-                    "model": has(json(request.body).model) ? json(request.body).model : "",
-                    "jsonrpc": has(json(request.body).jsonrpc) ? json(request.body).jsonrpc : "",
-                    "method": has(json(request.body).method) ? json(request.body).method : "",
-                    "tool": has(json(request.body).params) && has(json(request.body).params.name) ? json(request.body).params.name : ""
+                    "model": has(json(request.body).model)
+                      ? json(request.body).model : "",
+                    "jsonrpc": has(json(request.body).jsonrpc)
+                      ? json(request.body).jsonrpc : "",
+                    "method": has(json(request.body).method)
+                      ? json(request.body).method : "",
+                    "tool": has(json(request.body).params)
+                      && has(json(request.body).params.name)
+                      ? json(request.body).params.name : ""
                   }
           failureMode: deny
         backendAuth:
@@ -319,15 +330,19 @@ If the gateway cannot reach Jennah, it refuses every request (`failureMode: deny
 jnh gateway status
 
 # Set a deny policy for high-cost models
-jnh gateway policies set block-opus --effect deny --priority 10 --models '*opus*'
+jnh gateway policies set block-opus --effect deny \
+  --priority 10 --models '*opus*'
 jnh gateway policies list
 
 # Require human approval before calling an MCP tool
-jnh gateway policies set refunds --mcp-tools 'issue_refund' --require-approval \
-  --approvers dana@acme.example --approval-quorum any --approval-ttl 24h
+jnh gateway policies set refunds \
+  --mcp-tools 'issue_refund' --require-approval \
+  --approvers dana@acme.example \
+  --approval-quorum any --approval-ttl 24h
 
 # Enforce a fail-closed daily USD budget
-jnh gateway budgets set prod-daily-usd --scope enterprise --period daily --max-usd 50.00
+jnh gateway budgets set prod-daily-usd --scope enterprise \
+  --period daily --max-usd 50.00
 jnh gateway budgets list
 
 # Inspect attributed traffic and spend

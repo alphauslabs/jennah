@@ -624,8 +624,9 @@ export function remoteGatewayConfig(controlPlaneEndpoint: string): string {
       '      x-jennah-gateway-secret: "$JENNAH_GATEWAY_TOKEN"',
       ...(check
         ? [
-            "  # Holding a call for approval takes a few seconds. The default",
-            "  # timeout is shorter, and a check that times out is refused.",
+            "  # Holding a call for approval takes a few seconds.",
+            "  # The default timeout is shorter, and a check that",
+            "  # times out is refused.",
             "  http:",
             "    requestTimeout: 10s",
           ]
@@ -635,7 +636,8 @@ export function remoteGatewayConfig(controlPlaneEndpoint: string): string {
       .join("\n");
   return `frontendPolicies:
   http:
-    # Longest request the gateway can check. A longer one is refused.
+    # Longest request the gateway can check. A longer one
+    # is refused.
     maxBufferSize: 4194304
   tracing:
     host: ${host}
@@ -663,7 +665,7 @@ binds:
       - path:
           pathPrefix: /v1/
       policies:
-        # Give every route you add this same extAuthz block.
+        # Give every route you add this extAuthz block.
         extAuthz:
           host: ${host}
 ${signIn("          ", true)}
@@ -672,16 +674,25 @@ ${signIn("          ", true)}
               context:
                 jennah.request_source: metadata
               metadata:
-                # Do not wrap this in default(...): it would hide a body the
-                # gateway could not read, and the request would go unchecked.
+                # Do not wrap this in default(...): it would
+                # hide a body the gateway could not read, and
+                # the request would go unchecked.
                 jennah.request: |
-                  size(request.body) == 0 ? {"body": "empty"} :
-                  type(json(request.body)) != map ? {"body": "other"} : {
+                  size(request.body) == 0
+                  ? {"body": "empty"}
+                  : type(json(request.body)) != map
+                  ? {"body": "other"}
+                  : {
                     "body": "object",
-                    "model": has(json(request.body).model) ? json(request.body).model : "",
-                    "jsonrpc": has(json(request.body).jsonrpc) ? json(request.body).jsonrpc : "",
-                    "method": has(json(request.body).method) ? json(request.body).method : "",
-                    "tool": has(json(request.body).params) && has(json(request.body).params.name) ? json(request.body).params.name : ""
+                    "model": has(json(request.body).model)
+                      ? json(request.body).model : "",
+                    "jsonrpc": has(json(request.body).jsonrpc)
+                      ? json(request.body).jsonrpc : "",
+                    "method": has(json(request.body).method)
+                      ? json(request.body).method : "",
+                    "tool": has(json(request.body).params)
+                      && has(json(request.body).params.name)
+                      ? json(request.body).params.name : ""
                   }
           failureMode: deny
         backendAuth:
