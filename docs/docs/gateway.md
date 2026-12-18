@@ -250,7 +250,7 @@ Add a route for each MCP server whose tools need approval. This one forwards the
 
 `tools.internal:8000` stands for your MCP server, which here serves `/tools`. Do not use a path covered by `gateway.stripAuthExcludePaths` (`/mcp` in the example `config.yaml`): on those paths the gateway passes the caller's Jennah API key on to the server.
 
-In the traffic log (`jnh gateway events`, or **Agent gateway** in the console), each held call is a denial with its reason, such as `approval_pending`. When an approval lets a call through, Jennah adds an allowed row with the reason `approval_admitted <approval ID>`, and the gateway's row for the call's result follows. Usage counts only the gateway's row. See [Gateway-enforced approvals](approvals.md#gateway-enforced-approvals).
+In the traffic log (`jnh gateway events`, or **Agent gateway** in the console), each held call is a denial with its reason, such as `approval_pending`. When an approval lets a call through, Jennah adds an allowed row with the reason `approval_admitted <approval ID>`, next to the gateway's row for the call's result. Usage counts only the gateway's row. See [Gateway-enforced approvals](approvals.md#gateway-enforced-approvals).
 
 ### Run it in your cloud
 

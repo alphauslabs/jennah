@@ -111,7 +111,7 @@ A held call gets an ordinary MCP tool result with `isError: true`, over HTTP `20
 
 Two kinds of call get HTTP `400` instead: one whose JSON-RPC `id` is not a string or an integer, and one from a gateway that does not [forward the body](gateway.md#mcp-tools-that-need-approval). The traffic log records every held call as a denial with its reason, and never its arguments. Use it rather than the proxy's access log, where held calls appear as HTTP `200`.
 
-When an approval lets a call through, Jennah records that at once, as an allowed row with the reason `approval_admitted` followed by the approval ID. The gateway's own row for the call follows, with its HTTP status, latency, and usage. So an approved call shows as two rows, and only the gateway's is counted in usage. If the call fails after Jennah let it through, for example because the MCP server cannot be reached, the `approval_admitted` row still shows that the approval was used.
+When an approval lets a call through, Jennah records that at once, as an allowed row with the reason `approval_admitted` followed by the approval ID. The gateway also sends its own row for the call, with its HTTP status, latency, and usage. That row carries the time the request arrived, so it appears just before the `approval_admitted` row. So an approved call shows as two rows, and only the gateway's is counted in usage. If the call fails after Jennah let it through, for example because the MCP server cannot be reached, the `approval_admitted` row still shows that the approval was used.
 
 ### Limits
 
