@@ -849,3 +849,10 @@ export function windowSinceIso(range: GatewayWindowRange, now: Date = new Date()
   const hours = range === "30d" ? 30 * 24 : range === "7d" ? 7 * 24 : 24;
   return new Date(now.getTime() - hours * 3600 * 1000).toISOString();
 }
+
+// showGetStarted decides whether the gateway overview opens with its setup
+// steps: while no request has reached the gateway in the retention window. A
+// filtered list that is empty says nothing about that, so it never shows then.
+export function showGetStarted(events: readonly unknown[], filtered: boolean): boolean {
+  return !filtered && events.length === 0;
+}

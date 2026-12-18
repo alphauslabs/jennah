@@ -2664,8 +2664,31 @@ a.catalog-card:hover {
 .gw-tabs {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
   margin-bottom: 16px;
+}
+/* Splits the setup tabs (a gateway, and agents pointed at it) from the
+   governance tabs that act on its traffic. */
+.gw-tabs-sep {
+  width: 1px;
+  align-self: stretch;
+  margin: 2px 6px;
+  background: var(--border);
+}
+/* The overview's setup steps, shown until the first request arrives. Accented
+   on the left like the other notices, so it reads as the place to start. */
+.gw-start {
+  border-left: 3px solid var(--accent-strong);
+}
+.gw-start-steps {
+  margin: 0;
+  padding-left: 20px;
+  display: grid;
+  gap: 10px;
+}
+.gw-start-steps .btn {
+  margin-left: 4px;
 }
 .gw-kpi-grid {
   display: grid;

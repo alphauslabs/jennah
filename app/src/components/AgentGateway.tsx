@@ -25,6 +25,7 @@ import {
   type GatewayToken,
   type GatewayUsage,
   type GatewayWindowRange,
+  showGetStarted,
 } from "@/lib/gateway";
 
 interface Props {
@@ -78,6 +79,7 @@ export default function AgentGateway(props: Props) {
   const [filterGateway, setFilterGateway] = useState("");
 
   const [tokens, setTokens] = useState<GatewayToken[]>(props.initialTokens ?? []);
+  const activeTokens = tokens.filter((t) => !t.revokedAt).length;
   const [prices, setPrices] = useState<GatewayPrice[] | null>(props.initialPrices);
   // The unpriced model whose price the prices tab opens with.
   const [priceModel, setPriceModel] = useState("");
@@ -445,6 +447,29 @@ const client = new Anthropic({
             Overview &amp; Traffic
           </button>
         )}
+        {/* Setting up comes first: a gateway and agents pointed at it. The
+            governance tabs after the divider act on traffic that exists. */}
+        {props.canReadPolicies && (
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === "gateways"}
+            className={`btn small${tab === "gateways" ? " is-on" : ""}`}
+            onClick={() => setTab("gateways")}
+          >
+            Remote gateways ({activeTokens})
+          </button>
+        )}
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "connect"}
+          className={`btn small${tab === "connect" ? " is-on" : ""}`}
+          onClick={() => setTab("connect")}
+        >
+          Connect
+        </button>
+        <span className="gw-tabs-sep" aria-hidden="true" />
         {props.canReadPolicies && (
           <button
             type="button"
@@ -481,30 +506,44 @@ const client = new Anthropic({
             Model prices ({prices?.length ?? 0})
           </button>
         )}
-        {props.canReadPolicies && (
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === "gateways"}
-            className={`btn small${tab === "gateways" ? " is-on" : ""}`}
-            onClick={() => setTab("gateways")}
-          >
-            Remote gateways ({tokens.filter((t) => !t.revokedAt).length})
-          </button>
-        )}
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === "connect"}
-          className={`btn small${tab === "connect" ? " is-on" : ""}`}
-          onClick={() => setTab("connect")}
-        >
-          Connect
-        </button>
       </div>
 
       {tab === "overview" && props.canReadEvents && (
         <div>
+          {showGetStarted(events, !!(filterOutcome || filterModel.trim() || filterKeyId.trim() || filterGateway)) && (
+            <section className="card gw-start">
+              <h2>Get started</h2>
+              <p className="muted" style={{ marginTop: 0 }}>
+                No requests have reached the gateway yet. Traffic shows here as soon as one does.
+              </p>
+              <ol className="gw-start-steps">
+                <li>
+                  <strong>Create a gateway token</strong> for each gateway you run.{" "}
+                  {activeTokens > 0 ? (
+                    <span className="gw-pill gw-pill-allow">{activeTokens} active</span>
+                  ) : null}
+                  {props.canReadPolicies && (
+                    <>
+                      {" "}
+                      <button type="button" className="btn small" onClick={() => setTab("gateways")}>
+                        Remote gateways
+                      </button>
+                    </>
+                  )}
+                </li>
+                <li>
+                  <strong>Run agentgateway</strong> with the config on the same tab, or the Terraform for AWS and
+                  Google Cloud.
+                </li>
+                <li>
+                  <strong>Point your agents at it</strong>, with a Jennah API key where the provider key goes.{" "}
+                  <button type="button" className="btn small" onClick={() => setTab("connect")}>
+                    Connect
+                  </button>
+                </li>
+              </ol>
+            </section>
+          )}
           <div className="gw-filters" style={{ justifyContent: "space-between" }}>
             <div className="muted" style={{ fontSize: 13 }}>
               Default effect: <strong>{props.status.defaultEffect}</strong> &middot; OTLP ingestion:{" "}

@@ -38,6 +38,7 @@ import {
   LOCAL_STACK_NETWORK,
   gatewayModuleURL,
   gatewayStop,
+  showGetStarted,
   windowSinceIso,
 } from "./gateway";
 
@@ -333,4 +334,10 @@ test("gatewayStop tells the grace from the stop", () => {
   assert.deepEqual(gatewayStop("2027-01-01T00:00:00Z", now), { state: "stopped", at: "2027-01-01T00:00:00Z" });
   // The server's fail-closed zero time reads as stopped.
   assert.equal(gatewayStop("0001-01-01T00:00:00Z", now)?.state, "stopped");
+});
+
+test("the setup steps show until the first request, and never for an empty filtered list", () => {
+  assert.equal(showGetStarted([], false), true);
+  assert.equal(showGetStarted([{}], false), false);
+  assert.equal(showGetStarted([], true), false);
 });
