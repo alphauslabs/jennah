@@ -250,6 +250,64 @@ Add a route for each MCP server whose tools need approval. This one forwards the
 
 `tools.internal:8000` stands for your MCP server, which here serves `/tools`. Do not use a path covered by `gateway.stripAuthExcludePaths` (`/mcp` in the example `config.yaml`): on those paths the gateway passes the caller's Jennah API key on to the server.
 
+### Run it in your cloud
+
+Terraform for two managed platforms, each running two or more copies behind an address that only your network can reach, with the token and provider keys read from your cloud's secret manager:
+
+- **AWS:** [`deploy/agentgateway/aws-ecs`](https://github.com/alphauslabs/jennah/tree/main/deploy/agentgateway/aws-ecs), ECS on Fargate behind an internal Application Load Balancer.
+- **Google Cloud:** [`deploy/agentgateway/gcp-cloud-run`](https://github.com/alphauslabs/jennah/tree/main/deploy/agentgateway/gcp-cloud-run), Cloud Run with internal ingress.
+
+Both run the config above by default. Pass your own to add routes.
+
+### Pointing agents at the gateway
+
+Agents call the gateway instead of the model provider, with the caller's own Jennah API key where the provider key would go. Jennah checks the key, removes it, and the gateway adds the provider key it holds. Below, `https://agw.internal` stands for your gateway's address.
+
+**OpenAI SDKs** (the `llm` route):
+
+```python
+import os
+from openai import OpenAI
+
+client = OpenAI(base_url="https://agw.internal/v1", api_key=os.environ["JENNAH_API_KEY"])
+```
+
+Or set `OPENAI_BASE_URL=https://agw.internal/v1` and `OPENAI_API_KEY` to the Jennah API key.
+
+**Anthropic SDKs and Claude Code** need a route for Anthropic's Messages API. Add this to `routes` above the `llm` route, with the `extAuthz` block from the `llm` route, and set `ANTHROPIC_API_KEY` in the gateway's environment:
+
+```yaml title="Anthropic route"
+    - name: anthropic
+      matches:
+      - path:
+          pathPrefix: /v1/messages
+      policies:
+        # Add the extAuthz block from the llm route here.
+        backendAuth:
+          key: "$ANTHROPIC_API_KEY"
+      backends:
+      - ai:
+          name: anthropic
+          provider:
+            anthropic: {}
+```
+
+Then:
+
+```bash
+export ANTHROPIC_BASE_URL=https://agw.internal
+export ANTHROPIC_AUTH_TOKEN="$JENNAH_API_KEY"   # sent as Authorization: Bearer
+claude
+```
+
+With the Anthropic SDKs, pass `base_url="https://agw.internal"` and the Jennah API key as `api_key`.
+
+**Gemini SDKs** (the Gemini route): set the base URL to the gateway and pass the Jennah API key as the API key. It travels in `x-goog-api-key`.
+
+**MCP clients:** connect to the gateway's MCP route, such as `https://agw.internal/tools`, and send the Jennah API key in an `Authorization: Bearer` header. A tool call that needs approval comes back as a tool result that says so and names the approval; repeat the same call after it is approved.
+
+If the gateway cannot reach Jennah, it refuses every request (`failureMode: deny`), so agents see errors rather than unchecked calls.
+
 ## Managing the gateway from the CLI
 
 `jnh gateway` manages policies, budgets, model prices, remote gateway tokens, and traffic telemetry. Managing policies, budgets, prices, and tokens requires an interactive login (`jnh login`) with the matching [gateway permissions](access-control.md#the-permission-catalog); read commands (`status`, `list`, `events`, and `usage`) also work with appropriately scoped API keys.

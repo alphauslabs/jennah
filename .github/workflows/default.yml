@@ -129,6 +129,24 @@ jobs:
       - name: Validate documentation build
         run: mkdocs build -f docs/mkdocs.yml -d /tmp/docs-site --strict
 
+  test-deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Check the agentgateway Terraform modules
+        run: |
+          docker run --rm -v "$PWD/deploy/agentgateway:/m" -w /m hashicorp/terraform:1.10 fmt -recursive -check -diff
+          for d in aws-ecs gcp-cloud-run; do
+            docker run --rm -v "$PWD/deploy/agentgateway:/m" -w "/m/$d" -e TF_DATA_DIR=/tmp/tf --entrypoint sh hashicorp/terraform:1.10 \
+              -c 'terraform init -backend=false -input=false >/dev/null && terraform validate'
+          done
+
+      - name: Validate the agentgateway config
+        run: |
+          docker run --rm -e JENNAH_GATEWAY_TOKEN=x -e OPENAI_API_KEY=x -v "$PWD/deploy/agentgateway/agentgateway.yaml:/c.yaml:ro" \
+            cr.agentgateway.dev/agentgateway:v1.8.1 -f /c.yaml --validate-only
+
   secrets:
     runs-on: ubuntu-latest
     steps:

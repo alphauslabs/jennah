@@ -144,6 +144,13 @@ test("the remote gateway config follows the endpoint's scheme and port", () => {
   assert.doesNotMatch(local, /backendTLS/);
 });
 
+test("the Terraform modules deploy the same config as the console", (t) => {
+  const file = path.join(import.meta.dirname, "../../../deploy/agentgateway/agentgateway.yaml");
+  // The console also builds from a copy of app/ without deploy/.
+  if (!fs.existsSync(file)) return t.skip("deploy not present");
+  assert.equal(fs.readFileSync(file, "utf8"), remoteGatewayConfig("https://jennah-gw.example.com"));
+});
+
 test("the gateway guide shows the same remote gateway config as the console", (t) => {
   const guide = path.join(import.meta.dirname, "../../../docs/docs/gateway.md");
   // The console also builds from a copy of app/ without the docs.
