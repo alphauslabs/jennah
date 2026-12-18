@@ -573,14 +573,25 @@ export function remoteGatewayConfig(controlPlaneEndpoint: string): string {
   const url = new URL(controlPlaneEndpoint || "http://jennah:8085");
   const tls = url.protocol === "https:";
   const host = `${url.hostname}:${url.port || (tls ? "443" : "80")}`;
-  // Sign-in for one connection to Jennah, indented to sit under its host.
-  const signIn = (pad: string) =>
+  // Sign-in for one connection to Jennah, indented to sit under its host. The
+  // check also waits longer than agentgateway's default: holding an MCP call for
+  // approval creates the approval request first, which takes a few seconds from
+  // another network, and a check that times out refuses the call.
+  const signIn = (pad: string, check: boolean) =>
     [
       "policies:",
       ...(tls ? ["  backendTLS: {}"] : []),
       "  requestHeaderModifier:",
       "    set:",
       '      x-jennah-gateway-secret: "$JENNAH_GATEWAY_TOKEN"',
+      ...(check
+        ? [
+            "  # Holding a call for approval takes a few seconds. The default",
+            "  # timeout is shorter, and a check that times out is refused.",
+            "  http:",
+            "    requestTimeout: 10s",
+          ]
+        : []),
     ]
       .map((l) => pad + l)
       .join("\n");
@@ -590,7 +601,7 @@ export function remoteGatewayConfig(controlPlaneEndpoint: string): string {
     maxBufferSize: 4194304
   tracing:
     host: ${host}
-${signIn("    ")}
+${signIn("    ", false)}
     protocol: grpc
     randomSampling: true
     attributes:
@@ -617,7 +628,7 @@ binds:
         # Give every route you add this same extAuthz block.
         extAuthz:
           host: ${host}
-${signIn("          ")}
+${signIn("          ", true)}
           protocol:
             grpc:
               context:

@@ -122,6 +122,10 @@ binds:
             requestHeaderModifier:
               set:
                 x-jennah-gateway-secret: "$JENNAH_GATEWAY_TOKEN"
+            # Holding a call for approval takes a few seconds. The default
+            # timeout is shorter, and a check that times out is refused.
+            http:
+              requestTimeout: 10s
           protocol:
             grpc:
               context:
@@ -192,6 +196,7 @@ With `deny`, requests stop when the gateway cannot reach Jennah or its token is 
 
 ### Limits
 
+- **Keep `requestTimeout` in every `extAuthz` block.** When a tool call needs approval, Jennah creates the approval request before it answers, which takes a few seconds from another network. Without the setting, the gateway stops waiting sooner and refuses the call, so no approval is ever asked for.
 - **Do not wrap `jennah.request` in `default(...)`.** If the gateway cannot read a body, Jennah must see that and refuse the request. `default(...)` hides the failure, and the request passes without its model being checked.
 - **Large requests are refused.** `maxBufferSize` is the longest body the gateway can check, 4 MiB here. Longer bodies, JSON batches, and invalid JSON get HTTP `400`.
 - **Repeated JSON keys:** if a body has two `model` keys, the gateway reports the last one. A model server that uses the first would run a model Jennah did not check. If yours does, forward the body on that route instead, as below.
@@ -228,6 +233,10 @@ Add a route for each MCP server whose tools need approval. This one forwards the
             requestHeaderModifier:
               set:
                 x-jennah-gateway-secret: "$JENNAH_GATEWAY_TOKEN"
+            # Holding a call for approval takes a few seconds. The default
+            # timeout is shorter, and a check that times out is refused.
+            http:
+              requestTimeout: 10s
           protocol:
             grpc: {}
           includeRequestBody:

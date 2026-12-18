@@ -133,6 +133,8 @@ test("the remote gateway config keeps bodies local, fails closed, and holds no s
   assert.equal(cfg.match(/host: jennah-gw\.example\.com:443\n/g)?.length, 2);
   assert.equal(cfg.match(/backendTLS: \{\}/g)?.length, 2);
   assert.equal(cfg.match(/x-jennah-gateway-secret: "\$JENNAH_GATEWAY_TOKEN"/g)?.length, 2);
+  // The check waits long enough for Jennah to create an approval request.
+  assert.match(cfg, /\n {12}http:\n {14}requestTimeout: 10s\n {10}protocol:/);
 });
 
 test("the remote gateway config follows the endpoint's scheme and port", () => {
