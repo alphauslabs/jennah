@@ -24,6 +24,8 @@ for arg in "$@"; do
 done
 
 cd "$ROOT_DIR/deploy/postgres"
-# Both files, so that --volumes removes either database's volume.
-export COMPOSE_FILE="docker-compose.yml:docker-compose.yugabyte.yml"
-POSTGRES_PORT="${POSTGRES_PORT:-5432}" docker compose "${DOWN_ARGS[@]}"
+# Once per database: merged, the YugabyteDB file replaces the postgres service's
+# volume, so a single run with both files would leave postgres_data behind.
+export POSTGRES_PORT="${POSTGRES_PORT:-5432}"
+COMPOSE_FILE="docker-compose.yml" docker compose "${DOWN_ARGS[@]}"
+COMPOSE_FILE="docker-compose.yml:docker-compose.yugabyte.yml" docker compose "${DOWN_ARGS[@]}"
