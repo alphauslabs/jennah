@@ -68,13 +68,14 @@ In production, replace the local Dex block in `deploy/postgres/config.example.ya
 
 Jennah does not compete with LLM routers on provider adapter count; `agentgateway` handles model and MCP proxying while Jennah owns governance, approvals, budgets, and shared agent state.
 
-| Capability | Jennah | LiteLLM | Standalone `agentgateway` | Dedicated memory stores (Mem0 or Zep) |
+| Capability | Jennah | Enterprise API / AI Gateways (Kong AI Gateway, Portkey, TrueFoundry) | OSS LLM & MCP Proxies (LiteLLM, Bifrost, ContextForge) | Infra Control Planes (`agentgateway` alone, `kgateway`, Envoy AI Gateway) |
 | :--- | :--- | :--- | :--- | :--- |
-| **Role** | Governance control plane + shared agent state | Proxy/router with provider adapters | High-performance LLM and MCP data plane | Memory API/SDK layer |
-| **Prompt residency in your VPC** | Yes: prompts, replies, and provider keys stay inside your VPC on LLM routes | Depends on where proxy is deployed | Yes | Memory payloads sent to store |
-| **Network-enforced MCP human approvals** | Yes: `ext_authz` holds calls (`approval_pending`), SHA-256 canonical binding, single-use (`approval_admitted`) | No | Data plane only (delegates to `ext_authz`) | No |
-| **Apache 2.0 with no SSO/RBAC paywall** | Yes: full OSS control plane, OIDC SSO, RBAC, and unlimited gateway tokens | Core proxy MIT; enterprise SSO/RBAC/governance features gated | Yes (Apache 2.0 data plane) | Varies by edition |
-| **Storage model** | One transactional PostgreSQL 16+ DB (`pgvector`, `tsvector`, CTE graphs), YugabyteDB, or Cloud Spanner | Postgres + optional Redis | Stateless data plane | Often vector DB + graph DB + metadata DB |
+| **Role** | Governance control plane + shared agent state | Enterprise API/LLM/MCP management | Model/MCP router and proxy | Network data plane or K8s Gateway API controller |
+| **Split control / data plane VPC residency** | Yes: `agentgateway` runs in your VPC; control plane sees only `ext_authz`/OTLP metadata | Varies (hybrid VPC options typically commercial) | Self-host full stack in VPC | Yes (data plane in VPC / cluster) |
+| **Hard USD & token budgets** | Yes: Apache 2.0 fail-closed ledger (`403 model_unpriced`, `429 budget_exceeded`) | Commercial / Enterprise tiers (e.g., Kong token limiting is Enterprise) | Virtual keys / basic budgets in OSS; enterprise sync gated | Rate limits / token counters; no billing ledger |
+| **Gateway-enforced MCP human approvals** | Yes: Apache 2.0 `ext_authz` hold, SHA-256 canonical binding, single-use replay | Mostly automated ACLs/OAuth (HITL where present is commercial, e.g., TrueFoundry) | Generally not built in (exceptions like Preloop focus on firewalling) | Data plane only (delegates to `ext_authz`) |
+| **OSS license without SSO/RBAC paywall** | Yes: Apache 2.0 control plane, OIDC SSO, RBAC, unlimited gateway tokens | Open-core or commercial; SSO/RBAC/governance gated | Core MIT/Apache 2.0; SSO/RBAC often Enterprise | Yes (Apache 2.0 OSS; commercial enterprise distros exist) |
+| **Shared agent state** | Built-in transactional memory and datasets on one DB (PostgreSQL 16+, YugabyteDB, or Cloud Spanner) | No | No | No |
 
 ## Recipes
 
@@ -91,7 +92,7 @@ Jennah does not compete with LLM routers on provider adapter count; `agentgatewa
 
 ## Go further: unified memory and application datasets
 
-Once your agents run behind the governance gateway, Jennah also provides shared state in the same transactional database and tenant boundary:
+Once your agents run behind the governance gateway, Jennah also provides shared state in the same transactional database and tenant boundary, consolidating what dedicated memory stores (such as Mem0 or Zep) typically split across separate vector, graph, and metadata databases:
 
 - **Unified agent memory:** Execution logs, exact scoped vectors (`pgvector`), lexical search (`tsvector`), and bi-temporal knowledge graphs committed atomically and read under `REPEATABLE READ` snapshots.
 - **User-defined datasets:** Relational tables with SQL predicates and exact vector ranking alongside agent memory, plus optional raw gateway trace capture (stored as received, not modified or redacted).
