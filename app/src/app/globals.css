@@ -640,6 +640,22 @@ h2 {
   grid-template-columns: auto auto auto auto minmax(max-content, auto) minmax(max-content, auto);
 }
 
+/* Content-fit columns for the approvals tables on /approvals (see
+   ApprovalsInbox.tsx). Request and Approvers wrap and share remaining space;
+   Kind, Deadline, Status, and Actions keep max-content floors so badges,
+   timestamps, and decision buttons do not clip. */
+.table.fit-cols.queue-cols {
+  grid-template-columns: minmax(0, 1fr) minmax(max-content, auto) minmax(max-content, auto) minmax(max-content, auto) minmax(max-content, auto);
+}
+
+.table.fit-cols.approval-cols {
+  grid-template-columns: minmax(0, 1.5fr) minmax(max-content, auto) minmax(max-content, auto) minmax(max-content, auto) minmax(0, 1fr);
+}
+
+.table.fit-cols.approval-cols.action-col {
+  grid-template-columns: minmax(0, 1.5fr) minmax(max-content, auto) minmax(max-content, auto) minmax(max-content, auto) minmax(0, 1fr) minmax(max-content, auto);
+}
+
 .table.fit-cols > .table-head,
 .table.fit-cols > .table-row {
   grid-column: 1 / -1;
@@ -1409,9 +1425,9 @@ h2 {
   margin: 0;
 }
 
-/* Footer of the agents, subjects, and datasets listings: the page-boundary line
-   and "Load more" on the left, the rows-per-page selector on the right. Wraps on a
-   narrow screen rather than squeezing the line. */
+/* Footer of the agents, subjects, datasets, and approvals listings: the
+   page-boundary line and "Load more" on the left, the rows-per-page selector on
+   the right. Wraps on a narrow screen rather than squeezing the line. */
 .list-foot {
   display: flex;
   flex-wrap: wrap;
@@ -2095,6 +2111,13 @@ table.table tr:last-child td {
      width rather than a share: a share sat empty on every resolved row. Fixed,
      not auto, because each row is its own grid and must line up with the head. */
   grid-template-columns: 2fr 0.8fr 1.1fr 0.9fr 2fr 6.5rem;
+}
+
+@media (max-width: 720px) {
+  .table-row.queue-cols,
+  .table-row.approval-cols {
+    grid-template-columns: 1fr 1fr;
+  }
 }
 
 /* The request cell stacks several lines, so it opts out of the single-line
