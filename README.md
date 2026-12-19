@@ -39,8 +39,7 @@ open http://localhost:3001
 
 Looking to run `agentgateway` inside your AWS or GCP VPC while keeping prompts and replies inside your network? See [examples/vpc-prompt-residency/](examples/vpc-prompt-residency/README.md) (links our tested ECS Fargate and Cloud Run Terraform modules under `deploy/agentgateway/`).
 
-<details>
-<summary>Optional local profiles, manual API key bootstrap, and production IdP notes</summary>
+### Optional local profiles, manual API key bootstrap, and production IdP notes
 
 `make dev-up` runs `scripts/dev-up.sh`, handles `:5432` port collisions automatically, waits for services to become ready, and prints a freshly bootstrapped `JENNAH_API_KEY`. Run `make dev-down` to stop containers while preserving volumes, `make dev-clean` to remove volumes too, or see [deploy/postgres/README.md](deploy/postgres/README.md) for host-native runs, Dex/OIDC details, embeddings, and formation model setup.
 
@@ -61,8 +60,6 @@ In production, replace the local Dex block in `deploy/postgres/config.example.ya
 
 - **Approval emails ([Mailpit](https://mailpit.axllent.org/), `http://localhost:8025`):** uncomment the Mailpit `mail:` SMTP block in `deploy/postgres/config.example.yaml` and run `scripts/dev-up.sh --mail`.
 - **Server-side embeddings (Hugging Face TEI CPU, `http://127.0.0.1:8088/v1`):** set `embeddingDimensions: 384`, `embeddingProvider: "openai_compatible"`, `embeddingBaseURL: "http://tei:80/v1"`, and `embeddingModel: "BAAI/bge-small-en-v1.5"` in `deploy/postgres/config.example.yaml` (run `make dev-clean` first if a PostgreSQL volume already exists with different dimensions), then run `scripts/dev-up.sh --embed` so `jennah migrate` creates 384-dimension columns (without an embedder, `memory query --text` and MCP `recall_memory` automatically fall back to PostgreSQL `tsvector` lexical search).
-
-</details>
 
 ## How Jennah differs
 
