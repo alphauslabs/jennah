@@ -7,7 +7,7 @@ import type { NextRequest } from "next/server";
 // standalone server builds req.nextUrl from its BOUND address (HOSTNAME=0.0.0.0,
 // PORT=8080), so redirects built from it send the browser to 0.0.0.0:8080. The
 // real host is in the forwarded/Host headers, which the proxy sets. This is
-// edge-safe (headers only) so middleware can use it too.
+// edge-safe (headers only) so proxy can use it too.
 export function externalOrigin(req: NextRequest): string {
   const proto =
     req.headers.get("x-forwarded-proto") ??

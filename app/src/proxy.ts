@@ -7,7 +7,7 @@ import { externalOrigin } from "@/lib/http";
 // caught there and in the backend calls). Cookie presence only; no decryption.
 const COOKIE = process.env.SESSION_COOKIE_NAME || "jennah_session";
 
-export function middleware(req: NextRequest) {
+export function proxy(req: NextRequest) {
   if (!req.cookies.has(COOKIE)) {
     const url = new URL("/login", externalOrigin(req));
     return NextResponse.redirect(url);

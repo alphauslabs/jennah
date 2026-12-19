@@ -104,7 +104,7 @@ export function normalizeVocabulary(v: unknown): MemoryVocabulary {
 // drops it or invents one. Those are precisely the two ways to collapse states
 // that mean opposite things.
 export function vocabularyViewFrom(j: unknown): MemoryVocabularyView {
-  const o = ((j ?? {}) as Record<string, unknown>) ?? {};
+  const o = (j ?? {}) as Record<string, unknown>;
   const view: MemoryVocabularyView = {};
   if (o.declaration != null) view.declaration = normalizeVocabulary(o.declaration);
   if (o.resolved != null) view.resolved = normalizeVocabulary(o.resolved);

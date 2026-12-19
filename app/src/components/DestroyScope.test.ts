@@ -12,7 +12,7 @@
 // reaches, and that the receipt claims an instant and never an inventory.
 //
 // The COMPONENT is tested by reading its source, in the same spirit as
-// middleware.test.ts: there is no DOM harness in this project (node's own runner, no
+// proxy.test.ts: there is no DOM harness in this project (node's own runner, no
 // framework), and the properties worth guaranteeing here are structural rather than
 // visual. "Mounting this cannot delete anything" is provable from the absence of
 // effects; it does not need a rendered tree.

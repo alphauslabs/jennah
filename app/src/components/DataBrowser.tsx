@@ -176,7 +176,7 @@ export default function DataBrowser({
         },
       });
       if (!body) return;
-      setRows(((body.rows ?? []) as Row[]) ?? []);
+      setRows((body.rows ?? []) as Row[]);
       setPageToken(String(body.nextPageToken ?? ""));
       setReadAt(String(body.readTimestamp ?? ""));
       setPinnedAt(String(body.readTimestamp ?? ""));
@@ -207,7 +207,7 @@ export default function DataBrowser({
         readTimestamp: pinnedAt,
       });
       if (!body) return;
-      setRows((prev) => [...(prev ?? []), ...(((body.rows ?? []) as Row[]) ?? [])]);
+      setRows((prev) => [...(prev ?? []), ...((body.rows ?? []) as Row[])]);
       // An EMPTY continuation token means the walk is EXHAUSTED, not that this page
       // ended, which is what lets the button disappear honestly.
       setPageToken(String(body.nextPageToken ?? ""));
@@ -240,9 +240,7 @@ export default function DataBrowser({
         },
       });
       if (!body) return;
-      setMatches(
-        ((body.matches ?? []) as { row: Row; distance: number }[]) ?? [],
-      );
+      setMatches((body.matches ?? []) as { row: Row; distance: number }[]);
       setReadAt(String(body.readTimestamp ?? ""));
     } finally {
       setBusy(false);

@@ -2,9 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-// Guards on the middleware's protected-route matcher.
+// Guards on the proxy's protected-route matcher.
 //
-// WHY THIS READS THE SOURCE instead of importing it. `middleware.ts` imports
+// WHY THIS READS THE SOURCE instead of importing it. `proxy.ts` imports
 // `next/server`, which does not resolve under plain node, and the matcher cannot be
 // moved to a dependency-free module either: Next requires `config.matcher` to be
 // statically analyzable literals, so a value imported from elsewhere would not be
@@ -16,12 +16,12 @@ import { readFileSync } from "node:fs";
 // it, and for two entries that would be a serious bug rather than a cosmetic one, so
 // both are listed WITHOUT one.
 
-const SRC = readFileSync(new URL("./middleware.ts", import.meta.url), "utf8");
+const SRC = readFileSync(new URL("./proxy.ts", import.meta.url), "utf8");
 
 // matcherEntries pulls the literal strings out of the `matcher: [...]` array.
 function matcherEntries(): string[] {
   const block = SRC.match(/matcher:\s*\[([\s\S]*?)\]/);
-  assert.ok(block, "could not find the matcher array in middleware.ts");
+  assert.ok(block, "could not find the matcher array in proxy.ts");
   return [...block[1].matchAll(/"([^"]+)"/g)].map((m) => m[1]);
 }
 
