@@ -192,7 +192,7 @@ func TestSpanPricedByRequestedModel(t *testing.T) {
 			strAttr("gen_ai.response.model", tc.response),
 			intAttr("gen_ai.usage.input_tokens", 1000),
 		}}
-		ev, _, _, _, ok := rec.parseSpan(nil, sp)
+		ev, _, _, _, ok := rec.parseSpan(context.Background(), nil, sp)
 		if err := rec.price(context.Background(), &ev, requestedModels(nil, sp)); err != nil {
 			t.Fatalf("%s: price: %v", tc.name, err)
 		}

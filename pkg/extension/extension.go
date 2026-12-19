@@ -85,6 +85,7 @@ type Registry struct {
 	onboardNotifiers []OnboardNotifier
 	billingHandler   BillingHandler
 	rippleAuth       RippleAuthHandler
+	gatewayRetention GatewayRetentionResolver
 	reconcileHooks   []ReconcileHook
 	workers          []BackgroundWorker
 }

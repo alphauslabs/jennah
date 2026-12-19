@@ -42,6 +42,11 @@ type RippleAuthHandler interface {
 	RequestRippleEmailCode(ctx context.Context, in *authpb.RequestRippleEmailCodeRequest) (*authpb.RequestRippleEmailCodeResponse, error)
 }
 
+// GatewayRetentionResolver returns the audit event retention window in days for
+// enterpriseID. Returning <= 0 falls back to the server's configured
+// gateway.eventRetentionDays.
+type GatewayRetentionResolver func(ctx context.Context, enterpriseID string) int
+
 // ReconcileHook runs supplemental repair work on each designated lifecycle
 // reconciliation sweep tick (for example, finishing overdue enterprise dormancy
 // erasures in hosted SaaS deployments).
@@ -129,6 +134,28 @@ func (r *Registry) RippleAuthHandler() RippleAuthHandler {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	return r.rippleAuth
+}
+
+// SetGatewayRetentionResolver installs or clears the per-enterprise gateway
+// audit event retention resolver. Passing nil falls back to the server default.
+func (r *Registry) SetGatewayRetentionResolver(fn GatewayRetentionResolver) {
+	if r == nil {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.gatewayRetention = fn
+}
+
+// GatewayRetentionResolver returns the registered GatewayRetentionResolver, or
+// nil when none is configured.
+func (r *Registry) GatewayRetentionResolver() GatewayRetentionResolver {
+	if r == nil {
+		return nil
+	}
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.gatewayRetention
 }
 
 // RegisterReconcileHook appends a supplemental lifecycle reconciliation hook.

@@ -571,6 +571,7 @@ func run(ctx context.Context, done chan error) {
 		})
 
 		appdata.GatewayEnforcePlan = gwCfg.EnforcePlan && !appdata.Unmetered
+		retentionFn := appdata.Extensions.GatewayRetentionResolver()
 		requester := services.NewGatewayApprovals(ctx, appdata)
 		defer requester.Close()
 		gwSrv, err := gateway.NewServer(gateway.Config{
@@ -581,6 +582,7 @@ func run(ctx context.Context, done chan error) {
 			MaxRequestsPerMinute:  gwCfg.MaxRequestsPerMinute,
 			PolicyCacheTTL:        gwCfg.PolicyCacheTTL,
 			EventRetentionDays:    gwCfg.EventRetentionDays,
+			EventRetentionDaysFor: retentionFn,
 			Signer:                appdata.TokenSigner,
 			Keys:                  appdata.AuthStore,
 			Roles:                 appdata.AuthStore,
@@ -619,13 +621,14 @@ func run(ctx context.Context, done chan error) {
 
 		capturer := gateway.NewDatasetCapturer(appdata.DatasetStore, redact.None{})
 		otlpRec := gateway.NewOTLPReceiver(gateway.OTLPConfig{
-			Auth:               gwAuth,
-			Store:              appdata.GatewayStore,
-			Prices:             prices,
-			Capturer:           capturer,
-			S3Sink:             s3Sink,
-			OnUsageUpdated:     gwSrv.InvalidateEnterprise,
-			EventRetentionDays: gwCfg.EventRetentionDays,
+			Auth:                  gwAuth,
+			Store:                 appdata.GatewayStore,
+			Prices:                prices,
+			Capturer:              capturer,
+			S3Sink:                s3Sink,
+			OnUsageUpdated:        gwSrv.InvalidateEnterprise,
+			EventRetentionDays:    gwCfg.EventRetentionDays,
+			EventRetentionDaysFor: retentionFn,
 		})
 		appdata.GatewayOTLPEnabled = true
 		appdata.GatewayBodyRedaction = capturer.RedactionActive()

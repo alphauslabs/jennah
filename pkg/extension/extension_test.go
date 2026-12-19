@@ -196,6 +196,26 @@ func TestRegistryEnterpriseHooks(t *testing.T) {
 		t.Fatal("expected cleared ripple auth handler")
 	}
 
+	var nilReg *Registry
+	nilReg.SetGatewayRetentionResolver(func(context.Context, string) int { return 30 })
+	if nilReg.GatewayRetentionResolver() != nil {
+		t.Fatal("expected nil resolver from nil registry")
+	}
+	r.SetGatewayRetentionResolver(func(_ context.Context, entID string) int {
+		if entID == "ent-team" {
+			return 365
+		}
+		return 0
+	})
+	fn := r.GatewayRetentionResolver()
+	if fn == nil || fn(ctx, "ent-team") != 365 || fn(ctx, "ent-other") != 0 {
+		t.Fatalf("unexpected gateway retention resolver behavior")
+	}
+	r.SetGatewayRetentionResolver(nil)
+	if r.GatewayRetentionResolver() != nil {
+		t.Fatal("expected cleared gateway retention resolver")
+	}
+
 	if err := r.RegisterReconcileHook(stubReconcileHook{name: "dormancy"}); err != nil {
 		t.Fatal(err)
 	}

@@ -26,7 +26,11 @@ type OTLPConfig struct {
 	S3Sink             *S3AuditSink
 	OnUsageUpdated     func(enterpriseID string)
 	EventRetentionDays int
-	Now                func() time.Time
+	// EventRetentionDaysFor optionally resolves a per-enterprise audit event
+	// retention window in days. When nil or returning <= 0, EventRetentionDays
+	// is used.
+	EventRetentionDaysFor func(ctx context.Context, enterpriseID string) int
+	Now                   func() time.Time
 }
 
 // OTLPReceiver implements opentelemetry.proto.collector.trace.v1.TraceServiceServer
@@ -56,6 +60,15 @@ func NewOTLPReceiver(cfg OTLPConfig) *OTLPReceiver {
 	return &OTLPReceiver{cfg: cfg}
 }
 
+func (r *OTLPReceiver) retentionDays(ctx context.Context, enterpriseID string) int {
+	if r.cfg.EventRetentionDaysFor != nil && enterpriseID != "" {
+		if days := r.cfg.EventRetentionDaysFor(ctx, enterpriseID); days > 0 {
+			return days
+		}
+	}
+	return r.cfg.EventRetentionDays
+}
+
 // Export processes an OTLP ExportTraceServiceRequest batch from agentgateway
 // (or an upstream OpenTelemetry Collector).
 func (r *OTLPReceiver) Export(ctx context.Context, req *coltracepb.ExportTraceServiceRequest) (*coltracepb.ExportTraceServiceResponse, error) {
@@ -74,7 +87,7 @@ func (r *OTLPReceiver) Export(ctx context.Context, req *coltracepb.ExportTraceSe
 		resAttrs := attrsToMap(rs.GetResource().GetAttributes())
 		for _, ss := range rs.GetScopeSpans() {
 			for _, sp := range ss.GetSpans() {
-				ev, captureBodies, promptText, respText, ok := r.parseSpan(resAttrs, sp)
+				ev, captureBodies, promptText, respText, ok := r.parseSpan(ctx, resAttrs, sp)
 				if !ok {
 					continue
 				}
@@ -174,7 +187,7 @@ func requestedModels(resAttrs map[string]*commonpb.AnyValue, sp *tracepb.Span) [
 }
 
 // parseSpan reads one span into an event. The caller prices it.
-func (r *OTLPReceiver) parseSpan(resAttrs map[string]*commonpb.AnyValue, sp *tracepb.Span) (gatewaystore.Event, bool, string, string, bool) {
+func (r *OTLPReceiver) parseSpan(ctx context.Context, resAttrs map[string]*commonpb.AnyValue, sp *tracepb.Span) (gatewaystore.Event, bool, string, string, bool) {
 	attrs := make(map[string]*commonpb.AnyValue, len(resAttrs)+len(sp.GetAttributes()))
 	for k, v := range resAttrs {
 		attrs[k] = v
@@ -276,7 +289,7 @@ func (r *OTLPReceiver) parseSpan(resAttrs map[string]*commonpb.AnyValue, sp *tra
 		OutputTokens:   outputTok,
 		CachedTokens:   cachedTok,
 		CaptureDataset: firstString(attrs, HeaderCaptureDataset, "jennah.capture_dataset", "capture_dataset"),
-		ExpiresAt:      occurredAt.Add(time.Duration(r.cfg.EventRetentionDays) * 24 * time.Hour),
+		ExpiresAt:      occurredAt.Add(time.Duration(r.retentionDays(ctx, orgID)) * 24 * time.Hour),
 	}
 	return ev, captureBodies, promptText, respText, true
 }
