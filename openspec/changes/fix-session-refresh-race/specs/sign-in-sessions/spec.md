@@ -47,3 +47,11 @@ When the Web Console fails to refresh the access token while serving a request, 
 #### Scenario: Refresh token no longer valid
 - **WHEN** the refresh route is told that the refresh token has expired or been revoked
 - **THEN** the session is cleared and the user is sent to sign in
+
+#### Scenario: Transient store failure during refresh
+- **WHEN** the backend store fails transiently during a refresh
+- **THEN** the server returns an internal or unavailable error (not an unauthenticated error), and the refresh route keeps the session cookie and answers `503`
+
+#### Scenario: Transient whoami failure on a page load
+- **WHEN** a page's identity check fails with a non-`401` backend error
+- **THEN** the console does not redirect to `/api/auth/refresh` and does not clear the session cookie

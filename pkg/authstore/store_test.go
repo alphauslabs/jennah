@@ -313,17 +313,20 @@ func TestRotateSession(t *testing.T) {
 	if err := st.RotateSession(ctx, oldHash, newHash, entB, now); err != nil {
 		t.Fatal(err)
 	}
-	// Old token no longer valid; new token valid and carries the new scope.
-	if _, err := st.VerifySession(ctx, oldHash, now); err != authstore.ErrSessionInvalid {
-		t.Fatalf("VerifySession(old after rotate): want ErrSessionInvalid, got %v", err)
+	// Old token stays valid inside RotationGrace and fails once it elapses.
+	if _, err := st.VerifySession(ctx, oldHash, now); err != nil {
+		t.Fatalf("VerifySession(old inside grace): want nil, got %v", err)
+	}
+	if _, err := st.VerifySession(ctx, oldHash, now.Add(authstore.RotationGrace)); err != authstore.ErrSessionInvalid {
+		t.Fatalf("VerifySession(old after grace): want ErrSessionInvalid, got %v", err)
 	}
 	sess, err := st.VerifySession(ctx, newHash, now)
 	if err != nil || sess.UserID != userID || sess.EnterpriseID != entB {
 		t.Fatalf("VerifySession(new): %+v err=%v, want user=%s ent=%s", sess, err, userID, entB)
 	}
-	// Re-using the now-rotated old token fails (no minting off a dead token).
-	if err := st.RotateSession(ctx, oldHash, uniq("hash-x"), entID, now); err != authstore.ErrSessionInvalid {
-		t.Fatalf("RotateSession(reuse old): want ErrSessionInvalid, got %v", err)
+	// Re-using the rotated old token after RotationGrace fails.
+	if err := st.RotateSession(ctx, oldHash, uniq("hash-x"), entID, now.Add(authstore.RotationGrace)); err != authstore.ErrSessionInvalid {
+		t.Fatalf("RotateSession(reuse old after grace): want ErrSessionInvalid, got %v", err)
 	}
 }
 

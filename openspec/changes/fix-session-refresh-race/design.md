@@ -20,7 +20,6 @@ See proposal.md (Why) for the failure. The current state that shapes the fix:
 
 **Non-Goals:**
 - Expiring session rows in general. Only the rotated rows this change keeps are cleaned up. A sweep of hard-expired rows is separate work.
-- Single-flight refresh inside the console. The console runs on several Cloud Run instances, so an in-process lock would not cover them, and the server-side grace makes it unnecessary.
 - Revoking a login's earlier tokens on logout. See Risks.
 
 ## Decisions
@@ -37,17 +36,25 @@ Alternatives considered:
 
 ### D2. Delete a login's spent rows during its next refresh
 
-Inside the `RotateSession` transaction, delete this user's rows whose `RotatedAt` is older than the grace, and rows whose `ExpiresAt` has passed. On Spanner they are read through `SessionsByUser`. On PostgreSQL it is one `DELETE ... WHERE user_id = $1 AND (...)`. That bounds a login at its current row plus the rows rotated in the last 30 seconds, and needs no sweeper. A user's other logins are not touched while they are valid.
+Inside the `RotateSession` transaction, delete this user's rows whose `RotatedAt` is older than the grace, and rows whose `ExpiresAt` has passed. Run this cleanup only on the first rotation of `oldHash` (when `RotatedAt` is empty), so parallel retries inside the grace window avoid redundant scans and write-lock contention.
+
+On Spanner, rows are read through `SessionsByUser`. Because `SessionsByUser` indexes `UserId` without storing `ExpiresAt` or `RotatedAt`, Spanner resolves the user's rows via the index plus base-table lookups, which is why skipping cleanup on parallel retries inside the grace matters.
+
+On PostgreSQL, select spent `token_hash` rows with `ORDER BY token_hash FOR UPDATE SKIP LOCKED` before deleting them, so concurrent refreshes from two different logins of the same user cannot deadlock on overlapping deletes. That bounds a login at its current row plus the rows rotated in the last 30 seconds, and needs no sweeper. A user's other logins are not touched while they are valid.
 
 ### D3. Fall back to deleting when the column is missing
 
-The authstore learns whether `RotatedAt` exists from the information schema the first time it rotates a session, and checks again every 5 minutes while it is missing, so a migration run while the server is up takes effect without a restart. Without the column, rotation deletes the old row as today, and validity ignores the grace. This keeps a server that was upgraded before `jennah migrate` working, as the spec requires.
+The authstore learns whether `RotatedAt` exists from the information schema on first use (shared by both `VerifySession` and `RotateSession`), and checks again every 5 minutes while it is missing, so a migration run while the server is up takes effect without a restart. On PostgreSQL, the `information_schema.columns` query filters by `current_schema()` rather than hardcoding `public`. Without the column, rotation deletes the old row as today, and validity ignores the grace. This keeps a server that was upgraded before `jennah migrate` working, as the spec requires.
 
 Alternative considered: fail at startup when the column is missing. A forgotten migration would then take sign-in down, which is worse than the bug.
 
 ### D4. The console clears the session only at the refresh route
 
-`freshAccessToken` stops calling `session.destroy()` and leaves the cookie alone when a refresh fails. Its callers already answer `401` when it returns null, so only that request fails. The browser keeps whatever cookie the successful refresh set.
+`RefreshToken` (`jennah/services/auth.go`) maps only `authstore.ErrSessionInvalid`, `authstore.ErrNotMember`, and `authstore.ErrUserNotFound` to `codes.Unauthenticated` (or `codes.PermissionDenied` for a rejected enterprise switch), and returns `codes.Internal` on unexpected store errors. That ensures `/api/auth/refresh` never mistakes a transient database outage, timeout, or transaction abort for a `401`.
+
+`freshAccessToken` (`app/src/lib/auth.ts`) stops calling `session.destroy()` and leaves the cookie alone when a refresh fails. Its callers already answer `401` when it returns null, so only that request fails. The browser keeps whatever cookie the successful refresh set. It also adds a lightweight per-token in-process single-flight coalescing map to complement (not replace) the 30-second server grace when HTTP/2 multiplexes parallel requests to the same Cloud Run instance.
+
+`requireIdentity` (`app/src/lib/guard.ts`) redirects to `/api/auth/refresh` only when `backend.whoami` throws a `BackendError` with status `401`, and re-throws any other error. This prevents a transient `whoami` failure right after a successful refresh from tripping `RETRY_COOKIE` and clearing the session.
 
 `/api/auth/refresh` calls the refresh itself, so it can tell failures apart:
 - `401` from the server (the token expired, was revoked, or the member was removed): clear the session and redirect to `/login`.
@@ -60,12 +67,12 @@ Sign-out is unchanged.
 
 - [A stolen refresh token works for up to 30 seconds after the real client rotates it] → It already worked until that rotation. The window is short and capped by the login's expiry, revocation, and member removal. This matches the reuse intervals that common identity providers offer.
 - [Logout revokes only the presented token, so the token it replaced can still refresh for up to 30 seconds after a refresh] → Only a client that held the previous token could use it, and the console keeps only the newest. Revoking a whole login needs a login ID on each row, which is out of scope.
-- [Sibling tokens from parallel refreshes that the browser did not keep stay valid until their own next rotation, which never comes] → They are hidden in responses the browser dropped. D2 deletes them only when they expire, so they can stay until the login's hard expiry. They add a few rows per login, not one per hour.
+- [Sibling tokens from parallel refreshes that the browser did not keep stay valid until their own next rotation, which never comes] → Without single-flight, each hourly burst of `k` parallel refreshes leaves `k - 1` unrotated sibling rows whose `RotatedAt` remains empty until the login's 30-day `ExpiresAt`, which can accumulate to hundreds of rows per active login. The lightweight in-process single-flight map in `freshAccessToken` eliminates most of these for single-instance HTTP/2 bursts, leaving only cross-instance races.
 - [The information-schema check adds a read] → It runs once per process, and again every 5 minutes only while the column is missing.
 
 ## Migration Plan
 
 1. Add the column to the DDL on both stores (`ALTER TABLE Sessions ADD COLUMN IF NOT EXISTS RotatedAt TIMESTAMP`, and the PostgreSQL equivalent) and to the startup inventory.
-2. Release OSS as a minor version (v0.8.0). Its notes say to run `jennah migrate`, and that the fix takes effect once the column exists.
+2. Release OSS as a minor version (v0.9.0). Its notes say to run `jennah migrate`, and that the fix takes effect once the column exists.
 3. Jennah Cloud: check the live schema, run `jennah migrate --control-plane-only`, then release the server, the console, and the docs.
 4. Rollback: an older server ignores the column and deletes rotated rows as before. The rows it does not know about expire with their login. The column can stay.

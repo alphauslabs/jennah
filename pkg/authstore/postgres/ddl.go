@@ -112,8 +112,11 @@ var ControlPlaneDDL = []string{
 		created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
 		expires_at    TIMESTAMPTZ NOT NULL,
 		revoked_at    TIMESTAMPTZ,
+		rotated_at    TIMESTAMPTZ,
 		PRIMARY KEY (token_hash)
 	)`,
+
+	`ALTER TABLE sessions ADD COLUMN IF NOT EXISTS rotated_at TIMESTAMPTZ`,
 
 	`CREATE INDEX IF NOT EXISTS idx_sessions_by_user
 		ON sessions (user_id)`,

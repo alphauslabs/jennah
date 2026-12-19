@@ -233,3 +233,15 @@ Single-node deployments default to `cluster.backend: "none"`. For multi-node hig
 When `gateway.enabled: true` is set in `config.yaml`, Jennah serves both Envoy v3 `ext_authz` (`Authorization/Check`) and native OTLP/gRPC `TraceService` (`Export`) on `gateway.extAuthzAddr` (default `:8085`; set `gateway.otlpAddr` to bind OTLP on a separate port).
 
 See [Agent gateway](gateway.md) for dynamic allow/deny policies, fail-closed token and USD budgets, [model prices](gateway.md#model-prices), [remote gateways in your own network](gateway.md#remote-gateways-in-your-own-network), and [MCP tools that need approval](gateway.md#mcp-tools-that-need-approval).
+
+## Upgrading
+
+### v0.9.0
+
+`v0.9.0` adds a nullable rotation timestamp column to the sessions table (`RotatedAt` on Cloud Spanner, `rotated_at` on PostgreSQL and YugabyteDB) to support a 30-second refresh-token rotation grace period that prevents parallel Web Console requests from signing users out. Run `jennah migrate` before upgrading the server:
+
+```sh
+jennah migrate --config /etc/jennah/config.yaml
+```
+
+If the server starts before `jennah migrate` adds the column, sign-in and refresh continue to work without errors, using the previous behavior (a rotated refresh token is deleted immediately instead of staying valid for 30 seconds). Once `jennah migrate` adds the column, the server detects it automatically within 5 minutes without a restart.

@@ -849,4 +849,9 @@ var DDL = []string{
 		AlertedSteps ARRAY<STRING(16)> NOT NULL,
 		CreatedAt    TIMESTAMP NOT NULL OPTIONS (allow_commit_timestamp=true),
 	) PRIMARY KEY (EnterpriseId, GrantId)`,
+
+	// RotatedAt marks when a refresh session was first rotated so parallel
+	// refreshes with the replaced token can succeed for authstore.RotationGrace
+	// (30s) without deleting the row immediately.
+	`ALTER TABLE Sessions ADD COLUMN IF NOT EXISTS RotatedAt TIMESTAMP`,
 }

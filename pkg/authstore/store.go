@@ -157,7 +157,18 @@ type Store struct {
 	mbrCheck        sync.Map       // MembershipKey -> time.Time last Spanner re-validation
 	roleCheck       sync.Map       // RoleKey -> time.Time last Spanner re-validation
 	touchSeen       sync.Map       // keyID -> time.Time last LastUsedAt write (touch coalescing)
-	activitySeen    sync.Map       // enterpriseID -> time.Time last LastActiveAt write (coalescing)
+	// activitySeen coalescing map for enterprise LastActiveAt updates.
+	activitySeen sync.Map // enterpriseID -> time.Time last LastActiveAt write (coalescing)
+
+	// rotCol* cache whether the optional Sessions.RotatedAt column exists in the
+	// live schema (missing until `jennah migrate` runs). A positive result is
+	// kept for the life of the process; a negative result is re-checked after
+	// rotationColumnRecheck so a live migration takes effect without a restart.
+	rotColMu      sync.Mutex
+	rotColKnown   bool
+	rotColPresent bool
+	rotColChecked time.Time
+	clock         func() time.Time
 
 	// touchCoalesceWindow bounds how often a single key's LastUsedAt is written
 	// back. TouchAPIKey fires on every API-key-authenticated request; each write
@@ -233,6 +244,21 @@ func New(sc *spanner.Client) *Store {
 // A positive d selects bounded staleness of that duration; d <= 0 selects strong
 // reads. A leader-local deployment sets it to 0 to opt into strong reads.
 func (s *Store) SetReadMaxStaleness(d time.Duration) { s.readMaxStaleness = d }
+
+// SetClock overrides the clock used for schema-cache re-check intervals (nil
+// restores time.Now). Intended for tests.
+func (s *Store) SetClock(fn func() time.Time) {
+	s.rotColMu.Lock()
+	s.clock = fn
+	s.rotColMu.Unlock()
+}
+
+func (s *Store) nowClock() time.Time {
+	if s.clock != nil {
+		return s.clock()
+	}
+	return time.Now()
+}
 
 // readMode selects the freshness of one control-plane read.
 //
@@ -1866,6 +1892,67 @@ func (s *Store) UserByEmail(ctx context.Context, email string) (userID string, e
 
 // --- Sessions (opaque refresh tokens; only the hash is stored) --------------
 
+// RotationGrace is how long a rotated refresh token continues to work after
+// its first rotation, so parallel refreshes started with the same token all
+// succeed. Later refreshes using that old token do not extend the grace.
+const RotationGrace = 30 * time.Second
+
+// rotationColumnRecheck is how long the store caches the absence of the
+// RotatedAt column before checking INFORMATION_SCHEMA again.
+const rotationColumnRecheck = 5 * time.Minute
+
+// sessionValid reports whether a stored session row is usable at now.
+func sessionValid(now, expiresAt time.Time, revoked, rotated bool, rotatedAt time.Time) bool {
+	if revoked || !now.Before(expiresAt) {
+		return false
+	}
+	if rotated && !now.Before(rotatedAt.Add(RotationGrace)) {
+		return false
+	}
+	return true
+}
+
+// hasRotatedAtColumn reports whether Sessions.RotatedAt exists in MainDB.
+// It uses a strong single-use read and must be called outside a read-write
+// transaction (Spanner forbids INFORMATION_SCHEMA inside read-write txns).
+// Query errors are never cached.
+func (s *Store) hasRotatedAtColumn(ctx context.Context) (bool, error) {
+	s.rotColMu.Lock()
+	if s.rotColKnown && s.rotColPresent {
+		s.rotColMu.Unlock()
+		return true, nil
+	}
+	if s.rotColKnown && !s.rotColPresent && s.nowClock().Sub(s.rotColChecked) < rotationColumnRecheck {
+		s.rotColMu.Unlock()
+		return false, nil
+	}
+	s.rotColMu.Unlock()
+
+	iter := s.sc.Single().Query(ctx, spanner.Statement{
+		SQL: `SELECT COLUMN_NAME
+		        FROM INFORMATION_SCHEMA.COLUMNS
+		       WHERE TABLE_SCHEMA = ''
+		         AND TABLE_NAME = 'Sessions'
+		         AND COLUMN_NAME = 'RotatedAt'`,
+	})
+	defer iter.Stop()
+	found := false
+	err := iter.Do(func(_ *spanner.Row) error {
+		found = true
+		return nil
+	})
+	if err != nil {
+		return false, err
+	}
+
+	s.rotColMu.Lock()
+	s.rotColKnown = true
+	s.rotColPresent = found
+	s.rotColChecked = s.nowClock()
+	s.rotColMu.Unlock()
+	return found, nil
+}
+
 // CreateSession stores a refresh token by hash, scoped to (userID, enterpriseID).
 func (s *Store) CreateSession(ctx context.Context, tokenHash, userID, enterpriseID string, expiresAt time.Time) error {
 	return s.apply(ctx, "CreateSession", []*spanner.Mutation{
@@ -1885,11 +1972,20 @@ type Session struct {
 	EnterpriseID string
 }
 
-// VerifySession returns the session for a refresh-token hash if it exists and
-// is neither expired (relative to now) nor revoked; otherwise ErrSessionInvalid.
+// VerifySession returns the session for a refresh-token hash if it exists, is
+// neither expired (relative to now) nor revoked, and (when rotated and the
+// RotatedAt column exists) is still within RotationGrace of its first rotation;
+// otherwise ErrSessionInvalid.
 func (s *Store) VerifySession(ctx context.Context, tokenHash string, now time.Time) (*Session, error) {
-	row, err := s.sc.Single().ReadRow(ctx, "Sessions",
-		spanner.Key{tokenHash}, []string{"UserId", "EnterpriseId", "ExpiresAt", "RevokedAt"})
+	hasRot, err := s.hasRotatedAtColumn(ctx)
+	if err != nil {
+		return nil, err
+	}
+	cols := []string{"UserId", "EnterpriseId", "ExpiresAt", "RevokedAt"}
+	if hasRot {
+		cols = append(cols, "RotatedAt")
+	}
+	row, err := s.sc.Single().ReadRow(ctx, "Sessions", spanner.Key{tokenHash}, cols)
 	if spanner.ErrCode(err) == codes.NotFound {
 		return nil, ErrSessionInvalid
 	}
@@ -1900,11 +1996,18 @@ func (s *Store) VerifySession(ctx context.Context, tokenHash string, now time.Ti
 		sess      Session
 		expiresAt time.Time
 		revokedAt spanner.NullTime
+		rotatedAt spanner.NullTime
 	)
-	if err := row.Columns(&sess.UserID, &sess.EnterpriseID, &expiresAt, &revokedAt); err != nil {
-		return nil, err
+	if hasRot {
+		if err := row.Columns(&sess.UserID, &sess.EnterpriseID, &expiresAt, &revokedAt, &rotatedAt); err != nil {
+			return nil, err
+		}
+	} else {
+		if err := row.Columns(&sess.UserID, &sess.EnterpriseID, &expiresAt, &revokedAt); err != nil {
+			return nil, err
+		}
 	}
-	if revokedAt.Valid || !now.Before(expiresAt) {
+	if !sessionValid(now, expiresAt, revokedAt.Valid, hasRot && rotatedAt.Valid, rotatedAt.Time) {
 		return nil, ErrSessionInvalid
 	}
 	return &sess, nil
@@ -1927,16 +2030,26 @@ func (s *Store) RevokeSession(ctx context.Context, tokenHash string, now time.Ti
 	return err
 }
 
-// RotateSession atomically replaces the refresh session under oldHash with a
-// fresh one under newHash (same user, re-scoped to enterpriseID) and deletes the
-// old row — so a leaked old refresh token stops working as soon as the
-// legitimate client refreshes. The new row inherits the old row's ExpiresAt, so
-// rotation is lifetime-neutral (it does not extend the login's hard expiry).
-// Returns ErrSessionInvalid if the old session is missing, expired, or already
-// revoked/rotated.
+// RotateSession atomically inserts a fresh session under newHash (same user,
+// re-scoped to enterpriseID, inheriting the old row's ExpiresAt so rotation is
+// lifetime-neutral). When Sessions.RotatedAt exists, the old row is kept and
+// marked with RotatedAt on its first rotation so parallel refreshes started
+// with oldHash continue to succeed for RotationGrace without extending the
+// grace on later uses; on that first rotation it also deletes the user's rows
+// that are past ExpiresAt or past RotatedAt + RotationGrace. When RotatedAt
+// does not yet exist, it deletes oldHash immediately. Returns ErrSessionInvalid
+// if the old session is missing, expired, revoked, or past its rotation grace.
 func (s *Store) RotateSession(ctx context.Context, oldHash, newHash, enterpriseID string, now time.Time) error {
+	hasRot, err := s.hasRotatedAtColumn(ctx)
+	if err != nil {
+		return err
+	}
 	return s.readWriteTxn(ctx, "RotateSession", func(ctx context.Context, txn *spanner.ReadWriteTransaction) error {
-		row, err := txn.ReadRow(ctx, "Sessions", spanner.Key{oldHash}, []string{"UserId", "ExpiresAt", "RevokedAt"})
+		cols := []string{"UserId", "ExpiresAt", "RevokedAt"}
+		if hasRot {
+			cols = append(cols, "RotatedAt")
+		}
+		row, err := txn.ReadRow(ctx, "Sessions", spanner.Key{oldHash}, cols)
 		if spanner.ErrCode(err) == codes.NotFound {
 			return ErrSessionInvalid
 		}
@@ -1947,11 +2060,18 @@ func (s *Store) RotateSession(ctx context.Context, oldHash, newHash, enterpriseI
 			userID    string
 			expiresAt time.Time
 			revokedAt spanner.NullTime
+			rotatedAt spanner.NullTime
 		)
-		if err := row.Columns(&userID, &expiresAt, &revokedAt); err != nil {
-			return err
+		if hasRot {
+			if err := row.Columns(&userID, &expiresAt, &revokedAt, &rotatedAt); err != nil {
+				return err
+			}
+		} else {
+			if err := row.Columns(&userID, &expiresAt, &revokedAt); err != nil {
+				return err
+			}
 		}
-		if revokedAt.Valid || !now.Before(expiresAt) {
+		if !sessionValid(now, expiresAt, revokedAt.Valid, hasRot && rotatedAt.Valid, rotatedAt.Time) {
 			return ErrSessionInvalid
 		}
 		muts := []*spanner.Mutation{
@@ -1962,7 +2082,40 @@ func (s *Store) RotateSession(ctx context.Context, oldHash, newHash, enterpriseI
 				"CreatedAt":    spanner.CommitTimestamp,
 				"ExpiresAt":    expiresAt, // inherit the original hard expiry
 			}),
-			spanner.Delete("Sessions", spanner.Key{oldHash}),
+		}
+		if !hasRot {
+			muts = append(muts, spanner.Delete("Sessions", spanner.Key{oldHash}))
+		} else if !rotatedAt.Valid {
+			muts = append(muts, spanner.UpdateMap("Sessions", map[string]any{
+				"TokenHash": oldHash,
+				"RotatedAt": now,
+			}))
+			// Delete this user's spent rows only on the first rotation of oldHash
+			// so parallel retries inside RotationGrace skip the index lookup and
+			// base-table reads.
+			sit := txn.Query(ctx, spanner.Statement{
+				SQL:    `SELECT TokenHash, ExpiresAt, RotatedAt FROM Sessions@{FORCE_INDEX=SessionsByUser} WHERE UserId = @uid`,
+				Params: map[string]any{"uid": userID},
+			})
+			if derr := sit.Do(func(r *spanner.Row) error {
+				var (
+					th    string
+					exp   time.Time
+					rotAt spanner.NullTime
+				)
+				if cerr := r.Columns(&th, &exp, &rotAt); cerr != nil {
+					return cerr
+				}
+				if th == oldHash {
+					return nil
+				}
+				if !now.Before(exp) || (rotAt.Valid && !now.Before(rotAt.Time.Add(RotationGrace))) {
+					muts = append(muts, spanner.Delete("Sessions", spanner.Key{th}))
+				}
+				return nil
+			}); derr != nil {
+				return derr
+			}
 		}
 		// A refresh, including a switch to another enterprise, is activity for the
 		// enterprise the new session is scoped to (add-free-tier).
@@ -1975,6 +2128,21 @@ func (s *Store) RotateSession(ctx context.Context, oldHash, newHash, enterpriseI
 		}
 		return txn.BufferWrite(muts)
 	})
+}
+
+// CountUserSessions returns the number of stored session rows for userID.
+func (s *Store) CountUserSessions(ctx context.Context, userID string) (int, error) {
+	iter := s.sc.Single().ReadUsingIndex(ctx, "Sessions", "SessionsByUser",
+		spanner.Key{userID}, []string{"TokenHash"})
+	defer iter.Stop()
+	count := 0
+	if err := iter.Do(func(_ *spanner.Row) error {
+		count++
+		return nil
+	}); err != nil {
+		return 0, err
+	}
+	return count, nil
 }
 
 // --- API keys (opaque, enterprise-scoped; only the hash is stored) ----------

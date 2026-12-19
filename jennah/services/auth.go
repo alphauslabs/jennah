@@ -486,13 +486,19 @@ func deviceUserCode(appRedirect string) string {
 }
 
 // RefreshToken re-mints an access token from an opaque refresh token and
-// rotates the refresh token itself (§9.2): each call issues a new refresh token,
-// swaps the session to it, and invalidates the old one — so a leaked old refresh
-// token stops working as soon as the legitimate client refreshes. It normally
-// keeps the session's enterprise scope, but if the request names a different
+// rotates the refresh token itself: each call issues a new refresh token,
+// keeping the replaced token valid for authstore.RotationGrace (30 seconds) so
+// parallel refreshes started with the same token all succeed, while still
+// honoring hard expiry, revocation, and member removal. It normally keeps the
+// session's enterprise scope, but if the request names a different
 // enterprise_id the caller belongs to, the rotated session is re-scoped to it
 // (so a later silent refresh stays there). Either way it re-checks membership,
 // so a revoked membership is enforced at the ~1h refresh boundary.
+//
+// Only session, membership, and account domain errors map to Unauthenticated
+// (or PermissionDenied on an unauthorized enterprise switch); unexpected store
+// errors return Internal so clients do not discard valid sessions on transient
+// database failures.
 func (s *service) RefreshToken(ctx context.Context, in *authpb.RefreshTokenRequest) (*authpb.RefreshTokenResponse, error) {
 	if in.GetRefreshToken() == "" {
 		return nil, status.Error(codes.InvalidArgument, "The refresh_token field is missing.")
@@ -500,8 +506,12 @@ func (s *service) RefreshToken(ctx context.Context, in *authpb.RefreshTokenReque
 	now := time.Now()
 	oldHash := token.HashRefreshToken(in.GetRefreshToken())
 	sess, err := s.appdata.AuthStore.VerifySession(ctx, oldHash, now)
-	if err != nil {
+	if errors.Is(err, authstore.ErrSessionInvalid) {
 		return nil, status.Error(codes.Unauthenticated, "The refresh token is invalid or has expired.")
+	}
+	if err != nil {
+		glog.Errorf("RefreshToken: verify session: %v", err)
+		return nil, status.Error(codes.Internal, "Session verification failed.")
 	}
 
 	// Optional enterprise switch: re-scope to a different enterprise the caller
@@ -516,29 +526,42 @@ func (s *service) RefreshToken(ctx context.Context, in *authpb.RefreshTokenReque
 	// Membership can be revoked between logins; refresh is where we re-check it
 	// (and, on a switch, where we authorize the requested enterprise).
 	if _, err := s.appdata.AuthStore.RoleFor(ctx, sess.UserID, targetEnt); err != nil {
-		if switching {
-			return nil, status.Error(codes.PermissionDenied, "You are not a member of the requested enterprise.")
+		if errors.Is(err, authstore.ErrNotMember) {
+			if switching {
+				return nil, status.Error(codes.PermissionDenied, "You are not a member of the requested enterprise.")
+			}
+			return nil, status.Error(codes.Unauthenticated, "You are no longer a member of the enterprise.")
 		}
-		return nil, status.Error(codes.Unauthenticated, "You are no longer a member of the enterprise.")
+		glog.Errorf("RefreshToken: role for: %v", err)
+		return nil, status.Error(codes.Internal, "Membership check failed.")
 	}
 
-	// Rotate: mint a new opaque refresh token and atomically swap the session to
-	// it (re-scoped to targetEnt, which also persists any enterprise switch),
-	// invalidating the old token. The re-read inside RotateSession is
-	// authoritative, so a concurrent logout/rotation is caught here.
+	// Rotate: mint a new opaque refresh token and atomically insert it
+	// (re-scoped to targetEnt, which also persists any enterprise switch). The
+	// replaced token remains valid for authstore.RotationGrace when the
+	// RotatedAt column exists. The re-read inside RotateSession is
+	// authoritative, so a concurrent logout or expired grace is caught here.
 	rawRefresh, newHash, err := token.NewRefreshToken()
 	if err != nil {
 		return nil, status.Error(codes.Internal, "Failed to mint the refresh token.")
 	}
 	if err := s.appdata.AuthStore.RotateSession(ctx, oldHash, newHash, targetEnt, now); err != nil {
-		glog.Errorf("RefreshToken: rotate session: %v", err)
-		return nil, status.Error(codes.Unauthenticated, "The refresh token is invalid or has expired.")
+		if errors.Is(err, authstore.ErrSessionInvalid) {
+			glog.Errorf("RefreshToken: rotate session: %v", err)
+			return nil, status.Error(codes.Unauthenticated, "The refresh token is invalid or has expired.")
+		}
+		glog.Errorf("RefreshToken: rotate session store error: %v", err)
+		return nil, status.Error(codes.Internal, "Session rotation failed.")
 	}
 
 	info, err := s.appdata.AuthStore.UserInfo(ctx, sess.UserID)
 	if err != nil {
-		glog.Errorf("RefreshToken: user info: %v", err)
-		return nil, status.Error(codes.Unauthenticated, "The account was not found.")
+		if errors.Is(err, authstore.ErrUserNotFound) {
+			glog.Errorf("RefreshToken: user info: %v", err)
+			return nil, status.Error(codes.Unauthenticated, "The account was not found.")
+		}
+		glog.Errorf("RefreshToken: user info store error: %v", err)
+		return nil, status.Error(codes.Internal, "Account lookup failed.")
 	}
 	ent := s.entitlementForToken(ctx, targetEnt)
 	accessToken, err := s.appdata.TokenSigner.Mint(sess.UserID, info.Email, info.Provider, targetEnt,
@@ -548,7 +571,7 @@ func (s *service) RefreshToken(ctx context.Context, in *authpb.RefreshTokenReque
 	}
 	return &authpb.RefreshTokenResponse{
 		AccessToken:  accessToken,
-		RefreshToken: rawRefresh, // rotated: the old token is now invalid
+		RefreshToken: rawRefresh, // rotated: old token remains usable for authstore.RotationGrace
 		ExpiresIn:    int64(s.appdata.AccessTTL.Seconds()),
 	}, nil
 }

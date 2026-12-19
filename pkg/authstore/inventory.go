@@ -91,8 +91,8 @@ var ControlPlaneInventory = schemachk.Inventory{
 			"Name", "Permissions", "RoleId", "SubjectSelectors", "UpdatedAt",
 		}},
 		{Name: "Sessions", Columns: []string{
-			"CreatedAt", "EnterpriseId", "ExpiresAt", "RevokedAt", "TokenHash",
-			"UserId",
+			"CreatedAt", "EnterpriseId", "ExpiresAt", "RevokedAt", "RotatedAt",
+			"TokenHash", "UserId",
 		}},
 		{Name: "UserIdentities", Columns: []string{
 			"CreatedAt", "Email", "EmailVerified", "Provider", "ProviderUid",

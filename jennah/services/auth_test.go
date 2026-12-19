@@ -6,7 +6,9 @@ import (
 	"crypto/rand"
 	"crypto/x509"
 	"encoding/pem"
+	"errors"
 	"os"
+	"sync"
 	"testing"
 	"time"
 
@@ -433,5 +435,124 @@ func TestTransferRoot_E2E(t *testing.T) {
 	// The former root, now an admin, is refused a second transfer.
 	if _, err := s.TransferRoot(rootCtx, &authpb.TransferRootRequest{NewRootUserId: memberID}); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("former root transfers again: want PermissionDenied, got %v", err)
+	}
+}
+
+func TestRefreshToken_ConcurrentWithinGrace(t *testing.T) {
+	ctx := context.Background()
+	s := newAuthService(t, ctx)
+
+	acc, err := s.appdata.AuthStore.UpsertAccount(ctx, authstore.UpsertInput{
+		Provider: "google", ProviderUID: "g-refconc-" + uuid.NewString(),
+		Email: "refconc-" + uuid.NewString() + "@example.com", EmailVerified: true,
+	})
+	if err != nil {
+		t.Fatalf("UpsertAccount: %v", err)
+	}
+	raw, hash, err := token.NewRefreshToken()
+	if err != nil {
+		t.Fatalf("NewRefreshToken: %v", err)
+	}
+	if err := s.appdata.AuthStore.CreateSession(ctx, hash, acc.UserID, acc.ActiveEnterpriseID, time.Now().Add(time.Hour)); err != nil {
+		t.Fatalf("CreateSession: %v", err)
+	}
+
+	const n = 3
+	resps := make([]*authpb.RefreshTokenResponse, n)
+	errs := make([]error, n)
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	for i := 0; i < n; i++ {
+		wg.Add(1)
+		go func(idx int) {
+			defer wg.Done()
+			<-start
+			resps[idx], errs[idx] = s.RefreshToken(ctx, &authpb.RefreshTokenRequest{RefreshToken: raw})
+		}(i)
+	}
+	close(start)
+	wg.Wait()
+
+	seen := map[string]bool{}
+	for i := 0; i < n; i++ {
+		if errs[i] != nil {
+			t.Fatalf("concurrent RefreshToken[%d] failed: %v", i, errs[i])
+		}
+		rt := resps[i].GetRefreshToken()
+		if rt == "" {
+			t.Fatalf("concurrent RefreshToken[%d] returned empty refresh token", i)
+		}
+		if seen[rt] {
+			t.Fatalf("concurrent RefreshToken[%d] returned duplicate refresh token", i)
+		}
+		seen[rt] = true
+		if _, err := s.RefreshToken(ctx, &authpb.RefreshTokenRequest{RefreshToken: rt}); err != nil {
+			t.Fatalf("follow-up RefreshToken[%d] with returned token failed: %v", i, err)
+		}
+	}
+}
+
+type fakeRefreshStore struct {
+	authstore.Backend
+	verifyErr error
+	roleErr   error
+	rotateErr error
+	infoErr   error
+}
+
+func (f *fakeRefreshStore) VerifySession(context.Context, string, time.Time) (*authstore.Session, error) {
+	if f.verifyErr != nil {
+		return nil, f.verifyErr
+	}
+	return &authstore.Session{UserID: "u-1", EnterpriseID: "ent-1"}, nil
+}
+
+func (f *fakeRefreshStore) RoleFor(context.Context, string, string) (string, error) {
+	if f.roleErr != nil {
+		return "", f.roleErr
+	}
+	return authstore.RoleMember, nil
+}
+
+func (f *fakeRefreshStore) RotateSession(context.Context, string, string, string, time.Time) error {
+	return f.rotateErr
+}
+
+func (f *fakeRefreshStore) UserInfo(context.Context, string) (*authstore.UserInfo, error) {
+	if f.infoErr != nil {
+		return nil, f.infoErr
+	}
+	return &authstore.UserInfo{Email: "u@example.com", Provider: "google"}, nil
+}
+
+func TestRefreshToken_StoreErrorReturnsInternal(t *testing.T) {
+	boom := errors.New("transient database error")
+	cases := []struct {
+		name  string
+		store *fakeRefreshStore
+		entID string
+		want  codes.Code
+	}{
+		{"verify transient", &fakeRefreshStore{verifyErr: boom}, "", codes.Internal},
+		{"verify invalid", &fakeRefreshStore{verifyErr: authstore.ErrSessionInvalid}, "", codes.Unauthenticated},
+		{"role transient", &fakeRefreshStore{roleErr: boom}, "", codes.Internal},
+		{"role not member", &fakeRefreshStore{roleErr: authstore.ErrNotMember}, "", codes.Unauthenticated},
+		{"role switch not member", &fakeRefreshStore{roleErr: authstore.ErrNotMember}, "ent-2", codes.PermissionDenied},
+		{"rotate transient", &fakeRefreshStore{rotateErr: boom}, "", codes.Internal},
+		{"rotate invalid", &fakeRefreshStore{rotateErr: authstore.ErrSessionInvalid}, "", codes.Unauthenticated},
+		{"userinfo transient", &fakeRefreshStore{infoErr: boom}, "", codes.Internal},
+		{"userinfo missing", &fakeRefreshStore{infoErr: authstore.ErrUserNotFound}, "", codes.Unauthenticated},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			s := &service{appdata: &app.Data{AuthStore: tc.store}}
+			_, err := s.RefreshToken(context.Background(), &authpb.RefreshTokenRequest{
+				RefreshToken: "rt-1",
+				EnterpriseId: tc.entID,
+			})
+			if got := status.Code(err); got != tc.want {
+				t.Fatalf("status code = %v, want %v (err=%v)", got, tc.want, err)
+			}
+		})
 	}
 }

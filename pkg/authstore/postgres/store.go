@@ -20,6 +20,7 @@ import (
 const (
 	defaultTouchCoalesceWindow = 5 * time.Minute
 	activityCoalesceWindow     = 6 * time.Hour
+	rotationColumnRecheck      = 5 * time.Minute
 )
 
 // Store implements authstore.Backend over PostgreSQL 16+.
@@ -29,6 +30,12 @@ type Store struct {
 	touchSeen           sync.Map // keyID -> time.Time
 	activitySeen        sync.Map // enterpriseID -> time.Time
 	invalidBefore       sync.Map // enterpriseID -> time.Time
+
+	rotColMu      sync.Mutex
+	rotColKnown   bool
+	rotColPresent bool
+	rotColChecked time.Time
+	clock         func() time.Time
 }
 
 var _ authstore.Backend = (*Store)(nil)
@@ -46,6 +53,59 @@ func (s *Store) SetTouchCoalesceWindow(d time.Duration) {
 	if d > 0 {
 		s.touchCoalesceWindow = d
 	}
+}
+
+// SetClock overrides the clock used for schema-cache re-check intervals (nil
+// restores time.Now). Intended for tests.
+func (s *Store) SetClock(fn func() time.Time) {
+	s.rotColMu.Lock()
+	s.clock = fn
+	s.rotColMu.Unlock()
+}
+
+func (s *Store) nowClock() time.Time {
+	if s.clock != nil {
+		return s.clock()
+	}
+	return time.Now()
+}
+
+// hasRotatedAtColumn reports whether sessions.rotated_at exists in the current
+// schema. A positive result is cached for the process lifetime; a negative
+// result is re-checked after rotationColumnRecheck. Query errors are never
+// cached.
+func (s *Store) hasRotatedAtColumn(ctx context.Context) (bool, error) {
+	s.rotColMu.Lock()
+	if s.rotColKnown && s.rotColPresent {
+		s.rotColMu.Unlock()
+		return true, nil
+	}
+	if s.rotColKnown && !s.rotColPresent && s.nowClock().Sub(s.rotColChecked) < rotationColumnRecheck {
+		s.rotColMu.Unlock()
+		return false, nil
+	}
+	s.rotColMu.Unlock()
+
+	var found bool
+	err := s.pool.QueryRow(ctx, `
+		SELECT EXISTS (
+			SELECT 1
+			FROM information_schema.columns
+			WHERE table_schema = current_schema()
+			  AND table_name = 'sessions'
+			  AND column_name = 'rotated_at'
+		)`,
+	).Scan(&found)
+	if err != nil {
+		return false, err
+	}
+
+	s.rotColMu.Lock()
+	s.rotColKnown = true
+	s.rotColPresent = found
+	s.rotColChecked = s.nowClock()
+	s.rotColMu.Unlock()
+	return found, nil
 }
 
 func newID() string { return uuid.NewString() }

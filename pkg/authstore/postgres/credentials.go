@@ -24,24 +24,47 @@ func (s *Store) CreateSession(ctx context.Context, tokenHash, userID, enterprise
 	return err
 }
 
-// VerifySession validates a refresh-token hash against expiry and revocation.
+func sessionValid(now, expiresAt time.Time, revoked, rotated bool, rotatedAt time.Time) bool {
+	if revoked || !now.Before(expiresAt) {
+		return false
+	}
+	if rotated && !now.Before(rotatedAt.Add(authstore.RotationGrace)) {
+		return false
+	}
+	return true
+}
+
+// VerifySession validates a refresh-token hash against expiry, revocation, and
+// (when rotated_at exists) authstore.RotationGrace.
 func (s *Store) VerifySession(ctx context.Context, tokenHash string, now time.Time) (*authstore.Session, error) {
+	hasRot, err := s.hasRotatedAtColumn(ctx)
+	if err != nil {
+		return nil, err
+	}
 	var (
 		sess      authstore.Session
 		expiresAt time.Time
 		revokedAt sql.NullTime
+		rotatedAt sql.NullTime
 	)
-	err := s.pool.QueryRow(ctx,
-		`SELECT user_id, enterprise_id, expires_at, revoked_at FROM sessions WHERE token_hash = $1`,
-		tokenHash,
-	).Scan(&sess.UserID, &sess.EnterpriseID, &expiresAt, &revokedAt)
+	if hasRot {
+		err = s.pool.QueryRow(ctx,
+			`SELECT user_id, enterprise_id, expires_at, revoked_at, rotated_at FROM sessions WHERE token_hash = $1`,
+			tokenHash,
+		).Scan(&sess.UserID, &sess.EnterpriseID, &expiresAt, &revokedAt, &rotatedAt)
+	} else {
+		err = s.pool.QueryRow(ctx,
+			`SELECT user_id, enterprise_id, expires_at, revoked_at FROM sessions WHERE token_hash = $1`,
+			tokenHash,
+		).Scan(&sess.UserID, &sess.EnterpriseID, &expiresAt, &revokedAt)
+	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, authstore.ErrSessionInvalid
 	}
 	if err != nil {
 		return nil, err
 	}
-	if revokedAt.Valid || !now.Before(expiresAt) {
+	if !sessionValid(now, expiresAt, revokedAt.Valid, hasRot && rotatedAt.Valid, rotatedAt.Time) {
 		return nil, authstore.ErrSessionInvalid
 	}
 	return &sess, nil
@@ -56,8 +79,16 @@ func (s *Store) RevokeSession(ctx context.Context, tokenHash string, now time.Ti
 	return err
 }
 
-// RotateSession atomically replaces oldHash with newHash preserving ExpiresAt.
+// RotateSession atomically inserts newHash preserving ExpiresAt. When
+// sessions.rotated_at exists, oldHash is kept and marked with rotated_at on its
+// first rotation so parallel refreshes work for authstore.RotationGrace, and
+// spent rows for the user are deleted in a deadlock-safe order on that first
+// rotation. When rotated_at does not yet exist, oldHash is deleted immediately.
 func (s *Store) RotateSession(ctx context.Context, oldHash, newHash, enterpriseID string, now time.Time) error {
+	hasRot, err := s.hasRotatedAtColumn(ctx)
+	if err != nil {
+		return err
+	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return err
@@ -68,18 +99,26 @@ func (s *Store) RotateSession(ctx context.Context, oldHash, newHash, enterpriseI
 		userID    string
 		expiresAt time.Time
 		revokedAt sql.NullTime
+		rotatedAt sql.NullTime
 	)
-	err = tx.QueryRow(ctx,
-		`SELECT user_id, expires_at, revoked_at FROM sessions WHERE token_hash = $1 FOR UPDATE`,
-		oldHash,
-	).Scan(&userID, &expiresAt, &revokedAt)
+	if hasRot {
+		err = tx.QueryRow(ctx,
+			`SELECT user_id, expires_at, revoked_at, rotated_at FROM sessions WHERE token_hash = $1 FOR UPDATE`,
+			oldHash,
+		).Scan(&userID, &expiresAt, &revokedAt, &rotatedAt)
+	} else {
+		err = tx.QueryRow(ctx,
+			`SELECT user_id, expires_at, revoked_at FROM sessions WHERE token_hash = $1 FOR UPDATE`,
+			oldHash,
+		).Scan(&userID, &expiresAt, &revokedAt)
+	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		return authstore.ErrSessionInvalid
 	}
 	if err != nil {
 		return err
 	}
-	if revokedAt.Valid || !now.Before(expiresAt) {
+	if !sessionValid(now, expiresAt, revokedAt.Valid, hasRot && rotatedAt.Valid, rotatedAt.Time) {
 		return authstore.ErrSessionInvalid
 	}
 
@@ -90,8 +129,33 @@ func (s *Store) RotateSession(ctx context.Context, oldHash, newHash, enterpriseI
 	); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `DELETE FROM sessions WHERE token_hash = $1`, oldHash); err != nil {
-		return err
+	if !hasRot {
+		if _, err := tx.Exec(ctx, `DELETE FROM sessions WHERE token_hash = $1`, oldHash); err != nil {
+			return err
+		}
+	} else if !rotatedAt.Valid {
+		nowUTC := now.UTC()
+		if _, err := tx.Exec(ctx,
+			`UPDATE sessions SET rotated_at = $2 WHERE token_hash = $1`,
+			oldHash, nowUTC,
+		); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx,
+			`DELETE FROM sessions
+			 WHERE token_hash IN (
+				SELECT token_hash
+				FROM sessions
+				WHERE user_id = $1
+				  AND token_hash <> $2
+				  AND (expires_at <= $3 OR (rotated_at IS NOT NULL AND rotated_at <= $4))
+				ORDER BY token_hash
+				FOR UPDATE SKIP LOCKED
+			 )`,
+			userID, oldHash, nowUTC, nowUTC.Add(-authstore.RotationGrace),
+		); err != nil {
+			return err
+		}
 	}
 	if enterpriseID != "" {
 		if _, err := tx.Exec(ctx,
@@ -102,6 +166,15 @@ func (s *Store) RotateSession(ctx context.Context, oldHash, newHash, enterpriseI
 		}
 	}
 	return tx.Commit(ctx)
+}
+
+// CountUserSessions returns the number of stored session rows for userID.
+func (s *Store) CountUserSessions(ctx context.Context, userID string) (int, error) {
+	var count int
+	if err := s.pool.QueryRow(ctx, `SELECT COUNT(*) FROM sessions WHERE user_id = $1`, userID).Scan(&count); err != nil {
+		return 0, err
+	}
+	return count, nil
 }
 
 // --- OAuth state -------------------------------------------------------------

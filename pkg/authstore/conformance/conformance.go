@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -16,6 +17,10 @@ import (
 	"github.com/alphauslabs/jennah/pkg/entitlements"
 	"github.com/google/uuid"
 )
+
+type sessionCounter interface {
+	CountUserSessions(ctx context.Context, userID string) (int, error)
+}
 
 // Run executes the shared authstore.Backend conformance suite.
 func Run(t *testing.T, newBackend func(t *testing.T) authstore.Backend) {
@@ -373,8 +378,13 @@ func Run(t *testing.T, newBackend func(t *testing.T) authstore.Backend) {
 		if err := b.RotateSession(ctx, s1, s2, entID, now.Add(time.Minute)); err != nil {
 			t.Fatalf("RotateSession: %v", err)
 		}
-		if _, err := b.VerifySession(ctx, s1, now.Add(time.Minute)); !errors.Is(err, authstore.ErrSessionInvalid) {
-			t.Fatalf("old session after rotate err = %v, want ErrSessionInvalid", err)
+		// Inside RotationGrace, the replaced token still verifies.
+		if _, err := b.VerifySession(ctx, s1, now.Add(time.Minute)); err != nil {
+			t.Fatalf("old session inside rotation grace err = %v, want nil", err)
+		}
+		// Once RotationGrace elapses, the replaced token fails.
+		if _, err := b.VerifySession(ctx, s1, now.Add(time.Minute+authstore.RotationGrace)); !errors.Is(err, authstore.ErrSessionInvalid) {
+			t.Fatalf("old session after rotation grace err = %v, want ErrSessionInvalid", err)
 		}
 		if _, err := b.VerifySession(ctx, s2, now.Add(time.Minute)); err != nil {
 			t.Fatalf("new session after rotate: %v", err)
@@ -464,6 +474,200 @@ func Run(t *testing.T, newBackend func(t *testing.T) authstore.Backend) {
 		}
 		if _, err := b.ResolveAPIKey(ctx, keyHash, now); !errors.Is(err, authstore.ErrAPIKeyInvalid) {
 			t.Fatalf("ResolveAPIKey after revoke err = %v, want ErrAPIKeyInvalid", err)
+		}
+	})
+
+	t.Run("SessionRotationGraceAndCleanup", func(t *testing.T) {
+		b := newBackend(t)
+		now := time.Now().UTC().Truncate(time.Microsecond)
+
+		owner, err := b.UpsertAccount(ctx, authstore.UpsertInput{
+			Provider: "google", ProviderUID: "g-rot-owner-" + uuid.NewString(),
+			Email: "rot-owner-" + uuid.NewString() + "@example.com", EmailVerified: true,
+		})
+		if err != nil {
+			t.Fatalf("signup owner: %v", err)
+		}
+		entID := owner.ActiveEnterpriseID
+
+		// Three rotations of one token inside the 30s grace all succeed, each
+		// new token verifies, and a rotation 31s after the first fails.
+		orig := "rot-orig-" + uuid.NewString()
+		n1 := "rot-n1-" + uuid.NewString()
+		n2 := "rot-n2-" + uuid.NewString()
+		n3 := "rot-n3-" + uuid.NewString()
+		hardExp := now.Add(24 * time.Hour)
+		if err := b.CreateSession(ctx, orig, owner.UserID, entID, hardExp); err != nil {
+			t.Fatalf("CreateSession: %v", err)
+		}
+		for i, tc := range []struct {
+			hash string
+			at   time.Time
+		}{
+			{n1, now},
+			{n2, now.Add(10 * time.Second)},
+			{n3, now.Add(20 * time.Second)},
+		} {
+			if err := b.RotateSession(ctx, orig, tc.hash, entID, tc.at); err != nil {
+				t.Fatalf("rotation %d inside grace: %v", i+1, err)
+			}
+			if _, err := b.VerifySession(ctx, tc.hash, tc.at); err != nil {
+				t.Fatalf("VerifySession(n%d): %v", i+1, err)
+			}
+		}
+		if err := b.RotateSession(ctx, orig, "rot-late-"+uuid.NewString(), entID, now.Add(31*time.Second)); !errors.Is(err, authstore.ErrSessionInvalid) {
+			t.Fatalf("RotateSession at +31s err = %v, want ErrSessionInvalid", err)
+		}
+
+		// Revoking one new sibling token leaves its siblings working.
+		if err := b.RevokeSession(ctx, n1, now.Add(25*time.Second)); err != nil {
+			t.Fatalf("RevokeSession(n1): %v", err)
+		}
+		if _, err := b.VerifySession(ctx, n1, now.Add(25*time.Second)); !errors.Is(err, authstore.ErrSessionInvalid) {
+			t.Fatalf("VerifySession(revoked n1) err = %v, want ErrSessionInvalid", err)
+		}
+		if _, err := b.VerifySession(ctx, n2, now.Add(25*time.Second)); err != nil {
+			t.Fatalf("VerifySession(sibling n2) after revoking n1: %v", err)
+		}
+		if _, err := b.VerifySession(ctx, n3, now.Add(25*time.Second)); err != nil {
+			t.Fatalf("VerifySession(sibling n3) after revoking n1: %v", err)
+		}
+
+		// Grace does not extend the login's hard expiry.
+		expOld := "rot-exp-old-" + uuid.NewString()
+		expNew := "rot-exp-new-" + uuid.NewString()
+		shortExp := now.Add(10 * time.Second)
+		if err := b.CreateSession(ctx, expOld, owner.UserID, entID, shortExp); err != nil {
+			t.Fatalf("CreateSession(shortExp): %v", err)
+		}
+		if err := b.RotateSession(ctx, expOld, expNew, entID, now); err != nil {
+			t.Fatalf("RotateSession(10s before expiry): %v", err)
+		}
+		afterExp := now.Add(15 * time.Second)
+		if err := b.RotateSession(ctx, expOld, "rot-exp-late-"+uuid.NewString(), entID, afterExp); !errors.Is(err, authstore.ErrSessionInvalid) {
+			t.Fatalf("RotateSession past ExpiresAt inside grace err = %v, want ErrSessionInvalid", err)
+		}
+		if _, err := b.VerifySession(ctx, expNew, afterExp); !errors.Is(err, authstore.ErrSessionInvalid) {
+			t.Fatalf("VerifySession(new) past ExpiresAt err = %v, want ErrSessionInvalid", err)
+		}
+
+		// Removing a member invalidates a token rotated 5 seconds earlier.
+		memberEmail := "rot-mem-" + uuid.NewString() + "@example.com"
+		member, err := b.UpsertAccount(ctx, authstore.UpsertInput{
+			Provider: "google", ProviderUID: "g-rot-mem-" + uuid.NewString(),
+			Email: memberEmail, EmailVerified: true,
+		})
+		if err != nil {
+			t.Fatalf("signup member: %v", err)
+		}
+		invHash := "inv-rot-" + uuid.NewString()
+		if _, err := b.InviteMember(ctx, authstore.InviteInput{
+			EnterpriseID: entID, Email: memberEmail, Role: authstore.RoleMember,
+			InvitedByUserID: owner.UserID, TokenHash: invHash, ExpiresAt: now.Add(time.Hour),
+		}); err != nil {
+			t.Fatalf("InviteMember: %v", err)
+		}
+		if _, _, err := b.AcceptInvitation(ctx, invHash, member.UserID, now); err != nil {
+			t.Fatalf("AcceptInvitation: %v", err)
+		}
+		memOld := "rot-mem-old-" + uuid.NewString()
+		memNew := "rot-mem-new-" + uuid.NewString()
+		if err := b.CreateSession(ctx, memOld, member.UserID, entID, hardExp); err != nil {
+			t.Fatalf("CreateSession(member): %v", err)
+		}
+		if err := b.RotateSession(ctx, memOld, memNew, entID, now); err != nil {
+			t.Fatalf("RotateSession(member): %v", err)
+		}
+		if err := b.RemoveMember(ctx, entID, member.UserID, now.Add(5*time.Second)); err != nil {
+			t.Fatalf("RemoveMember: %v", err)
+		}
+		if _, err := b.VerifySession(ctx, memOld, now.Add(5*time.Second)); !errors.Is(err, authstore.ErrSessionInvalid) {
+			t.Fatalf("VerifySession(member rotated 5s before removal) err = %v, want ErrSessionInvalid", err)
+		}
+		if err := b.RotateSession(ctx, memOld, "rot-mem-x-"+uuid.NewString(), entID, now.Add(5*time.Second)); !errors.Is(err, authstore.ErrSessionInvalid) {
+			t.Fatalf("RotateSession(member rotated 5s before removal) err = %v, want ErrSessionInvalid", err)
+		}
+
+		// Cleanup: rotating a login 24 times, an hour apart, leaves at most 2 rows.
+		dayUser, err := b.UpsertAccount(ctx, authstore.UpsertInput{
+			Provider: "google", ProviderUID: "g-rot-day-" + uuid.NewString(),
+			Email: "rot-day-" + uuid.NewString() + "@example.com", EmailVerified: true,
+		})
+		if err != nil {
+			t.Fatalf("signup dayUser: %v", err)
+		}
+		cur := "rot-day-0-" + uuid.NewString()
+		if err := b.CreateSession(ctx, cur, dayUser.UserID, dayUser.ActiveEnterpriseID, now.Add(720*time.Hour)); err != nil {
+			t.Fatalf("CreateSession(dayUser): %v", err)
+		}
+		for i := 1; i <= 24; i++ {
+			next := "rot-day-" + uuid.NewString()
+			if err := b.RotateSession(ctx, cur, next, dayUser.ActiveEnterpriseID, now.Add(time.Duration(i)*time.Hour)); err != nil {
+				t.Fatalf("dayUser rotation %d: %v", i, err)
+			}
+			cur = next
+		}
+		if sc, ok := b.(sessionCounter); ok {
+			got, err := sc.CountUserSessions(ctx, dayUser.UserID)
+			if err != nil {
+				t.Fatalf("CountUserSessions: %v", err)
+			}
+			if got > 2 {
+				t.Fatalf("CountUserSessions after 24 hourly rotations = %d, want <= 2", got)
+			}
+		}
+
+		// Concurrent multi-login refreshes for the same user with spent rows
+		// present must succeed without deadlocking.
+		concUser, err := b.UpsertAccount(ctx, authstore.UpsertInput{
+			Provider: "google", ProviderUID: "g-rot-conc-" + uuid.NewString(),
+			Email: "rot-conc-" + uuid.NewString() + "@example.com", EmailVerified: true,
+		})
+		if err != nil {
+			t.Fatalf("signup concUser: %v", err)
+		}
+		loginA := "rot-conc-a-" + uuid.NewString()
+		loginB := "rot-conc-b-" + uuid.NewString()
+		if err := b.CreateSession(ctx, loginA, concUser.UserID, concUser.ActiveEnterpriseID, now.Add(720*time.Hour)); err != nil {
+			t.Fatalf("CreateSession(loginA): %v", err)
+		}
+		if err := b.CreateSession(ctx, loginB, concUser.UserID, concUser.ActiveEnterpriseID, now.Add(720*time.Hour)); err != nil {
+			t.Fatalf("CreateSession(loginB): %v", err)
+		}
+		for i := 0; i < 6; i++ {
+			if err := b.CreateSession(ctx, "rot-conc-spent-"+uuid.NewString(), concUser.UserID, concUser.ActiveEnterpriseID, now.Add(-time.Hour)); err != nil {
+				t.Fatalf("CreateSession(spent %d): %v", i, err)
+			}
+		}
+		curA, curB := loginA, loginB
+		for round := 0; round < 5; round++ {
+			nextA := "rot-conc-a-" + uuid.NewString()
+			nextB := "rot-conc-b-" + uuid.NewString()
+			at := now.Add(time.Duration(round+1) * time.Minute)
+			var (
+				wg         sync.WaitGroup
+				errA, errB error
+			)
+			wg.Add(2)
+			go func() {
+				defer wg.Done()
+				errA = b.RotateSession(ctx, curA, nextA, concUser.ActiveEnterpriseID, at)
+			}()
+			go func() {
+				defer wg.Done()
+				errB = b.RotateSession(ctx, curB, nextB, concUser.ActiveEnterpriseID, at)
+			}()
+			wg.Wait()
+			if errA != nil || errB != nil {
+				t.Fatalf("concurrent round %d: errA=%v errB=%v", round, errA, errB)
+			}
+			curA, curB = nextA, nextB
+		}
+		if _, err := b.VerifySession(ctx, curA, now.Add(6*time.Minute)); err != nil {
+			t.Fatalf("VerifySession(final curA): %v", err)
+		}
+		if _, err := b.VerifySession(ctx, curB, now.Add(6*time.Minute)); err != nil {
+			t.Fatalf("VerifySession(final curB): %v", err)
 		}
 	})
 
