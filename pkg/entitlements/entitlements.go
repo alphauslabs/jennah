@@ -81,8 +81,8 @@ const Unlimited int64 = -1
 // compare floats (add-marketplace-overage-metering, design D2). An enterprise with
 // no stored multiple has the default.
 const (
-	// DefaultOverageMultipleHalves is 2x the tier's overage unit band.
-	DefaultOverageMultipleHalves int64 = 4
+	// DefaultOverageMultipleHalves is 0x: overage is off by default (opt-in).
+	DefaultOverageMultipleHalves int64 = 0
 	// MaxOverageMultipleHalves is 10x, the most an enterprise may set.
 	MaxOverageMultipleHalves int64 = 20
 )

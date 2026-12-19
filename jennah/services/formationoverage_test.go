@@ -128,8 +128,23 @@ func wantOverageRefusal(t *testing.T, what string, err error) {
 func TestOverage_ConsumptionSubscriberIsBillable(t *testing.T) {
 	fx := newOverageFixture(t)
 	fx.subscribe(t, testConsumptionProduct, "active")
+	fx.setMultiple(t, 4) // opt in to 2x
 	fx.useUnits(t, 550)
-	wantAdmitted(t, "Pro at 550 with an active consumption subscription", fx.admit(entitlements.TierPro))
+	wantAdmitted(t, "Pro at 550 with an active consumption subscription and 2x multiple", fx.admit(entitlements.TierPro))
+}
+
+func TestOverage_DefaultMultipleRefusesAtAllowance(t *testing.T) {
+	fx := newOverageFixture(t)
+	fx.subscribe(t, testConsumptionProduct, "active")
+	fx.useUnits(t, 550)
+	err := fx.admit(entitlements.TierPro)
+	wantOverageRefusal(t, "Pro at 550 with the default 0x multiple", err)
+	msg := status.Convert(err).Message()
+	for _, want := range []string{"overage limit", "550 units", "0 units", "root or administrator"} {
+		if !strings.Contains(msg, want) {
+			t.Errorf("refusal %q does not name %q", msg, want)
+		}
+	}
 }
 
 func TestOverage_EntitlementOnlySubscriberIsNotBillable(t *testing.T) {
@@ -159,6 +174,7 @@ func TestOverage_FreeAndTrialAreNeverBillable(t *testing.T) {
 func TestOverage_GraceWindowIsNotBillable(t *testing.T) {
 	fx := newOverageFixture(t)
 	id := fx.subscribe(t, testConsumptionProduct, "pending_verification")
+	fx.setMultiple(t, 4) // opt in to 2x
 	fx.useUnits(t, 550)
 	wantAllowanceRefusal(t, "Pro at 550 awaiting verification", fx.admit(entitlements.TierPro))
 	fx.setSubscriptionState(t, id, "active")
@@ -170,6 +186,7 @@ func TestOverage_GraceWindowIsNotBillable(t *testing.T) {
 func TestOverage_CancellationStopsTheBandAtOnce(t *testing.T) {
 	fx := newOverageFixture(t)
 	id := fx.subscribe(t, testConsumptionProduct, "active")
+	fx.setMultiple(t, 4) // opt in to 2x
 	fx.useUnits(t, 700)
 	wantAdmitted(t, "Pro at 700 while billable", fx.admit(entitlements.TierPro))
 	fx.setSubscriptionState(t, id, "cancelled")
@@ -181,6 +198,7 @@ func TestOverage_CancellationStopsTheBandAtOnce(t *testing.T) {
 func TestOverage_HardCeiling(t *testing.T) {
 	fx := newOverageFixture(t)
 	fx.subscribe(t, testConsumptionProduct, "active")
+	fx.setMultiple(t, 4) // opt in to 2x
 
 	// The entitlements delta: admitted past 550, refusals begin at 1,542.
 	fx.useUnits(t, 550)
@@ -207,6 +225,7 @@ func TestOverage_HardCeiling(t *testing.T) {
 func TestOverage_CrossingFormationIsAdmitted(t *testing.T) {
 	fx := newOverageFixture(t)
 	fx.subscribe(t, testConsumptionProduct, "active")
+	fx.setMultiple(t, 4) // opt in to 2x
 	fx.useUnits(t, 1540)
 	wantAdmitted(t, "1,540 of 1,542", fx.admit(entitlements.TierPro))
 	fx.useUnits(t, 4) // the crossing formation's 4 units land
@@ -227,17 +246,18 @@ func TestOverage_MultipleZeroTurnsOverageOff(t *testing.T) {
 func TestOverage_RaisingTheMultipleAdmitsImmediately(t *testing.T) {
 	fx := newOverageFixture(t)
 	fx.subscribe(t, testConsumptionProduct, "active")
-	fx.useUnits(t, 1542)
-	wantOverageRefusal(t, "at the default ceiling", fx.admit(entitlements.TierPro))
-	fx.setMultiple(t, 8) // 2x to 4x
+	fx.useUnits(t, 550)
+	wantOverageRefusal(t, "at the default 0x ceiling", fx.admit(entitlements.TierPro))
+	fx.setMultiple(t, 8) // 0x to 4x
 	wantAdmitted(t, "after raising to 4x", fx.admit(entitlements.TierPro))
 }
 
 func TestOverage_LoweringBelowUsageRefuses(t *testing.T) {
 	fx := newOverageFixture(t)
 	fx.subscribe(t, testConsumptionProduct, "active")
+	fx.setMultiple(t, 4) // opt in to 2x
 	fx.useUnits(t, 1200)
-	wantAdmitted(t, "1,200 at the default 2x", fx.admit(entitlements.TierPro))
+	wantAdmitted(t, "1,200 at 2x", fx.admit(entitlements.TierPro))
 	fx.setMultiple(t, 2) // 1x: ceiling 550 + 496 = 1,046
 	wantOverageRefusal(t, "1,200 after lowering to 1x", fx.admit(entitlements.TierPro))
 }

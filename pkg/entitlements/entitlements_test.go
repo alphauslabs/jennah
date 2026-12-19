@@ -605,8 +605,9 @@ func TestOverageUnitBandMatchesFees(t *testing.T) {
 	}
 }
 
-// The spec's numbers: allowances from the 2027 sheet, the default band on each
-// tier, a multiple that keeps its meaning across a tier change, and zero.
+// The spec's numbers: allowances from the 2027 sheet, the default 0x band on each
+// tier, explicit 2x bands, a multiple that keeps its meaning across a tier change,
+// and zero.
 func TestOverageBand(t *testing.T) {
 	pro, _ := For(TierPro)
 	scale, _ := For(TierScale)
@@ -618,10 +619,14 @@ func TestOverageBand(t *testing.T) {
 		{"Pro allowance", pro.MaxFormationUnits, 550},
 		{"Scale allowance", scale.MaxFormationUnits, 1800},
 		{"Team allowance", team.MaxFormationUnits, 6500},
-		{"Pro default band", pro.OverageBand(DefaultOverageMultipleHalves), 992},
-		{"Scale default band", scale.OverageBand(DefaultOverageMultipleHalves), 2992},
-		{"Team default band", team.OverageBand(DefaultOverageMultipleHalves), 9992},
-		{"Pro hard ceiling", pro.MaxFormationUnits + pro.OverageBand(DefaultOverageMultipleHalves), 1542},
+		{"Pro default band", pro.OverageBand(DefaultOverageMultipleHalves), 0},
+		{"Scale default band", scale.OverageBand(DefaultOverageMultipleHalves), 0},
+		{"Team default band", team.OverageBand(DefaultOverageMultipleHalves), 0},
+		{"Pro default ceiling", pro.MaxFormationUnits + pro.OverageBand(DefaultOverageMultipleHalves), 550},
+		{"Pro 2x band", pro.OverageBand(4), 992},
+		{"Scale 2x band", scale.OverageBand(4), 2992},
+		{"Team 2x band", team.OverageBand(4), 9992},
+		{"Pro 2x hard ceiling", pro.MaxFormationUnits + pro.OverageBand(4), 1542},
 		{"a 3x multiple on Scale", scale.OverageBand(6), 4488},
 		{"a zero multiple", pro.OverageBand(0), 0},
 		{"the 10x maximum on Pro", pro.OverageBand(MaxOverageMultipleHalves), 4960},
@@ -631,7 +636,7 @@ func TestOverageBand(t *testing.T) {
 		}
 	}
 	for _, tier := range []Tier{TierFree, TierTrial, TierEnterprise, TierCancelled} {
-		if e, _ := For(tier); e.OverageBand(DefaultOverageMultipleHalves) != 0 {
+		if e, _ := For(tier); e.OverageBand(4) != 0 {
 			t.Errorf("tier %q has an overage band; only Pro, Scale and Team offer overage", tier)
 		}
 	}

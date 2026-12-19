@@ -581,8 +581,8 @@ var DDL = []string{
 		ON BillingUsageReports (EnterpriseId, HourStart)`,
 
 	// The enterprise's formation overage multiple, in halves: 4 means 2x the tier's
-	// overage unit band. NULL means the default (entitlements.DefaultOverageMultipleHalves),
-	// so the default can move without rewriting rows. Integers keep validation and
+	// overage unit band. NULL means the default (entitlements.DefaultOverageMultipleHalves,
+	// 0x / opt-in), so the default can move without rewriting rows. Integers keep validation and
 	// SQL free of float equality, and half steps are as fine as the console offers.
 	// The range is 0 to 20, enforced where it is written.
 	`ALTER TABLE Enterprises ADD COLUMN IF NOT EXISTS OverageMultipleHalves INT64`,
