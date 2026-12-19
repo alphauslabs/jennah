@@ -28,17 +28,15 @@ import {
   normalizeUsage,
   parseCommaPatterns,
   planIncludesGateway,
-  remoteGatewayConfig,
+  remoteGatewayHost,
+  GATEWAY_GUIDE_URL,
   AGENTGATEWAY_IMAGE,
   GATEWAY_MODULES,
   GATEWAY_MODULES_REF,
-  gatewayDockerRun,
-  gatewayPort,
-  LOCAL_STACK_GATEWAY_PORT,
-  LOCAL_STACK_NETWORK,
   gatewayModuleURL,
   gatewayStop,
   showGetStarted,
+  showRemoteGatewayGuide,
   windowSinceIso,
 } from "./gateway";
 
@@ -132,40 +130,34 @@ test("gateway governance is offered on paid plans and when no tier is reported",
   for (const tier of ["free", "cancelled"]) assert.equal(planIncludesGateway(tier), false, tier);
 });
 
-test("the remote gateway config keeps bodies local, fails closed, and holds no secret", () => {
-  const cfg = remoteGatewayConfig("https://jennah-gw.example.com");
-  assert.match(cfg, /jennah\.request_source: metadata/);
-  assert.doesNotMatch(cfg, /includeRequestBody/);
-  assert.match(cfg, /failureMode: deny/);
-  assert.doesNotMatch(cfg, /failureMode: allow/);
-  assert.doesNotMatch(cfg, /jennah_gw_/);
-  // Both connections, checks and usage reports, sign in and use TLS.
-  assert.equal(cfg.match(/host: jennah-gw\.example\.com:443\n/g)?.length, 2);
-  assert.equal(cfg.match(/backendTLS: \{\}/g)?.length, 2);
-  assert.equal(cfg.match(/x-jennah-gateway-secret: "\$JENNAH_GATEWAY_TOKEN"/g)?.length, 2);
-  // The check waits long enough for Jennah to create an approval request.
-  assert.match(cfg, /\n {12}http:\n {14}requestTimeout: 10s\n {10}protocol:/);
+test("remoteGatewayHost formats host, port, and TLS for each endpoint shape", () => {
+  assert.deepEqual(remoteGatewayHost("https://jennah-gw.example.com"), {
+    host: "jennah-gw.example.com:443",
+    tls: true,
+  });
+  assert.deepEqual(remoteGatewayHost("https://gw.example.com:8443"), {
+    host: "gw.example.com:8443",
+    tls: true,
+  });
+  assert.deepEqual(remoteGatewayHost("http://gw.internal"), {
+    host: "gw.internal:80",
+    tls: false,
+  });
+  assert.deepEqual(remoteGatewayHost(""), {
+    host: "jennah:8085",
+    tls: false,
+  });
 });
 
-test("the remote gateway config follows the endpoint's scheme and port", () => {
-  assert.match(remoteGatewayConfig("https://gw.example.com:8443"), /host: gw\.example\.com:8443\n/);
-  const local = remoteGatewayConfig("");
-  assert.equal(local.match(/host: jennah:8085\n/g)?.length, 2);
-  assert.doesNotMatch(local, /backendTLS/);
-});
-
-test("the Terraform modules deploy the same config as the console", (t) => {
-  const file = path.join(import.meta.dirname, "../../../deploy/agentgateway/agentgateway.yaml");
-  // The console also builds from a copy of app/ without deploy/.
-  if (!fs.existsSync(file)) return t.skip("deploy not present");
-  assert.equal(fs.readFileSync(file, "utf8"), remoteGatewayConfig("https://jennah-gw.example.com"));
-});
-
-test("the gateway guide shows the same remote gateway config as the console", (t) => {
-  const guide = path.join(import.meta.dirname, "../../../docs/docs/gateway.md");
-  // The console also builds from a copy of app/ without the docs.
-  if (!fs.existsSync(guide)) return t.skip("docs not present");
-  assert.ok(fs.readFileSync(guide, "utf8").includes("\n" + remoteGatewayConfig("https://jennah-gw.example.com") + "```\n"));
+test("showRemoteGatewayGuide shows only when the list loaded with no active tokens", () => {
+  assert.equal(showRemoteGatewayGuide([], false), true);
+  assert.equal(showRemoteGatewayGuide([{ revokedAt: "2026-12-19T00:00:00Z" }], false), true);
+  assert.equal(showRemoteGatewayGuide([{ revokedAt: "" }], false), false);
+  assert.equal(
+    showRemoteGatewayGuide([{ revokedAt: "2026-12-19T00:00:00Z" }, { revokedAt: "" }], false),
+    false,
+  );
+  assert.equal(showRemoteGatewayGuide([], true), false);
 });
 
 test("a price keeps every rate from the form to the platform and back", () => {
@@ -282,40 +274,11 @@ test("the console points to the Terraform modules at the version their READMEs p
   assert.ok(aws.includes(`default     = "${AGENTGATEWAY_IMAGE}@sha256:`), "the AWS module runs another agentgateway image");
 });
 
-test("the docker command runs the saved config with both variables", () => {
-  const cmd = gatewayDockerRun();
-  assert.match(cmd, /-e JENNAH_GATEWAY_TOKEN -e OPENAI_API_KEY/);
-  assert.match(cmd, /agentgateway\.yaml:\/config\.yaml:ro/);
-  assert.ok(cmd.endsWith(`${AGENTGATEWAY_IMAGE} -f /config.yaml`));
-  // The config's listener.
-  assert.match(remoteGatewayConfig("https://jennah-gw.example.com"), /- port: 3000\n/);
-  assert.match(cmd, /-p 3000:3000/);
-});
-
 test("the gateway guide has the section the console links to", (t) => {
+  assert.ok(GATEWAY_GUIDE_URL.endsWith("#remote-gateways-in-your-own-network"));
   const guide = path.join(import.meta.dirname, "../../../docs/docs/gateway.md");
   if (!fs.existsSync(guide)) return t.skip("docs not present");
   assert.match(fs.readFileSync(guide, "utf8"), /\n## Remote gateways in your own network\n/);
-});
-
-test("the docker command joins the local stack's network when there is no public address", (t) => {
-  const local = gatewayDockerRun(true);
-  assert.match(local, new RegExp(`^docker run --rm --network ${LOCAL_STACK_NETWORK} -p ${LOCAL_STACK_GATEWAY_PORT}:3000 `));
-  assert.ok(!gatewayDockerRun().includes("--network"));
-  assert.equal(gatewayPort(false), 3000);
-  assert.equal(gatewayPort(true), LOCAL_STACK_GATEWAY_PORT);
-  // The config without a public address names Jennah by its Compose service.
-  assert.match(remoteGatewayConfig(""), /host: jennah:8085\n/);
-
-  const compose = path.join(import.meta.dirname, "../../../deploy/postgres/docker-compose.yml");
-  // The console also builds from a copy of app/ without deploy/.
-  if (!fs.existsSync(compose)) return t.skip("deploy not present");
-  const file = fs.readFileSync(compose, "utf8");
-  // Compose names the network after the folder unless the file names the project.
-  assert.equal(`${path.basename(path.dirname(compose))}_default`, LOCAL_STACK_NETWORK);
-  assert.doesNotMatch(file, /^name:/m, "a project name would rename the network");
-  assert.match(file, /^  jennah:\n/m, "the config's Jennah address is the jennah service");
-  assert.ok(file.includes('"127.0.0.1:${AGENTGATEWAY_PORT:-3000}:3000"'), "the stack's own gateway publishes 3000");
 });
 
 test("the gateway status carries the plan's token limit and the active count", () => {

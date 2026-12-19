@@ -1,20 +1,19 @@
 "use client";
 
 import { useState } from "react";
-import CopyBlock from "@/components/CopyBlock";
 import LocalTime from "@/components/LocalTime";
 import SecretDialog from "@/components/SecretDialog";
 import {
+  GATEWAY_GUIDE_URL,
   GATEWAY_MODULES,
-  gatewayDockerRun,
-  gatewayPort,
   gatewayModuleURL,
-  remoteGatewayConfig,
+  remoteGatewayHost,
+  showRemoteGatewayGuide,
   type GatewayToken,
 } from "@/lib/gateway";
 
 // RemoteGateways lists the tokens that agentgateway instances in the customer's
-// own network sign in with, and shows the config such a gateway runs.
+// own network sign in with, and shows a setup guide until an active token exists.
 export default function RemoteGateways({
   tokens,
   onTokens,
@@ -41,6 +40,7 @@ export default function RemoteGateways({
   // Counted from the list, so it follows creates and revokes on this page.
   const active = tokens.filter((t) => !t.revokedAt).length;
   const atLimit = maxTokens > 0 && active >= maxTokens;
+  const { host, tls } = remoteGatewayHost(controlPlaneEndpoint);
 
   async function create(e: React.FormEvent) {
     e.preventDefault();
@@ -93,8 +93,52 @@ export default function RemoteGateways({
   }
 
   return (
-    <section className="card">
-      <h2>Remote gateways</h2>
+    <div>
+      {showRemoteGatewayGuide(tokens, loadFailed) && (
+        <section className="card gw-start">
+          <h2>Set up a remote gateway</h2>
+          <p className="muted" style={{ marginTop: 0 }}>
+            No active remote gateways yet. Run <code>agentgateway</code> in your own network so prompts, replies,
+            and provider keys stay there while Jennah checks policies, approvals, and budgets.
+          </p>
+          {!controlPlaneEndpoint && (
+            <div className="gw-notice">
+              This deployment has no public gateway address set, so local gateways use <code>{host}</code>. Set{" "}
+              <code>gateway.publicControlPlaneURL</code> to the address remote gateways can reach.
+            </div>
+          )}
+          <ol className="gw-start-steps">
+            <li>
+              <strong>Create a gateway token</strong> below, one per gateway, so you can tell their traffic apart and
+              revoke one on its own.
+            </li>
+            <li>
+              <strong>Configure and run <code>agentgateway</code></strong> using the{" "}
+              <a href={GATEWAY_GUIDE_URL} target="_blank" rel="noreferrer">
+                gateway guide
+              </a>{" "}
+              (Amazon Bedrock, GCP Vertex AI, Gemini, OpenAI, Anthropic, and MCP routes). Point <code>host</code> at{" "}
+              <code>{host}</code> ({tls ? "gRPC over TLS" : "gRPC"}) and keep <code>failureMode: deny</code>.
+            </li>
+            <li>
+              <strong>Deploy in your cloud</strong> with the Terraform modules:
+              <ul className="muted" style={{ marginTop: 6, marginBottom: 0, fontSize: 13 }}>
+                {GATEWAY_MODULES.map((m) => (
+                  <li key={m.path}>
+                    <strong>{m.cloud}:</strong>{" "}
+                    <a href={gatewayModuleURL(m.path)} target="_blank" rel="noreferrer">
+                      <code>{m.path}</code>
+                    </a>
+                    , {m.runs}.
+                  </li>
+                ))}
+              </ul>
+            </li>
+          </ol>
+        </section>
+      )}
+      <section className="card">
+        <h2>Remote gateways</h2>
       <p className="muted" style={{ marginTop: 0 }}>
         Run <code>agentgateway</code> in your own network and have it check each request with Jennah. Create one
         token per gateway, so you can tell their traffic apart and revoke one on its own. Tokens do not expire.
@@ -188,71 +232,19 @@ export default function RemoteGateways({
         </form>
       )}
 
-      <h3 style={{ fontSize: 14, marginBottom: 4 }}>agentgateway.yaml</h3>
-      <p className="muted" style={{ marginTop: 0, fontSize: 13 }}>
-        Set <code>JENNAH_GATEWAY_TOKEN</code> to the token and <code>OPENAI_API_KEY</code> to your provider key in
-        the gateway&apos;s environment. Prompts and replies stay in your network: for policy checks, the gateway
-        reads the request body itself and sends Jennah only the model, tool, and MCP method names from it, with
-        the request&apos;s path and headers. Usage reports carry token counts.
-      </p>
-      {!controlPlaneEndpoint && (
-        <div className="gw-notice">
-          This deployment has no public gateway address set, so the config below uses the local Docker Compose
-          address. Set <code>gateway.publicControlPlaneURL</code> to the address your gateways can reach.
-        </div>
-      )}
-      <CopyBlock code={remoteGatewayConfig(controlPlaneEndpoint)} />
-      <p className="muted" style={{ marginBottom: 0, fontSize: 13 }}>
-        Keep <code>failureMode: deny</code>. With <code>allow</code>, a gateway that cannot reach Jennah, or whose
-        token is revoked, sends requests on unchecked and passes the caller&apos;s Jennah API key to your provider.
-      </p>
-
-      <h3 style={{ fontSize: 14, marginBottom: 4 }}>Run it</h3>
-      <p className="muted" style={{ marginTop: 0, fontSize: 13 }}>
-        To try it, save the config as <code>agentgateway.yaml</code>, set the two variables in your shell, and run
-        one gateway with Docker. Agents then send requests to port {gatewayPort(!controlPlaneEndpoint)} with their
-        Jennah API key.
-        {!controlPlaneEndpoint && (
-          <>
-            {" "}
-            The command joins the local Docker Compose stack&apos;s network, where the config&apos;s Jennah address
-            resolves, and uses port {gatewayPort(true)} because the stack&apos;s own gateway uses 3000.
-          </>
-        )}
-      </p>
-      <CopyBlock code={gatewayDockerRun(!controlPlaneEndpoint)} />
-      <p className="muted" style={{ fontSize: 13, marginBottom: 4 }}>
-        To run it in your cloud, use one of these Terraform modules. Each runs two or more copies behind an address
-        that only your network can reach, scales with traffic, and reads the token and provider keys from your
-        cloud&apos;s secret manager:
-      </p>
-      <ul className="muted" style={{ marginTop: 0, fontSize: 13 }}>
-        {GATEWAY_MODULES.map((m) => (
-          <li key={m.path}>
-            <strong>{m.cloud}:</strong>{" "}
-            <a href={gatewayModuleURL(m.path)} target="_blank" rel="noreferrer">
-              <code>{m.path}</code>
-            </a>
-            , {m.runs}.
-          </li>
-        ))}
-      </ul>
-      <p className="muted" style={{ marginBottom: 0, fontSize: 13 }}>
-        The{" "}
-        <a href="https://getjennah.alphaus.cloud/docs/gateway/#remote-gateways-in-your-own-network" target="_blank" rel="noreferrer">
-          gateway guide
-        </a>{" "}
-        covers other providers, MCP tools that need approval, and pointing agents at the gateway.
-      </p>
-
       {created && (
         <SecretDialog title={`Token for ${created.name}`} secret={created.rawToken} wrap onClose={() => setCreated(null)}>
           <p className="muted" style={{ marginTop: 0 }}>
-            Set it as <code>JENNAH_GATEWAY_TOKEN</code> where this gateway runs.
+            Set it as <code>JENNAH_GATEWAY_TOKEN</code> where this gateway runs. See the{" "}
+            <a href={GATEWAY_GUIDE_URL} target="_blank" rel="noreferrer">
+              gateway guide
+            </a>{" "}
+            for configuration and deployment steps.
           </p>
         </SecretDialog>
       )}
-    </section>
+      </section>
+    </div>
   );
 }
 

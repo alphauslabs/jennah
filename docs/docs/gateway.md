@@ -58,7 +58,7 @@ gateway:
   publicControlPlaneURL: "https://jennah-gw.example.com"
 ```
 
-`publicControlPlaneURL` is the address gateways connect to. The console fills it into the config it gives you, and Jennah does not start if you set it without `requireAuth` or `sharedSecret`. Put a load balancer that terminates TLS and supports gRPC over HTTP/2 in front of `:8085`.
+`publicControlPlaneURL` is the address gateways connect to. The console shows it on the **Remote gateways** tab, and Jennah does not start if you set it without `requireAuth` or `sharedSecret`. Put a load balancer that terminates TLS and supports gRPC over HTTP/2 in front of `:8085`.
 
 With `requireAuth`, a gateway running next to Jennah must sign in too. Give it a gateway token, or set `gateway.sharedSecret` and send that. The shared secret is accepted for every enterprise, so do not give it to a remote gateway.
 
@@ -85,116 +85,420 @@ A self-hosted Jennah server has no plans and no token limit, and never refuses a
 
 ### 3. Run agentgateway
 
-This is the config the console gives you, for `agentgateway` v1.8.1 and OpenAI chat completions. Set `JENNAH_GATEWAY_TOKEN` and `OPENAI_API_KEY` in its environment. It does not start if either is missing.
+Choose a provider config below for `agentgateway` v1.8.1. Every config keeps prompts and replies in your network (sending Jennah only the model, tool, and MCP method names from each body), enforces `failureMode: deny`, and refuses to start if any `$VARIABLE` it references is unset. Replace `jennah-gw.example.com:443` with your control-plane address (shown on the **Remote gateways** tab in the console).
 
-```yaml title="agentgateway.yaml"
-frontendPolicies:
-  http:
-    # Longest request the gateway can check. A longer one
-    # is refused.
-    maxBufferSize: 4194304
-  tracing:
-    host: jennah-gw.example.com:443
-    policies:
-      backendTLS: {}
-      requestHeaderModifier:
-        set:
-          x-jennah-gateway-secret: "$JENNAH_GATEWAY_TOKEN"
-    protocol: grpc
-    randomSampling: true
-    attributes:
-      x-jennah-org-id: "extauthz.org_id"
-      x-jennah-actor-id: "extauthz.actor_id"
-      x-jennah-auth-type: "extauthz.auth_type"
-      x-jennah-key-id: "extauthz.key_id"
-      x-jennah-role: "extauthz.role"
-      x-jennah-policy-id: "extauthz.policy_id"
-      x-jennah-model: "extauthz.model"
-      x-jennah-mcp-tool: "extauthz.mcp_tool"
-      x-jennah-capture-dataset: "extauthz.capture_dataset"
-      x-jennah-capture-bodies: "extauthz.capture_bodies"
+=== "Amazon Bedrock"
 
-binds:
-- port: 3000
-  listeners:
-  - routes:
-    - name: llm
-      matches:
-      - path:
-          pathPrefix: /v1/
-      policies:
-        # Give every route you add this extAuthz block.
-        extAuthz:
-          host: jennah-gw.example.com:443
+    Set `JENNAH_GATEWAY_TOKEN` and `AWS_REGION`, and give the gateway AWS credentials (an IAM task role on ECS, or `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, and `AWS_SESSION_TOKEN` locally).
+
+    ```yaml title="agentgateway.yaml"
+    frontendPolicies:
+      http:
+        # Longest request the gateway can check. A longer one
+        # is refused.
+        maxBufferSize: 4194304
+      tracing:
+        host: jennah-gw.example.com:443
+        policies:
+          backendTLS: {}
+          requestHeaderModifier:
+            set:
+              x-jennah-gateway-secret: "$JENNAH_GATEWAY_TOKEN"
+        protocol: grpc
+        randomSampling: true
+        attributes:
+          x-jennah-org-id: "extauthz.org_id"
+          x-jennah-actor-id: "extauthz.actor_id"
+          x-jennah-auth-type: "extauthz.auth_type"
+          x-jennah-key-id: "extauthz.key_id"
+          x-jennah-role: "extauthz.role"
+          x-jennah-policy-id: "extauthz.policy_id"
+          x-jennah-model: "extauthz.model"
+          x-jennah-mcp-tool: "extauthz.mcp_tool"
+          x-jennah-capture-dataset: "extauthz.capture_dataset"
+          x-jennah-capture-bodies: "extauthz.capture_bodies"
+
+    binds:
+    - port: 3000
+      listeners:
+      - routes:
+        - name: bedrock
+          matches:
+          - path:
+              pathPrefix: /v1/
           policies:
-            backendTLS: {}
-            requestHeaderModifier:
-              set:
-                x-jennah-gateway-secret: "$JENNAH_GATEWAY_TOKEN"
-            # Holding a call for approval takes a few seconds.
-            # The default timeout is shorter, and a check that
-            # times out is refused.
-            http:
-              requestTimeout: 10s
-          protocol:
-            grpc:
-              context:
-                jennah.request_source: metadata
-              metadata:
-                # Do not wrap this in default(...): it would
-                # hide a body the gateway could not read, and
-                # the request would go unchecked.
-                jennah.request: |
-                  size(request.body) == 0
-                  ? {"body": "empty"}
-                  : type(json(request.body)) != map
-                  ? {"body": "other"}
-                  : {
-                    "body": "object",
-                    "model": has(json(request.body).model)
-                      ? json(request.body).model : "",
-                    "jsonrpc": has(json(request.body).jsonrpc)
-                      ? json(request.body).jsonrpc : "",
-                    "method": has(json(request.body).method)
-                      ? json(request.body).method : "",
-                    "tool": has(json(request.body).params)
-                      && has(json(request.body).params.name)
-                      ? json(request.body).params.name : ""
-                  }
-          failureMode: deny
-        backendAuth:
-          key: "$OPENAI_API_KEY"
-      backends:
-      - ai:
-          name: openai
-          provider:
-            openAI: {}
-```
+            # Give every route you add this extAuthz block.
+            extAuthz:
+              host: jennah-gw.example.com:443
+              policies:
+                backendTLS: {}
+                requestHeaderModifier:
+                  set:
+                    x-jennah-gateway-secret: "$JENNAH_GATEWAY_TOKEN"
+                # Holding a call for approval takes a few seconds.
+                # The default timeout is shorter, and a check that
+                # times out is refused.
+                http:
+                  requestTimeout: 10s
+              protocol:
+                grpc:
+                  context:
+                    jennah.request_source: metadata
+                  metadata:
+                    # Do not wrap this in default(...): it would
+                    # hide a body the gateway could not read, and
+                    # the request would go unchecked.
+                    jennah.request: |
+                      size(request.body) == 0
+                      ? {"body": "empty"}
+                      : type(json(request.body)) != map
+                      ? {"body": "other"}
+                      : {
+                        "body": "object",
+                        "model": has(json(request.body).model)
+                          ? json(request.body).model : "",
+                        "jsonrpc": has(json(request.body).jsonrpc)
+                          ? json(request.body).jsonrpc : "",
+                        "method": has(json(request.body).method)
+                          ? json(request.body).method : "",
+                        "tool": has(json(request.body).params)
+                          && has(json(request.body).params.name)
+                          ? json(request.body).params.name : ""
+                      }
+              failureMode: deny
+            backendAuth:
+              aws: {}
+          backends:
+          - ai:
+              name: bedrock
+              provider:
+                bedrock:
+                  region: "$AWS_REGION"
+    ```
 
-Your applications then call the gateway with a Jennah API key, as they would call OpenAI.
+    To try it locally with Docker:
 
-A route without the `extAuthz` block is not checked at all, so give every route you add the same block. For Gemini, add this route to `routes`. Jennah reads the model from the path:
+    ```bash
+    docker run --rm -p 3000:3000 \
+      -e JENNAH_GATEWAY_TOKEN -e AWS_REGION \
+      -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY \
+      -e AWS_SESSION_TOKEN \
+      -v "$PWD/agentgateway.yaml:/config.yaml:ro" \
+      cr.agentgateway.dev/agentgateway:v1.8.1 -f /config.yaml
+    ```
 
-```yaml title="Gemini route"
-    - name: gemini
-      matches:
-      - path:
-          pathPrefix: /v1beta/
-      policies:
-        # Add the extAuthz block from the llm route here.
-        ai:
-          routes:
-            ":generateContent": generateContent
-            ":streamGenerateContent": generateContent
-            ":countTokens": geminiCountTokens
-        backendAuth:
-          key: "$GEMINI_API_KEY"
-      backends:
-      - ai:
-          name: gemini
-          provider:
-            gemini: {}
-```
+=== "GCP Vertex AI"
+
+    Set `JENNAH_GATEWAY_TOKEN`, `GOOGLE_CLOUD_PROJECT`, and `GOOGLE_CLOUD_LOCATION`, and provide Google Cloud Application Default Credentials (an attached service account with `roles/aiplatform.user` on Cloud Run or GKE, or `gcloud auth application-default login` locally).
+
+    ```yaml title="agentgateway.yaml"
+    frontendPolicies:
+      http:
+        # Longest request the gateway can check. A longer one
+        # is refused.
+        maxBufferSize: 4194304
+      tracing:
+        host: jennah-gw.example.com:443
+        policies:
+          backendTLS: {}
+          requestHeaderModifier:
+            set:
+              x-jennah-gateway-secret: "$JENNAH_GATEWAY_TOKEN"
+        protocol: grpc
+        randomSampling: true
+        attributes:
+          x-jennah-org-id: "extauthz.org_id"
+          x-jennah-actor-id: "extauthz.actor_id"
+          x-jennah-auth-type: "extauthz.auth_type"
+          x-jennah-key-id: "extauthz.key_id"
+          x-jennah-role: "extauthz.role"
+          x-jennah-policy-id: "extauthz.policy_id"
+          x-jennah-model: "extauthz.model"
+          x-jennah-mcp-tool: "extauthz.mcp_tool"
+          x-jennah-capture-dataset: "extauthz.capture_dataset"
+          x-jennah-capture-bodies: "extauthz.capture_bodies"
+
+    binds:
+    - port: 3000
+      listeners:
+      - routes:
+        - name: vertex
+          matches:
+          - path:
+              pathPrefix: /v1/
+          policies:
+            # Give every route you add this extAuthz block.
+            extAuthz:
+              host: jennah-gw.example.com:443
+              policies:
+                backendTLS: {}
+                requestHeaderModifier:
+                  set:
+                    x-jennah-gateway-secret: "$JENNAH_GATEWAY_TOKEN"
+                # Holding a call for approval takes a few seconds.
+                # The default timeout is shorter, and a check that
+                # times out is refused.
+                http:
+                  requestTimeout: 10s
+              protocol:
+                grpc:
+                  context:
+                    jennah.request_source: metadata
+                  metadata:
+                    # Do not wrap this in default(...): it would
+                    # hide a body the gateway could not read, and
+                    # the request would go unchecked.
+                    jennah.request: |
+                      size(request.body) == 0
+                      ? {"body": "empty"}
+                      : type(json(request.body)) != map
+                      ? {"body": "other"}
+                      : {
+                        "body": "object",
+                        "model": has(json(request.body).model)
+                          ? json(request.body).model : "",
+                        "jsonrpc": has(json(request.body).jsonrpc)
+                          ? json(request.body).jsonrpc : "",
+                        "method": has(json(request.body).method)
+                          ? json(request.body).method : "",
+                        "tool": has(json(request.body).params)
+                          && has(json(request.body).params.name)
+                          ? json(request.body).params.name : ""
+                      }
+              failureMode: deny
+            ai:
+              routes:
+                "/v1/chat/completions": completions
+                "/v1/messages": messages
+                ":generateContent": generateContent
+                ":streamGenerateContent": generateContent
+                ":countTokens": geminiCountTokens
+            backendAuth:
+              gcp:
+                type: accessToken
+          backends:
+          - ai:
+              name: vertex
+              provider:
+                vertex:
+                  projectId: "$GOOGLE_CLOUD_PROJECT"
+                  region: "$GOOGLE_CLOUD_LOCATION"
+    ```
+
+    To try it locally with Docker (mounting your local ADC credentials):
+
+    ```bash
+    docker run --rm -p 3000:3000 \
+      -e JENNAH_GATEWAY_TOKEN \
+      -e GOOGLE_CLOUD_PROJECT -e GOOGLE_CLOUD_LOCATION \
+      -e GOOGLE_APPLICATION_CREDENTIALS=/adc.json \
+      -v "$HOME/.config/gcloud/application_default_credentials.json:/adc.json:ro" \
+      -v "$PWD/agentgateway.yaml:/config.yaml:ro" \
+      cr.agentgateway.dev/agentgateway:v1.8.1 -f /config.yaml
+    ```
+
+=== "Gemini API"
+
+    Set `JENNAH_GATEWAY_TOKEN` and `GEMINI_API_KEY` in the gateway's environment. Jennah reads the model from the `/v1beta/models/<model>:<action>` path.
+
+    ```yaml title="agentgateway.yaml"
+    frontendPolicies:
+      http:
+        # Longest request the gateway can check. A longer one
+        # is refused.
+        maxBufferSize: 4194304
+      tracing:
+        host: jennah-gw.example.com:443
+        policies:
+          backendTLS: {}
+          requestHeaderModifier:
+            set:
+              x-jennah-gateway-secret: "$JENNAH_GATEWAY_TOKEN"
+        protocol: grpc
+        randomSampling: true
+        attributes:
+          x-jennah-org-id: "extauthz.org_id"
+          x-jennah-actor-id: "extauthz.actor_id"
+          x-jennah-auth-type: "extauthz.auth_type"
+          x-jennah-key-id: "extauthz.key_id"
+          x-jennah-role: "extauthz.role"
+          x-jennah-policy-id: "extauthz.policy_id"
+          x-jennah-model: "extauthz.model"
+          x-jennah-mcp-tool: "extauthz.mcp_tool"
+          x-jennah-capture-dataset: "extauthz.capture_dataset"
+          x-jennah-capture-bodies: "extauthz.capture_bodies"
+
+    binds:
+    - port: 3000
+      listeners:
+      - routes:
+        - name: gemini
+          matches:
+          - path:
+              pathPrefix: /v1beta/
+          policies:
+            # Give every route you add this extAuthz block.
+            extAuthz:
+              host: jennah-gw.example.com:443
+              policies:
+                backendTLS: {}
+                requestHeaderModifier:
+                  set:
+                    x-jennah-gateway-secret: "$JENNAH_GATEWAY_TOKEN"
+                # Holding a call for approval takes a few seconds.
+                # The default timeout is shorter, and a check that
+                # times out is refused.
+                http:
+                  requestTimeout: 10s
+              protocol:
+                grpc:
+                  context:
+                    jennah.request_source: metadata
+                  metadata:
+                    # Do not wrap this in default(...): it would
+                    # hide a body the gateway could not read, and
+                    # the request would go unchecked.
+                    jennah.request: |
+                      size(request.body) == 0
+                      ? {"body": "empty"}
+                      : type(json(request.body)) != map
+                      ? {"body": "other"}
+                      : {
+                        "body": "object",
+                        "model": has(json(request.body).model)
+                          ? json(request.body).model : "",
+                        "jsonrpc": has(json(request.body).jsonrpc)
+                          ? json(request.body).jsonrpc : "",
+                        "method": has(json(request.body).method)
+                          ? json(request.body).method : "",
+                        "tool": has(json(request.body).params)
+                          && has(json(request.body).params.name)
+                          ? json(request.body).params.name : ""
+                      }
+              failureMode: deny
+            ai:
+              routes:
+                ":generateContent": generateContent
+                ":streamGenerateContent": generateContent
+                ":countTokens": geminiCountTokens
+            backendAuth:
+              key: "$GEMINI_API_KEY"
+          backends:
+          - ai:
+              name: gemini
+              provider:
+                gemini: {}
+    ```
+
+    To try it locally with Docker:
+
+    ```bash
+    docker run --rm -p 3000:3000 \
+      -e JENNAH_GATEWAY_TOKEN -e GEMINI_API_KEY \
+      -v "$PWD/agentgateway.yaml:/config.yaml:ro" \
+      cr.agentgateway.dev/agentgateway:v1.8.1 -f /config.yaml
+    ```
+
+=== "OpenAI"
+
+    Set `JENNAH_GATEWAY_TOKEN` and `OPENAI_API_KEY` in the gateway's environment. `deploy/agentgateway/agentgateway.yaml` uses this route as the Terraform modules' default so both modules run without extra cloud IAM permissions until you pass your own `config`.
+
+    ```yaml title="agentgateway.yaml"
+    frontendPolicies:
+      http:
+        # Longest request the gateway can check. A longer one
+        # is refused.
+        maxBufferSize: 4194304
+      tracing:
+        host: jennah-gw.example.com:443
+        policies:
+          backendTLS: {}
+          requestHeaderModifier:
+            set:
+              x-jennah-gateway-secret: "$JENNAH_GATEWAY_TOKEN"
+        protocol: grpc
+        randomSampling: true
+        attributes:
+          x-jennah-org-id: "extauthz.org_id"
+          x-jennah-actor-id: "extauthz.actor_id"
+          x-jennah-auth-type: "extauthz.auth_type"
+          x-jennah-key-id: "extauthz.key_id"
+          x-jennah-role: "extauthz.role"
+          x-jennah-policy-id: "extauthz.policy_id"
+          x-jennah-model: "extauthz.model"
+          x-jennah-mcp-tool: "extauthz.mcp_tool"
+          x-jennah-capture-dataset: "extauthz.capture_dataset"
+          x-jennah-capture-bodies: "extauthz.capture_bodies"
+
+    binds:
+    - port: 3000
+      listeners:
+      - routes:
+        - name: llm
+          matches:
+          - path:
+              pathPrefix: /v1/
+          policies:
+            # Give every route you add this extAuthz block.
+            extAuthz:
+              host: jennah-gw.example.com:443
+              policies:
+                backendTLS: {}
+                requestHeaderModifier:
+                  set:
+                    x-jennah-gateway-secret: "$JENNAH_GATEWAY_TOKEN"
+                # Holding a call for approval takes a few seconds.
+                # The default timeout is shorter, and a check that
+                # times out is refused.
+                http:
+                  requestTimeout: 10s
+              protocol:
+                grpc:
+                  context:
+                    jennah.request_source: metadata
+                  metadata:
+                    # Do not wrap this in default(...): it would
+                    # hide a body the gateway could not read, and
+                    # the request would go unchecked.
+                    jennah.request: |
+                      size(request.body) == 0
+                      ? {"body": "empty"}
+                      : type(json(request.body)) != map
+                      ? {"body": "other"}
+                      : {
+                        "body": "object",
+                        "model": has(json(request.body).model)
+                          ? json(request.body).model : "",
+                        "jsonrpc": has(json(request.body).jsonrpc)
+                          ? json(request.body).jsonrpc : "",
+                        "method": has(json(request.body).method)
+                          ? json(request.body).method : "",
+                        "tool": has(json(request.body).params)
+                          && has(json(request.body).params.name)
+                          ? json(request.body).params.name : ""
+                      }
+              failureMode: deny
+            backendAuth:
+              key: "$OPENAI_API_KEY"
+          backends:
+          - ai:
+              name: openai
+              provider:
+                openAI: {}
+    ```
+
+    To try it locally with Docker:
+
+    ```bash
+    docker run --rm -p 3000:3000 \
+      -e JENNAH_GATEWAY_TOKEN -e OPENAI_API_KEY \
+      -v "$PWD/agentgateway.yaml:/config.yaml:ro" \
+      cr.agentgateway.dev/agentgateway:v1.8.1 -f /config.yaml
+    ```
+
+A route without the `extAuthz` block is not checked at all, so give every route you add the same block. You can combine multiple providers in one gateway by adding routes under distinct path prefixes and setting all referenced environment variables.
+
+If you are running against the local Docker Compose stack (`deploy/postgres`) without `publicControlPlaneURL`, use `host: jennah:8085`, omit `backendTLS: {}`, and pass `--network postgres_default -p 3002:3000` to `docker run` so it can resolve `jennah` without conflicting with the stack's own gateway on port 3000.
 
 ### What Jennah receives
 
@@ -278,13 +582,13 @@ Terraform for two managed platforms, each running two or more copies behind an a
 - **AWS:** [`deploy/agentgateway/aws-ecs`](https://github.com/alphauslabs/jennah/tree/main/deploy/agentgateway/aws-ecs), ECS on Fargate behind an internal Application Load Balancer.
 - **Google Cloud:** [`deploy/agentgateway/gcp-cloud-run`](https://github.com/alphauslabs/jennah/tree/main/deploy/agentgateway/gcp-cloud-run), Cloud Run with internal ingress.
 
-Both run the config above by default. Pass your own to add routes.
+Both run `deploy/agentgateway/agentgateway.yaml` (the OpenAI route) by default so they need no extra cloud IAM permissions out of the box. Pass your own config for Bedrock, Vertex AI, Gemini, or MCP routes.
 
 ### Pointing agents at the gateway
 
 Agents call the gateway instead of the model provider, with the caller's own Jennah API key where the provider key would go. Jennah checks the key, removes it, and the gateway adds the provider key it holds. Below, `https://agw.internal` stands for your gateway's address.
 
-**OpenAI SDKs** (the `llm` route):
+**OpenAI-compatible SDKs** work against the Bedrock, Vertex AI, or OpenAI `/v1/` routes (passing Bedrock model or inference profile IDs, Vertex model IDs, or OpenAI model IDs):
 
 ```python
 import os
@@ -326,7 +630,7 @@ claude
 
 With the Anthropic SDKs, pass `base_url="https://agw.internal"` and the Jennah API key as `api_key`.
 
-**Gemini SDKs** (the Gemini route): set the base URL to the gateway and pass the Jennah API key as the API key. It travels in `x-goog-api-key`.
+**Vertex AI and Gemini SDKs** (the Vertex AI or Gemini route): set the base URL to the gateway and pass the Jennah API key as the API key or bearer token (`x-goog-api-key` or `Authorization: Bearer`).
 
 **MCP clients:** connect to the gateway's MCP route, such as `https://agw.internal/tools`, and send the Jennah API key in an `Authorization: Bearer` header. A tool call that needs approval comes back as a tool result that says so and names the approval; repeat the same call after it is approved.
 

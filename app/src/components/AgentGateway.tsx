@@ -5,6 +5,7 @@ import LocalTime from "@/components/LocalTime";
 import ModelPrices from "@/components/ModelPrices";
 import RemoteGateways from "@/components/RemoteGateways";
 import {
+  GATEWAY_GUIDE_URL,
   budgetPercent,
   budgetState,
   formatHours,
@@ -534,8 +535,11 @@ const client = new Anthropic({
                   )}
                 </li>
                 <li>
-                  <strong>Run agentgateway</strong> with the config on the same tab, or the Terraform for AWS and
-                  Google Cloud.
+                  <strong>Run agentgateway</strong> using the{" "}
+                  <a href={GATEWAY_GUIDE_URL} target="_blank" rel="noreferrer">
+                    gateway guide
+                  </a>
+                  , or the Terraform modules for AWS and Google Cloud.
                 </li>
                 <li>
                   <strong>Point your agents at it</strong>, with a Jennah API key where the provider key goes.{" "}

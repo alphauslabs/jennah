@@ -605,134 +605,27 @@ export function gatewayModuleURL(path: string): string {
   return `https://github.com/alphauslabs/jennah/tree/${GATEWAY_MODULES_REF}/${path}`;
 }
 
-// The Docker network and host port for a gateway started next to the local
-// Docker Compose stack (deploy/postgres). Compose names the network after that
-// folder, and the stack's own agentgateway already listens on 3000.
-export const LOCAL_STACK_NETWORK = "postgres_default";
-export const LOCAL_STACK_GATEWAY_PORT = 3002;
+export const GATEWAY_GUIDE_URL =
+  "https://getjennah.alphaus.cloud/docs/gateway/#remote-gateways-in-your-own-network";
 
-// gatewayPort is the host port the docker command publishes the gateway on.
-export function gatewayPort(localStack: boolean): number {
-  return localStack ? LOCAL_STACK_GATEWAY_PORT : 3000;
-}
-
-// gatewayDockerRun starts one gateway with the config saved as
-// agentgateway.yaml in the current folder. docker passes the two variables on
-// from the shell that runs it. With localStack, the deployment has no public
-// gateway address, so the config names Jennah by its Compose service name: the
-// gateway joins the Compose network to resolve it, on a port the stack's own
-// gateway does not use.
-export function gatewayDockerRun(localStack = false): string {
-  const port = gatewayPort(localStack);
-  return [
-    `docker run --rm ${localStack ? `--network ${LOCAL_STACK_NETWORK} ` : ""}-p ${port}:3000 \\`,
-    "  -e JENNAH_GATEWAY_TOKEN -e OPENAI_API_KEY \\",
-    '  -v "$PWD/agentgateway.yaml:/config.yaml:ro" \\',
-    `  ${AGENTGATEWAY_IMAGE} -f /config.yaml`,
-  ].join("\n");
-}
-
-// remoteGatewayConfig is the agentgateway v1.8.1 config for a gateway in the
-// customer's own network. It has no includeRequestBody: the gateway reads the
-// body itself and sends Jennah only the facts under jennah.request, so prompts do
-// not leave that network. Nothing in it is secret: agentgateway fills in the
-// $VARIABLES from its environment, and does not start when one is unset.
-export function remoteGatewayConfig(controlPlaneEndpoint: string): string {
+// remoteGatewayHost formats the control-plane endpoint as the host:port pair
+// agentgateway connects to, plus whether it uses TLS.
+export function remoteGatewayHost(controlPlaneEndpoint: string): { host: string; tls: boolean } {
   const url = new URL(controlPlaneEndpoint || "http://jennah:8085");
   const tls = url.protocol === "https:";
-  const host = `${url.hostname}:${url.port || (tls ? "443" : "80")}`;
-  // Sign-in for one connection to Jennah, indented to sit under its host. The
-  // check also waits longer than agentgateway's default: holding an MCP call for
-  // approval creates the approval request first, which takes a few seconds from
-  // another network, and a check that times out refuses the call.
-  const signIn = (pad: string, check: boolean) =>
-    [
-      "policies:",
-      ...(tls ? ["  backendTLS: {}"] : []),
-      "  requestHeaderModifier:",
-      "    set:",
-      '      x-jennah-gateway-secret: "$JENNAH_GATEWAY_TOKEN"',
-      ...(check
-        ? [
-            "  # Holding a call for approval takes a few seconds.",
-            "  # The default timeout is shorter, and a check that",
-            "  # times out is refused.",
-            "  http:",
-            "    requestTimeout: 10s",
-          ]
-        : []),
-    ]
-      .map((l) => pad + l)
-      .join("\n");
-  return `frontendPolicies:
-  http:
-    # Longest request the gateway can check. A longer one
-    # is refused.
-    maxBufferSize: 4194304
-  tracing:
-    host: ${host}
-${signIn("    ", false)}
-    protocol: grpc
-    randomSampling: true
-    attributes:
-      x-jennah-org-id: "extauthz.org_id"
-      x-jennah-actor-id: "extauthz.actor_id"
-      x-jennah-auth-type: "extauthz.auth_type"
-      x-jennah-key-id: "extauthz.key_id"
-      x-jennah-role: "extauthz.role"
-      x-jennah-policy-id: "extauthz.policy_id"
-      x-jennah-model: "extauthz.model"
-      x-jennah-mcp-tool: "extauthz.mcp_tool"
-      x-jennah-capture-dataset: "extauthz.capture_dataset"
-      x-jennah-capture-bodies: "extauthz.capture_bodies"
+  return {
+    host: `${url.hostname}:${url.port || (tls ? "443" : "80")}`,
+    tls,
+  };
+}
 
-binds:
-- port: 3000
-  listeners:
-  - routes:
-    - name: llm
-      matches:
-      - path:
-          pathPrefix: /v1/
-      policies:
-        # Give every route you add this extAuthz block.
-        extAuthz:
-          host: ${host}
-${signIn("          ", true)}
-          protocol:
-            grpc:
-              context:
-                jennah.request_source: metadata
-              metadata:
-                # Do not wrap this in default(...): it would
-                # hide a body the gateway could not read, and
-                # the request would go unchecked.
-                jennah.request: |
-                  size(request.body) == 0
-                  ? {"body": "empty"}
-                  : type(json(request.body)) != map
-                  ? {"body": "other"}
-                  : {
-                    "body": "object",
-                    "model": has(json(request.body).model)
-                      ? json(request.body).model : "",
-                    "jsonrpc": has(json(request.body).jsonrpc)
-                      ? json(request.body).jsonrpc : "",
-                    "method": has(json(request.body).method)
-                      ? json(request.body).method : "",
-                    "tool": has(json(request.body).params)
-                      && has(json(request.body).params.name)
-                      ? json(request.body).params.name : ""
-                  }
-          failureMode: deny
-        backendAuth:
-          key: "$OPENAI_API_KEY"
-      backends:
-      - ai:
-          name: openai
-          provider:
-            openAI: {}
-`;
+// showRemoteGatewayGuide decides whether the Remote gateways tab opens with its
+// setup card: while no active remote gateway token exists and the list loaded.
+export function showRemoteGatewayGuide(
+  tokens: readonly Pick<GatewayToken, "revokedAt">[],
+  loadFailed: boolean,
+): boolean {
+  return !loadFailed && tokens.every((t) => Boolean(t.revokedAt));
 }
 
 export function formatUsdMicros(micros: number): string {
