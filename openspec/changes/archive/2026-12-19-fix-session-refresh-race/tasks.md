@@ -34,7 +34,7 @@
 
 - [x] 4.1 Docs: in the self-hosting page's upgrade notes, say that v0.9.0 needs `jennah migrate` for the sessions column, and what happens without it. Verify: the strict docs build passes.
 - [x] 4.2 Run the full suite locally (both stores) and the console tests. With the user's OK, commit, push, and release OSS v0.9.0 (title `server-v0.9.0`), with notes that lead with the migration.
-- [ ] 4.3 Jennah Cloud, with the user's OK at each step:
+- [x] 4.3 Jennah Cloud, with the user's OK at each step:
   - compare the live MainDB schema with v0.9.0 and run `jennah migrate --control-plane-only`;
   - bump `jennah-enterprise` and release the server, the console, and the docs;
   - check in the server logs that `RefreshToken: rotate session: session invalid` no longer appears in bursts while the console is in use.
