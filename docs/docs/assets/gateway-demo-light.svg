@@ -1,0 +1,83 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 436" width="920" height="436" role="img" aria-labelledby="demo-title demo-desc">
+  <title id="demo-title">Jennah MCP approval and fail-closed budget demo</title>
+  <desc id="demo-desc">A 20-second terminal walkthrough showing an MCP tool call held at agentgateway with approval_pending, approved by a human in the Web Console, replayed once with approval_admitted, followed by HTTP 403 model_unpriced and HTTP 429 budget_exceeded enforcement.</desc>
+
+  <style>
+    text { font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace; font-size: 13px; fill: #263042; }
+    .chrome { fill: #f7f8fb; stroke: #d6dce8; stroke-width: 1.5; }
+    .bar { fill: #edf0f6; }
+    .bar-line { stroke: #d6dce8; stroke-width: 1; }
+    .title { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, sans-serif; font-size: 12.5px; font-weight: 600; fill: #526079; text-anchor: middle; }
+    .badge-bg { fill: #fbf3dc; stroke: #c9a63d; stroke-width: 1; }
+    .badge-txt { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, sans-serif; font-size: 11px; font-weight: 600; fill: #7a5f0c; text-anchor: middle; }
+    .prompt { fill: #8a6b0e; font-weight: 700; }
+    .cmd { fill: #182030; }
+    .dim { fill: #5c687f; }
+    .amber { fill: #8f5b00; font-weight: 600; }
+    .green { fill: #0f6d43; font-weight: 600; }
+    .red { fill: #a42626; font-weight: 600; }
+    .line { opacity: 0; animation: show 20s infinite; }
+    .s1 { animation-name: step1; }
+    .s2 { animation-name: step2; }
+    .s3 { animation-name: step3; }
+    .s4 { animation-name: step4; }
+    .s5 { animation-name: step5; }
+    .s6 { animation-name: step6; }
+    .progress { fill: #b89124; transform-box: fill-box; transform-origin: left center; animation: bar 20s linear infinite; }
+    @keyframes step1 { 0%, 1% { opacity: 0; } 3%, 96% { opacity: 1; } 99%, 100% { opacity: 0; } }
+    @keyframes step2 { 0%, 10% { opacity: 0; } 12%, 96% { opacity: 1; } 99%, 100% { opacity: 0; } }
+    @keyframes step3 { 0%, 26% { opacity: 0; } 28%, 96% { opacity: 1; } 99%, 100% { opacity: 0; } }
+    @keyframes step4 { 0%, 42% { opacity: 0; } 44%, 96% { opacity: 1; } 99%, 100% { opacity: 0; } }
+    @keyframes step5 { 0%, 58% { opacity: 0; } 60%, 96% { opacity: 1; } 99%, 100% { opacity: 0; } }
+    @keyframes step6 { 0%, 74% { opacity: 0; } 76%, 96% { opacity: 1; } 99%, 100% { opacity: 0; } }
+    @keyframes bar { 0% { transform: scaleX(0); } 100% { transform: scaleX(1); } }
+    @media (prefers-reduced-motion: reduce) {
+      .line { opacity: 1; animation: none; }
+      .progress { animation: none; transform: scaleX(1); }
+    }
+  </style>
+
+  <rect x="1" y="1" width="918" height="434" rx="12" class="chrome" />
+  <path d="M 1 13 a 12 12 0 0 1 12 -12 h 894 a 12 12 0 0 1 12 12 v 27 h -918 z" class="bar" />
+  <line x1="1" y1="40" x2="919" y2="40" class="bar-line" />
+  <circle cx="22" cy="21" r="5.5" fill="#c1c9d8" />
+  <circle cx="40" cy="21" r="5.5" fill="#c1c9d8" />
+  <circle cx="58" cy="21" r="5.5" fill="#c1c9d8" />
+  <text x="460" y="25" class="title">agentgateway (:3000) + Jennah ext_authz (:8085)</text>
+  <rect x="786" y="10" width="116" height="21" rx="10.5" class="badge-bg" />
+  <text x="844" y="24.5" class="badge-txt">Apache 2.0 · 20s</text>
+
+  <rect x="1" y="431" width="918" height="4" rx="2" fill="#e1e6ef" />
+  <rect x="1" y="431" width="918" height="4" rx="2" class="progress" />
+
+  <g class="line s1">
+    <text x="28" y="76"><tspan class="prompt">$</tspan> <tspan class="cmd">jnh gateway policies set refunds --mcp-tools 'create_agent' \</tspan></text>
+    <text x="44" y="96"><tspan class="cmd">--require-approval --approvers dev@localhost --approval-quorum any</tspan></text>
+    <text x="28" y="116"><tspan class="prompt">$</tspan> <tspan class="cmd">jnh gateway budgets set demo-daily-usd --scope enterprise --period daily --max-usd 5.00</tspan></text>
+  </g>
+
+  <g class="line s2">
+    <text x="28" y="152"><tspan class="prompt">$</tspan> <tspan class="cmd">curl -s -X POST http://127.0.0.1:3000/mcp -d '{"method":"tools/call","params":{"name":"create_agent"}}'</tspan></text>
+    <text x="28" y="174"><tspan class="amber">HELD (isError: true)</tspan> <tspan class="dim">reason:</tspan> <tspan class="amber">approval_pending</tspan> <tspan class="dim">id:</tspan> 87a92d0d-641e-4aa9-bd0f-0e0de341fc72</text>
+    <text x="28" y="194" class="dim">  Not executed. Bound via SHA-256 over caller, host, path, tool, and canonical arguments.</text>
+  </g>
+
+  <g class="line s3">
+    <text x="28" y="230"><tspan class="green">[Web Console]</tspan> <tspan class="cmd">dev@localhost approved 87a92d0d-641e-4aa9-bd0f-0e0de341fc72</tspan> <tspan class="dim">(CLI cannot self-approve)</tspan></text>
+  </g>
+
+  <g class="line s4">
+    <text x="28" y="266"><tspan class="prompt">$</tspan> <tspan class="cmd">curl -s -X POST http://127.0.0.1:3000/mcp -d '{"method":"tools/call","params":{"name":"create_agent"}}'</tspan></text>
+    <text x="28" y="288"><tspan class="green">ALLOWED ONCE</tspan> <tspan class="dim">event:</tspan> <tspan class="green">approval_admitted</tspan> <tspan class="dim">87a92d0d-641e-4aa9-bd0f-0e0de341fc72 (single-use consumed)</tspan></text>
+  </g>
+
+  <g class="line s5">
+    <text x="28" y="324"><tspan class="prompt">$</tspan> <tspan class="cmd">curl -s -X POST http://127.0.0.1:3000/v1/chat/completions -d '{"model":"demo-unpriced-model"}'</tspan></text>
+    <text x="28" y="346"><tspan class="red">HTTP 403</tspan> <tspan class="dim">type:</tspan> <tspan class="red">model_unpriced</tspan> <tspan class="dim">budget_id: demo-daily-usd (fail-closed under USD cap)</tspan></text>
+  </g>
+
+  <g class="line s6">
+    <text x="28" y="382"><tspan class="prompt">$</tspan> <tspan class="cmd">curl -s -X POST http://127.0.0.1:3000/v1/chat/completions -d '{"model":"claude-sonnet-4"}'</tspan></text>
+    <text x="28" y="404"><tspan class="red">HTTP 429</tspan> <tspan class="dim">type:</tspan> <tspan class="red">budget_exceeded</tspan> <tspan class="dim">Gateway enterprise daily USD budget exhausted ($5.0012 / $5.0000)</tspan></text>
+  </g>
+</svg>

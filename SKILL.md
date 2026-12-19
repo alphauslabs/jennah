@@ -116,7 +116,7 @@ Jennah serves Envoy v3 `ext_authz` over gRPC on `:8085` (configured under `gatew
 - Enterprise RBAC and API key scopes
 - Glob-based model and MCP tool allow/deny policies
 - Per-enterprise request rate limits
-- Optional Ed25519-signed Jennah Approval receipts
+- Gateway-enforced MCP human approvals (SHA-256 canonical action binding and single-use enforcement)
 
 ## 7. Verification Commands
 

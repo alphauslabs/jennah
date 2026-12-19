@@ -584,6 +584,11 @@ Terraform for two managed platforms, each running two or more copies behind an a
 
 Both run `deploy/agentgateway/agentgateway.yaml` (the OpenAI route) by default so they need no extra cloud IAM permissions out of the box. Pass your own config for Bedrock, Vertex AI, Gemini, or MCP routes.
 
+### Recipes and walkthroughs
+
+- **Local MCP approval and daily USD budget (3 minutes):** [`examples/mcp-approval-budget`](https://github.com/alphauslabs/jennah/tree/main/examples/mcp-approval-budget)
+- **VPC prompt-residency walkthrough (AWS and Google Cloud):** [`examples/vpc-prompt-residency`](https://github.com/alphauslabs/jennah/tree/main/examples/vpc-prompt-residency)
+
 ### Pointing agents at the gateway
 
 Agents call the gateway instead of the model provider, with the caller's own Jennah API key where the provider key would go. Jennah checks the key, removes it, and the gateway adds the provider key it holds. Below, `https://agw.internal` stands for your gateway's address.

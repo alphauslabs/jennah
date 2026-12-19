@@ -120,7 +120,7 @@
   <g transform="translate(584, 401)" class="gold-icon"><path d="M 7 1.5 L 12.5 3.8 V 7.5 C 12.5 10.8 10.1 13.1 7 14.2 C 3.9 13.1 1.5 10.8 1.5 7.5 V 3.8 Z" /></g>
   <text x="608" y="414" class="sub">Governance</text>
   <text x="584" y="447" class="muted">Policies, budgets &amp; audit</text>
-  <text x="584" y="470" class="muted">Ed25519 approvals</text>
+  <text x="584" y="470" class="muted">Human approvals</text>
   <rect x="780" y="386" width="196" height="106" rx="8" class="hero-card" />
   <g transform="translate(794, 401)" class="gold-icon"><ellipse cx="7" cy="4" rx="5.5" ry="2.2" /><path d="M 1.5 4 V 12 C 1.5 13.2 4 14.2 7 14.2 C 10 14.2 12.5 13.2 12.5 12 V 4 M 1.5 8 C 1.5 9.2 4 10.2 7 10.2 C 10 10.2 12.5 9.2 12.5 8" /></g>
   <text x="818" y="414" class="sub">System of record</text>

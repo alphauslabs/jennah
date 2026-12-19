@@ -4,35 +4,44 @@
 
 ## Jennah
 
-**Open-source governance gateway and system of record for AI agents**
+**The Apache 2.0 governance control plane for AI agents, paired with [`agentgateway`](https://github.com/agentgateway/agentgateway) as the data plane.**
 
-Jennah gives engineering teams a single self-hostable control plane for autonomous AI agents: unified memory (execution logs, exact scoped vectors, lexical search, and bi-temporal knowledge graphs), user-defined datasets, cryptographic human approvals, scoped RBAC, and an Envoy v3 `ext_authz` governance gateway built for [agentgateway](https://github.com/agentgateway/agentgateway).
+Jennah sits behind `agentgateway` over Envoy v3 `ext_authz` and OTLP to enforce fail-closed LLM and MCP policies, gateway-enforced MCP human approvals (SHA-256 canonical action binding and atomic single-use enforcement), hard USD and token budgets (including `403 model_unpriced` and `429 budget_exceeded`), and in-VPC prompt residency on one transactional **PostgreSQL 16+** database, with **Google Cloud Spanner** and **YugabyteDB** (v2025.2+ YSQL) supported by the same conformance suite.
 
-Everything runs on one transactional **PostgreSQL 16+** database (`pgvector`, `tsvector`, and SQL CTE graph queries under `REPEATABLE READ` snapshots), with **Google Cloud Spanner** and **YugabyteDB** (v2025.2+ YSQL via `storage.driver: "postgres"`) supported as first-class distributed SQL options verified by the same conformance test suite.
+**Full Apache 2.0, zero paywalls:** self-hosted Jennah runs unmetered with no SSO, RBAC, or gateway-token paywalls.
 
-## Architecture
+<a href="examples/mcp-approval-budget/demo.sh">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/docs/assets/gateway-demo-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="docs/docs/assets/gateway-demo-light.svg">
+    <img alt="20-second Jennah gateway demo: an MCP tool call is held with approval_pending, approved by a human in the Web Console, allowed once with approval_admitted, followed by HTTP 403 model_unpriced and HTTP 429 budget_exceeded enforcement." src="docs/docs/assets/gateway-demo-light.svg">
+  </picture>
+</a>
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/docs/assets/architecture-dark.svg">
-  <source media="(prefers-color-scheme: light)" srcset="docs/docs/assets/architecture-light.svg">
-  <img alt="Jennah architecture: clients send LLM and MCP calls to agentgateway (:3000), which gets an ext_authz decision from the Jennah control plane (:8085), forwards allowed calls to models, MCP servers, or jennah-proxy, and exports OTLP spans for audit. Clients also reach Jennah through jennah-proxy (:8090, REST and MCP) or directly over gRPC (:8080). State lives in PostgreSQL 16+, Google Cloud Spanner, or YugabyteDB." src="docs/docs/assets/architecture-light.svg">
-</picture>
+## Quickstart (3 lines)
 
-## Quickstart (PostgreSQL + `agentgateway`)
-
-Start PostgreSQL 16+ (`pgvector`), run migrations, generate a local Ed25519 JWT signing key, and bring up `jennah` (`:8080` gRPC, `:8085` `ext_authz`), `jennah-proxy` (`:8090` HTTP/JSON and `/mcp`), `agentgateway` (`:3000`), the bundled local OIDC IdP (`dex` on `:5556`), and the Next.js Web Console (`http://localhost:3001`):
-
-Prerequisites: Docker Engine or Docker Desktop with the Compose v2 plugin (`docker compose version` works), `curl`, and Go 1.27+ if you want the `jnh` CLI built from this repository (`make`, then `./bin/jnh`). On macOS, Docker Desktop, OrbStack, or `colima` with the `docker` and `docker-compose` formulae (register the Compose plugin as `brew info docker-compose` describes, via `cliPluginsExtraDirs` in `~/.docker/config.json`) all work, and the stock bash 3.2 is enough.
+Requires Docker with Compose v2 (`docker compose version`) and `curl`.
 
 ```bash
+# 1. Start PostgreSQL 16+, agentgateway (:3000), Dex OIDC (:5556), jennah (:8080/:8085), jennah-proxy (:8090), and Console (:3001)
 make dev-up
+
+# 2. Try the 3-minute MCP approval and daily USD budget recipe (reproducible demo)
+#    (Sign in via `jnh login --provider oidc --endpoint http://127.0.0.1:8090` and set DEMO_API_KEY first)
+./examples/mcp-approval-budget/demo.sh
+
+# 3. Open the Web Console -> "Continue with Local SSO (Dex)" (dev@localhost / dev)
+open http://localhost:3001
 ```
 
-`make dev-up` runs `scripts/dev-up.sh`, handles `:5432` port collisions automatically, waits for services to become ready, and prints a freshly bootstrapped `JENNAH_API_KEY`. Run `make dev-down` to stop containers while preserving volumes, `make dev-clean` to remove volumes too, or see [deploy/postgres/README.md](deploy/postgres/README.md) for host-native runs, Dex/OIDC details, embeddings, and formation model setup.)
+Looking to run `agentgateway` inside your AWS or GCP VPC while keeping prompts and replies inside your network? See [examples/vpc-prompt-residency/](examples/vpc-prompt-residency/README.md) (links our tested ECS Fargate and Cloud Run Terraform modules under `deploy/agentgateway/`).
 
-Sign in to the Web Console at `http://localhost:3001` by clicking **Continue with Local SSO (Dex)** (`dev@localhost` / `dev`), or sign in from the CLI with `jnh login --provider oidc --endpoint http://127.0.0.1:8090` (install `jnh` via [the CLI guide](docs/docs/cli.md), or run `make` to build `./bin/jnh` locally).
+<details>
+<summary>Optional local profiles, manual API key bootstrap, and production IdP notes</summary>
 
-`make dev-up` already prints a freshly bootstrapped `JENNAH_API_KEY`. To mint an additional local `jennah_sk_` API key later (or for headless scripting) and verify the stack with `jnh` (substitute `./bin/jnh` if you built from source):
+`make dev-up` runs `scripts/dev-up.sh`, handles `:5432` port collisions automatically, waits for services to become ready, and prints a freshly bootstrapped `JENNAH_API_KEY`. Run `make dev-down` to stop containers while preserving volumes, `make dev-clean` to remove volumes too, or see [deploy/postgres/README.md](deploy/postgres/README.md) for host-native runs, Dex/OIDC details, embeddings, and formation model setup.
+
+To mint an additional local `jennah_sk_` API key later (note: `jennah bootstrap` creates a `provider='local'` enterprise separate from Dex OIDC login):
 
 ```bash
 export JENNAH_ENDPOINT=http://127.0.0.1:8090
@@ -47,10 +56,44 @@ jnh whoami
 
 In production, replace the local Dex block in `deploy/postgres/config.example.yaml` with your IdP (Okta, Microsoft Entra ID, Keycloak, Cognito, Auth0, Google, or GitHub) and generate a shared PKCS#8 Ed25519 signing key (`jennah keygen` or `openssl genpkey -algorithm ed25519 -out jwt.pem`) stored via `file://`, `env://`, `aws-sm://`, `aws-ssm://`, or `gcp-sm://`.
 
-Optional local Compose profiles:
-
 - **Approval emails ([Mailpit](https://mailpit.axllent.org/), `http://localhost:8025`):** uncomment the Mailpit `mail:` SMTP block in `deploy/postgres/config.example.yaml` and run `scripts/dev-up.sh --mail`.
-- **Server-side embeddings (Hugging Face TEI CPU, `http://127.0.0.1:8088/v1`):** first set `embeddingDimensions: 384`, `embeddingProvider: "openai_compatible"`, `embeddingBaseURL: "http://tei:80/v1"`, and `embeddingModel: "BAAI/bge-small-en-v1.5"` in `deploy/postgres/config.example.yaml` (run `make dev-clean` first if a PostgreSQL volume already exists with different dimensions), then run `scripts/dev-up.sh --embed` so `jennah migrate` creates 384-dimension columns (without an embedder, `memory query --text` and MCP `recall_memory` automatically fall back to PostgreSQL `tsvector` lexical search).
+- **Server-side embeddings (Hugging Face TEI CPU, `http://127.0.0.1:8088/v1`):** set `embeddingDimensions: 384`, `embeddingProvider: "openai_compatible"`, `embeddingBaseURL: "http://tei:80/v1"`, and `embeddingModel: "BAAI/bge-small-en-v1.5"` in `deploy/postgres/config.example.yaml` (run `make dev-clean` first if a PostgreSQL volume already exists with different dimensions), then run `scripts/dev-up.sh --embed` so `jennah migrate` creates 384-dimension columns (without an embedder, `memory query --text` and MCP `recall_memory` automatically fall back to PostgreSQL `tsvector` lexical search).
+
+</details>
+
+## How Jennah differs
+
+Jennah does not compete with LLM routers on provider adapter count; `agentgateway` handles model and MCP proxying while Jennah owns governance, approvals, budgets, and shared agent state.
+
+| Capability | Jennah | LiteLLM | Standalone `agentgateway` | Dedicated memory stores (Mem0 or Zep) |
+| :--- | :--- | :--- | :--- | :--- |
+| **Role** | Governance control plane + shared agent state | Proxy/router with provider adapters | High-performance LLM and MCP data plane | Memory API/SDK layer |
+| **Prompt residency in your VPC** | Yes: prompts, replies, and provider keys stay inside your VPC on LLM routes | Depends on where proxy is deployed | Yes | Memory payloads sent to store |
+| **Network-enforced MCP human approvals** | Yes: `ext_authz` holds calls (`approval_pending`), SHA-256 canonical binding, single-use (`approval_admitted`) | No | Data plane only (delegates to `ext_authz`) | No |
+| **Apache 2.0 with no SSO/RBAC paywall** | Yes: full OSS control plane, OIDC SSO, RBAC, and unlimited gateway tokens | Core proxy MIT; enterprise SSO/RBAC/governance features gated | Yes (Apache 2.0 data plane) | Varies by edition |
+| **Storage model** | One transactional PostgreSQL 16+ DB (`pgvector`, `tsvector`, CTE graphs), YugabyteDB, or Cloud Spanner | Postgres + optional Redis | Stateless data plane | Often vector DB + graph DB + metadata DB |
+
+## Recipes
+
+- **[examples/mcp-approval-budget/](examples/mcp-approval-budget/README.md):** Put a daily USD cap and gateway-enforced MCP human approval gate in front of Claude Code or a local MCP client in under 3 minutes.
+- **[examples/vpc-prompt-residency/](examples/vpc-prompt-residency/README.md):** Run stateless `agentgateway` in your AWS or GCP VPC using our Terraform modules while keeping prompts and replies inside your network.
+
+## Architecture
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/docs/assets/architecture-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/docs/assets/architecture-light.svg">
+  <img alt="Jennah architecture: clients send LLM and MCP calls to agentgateway (:3000), which gets an ext_authz decision from the Jennah control plane (:8085), forwards allowed calls to models, MCP servers, or jennah-proxy, and exports OTLP spans for audit. Clients also reach Jennah through jennah-proxy (:8090, REST and MCP) or directly over gRPC (:8080). State lives in PostgreSQL 16+, Google Cloud Spanner, or YugabyteDB." src="docs/docs/assets/architecture-light.svg">
+</picture>
+
+## Go further: unified memory and application datasets
+
+Once your agents run behind the governance gateway, Jennah also provides shared state in the same transactional database and tenant boundary:
+
+- **Unified agent memory:** Execution logs, exact scoped vectors (`pgvector`), lexical search (`tsvector`), and bi-temporal knowledge graphs committed atomically and read under `REPEATABLE READ` snapshots.
+- **User-defined datasets:** Relational tables with SQL predicates and exact vector ranking alongside agent memory, plus optional raw gateway trace capture (stored as received, not modified or redacted).
+- **Email approvals and questions:** Route application-level approval requests and structured questions to humans with an append-only audit trail.
+- **Memory benchmarks:** See [benchmarks/longmemeval-results.md](benchmarks/longmemeval-results.md) for LongMemEval methodology, results, and explicit sample-size caveats.
 
 ## Components
 
@@ -58,10 +101,11 @@ Optional local Compose profiles:
 | :--- | :--- |
 | `jennah/` | Main Go server (`run`, `migrate`, `bootstrap`, `keygen`, `testgrpc`, `beir`, `wire-smoke`, `approval-smoke`, `longmemeval`, and `locomo`). |
 | `jennah-proxy/` | HTTP/JSON grpc-gateway and Remote MCP bridge (`:8090`). |
-| `jnh/` | Command-line client (`jnh mcp`, memory, datasets, approvals, keys, roles, and OIDC/social login). |
+| `jnh/` | Command-line client (`jnh mcp`, gateway, memory, datasets, approvals, keys, roles, and OIDC/social login). |
 | `app/` | Next.js web console with thin extension slots (`app/src/extensions/`). |
 | `pkg/` | Exported server packages (stores, embedders, gateway `ext_authz`, cluster orchestration, cognition, RBAC, secrets, and mailers). |
-| `deploy/` | PostgreSQL + `agentgateway` Docker Compose stack and AWS BYO Bedrock IAM templates. |
+| `examples/` | Runnable governance recipes and VPC prompt-residency walkthroughs. |
+| `deploy/` | PostgreSQL + `agentgateway` Docker Compose stack, AWS ECS and GCP Cloud Run Terraform modules, and AWS BYO Bedrock IAM templates. |
 | `docs/` | MkDocs documentation source. |
 | `openspec/` | Living capability specifications (`openspec/specs/`) and change proposals managed with [OpenSpec](https://github.com/Fission-AI/OpenSpec). |
 | `benchmarks/` | LongMemEval benchmark results and evaluation harness inputs. |
