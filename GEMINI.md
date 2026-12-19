@@ -9,3 +9,8 @@
 ## Go Building
 - Always run the **Go Source Code Formatting** steps before building Go code.
 - To build, run `make` from the repo root (use the default target unless specified otherwise). The root `Makefile` discovers every top-level `package main` directory and builds each into `bin/`.
+
+## Rolling-Upgrade Compatibility (N / N-1)
+- During surge replacement, old (`N-1`) and new (`N`) instances overlap on shared databases and hedge clusters.
+- Static DDL changes must be additive within a single release. Use expand-and-contract across two releases for drops, renames, or type narrowing (enforced by `jennah/subcmds/ddlguard_test.go`).
+- Wire payloads (`cpcache.Delta`, hedge broadcasts, and gRPC/protobuf messages) must stay additive: do not rename existing JSON tags, reuse protobuf field numbers, or reject unknown fields on broadcast receivers.
