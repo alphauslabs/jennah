@@ -23,14 +23,17 @@ Jennah sits behind `agentgateway` over Envoy v3 `ext_authz` and OTLP to enforce 
 Requires Docker with Compose v2 (`docker compose version`) and `curl`.
 
 ```bash
-# 1. Start PostgreSQL 16+, agentgateway (:3000), Dex OIDC (:5556), jennah (:8080/:8085), jennah-proxy (:8090), and Console (:3001)
+# 1. Start PostgreSQL 16+, agentgateway (:3000), Dex (:5556),
+#    jennah (:8080/:8085), jennah-proxy (:8090), and Console (:3001)
 make dev-up
 
-# 2. Try the 3-minute MCP approval and daily USD budget recipe (reproducible demo)
-#    (Sign in via `jnh login --provider oidc --endpoint http://127.0.0.1:8090` and set DEMO_API_KEY first)
+# 2. Run the 3-minute MCP approval and daily USD budget demo
+#    (after `jnh login --provider oidc --endpoint http://127.0.0.1:8090`
+#    and setting DEMO_API_KEY)
 ./examples/mcp-approval-budget/demo.sh
 
-# 3. Open the Web Console -> "Continue with Local SSO (Dex)" (dev@localhost / dev)
+# 3. Open the Web Console ("Continue with Local SSO (Dex)",
+#    dev@localhost / dev)
 open http://localhost:3001
 ```
 
