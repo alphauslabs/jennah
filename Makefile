@@ -19,11 +19,19 @@ BINS := $(filter-out bin vendor,$(notdir $(BINS)))
 .PHONY: all clean test test-emulator emulator-up emulator-down dev-up dev-up-yb dev-seed dev-down dev-clean docs hooks secrets $(BINS)
 all: $(BINS)
 
-# Build the MkDocs site into docs/site/. Source lives in docs/; run
-# `mkdocs serve` there to preview. Requires mkdocs-material locally:
-# pip install mkdocs-material
+# Build the Zensical docs site (classic Material theme) into docs/site/. Source
+# lives in docs/; run `zensical serve` there to preview. Requires zensical
+# locally: pip install zensical
 docs:
-	@mkdocs build -f $(BASE)/docs/mkdocs.yml -d $(BASE)/docs/site --strict
+	@PATH="$$HOME/.local/bin:$$PATH"; \
+	if command -v zensical >/dev/null 2>&1; then \
+		(cd $(BASE)/docs && zensical build --clean --strict); \
+	elif command -v python3 >/dev/null 2>&1 && python3 -m zensical --version >/dev/null 2>&1; then \
+		(cd $(BASE)/docs && python3 -m zensical build --clean --strict); \
+	else \
+		echo "docs: zensical not found. Install it with: pip install zensical" >&2; \
+		exit 1; \
+	fi
 
 # Default to CGO_ENABLED=0 so pure-Go builds and tests work everywhere without
 # libclockbound installed. For AWS ClockBound 3.0 release builds (hedge-cb on

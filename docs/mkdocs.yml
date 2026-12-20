@@ -5,6 +5,7 @@ copyright: Copyright &copy; 2026 Jennah. All rights reserved.
 
 theme:
   name: material
+  variant: classic
   logo: assets/logo.png
   favicon: assets/favicon.svg
   # Light-grey header (lp/ surface grey) with a muted-gold accent. The

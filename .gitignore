@@ -18,3 +18,4 @@ bin/
 .vscode
 .netlify
 docs/site/
+docs/.cache/
