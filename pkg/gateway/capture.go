@@ -59,17 +59,17 @@ func (c *DatasetCapturer) Capture(ctx context.Context, ev gatewaystore.Event, ca
 	}
 
 	tables, fromCache, err := c.Datasets.ListTablesCached(ctx, ev.EnterpriseID, ev.CaptureDataset, placement.CreatedAt)
-	var tbl *dsstore.Table
-	if err == nil {
-		for _, t := range tables {
-			if t != nil && t.LogicalName == CaptureTableName {
-				tbl = t
-				break
-			}
-		}
+	if err != nil {
+		glog.Warningf("gateway capture: list catalog for %s failed in enterprise %s (skipping): %v",
+			ev.CaptureDataset, ev.EnterpriseID, err)
+		return
 	}
-	if err == nil && tbl == nil && fromCache {
-		tbl, err = c.Datasets.GetTable(ctx, ev.EnterpriseID, ev.CaptureDataset, CaptureTableName)
+	cat := dsstore.NewCatalog(c.Datasets, ev.EnterpriseID, ev.CaptureDataset, tables, placement.CreatedAt, fromCache)
+	tbl, err := cat.Table(CaptureTableName)
+	if err != nil || tbl == nil || tbl.Status != dsstore.SchemaReady {
+		if cerr := cat.Confirm(ctx); cerr == nil {
+			tbl, err = cat.Table(CaptureTableName)
+		}
 	}
 	if err != nil || tbl == nil || tbl.Status != dsstore.SchemaReady {
 		glog.Warningf("gateway capture: table %s.%s not ready in enterprise %s (skipping): %v",
@@ -113,9 +113,8 @@ func (c *DatasetCapturer) Capture(ctx context.Context, ev gatewaystore.Event, ca
 		Type:  dsstore.OpUpsert,
 		Row:   row,
 	}}
-	res := dsstore.NewResolver([]*dsstore.Table{tbl})
 	idemKey := "gw-trace-" + ev.EventID
-	if _, err := c.Datasets.CommitData(ctx, placement.Database, ev.EnterpriseID, ev.CaptureDataset, res, ops, false, idemKey); err != nil {
+	if _, err := c.Datasets.CommitData(ctx, placement.Database, ev.EnterpriseID, ev.CaptureDataset, cat, ops, false, idemKey); err != nil {
 		glog.Warningf("gateway capture: commit to %s.%s failed for enterprise %s: %v",
 			ev.CaptureDataset, CaptureTableName, ev.EnterpriseID, err)
 	}

@@ -65,13 +65,14 @@ func TestPricingTableComputeAndOverrides(t *testing.T) {
 
 type fakeCaptureDS struct {
 	dsstore.Backend
-	placements    map[string]*dsstore.Placement
-	tables        map[string]*dsstore.Table
-	cachedTables  map[string][]*dsstore.Table
-	fromCache     bool
-	getTableCalls int
-	listCached    int
-	committed     []dsstore.RowOp
+	placements      map[string]*dsstore.Placement
+	tables          map[string]*dsstore.Table
+	cachedTables    map[string][]*dsstore.Table
+	fromCache       bool
+	getTableCalls   int
+	listCached      int
+	listStrongCalls int
+	committed       []dsstore.RowOp
 }
 
 func (f *fakeCaptureDS) Resolve(_ context.Context, entID, dsID string) (*dsstore.Placement, error) {
@@ -97,6 +98,18 @@ func (f *fakeCaptureDS) ListTablesCached(_ context.Context, entID, dsID string, 
 		}
 	}
 	return out, f.fromCache, nil
+}
+
+func (f *fakeCaptureDS) ListTablesStrong(_ context.Context, entID, dsID string) ([]*dsstore.Table, error) {
+	f.listStrongCalls++
+	var out []*dsstore.Table
+	prefix := entID + "/" + dsID + "/"
+	for k, tbl := range f.tables {
+		if strings.HasPrefix(k, prefix) {
+			out = append(out, tbl)
+		}
+	}
+	return out, nil
 }
 
 func (f *fakeCaptureDS) GetTable(_ context.Context, entID, dsID, logical string) (*dsstore.Table, error) {

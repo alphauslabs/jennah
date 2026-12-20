@@ -420,19 +420,19 @@ func TestDatasetCapturerUsesCatalogCache(t *testing.T) {
 	tbl := &dsstore.Table{LogicalName: CaptureTableName, Status: dsstore.SchemaReady}
 	ev := gatewaystore.Event{EnterpriseID: "ent-1", EventID: "ev-1", CaptureDataset: "gw-ds", OccurredAt: time.Now().UTC()}
 
-	t.Run("warm cache hit skips GetTable", func(t *testing.T) {
+	t.Run("warm cache hit skips ListTablesStrong", func(t *testing.T) {
 		ds := &fakeCaptureDS{
 			placements:   map[string]*dsstore.Placement{"ent-1/gw-ds": {Database: "db1", CreatedAt: time.Now().UTC()}},
 			cachedTables: map[string][]*dsstore.Table{"ent-1/gw-ds": {tbl}},
 			fromCache:    true,
 		}
 		NewDatasetCapturer(ds, nil).Capture(context.Background(), ev, false, "", "")
-		if ds.listCached != 1 || ds.getTableCalls != 0 || len(ds.committed) != 1 {
-			t.Fatalf("got listCached=%d getTable=%d committed=%d, want 1/0/1", ds.listCached, ds.getTableCalls, len(ds.committed))
+		if ds.listCached != 1 || ds.listStrongCalls != 0 || len(ds.committed) != 1 {
+			t.Fatalf("got listCached=%d listStrong=%d committed=%d, want 1/0/1", ds.listCached, ds.listStrongCalls, len(ds.committed))
 		}
 	})
 
-	t.Run("cached catalog miss confirms once with GetTable", func(t *testing.T) {
+	t.Run("cached catalog miss confirms once with ListTablesStrong", func(t *testing.T) {
 		ds := &fakeCaptureDS{
 			placements:   map[string]*dsstore.Placement{"ent-1/gw-ds": {Database: "db1", CreatedAt: time.Now().UTC()}},
 			cachedTables: map[string][]*dsstore.Table{"ent-1/gw-ds": {}},
@@ -440,8 +440,8 @@ func TestDatasetCapturerUsesCatalogCache(t *testing.T) {
 			fromCache:    true,
 		}
 		NewDatasetCapturer(ds, nil).Capture(context.Background(), ev, false, "", "")
-		if ds.listCached != 1 || ds.getTableCalls != 1 || len(ds.committed) != 1 {
-			t.Fatalf("got listCached=%d getTable=%d committed=%d, want 1/1/1", ds.listCached, ds.getTableCalls, len(ds.committed))
+		if ds.listCached != 1 || ds.listStrongCalls != 1 || len(ds.committed) != 1 {
+			t.Fatalf("got listCached=%d listStrong=%d committed=%d, want 1/1/1", ds.listCached, ds.listStrongCalls, len(ds.committed))
 		}
 	})
 
