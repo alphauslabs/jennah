@@ -3,6 +3,7 @@ package gateway
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 
@@ -12,6 +13,7 @@ import (
 	typev3 "github.com/envoyproxy/go-control-plane/envoy/type/v3"
 
 	"github.com/alphauslabs/jennah/pkg/authstore"
+	"github.com/alphauslabs/jennah/pkg/extension"
 	"github.com/alphauslabs/jennah/pkg/gatewaystore"
 	"github.com/alphauslabs/jennah/pkg/token"
 )
@@ -199,5 +201,54 @@ func TestSpanPricedByRequestedModel(t *testing.T) {
 		if !ok || ev.Model != tc.response || ev.USDMicros != tc.micros || ev.PricingStatus != tc.status {
 			t.Errorf("%s: model %q, (%d, %s), want (%d, %s)", tc.name, ev.Model, ev.USDMicros, ev.PricingStatus, tc.micros, tc.status)
 		}
+	}
+}
+
+func TestCheckPricedErrorFailureMode(t *testing.T) {
+	signer := testSigner(t)
+	rawKey := "jennah_sk_price_err_1"
+	keys := &fakeKeys{byHash: map[string]*authstore.ResolvedAPIKey{
+		token.HashAPIKey(rawKey): {KeyID: "key-1", EnterpriseID: "ent-b", CreatedByUserID: "u", Tier: "paid"},
+	}}
+	newSrv := func(mode FailureMode) (*Server, *recordingAuditSink) {
+		st := newMemGatewayStore()
+		st.priceErr = errors.New("price db down")
+		st.budgets["ent-b"] = []gatewaystore.BudgetWithUsage{
+			{Budget: gatewaystore.Budget{
+				EnterpriseID: "ent-b", BudgetID: "b1", ScopeKind: gatewaystore.ScopeEnterprise,
+				Period: gatewaystore.PeriodMonthly, MaxUSDMicros: 50_000_000, Enabled: true,
+			}},
+		}
+		audit := &recordingAuditSink{}
+		ext := extension.NewRegistry()
+		_ = ext.RegisterAuditSink(audit)
+		srv, err := NewServer(Config{
+			Signer: signer, Keys: keys, Store: st, Extensions: ext,
+			Policy:      PolicySet{DefaultEffect: EffectAllow},
+			Prices:      NewPriceSource(PriceSourceConfig{Store: st}),
+			FailureMode: mode,
+		})
+		if err != nil {
+			t.Fatalf("NewServer: %v", err)
+		}
+		t.Cleanup(srv.Close)
+		return srv, audit
+	}
+
+	req := makeCheckReq("POST", "/v1/chat/completions", map[string]string{"authorization": "Bearer " + rawKey}, `{"model":"gemini-3.8-flash"}`)
+
+	denySrv, _ := newSrv(FailureModeDeny)
+	rDeny, err := denySrv.Check(context.Background(), req)
+	if err != nil || rDeny.GetDeniedResponse().GetStatus().GetCode() != typev3.StatusCode_ServiceUnavailable {
+		t.Fatalf("deny mode price error: got (%+v, %v), want 503", rDeny, err)
+	}
+
+	allowSrv, audit := newSrv(FailureModeAllow)
+	rAllow, err := allowSrv.Check(context.Background(), req)
+	if err != nil || !admitted(rAllow) {
+		t.Fatalf("allow mode price error: got (%+v, %v), want admitted", rAllow, err)
+	}
+	if last := audit.events[len(audit.events)-1]; last.Outcome != "allow" || last.Metadata["reason"] != ReasonFailOpenStoreUnavailable {
+		t.Fatalf("allow mode price error audit = %+v, want %q", last, ReasonFailOpenStoreUnavailable)
 	}
 }

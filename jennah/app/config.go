@@ -209,6 +209,10 @@ type GatewayConfig struct {
 	PublicControlPlaneURL string `yaml:"publicControlPlaneURL"`
 	// DefaultEffect is "allow" (default) or "deny" when no rule matches.
 	DefaultEffect string `yaml:"defaultEffect"`
+	// FailureMode is "deny" (default, fail-closed) or "allow" (fail-open on
+	// transient store and extension evaluator errors while keeping auth, static
+	// YAML guardrails, header stripping, and requireApproval holds enforced).
+	FailureMode string `yaml:"failureMode"`
 	// StripAuthHeaders removes incoming authorization and x-api-key headers, and
 	// x-goog-api-key when it holds the caller's Jennah credential,
 	// before agentgateway forwards to upstream LLM providers. Nil defaults to true.
@@ -342,6 +346,7 @@ type ResolvedGatewayConfig struct {
 	RequireAuth           bool
 	PublicControlPlaneURL string
 	Policy                gateway.PolicySet
+	FailureMode           gateway.FailureMode
 	StripAuthHeaders      bool
 	StripAuthExcludePaths []string
 	MaxRequestsPerMinute  int
@@ -424,6 +429,10 @@ func (c *Config) ResolveGateway() (ResolvedGatewayConfig, error) {
 	defEffect, err := gateway.ParseEffect(g.DefaultEffect)
 	if err != nil {
 		return ResolvedGatewayConfig{}, fmt.Errorf("gateway.defaultEffect: %w", err)
+	}
+	failureMode, err := gateway.ParseFailureMode(g.FailureMode)
+	if err != nil {
+		return ResolvedGatewayConfig{}, fmt.Errorf("gateway.failureMode: %w", err)
 	}
 	publicURL, err := resolvePublicControlPlaneURL(g)
 	if err != nil {
@@ -594,6 +603,7 @@ func (c *Config) ResolveGateway() (ResolvedGatewayConfig, error) {
 			DefaultEffect: defEffect,
 			Rules:         rules,
 		},
+		FailureMode:                failureMode,
 		StripAuthHeaders:           stripAuth,
 		StripAuthExcludePaths:      excludes,
 		MaxRequestsPerMinute:       g.MaxRequestsPerMinute,

@@ -101,6 +101,7 @@ func TestResolveGatewayDefaultsAndValidation(t *testing.T) {
 		"negative long rate":       {Enabled: true, ModelPricing: []GatewayModelPriceConfig{{Pattern: "m", LongContext: &GatewayLongContextPriceConfig{AboveInputTokens: 1, OutputMicrosPer1M: -5}}}},
 		"negative pricing rate":    {Enabled: true, ModelPricing: []GatewayModelPriceConfig{{Pattern: "gpt-*", InputMicrosPer1M: -5}}},
 		"invalid unpricedModels":   {Enabled: true, UnpricedModels: "maybe"},
+		"invalid failureMode":      {Enabled: true, FailureMode: "maybe"},
 		"auditS3 missing bucket":   {Enabled: true, AuditS3: &GatewayAuditS3Config{Prefix: "p"}},
 		"auditS3 bad flush":        {Enabled: true, AuditS3: &GatewayAuditS3Config{Bucket: "b", FlushInterval: "0s"}},
 	} {
@@ -116,6 +117,23 @@ func TestResolveGatewayUnpricedModels(t *testing.T) {
 		if err != nil || got.AllowUnpricedModels != want {
 			t.Errorf("unpricedModels %q = (%v, %v), want %v", raw, got.AllowUnpricedModels, err, want)
 		}
+	}
+}
+
+func TestResolveGatewayFailureMode(t *testing.T) {
+	for raw, want := range map[string]gateway.FailureMode{
+		"":        gateway.FailureModeDeny,
+		"deny":    gateway.FailureModeDeny,
+		"allow":   gateway.FailureModeAllow,
+		" Allow ": gateway.FailureModeAllow,
+	} {
+		got, err := (&Config{Gateway: &GatewayConfig{Enabled: true, FailureMode: raw}}).ResolveGateway()
+		if err != nil || got.FailureMode != want {
+			t.Errorf("failureMode %q = (%q, %v), want %q", raw, got.FailureMode, err, want)
+		}
+	}
+	if _, err := (&Config{Gateway: &GatewayConfig{Enabled: true, FailureMode: "maybe"}}).ResolveGateway(); err == nil || !strings.Contains(err.Error(), "gateway.failureMode") {
+		t.Errorf("invalid failureMode error = %v, want error naming gateway.failureMode", err)
 	}
 }
 

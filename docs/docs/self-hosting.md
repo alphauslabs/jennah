@@ -234,6 +234,8 @@ When `gateway.enabled: true` is set in `config.yaml`, Jennah serves both Envoy v
 
 See [Agent gateway](gateway.md) for dynamic allow/deny policies, fail-closed token and USD budgets, [model prices](gateway.md#model-prices), [remote gateways in your own network](gateway.md#remote-gateways-in-your-own-network), and [MCP tools that need approval](gateway.md#mcp-tools-that-need-approval).
 
+For control-plane error handling during transient database or extension evaluator outages, `gateway.failureMode` in `config.yaml` defaults to `"deny"` (fail-closed) and can optionally be set to `"allow"` while keeping `agentgateway.yaml` at `failureMode: deny`. See [Keep `failureMode: deny`](gateway.md#keep-failuremode-deny) for details and trade-offs.
+
 ## Upgrading
 
 ### v0.9.0

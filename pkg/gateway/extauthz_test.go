@@ -794,3 +794,33 @@ func TestExtAuthzRateLimitedDenialKeepsModel(t *testing.T) {
 		t.Fatalf("bad-credential audit must not carry body fields: got %+v", last.Metadata)
 	}
 }
+
+func TestParseFailureMode(t *testing.T) {
+	var zero FailureMode
+	if zero.IsAllow() {
+		t.Fatal("zero FailureMode must fail closed (IsAllow() == false)")
+	}
+	for raw, want := range map[string]FailureMode{
+		"":        FailureModeDeny,
+		"deny":    FailureModeDeny,
+		" DENY ":  FailureModeDeny,
+		"allow":   FailureModeAllow,
+		" Allow ": FailureModeAllow,
+	} {
+		got, err := ParseFailureMode(raw)
+		if err != nil {
+			t.Fatalf("ParseFailureMode(%q): unexpected error %v", raw, err)
+		}
+		if got != want {
+			t.Errorf("ParseFailureMode(%q) = %q, want %q", raw, got, want)
+		}
+		if got.IsAllow() != (want == FailureModeAllow) {
+			t.Errorf("(%q).IsAllow() = %v, want %v", got, got.IsAllow(), want == FailureModeAllow)
+		}
+	}
+	for _, bad := range []string{"maybe", "open", "fail-open"} {
+		if _, err := ParseFailureMode(bad); err == nil {
+			t.Errorf("ParseFailureMode(%q): expected error, got nil", bad)
+		}
+	}
+}

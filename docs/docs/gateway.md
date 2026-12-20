@@ -517,6 +517,27 @@ With `deny`, requests stop when the gateway cannot reach Jennah or its token is 
 !!! danger "`failureMode: allow` turns all checks off when Jennah does not answer"
     With `allow`, the gateway sends those requests on with no policy, approval, or budget applied. It also passes the caller's Jennah API key to your model provider, because removing the key is part of Jennah's answer. Revoking a token does not stop a gateway set this way: stop the gateway itself.
 
+#### Control-plane `gateway.failureMode` in Jennah's `config.yaml`
+
+The data-plane `failureMode` in `agentgateway.yaml` (above) controls what `agentgateway` does when it cannot reach Jennah at all. Keep it at `failureMode: deny`.
+
+For transient database or extension evaluator errors **after** `agentgateway` reaches Jennah, set `gateway.failureMode` in Jennah's `config.yaml`:
+
+- **`"deny"` (default):** Fails closed. Storage errors during enterprise policy, budget, plan grace, or model price lookups return HTTP `503` (`gateway_store_unavailable`). Operational errors from an extension policy evaluator return HTTP `403`.
+- **`"allow"`:** Logs a warning and lets evaluation continue when those lookups or extension evaluators error, tagging the allow audit event with `reason = "fail_open_store_unavailable"` or `reason = "fail_open_extension_error"`.
+
+Even when `gateway.failureMode` is `"allow"`, Jennah keeps the following checks strictly enforced and fail-closed:
+
+- Gateway authentication, caller authentication (`401`), and cross-enterprise isolation (`403`, `enterprise_mismatch`).
+- Rate limits (`429`) and malformed-request rejections (`400`).
+- Static YAML policies (including `operatorEnforced: true` guardrails and `gateway.defaultEffect`).
+- Explicit denials returned by an extension policy evaluator without an error (`403`).
+- Auth-header stripping (`gateway.stripAuthHeaders`), so Jennah API keys do not leak to model providers.
+- `requireApproval` hold checks (`503` on approval store failures).
+
+!!! warning "Database outage trade-off under `gateway.failureMode: 'allow'`"
+    Once `gateway.configCacheTTL` or `gateway.policyCacheTTL` expires during a database outage, DB-stored enterprise policies, budgets, and DB-stored `requireApproval` rules cannot be loaded until the database recovers. Keep `"deny"` unless availability during a control-plane database outage outweighs that gap, and encode critical invariants as static `operatorEnforced: true` YAML rules.
+
 ### Limits
 
 - **Keep `requestTimeout` in every `extAuthz` block.** When a tool call needs approval, Jennah creates the approval request before it answers, which takes a few seconds from another network. Without the setting, the gateway stops waiting sooner and refuses the call, so no approval is ever asked for.

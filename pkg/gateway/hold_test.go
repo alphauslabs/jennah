@@ -706,3 +706,53 @@ func TestTimeLeftDoesNotNeedAClock(t *testing.T) {
 		}
 	}
 }
+
+func TestHeldCallStoreFailuresStayFailClosedInAllowMode(t *testing.T) {
+	boom := errors.New("connection refused")
+	for name, fail := range map[string]func(*heldApprovals){
+		"lookup": func(h *heldApprovals) { h.lookupErr = boom },
+		"ask":    func(h *heldApprovals) { h.askErr = boom },
+		"use":    func(h *heldApprovals) { h.useErr = boom },
+	} {
+		e := newHoldEnv(t, func(c *Config) {
+			c.FailureMode = FailureModeAllow
+		})
+		if name == "use" {
+			e.call(sent{})
+			e.held.decide("apr-1", approvals.StatusApproved)
+		}
+		fail(e.held)
+		r := e.call(sent{})
+		if admitted(r) || r.GetDeniedResponse().GetStatus().GetCode() != typev3.StatusCode_ServiceUnavailable ||
+			strings.Contains(r.GetDeniedResponse().GetBody(), boom.Error()) {
+			t.Errorf("%s in allow mode: %+v, want 503 without the cause", name, r)
+		}
+	}
+
+	// Even when the gateway policy store also fails in allow mode, a static
+	// operatorEnforced requireApproval rule still runs checkApproval and fails closed.
+	e := newHoldEnv(t, func(c *Config) {
+		c.FailureMode = FailureModeAllow
+		c.Policy = PolicySet{
+			DefaultEffect: EffectAllow,
+			Rules: []Rule{
+				{
+					ID:               "static-refunds",
+					Effect:           EffectAllow,
+					MCPTools:         []string{"refund:*"},
+					RequireApproval:  true,
+					Approval:         gatewaystore.ApprovalTerms{Approvers: []string{"dana@acme.example"}, Quorum: approvals.QuorumAnyOne, TTL: time.Hour},
+					OperatorEnforced: true,
+				},
+			},
+		}
+	})
+	e.store.mu.Lock()
+	e.store.listErr = boom
+	e.store.mu.Unlock()
+	e.held.lookupErr = boom
+	r := e.call(sent{})
+	if admitted(r) || r.GetDeniedResponse().GetStatus().GetCode() != typev3.StatusCode_ServiceUnavailable {
+		t.Fatalf("static requireApproval with both stores down in allow mode: %+v, want 503", r)
+	}
+}

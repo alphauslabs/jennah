@@ -34,6 +34,34 @@ func ParseEffect(raw string) (Effect, error) {
 	}
 }
 
+// FailureMode controls how ext_authz handles transient storage and extension
+// policy evaluator errors. The zero value fails closed (FailureModeDeny).
+type FailureMode string
+
+const (
+	FailureModeDeny  FailureMode = "deny"
+	FailureModeAllow FailureMode = "allow"
+)
+
+// ParseFailureMode validates and normalizes a failureMode string ("deny" or "allow").
+// Empty input resolves to FailureModeDeny.
+func ParseFailureMode(raw string) (FailureMode, error) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "", string(FailureModeDeny):
+		return FailureModeDeny, nil
+	case string(FailureModeAllow):
+		return FailureModeAllow, nil
+	default:
+		return "", fmt.Errorf("unknown gateway failureMode %q (want %q or %q)", raw, FailureModeDeny, FailureModeAllow)
+	}
+}
+
+// IsAllow reports whether m is configured to fail open on transient store and
+// extension evaluator errors. The zero value returns false (fail-closed).
+func (m FailureMode) IsAllow() bool {
+	return m == FailureModeAllow
+}
+
 // Rule is one ordered governance rule evaluated by PolicySet. A rule matches a
 // request when every non-empty matcher slice matches at least one pattern.
 // Patterns support '*' wildcards (see GlobMatch).

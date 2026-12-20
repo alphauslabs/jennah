@@ -72,6 +72,7 @@ gateway:
   # requireAuth: true # for remote gateways: refuse any without sharedSecret or an active jennah_gw_ token
   # publicControlPlaneURL: "https://jennah-gw.example.com" # address remote gateways use; needs requireAuth or sharedSecret
   defaultEffect: "allow" # or "deny" for strict model/tool allowlisting
+  # failureMode: "deny" # default "deny" (fail-closed, HTTP 503 on store error); "allow" degrades transient store and extension errors while keeping auth, static YAML guardrails, header stripping, and requireApproval holds enforced
   stripAuthHeaders: true
   stripAuthExcludePaths:
     - "/mcp"

@@ -589,6 +589,7 @@ func run(ctx context.Context, done chan error) {
 		gwSrv, err := gateway.NewServer(gateway.Config{
 			Auth:                  gwAuth,
 			Policy:                gwCfg.Policy,
+			FailureMode:           gwCfg.FailureMode,
 			StripAuthHeaders:      gwCfg.StripAuthHeaders,
 			StripAuthExcludePaths: gwCfg.StripAuthExcludePaths,
 			MaxRequestsPerMinute:  gwCfg.MaxRequestsPerMinute,

@@ -66,6 +66,13 @@ type Config struct {
 	Auth *GatewayAuthenticator
 	// Policy holds the static ordered allow/deny and approval-gate rules.
 	Policy PolicySet
+	// FailureMode controls how ext_authz handles transient storage and extension
+	// policy evaluator errors. The zero value and FailureModeDeny fail closed
+	// (HTTP 503 on store errors, HTTP 403 on extension errors). FailureModeAllow
+	// degrades those errors while keeping auth, cross-enterprise checks, rate
+	// limits, static YAML guardrails, header stripping, explicit extension
+	// denials, and requireApproval holds enforced.
+	FailureMode FailureMode
 	// StripAuthHeaders removes incoming authorization and x-api-key headers, and
 	// x-goog-api-key when it holds the Jennah credential, from upstream requests
 	// so Jennah credentials never leak to model providers.
@@ -341,14 +348,24 @@ func (s *Server) Check(ctx context.Context, req *authv3.CheckRequest) (*authv3.C
 		return deniedResponse(codes.ResourceExhausted, typev3.StatusCode_TooManyRequests, "rate_limit_error", "Enterprise gateway request rate limit exceeded.", "", ""), nil
 	}
 
+	var failOpenReason string
+	recordFailOpen := func(reason string) {
+		if failOpenReason == "" {
+			failOpenReason = reason
+		}
+	}
+
 	// After the rate limit, so that an enterprise refused here records at most
 	// its rate of refusals.
 	if s.cfg.EnforcePlan {
 		stopped, err := s.planStopped(ctx, id)
 		if err != nil {
-			return s.storeUnavailable(ctx, id, info, err), nil
-		}
-		if stopped {
+			if !s.cfg.FailureMode.IsAllow() {
+				return s.storeUnavailable(ctx, id, info, err), nil
+			}
+			glog.Warningf("gateway ext_authz: fail-open on plan lookup error for enterprise %s: %v", id.EnterpriseID, err)
+			recordFailOpen(ReasonFailOpenStoreUnavailable)
+		} else if stopped {
 			s.emitAudit(ctx, id, info, "deny", ReasonPlanRequired, "")
 			if !s.auditPaused(ctx, id.EnterpriseID) {
 				s.enqueueDenial(ctx, id, "", info, "", ReasonPlanRequired, int32(typev3.StatusCode_Forbidden))
@@ -385,7 +402,12 @@ func (s *Server) Check(ctx context.Context, req *authv3.CheckRequest) (*authv3.C
 	if s.cfg.Store != nil {
 		entCfg, err = s.loadEnterpriseConfig(ctx, id.EnterpriseID)
 		if err != nil {
-			return s.storeUnavailable(ctx, id, info, err), nil
+			if !s.cfg.FailureMode.IsAllow() {
+				return s.storeUnavailable(ctx, id, info, err), nil
+			}
+			glog.Warningf("gateway ext_authz: fail-open on policy/budget config lookup error for enterprise %s: %v", id.EnterpriseID, err)
+			recordFailOpen(ReasonFailOpenStoreUnavailable)
+			entCfg = nil
 		}
 	}
 
@@ -427,7 +449,21 @@ func (s *Server) Check(ctx context.Context, req *authv3.CheckRequest) (*authv3.C
 				"policy_id":  dec.PolicyID,
 			},
 		})
-		if extErr != nil || !extDec.Allowed {
+		if extErr != nil {
+			if !s.cfg.FailureMode.IsAllow() {
+				reason := extDec.Reason
+				if reason == "" {
+					reason = "denied by extension policy evaluator"
+				}
+				s.emitAudit(ctx, id, info, "deny", reason, dec.PolicyID)
+				if !auditPaused {
+					s.enqueueDenial(ctx, id, role, info, dec.PolicyID, reason, int32(typev3.StatusCode_Forbidden))
+				}
+				return deniedResponse(codes.PermissionDenied, typev3.StatusCode_Forbidden, "policy_denied", reason, dec.PolicyID, ""), nil
+			}
+			glog.Warningf("gateway ext_authz: fail-open on extension policy evaluator error for enterprise %s: %v", id.EnterpriseID, extErr)
+			recordFailOpen(ReasonFailOpenExtensionError)
+		} else if !extDec.Allowed {
 			reason := extDec.Reason
 			if reason == "" {
 				reason = "denied by extension policy evaluator"
@@ -445,21 +481,29 @@ func (s *Server) Check(ctx context.Context, req *authv3.CheckRequest) (*authv3.C
 		now := s.cfg.Now().UTC()
 		usage, err := s.loadEnterpriseUsage(ctx, id.EnterpriseID, now)
 		if err != nil {
-			return s.storeUnavailable(ctx, id, info, err), nil
-		}
-		budgetsWithUsage := assembleBudgetsWithUsage(id.EnterpriseID, entCfg.budgets, usage.byKey, now)
-		if exceeded, msg := checkBudgets(budgetsWithUsage, id); exceeded != nil {
-			s.emitAudit(ctx, id, info, "deny", "budget_exceeded", dec.PolicyID)
-			if !auditPaused {
-				s.enqueueDenial(ctx, id, role, info, dec.PolicyID, "budget_exceeded", int32(typev3.StatusCode_TooManyRequests))
+			if !s.cfg.FailureMode.IsAllow() {
+				return s.storeUnavailable(ctx, id, info, err), nil
 			}
-			return deniedResponse(codes.ResourceExhausted, typev3.StatusCode_TooManyRequests, "budget_exceeded", msg, dec.PolicyID, exceeded.BudgetID), nil
+			glog.Warningf("gateway ext_authz: fail-open on budget usage lookup error for enterprise %s: %v", id.EnterpriseID, err)
+			recordFailOpen(ReasonFailOpenStoreUnavailable)
+		} else {
+			budgetsWithUsage := assembleBudgetsWithUsage(id.EnterpriseID, entCfg.budgets, usage.byKey, now)
+			if exceeded, msg := checkBudgets(budgetsWithUsage, id); exceeded != nil {
+				s.emitAudit(ctx, id, info, "deny", "budget_exceeded", dec.PolicyID)
+				if !auditPaused {
+					s.enqueueDenial(ctx, id, role, info, dec.PolicyID, "budget_exceeded", int32(typev3.StatusCode_TooManyRequests))
+				}
+				return deniedResponse(codes.ResourceExhausted, typev3.StatusCode_TooManyRequests, "budget_exceeded", msg, dec.PolicyID, exceeded.BudgetID), nil
+			}
 		}
 		b, msg, err := s.checkPriced(ctx, entCfg.budgets, id, info.Model)
 		if err != nil {
-			return s.storeUnavailable(ctx, id, info, err), nil
-		}
-		if b != nil {
+			if !s.cfg.FailureMode.IsAllow() {
+				return s.storeUnavailable(ctx, id, info, err), nil
+			}
+			glog.Warningf("gateway ext_authz: fail-open on model price lookup error for enterprise %s: %v", id.EnterpriseID, err)
+			recordFailOpen(ReasonFailOpenStoreUnavailable)
+		} else if b != nil {
 			s.emitAudit(ctx, id, info, "deny", "model_unpriced", dec.PolicyID)
 			if !auditPaused {
 				s.enqueueDenial(ctx, id, role, info, dec.PolicyID, "model_unpriced", int32(typev3.StatusCode_Forbidden))
@@ -494,13 +538,20 @@ func (s *Server) Check(ctx context.Context, req *authv3.CheckRequest) (*authv3.C
 		}
 	}
 
-	s.emitAudit(ctx, id, info, "allow", "", dec.PolicyID)
+	s.emitAudit(ctx, id, info, "allow", failOpenReason, dec.PolicyID)
 	return s.allowResponse(id, role, info, dec), nil
 }
 
 // ReasonPlanRequired is the reason a call is refused because its enterprise's
 // plan stopped including the gateway more than entitlements.GatewayGrace ago.
 const ReasonPlanRequired = "plan_required"
+
+// Audit reasons recorded on allow events when gateway.failureMode: "allow"
+// degrades a transient error.
+const (
+	ReasonFailOpenStoreUnavailable = "fail_open_store_unavailable"
+	ReasonFailOpenExtensionError   = "fail_open_extension_error"
+)
 
 // planStopped reports whether id's enterprise's gateway traffic is refused for
 // its plan. The plan comes from the caller's credential; the grace start is read

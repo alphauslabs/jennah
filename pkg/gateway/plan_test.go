@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/alphauslabs/jennah/pkg/authstore"
 	"github.com/alphauslabs/jennah/pkg/entitlements"
+	"github.com/alphauslabs/jennah/pkg/extension"
 	"github.com/alphauslabs/jennah/pkg/token"
 	authv3 "github.com/envoyproxy/go-control-plane/envoy/service/auth/v3"
 	typev3 "github.com/envoyproxy/go-control-plane/envoy/type/v3"
@@ -18,10 +20,14 @@ import (
 type fakePlans struct {
 	start map[string]time.Time
 	reads atomic.Int64
+	err   error
 }
 
 func (f *fakePlans) GatewayGraceStart(_ context.Context, entID string) (time.Time, error) {
 	f.reads.Add(1)
+	if f.err != nil {
+		return time.Time{}, f.err
+	}
 	return f.start[entID], nil
 }
 
@@ -189,5 +195,50 @@ func TestGatewayUnmeteredNeverRefusesForAPlan(t *testing.T) {
 func TestEnforcePlanNeedsPlans(t *testing.T) {
 	if _, err := NewServer(Config{EnforcePlan: true}); err == nil {
 		t.Fatal("NewServer with EnforcePlan and no Plans succeeded")
+	}
+}
+
+func TestGatewayPlanLookupErrorFailureMode(t *testing.T) {
+	plans := &fakePlans{err: errors.New("plan store down")}
+	signer := testSigner(t)
+	keys := &fakeKeys{byHash: map[string]*authstore.ResolvedAPIKey{
+		token.HashAPIKey(planKey): {KeyID: "key-1", EnterpriseID: "ent-1", CreatedByUserID: "user-1", Tier: entitlements.TierFree, TrialEndsAt: time.Now().Add(-20 * 24 * time.Hour)},
+	}}
+	req := makeCheckReq("POST", "/v1/chat/completions", map[string]string{"authorization": "Bearer " + planKey}, `{"model":"gpt-5.5-mini"}`)
+
+	// Default / deny mode returns 503.
+	denySrv, err := NewServer(Config{
+		Policy: PolicySet{DefaultEffect: EffectAllow}, Keys: keys, Roles: keys,
+		Store: newMemGatewayStore(), Signer: signer, EnforcePlan: true, Plans: plans,
+		FailureMode: FailureModeDeny,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer denySrv.Close()
+	rDeny, err := denySrv.Check(context.Background(), req)
+	if err != nil || rDeny.GetDeniedResponse().GetStatus().GetCode() != typev3.StatusCode_ServiceUnavailable {
+		t.Fatalf("deny mode plan error: got (%+v, %v), want 503", rDeny, err)
+	}
+
+	// Allow mode admits and emits fail_open_store_unavailable.
+	audit := &recordingAuditSink{}
+	ext := extension.NewRegistry()
+	_ = ext.RegisterAuditSink(audit)
+	allowSrv, err := NewServer(Config{
+		Policy: PolicySet{DefaultEffect: EffectAllow}, Keys: keys, Roles: keys,
+		Store: newMemGatewayStore(), Extensions: ext, Signer: signer, EnforcePlan: true, Plans: plans,
+		FailureMode: FailureModeAllow,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer allowSrv.Close()
+	rAllow, err := allowSrv.Check(context.Background(), req)
+	if err != nil || !admitted(rAllow) {
+		t.Fatalf("allow mode plan error: got (%+v, %v), want admitted", rAllow, err)
+	}
+	if last := audit.events[len(audit.events)-1]; last.Outcome != "allow" || last.Metadata["reason"] != ReasonFailOpenStoreUnavailable {
+		t.Fatalf("allow mode plan error audit = %+v, want %q", last, ReasonFailOpenStoreUnavailable)
 	}
 }
