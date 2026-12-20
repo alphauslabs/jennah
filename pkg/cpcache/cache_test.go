@@ -221,3 +221,30 @@ func TestMaxCommitTsByTable(t *testing.T) {
 		t.Fatal("table with no delta should be absent from the result")
 	}
 }
+
+func TestCountsSummary(t *testing.T) {
+	c := New()
+	if got := c.Counts(); got != (Counts{}) {
+		t.Fatalf("empty cache Counts() = %+v, want zero value", got)
+	}
+
+	c.Apply(Delta{Table: TableApiKeys, Key: "k1", Op: OpUpsert, Row: Row{KeyID: "k1", EnterpriseID: "e1"}, CommitTs: ts(1)})
+	c.Apply(Delta{Table: TableApiKeys, Key: "k2", Op: OpDelete, Row: Row{KeyID: "k2", EnterpriseID: "e1"}, CommitTs: ts(1)})
+	c.Apply(Delta{Table: TableEnterprises, Key: "e1", Op: OpUpsert, Row: Row{EnterpriseID: "e1"}, CommitTs: ts(1)})
+	c.Apply(Delta{Table: TableAgentDirectory, Key: AgentDirKey("e1", "a1"), Op: OpUpsert, Row: Row{EnterpriseID: "e1", AgentInstanceID: "a1"}, CommitTs: ts(1)})
+	c.Apply(Delta{Table: TableMemberships, Key: MembershipKey("u1", "e1"), Op: OpUpsert, Row: Row{EnterpriseID: "e1", MembershipRole: "root"}, CommitTs: ts(1)})
+	c.Apply(Delta{Table: TableRoles, Key: RoleKey("e1", "r1"), Op: OpUpsert, Row: Row{EnterpriseID: "e1"}, CommitTs: ts(1)})
+	c.Apply(Delta{Table: TableDatasetDirectory, Key: DatasetKey("e1", "d1"), Op: OpUpsert, Row: Row{EnterpriseID: "e1"}, CommitTs: ts(1)})
+
+	want := Counts{
+		Keys:        2,
+		Enterprises: 1,
+		Agents:      1,
+		Memberships: 1,
+		Roles:       1,
+		Datasets:    1,
+	}
+	if got := c.Counts(); got != want {
+		t.Fatalf("Counts() = %+v, want %+v", got, want)
+	}
+}

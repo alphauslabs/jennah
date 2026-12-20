@@ -133,8 +133,12 @@ func doBroadcastCacheDelta(appdata *app.Data, e *cloudevents.Event) ([]byte, err
 	for _, d := range deltas {
 		tables[d.Table]++
 	}
-	glog.Infof("cpcache: applied %d delta(s) from a broadcast (tables=%v)", len(deltas), tables)
-	appdata.CPCache.Dump()
+	counts := appdata.CPCache.Counts()
+	glog.Infof("cpcache: applied %d delta(s) from a broadcast (tables=%v, sizes=keys:%d ents:%d dirs:%d mbrs:%d rols:%d dsets:%d)",
+		len(deltas), tables, counts.Keys, counts.Enterprises, counts.Agents, counts.Memberships, counts.Roles, counts.Datasets)
+	if glog.V(2) {
+		appdata.CPCache.Dump()
+	}
 	return nil, nil
 }
 

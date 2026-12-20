@@ -301,6 +301,31 @@ func live(m map[string]entry, key string) (Row, bool) {
 	return e.row, true
 }
 
+// Counts holds the number of entries currently stored in each cpcache table map
+// (including retained tombstones).
+type Counts struct {
+	Keys        int
+	Enterprises int
+	Agents      int
+	Memberships int
+	Roles       int
+	Datasets    int
+}
+
+// Counts returns the current entry counts across all cpcache tables in O(1) time.
+func (c *Cache) Counts() Counts {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return Counts{
+		Keys:        len(c.keys),
+		Enterprises: len(c.ents),
+		Agents:      len(c.dirs),
+		Memberships: len(c.mbrs),
+		Roles:       len(c.rols),
+		Datasets:    len(c.dsets),
+	}
+}
+
 // Dump logs the current contents of the cache.
 func (c *Cache) Dump() {
 	c.mu.RLock()
