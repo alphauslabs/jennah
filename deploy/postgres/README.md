@@ -18,6 +18,13 @@ make dev-up
 3. Waits for `jennah-proxy` (`/healthz`), `dex` (`/.well-known/openid-configuration`), and `jennah-console` (`/login`) to return HTTP 200.
 4. Mints a local `jennah_sk_` API key via `jennah bootstrap` and prints copy-pasteable `JENNAH_ENDPOINT`, `JENNAH_API_KEY`, and URLs.
 
+`make dev-up` leaves the database empty. To optionally populate sample memory, subjects, datasets, vocabulary, and pending approvals for the Web Console, sign in via Dex and run `make dev-seed` (via `scripts/dev-seed.sh`, idempotent):
+
+```bash
+env -u JENNAH_API_KEY jnh login --provider oidc --endpoint http://localhost:8090
+make dev-seed
+```
+
 Tear down while keeping PostgreSQL data and the signing key (`postgres_data` and `jennah_keys` volumes):
 
 ```bash
@@ -81,7 +88,7 @@ All ports bind to `127.0.0.1` only so default local credentials are never expose
   - Plain-HTTP loopback (`http://localhost:*`) automatically relaxes `Secure` cookies for local dev while keeping `__Host-` and `Secure` on all HTTPS and non-loopback hosts.
 - **Headless / API-key-only (`jennah bootstrap`):**
   - `jennah bootstrap --config /etc/jennah/config.yaml --raw` creates or reuses a `provider='local'` user and enterprise and mints a `jennah_sk_` API key.
-  - Note: `jennah bootstrap` (`provider='local'`) and Dex OIDC login (`provider='oidc'`) create **separate enterprises** even for the same email. To run CLI commands against the same enterprise you are signed into in the Web Console, either sign in with `jnh login --provider oidc --endpoint http://127.0.0.1:8090` or mint an API key inside the Web Console (**Settings -> API keys**).
+  - Note: `jennah bootstrap` (`provider='local'`) and Dex OIDC login (`provider='oidc'`) create **separate enterprises** even for the same email. To run CLI commands against the same enterprise you are signed into in the Web Console, either sign in with `jnh login --provider oidc --endpoint http://localhost:8090` or mint an API key inside the Web Console (**Settings -> API keys**).
 - **Self-hosted entitlements:** Pure OSS `jennah` (without commercial enterprise plugins) runs unmetered with full enterprise-tier capabilities (no 14-day trial expiry, datasets, custom roles, and BYO formation models enabled).
 
 ### Embeddings and Memory Formation

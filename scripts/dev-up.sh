@@ -108,13 +108,18 @@ agentgateway:  http://127.0.0.1:${GATEWAY_PORT}
 ${DB_LABEL}  postgres://jennah:jennah@127.0.0.1:${POSTGRES_PORT}/jennah?sslmode=disable
 
 For CLI / API-key scripting (note: bootstrap uses a 'local' enterprise separate
-from Dex OIDC login; sign in with \`${JNH_BIN} login --provider oidc\` to share the same
+from Dex OIDC login; sign in with \`${JNH_BIN} login --provider oidc --endpoint http://localhost:${PROXY_PORT}\` to share the same
 enterprise as the Web Console):
 ${JNH_HINT}
   export JENNAH_ENDPOINT="http://127.0.0.1:${PROXY_PORT}"
   export JENNAH_API_KEY="${API_KEY}"
   ${JNH_BIN} doctor --gateway "http://127.0.0.1:${GATEWAY_PORT}" --require-auth
   ${JNH_BIN} whoami
+
+Seed sample memory, subjects, datasets, vocabulary, and approvals (optional,
+after signing in via Dex as dev@localhost / dev):
+  env -u JENNAH_API_KEY ${JNH_BIN} login --provider oidc --endpoint http://localhost:${PROXY_PORT}
+  make dev-seed
 
 Tear down (keeps Postgres data and signing key):
   make dev-down
