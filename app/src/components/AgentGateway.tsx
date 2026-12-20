@@ -513,6 +513,27 @@ const client = new Anthropic({
 
       {tab === "overview" && props.canReadEvents && (
         <div>
+          {props.status.auditStoragePaused && (
+            <section className="card" role="status" style={{ borderColor: "var(--warn, #d97706)" }}>
+              <p style={{ margin: 0 }}>
+                <strong>Gateway audit event storage is paused</strong> for the rest of this UTC month
+                {props.status.monthlyGatewayEventsLimit > 0 ? (
+                  <>
+                    {" "}
+                    ({props.status.monthlyGatewayEventsUsed.toLocaleString("en-US")} /{" "}
+                    {props.status.monthlyGatewayEventsLimit.toLocaleString("en-US")} governed events used)
+                  </>
+                ) : null}
+                . Live policy, token and USD budget, and MCP approval enforcement continues uninterrupted.
+                {props.billingHref ? (
+                  <>
+                    {" "}
+                    <a href={props.billingHref}>Upgrade your plan</a> to resume storing new audit events now.
+                  </>
+                ) : null}
+              </p>
+            </section>
+          )}
           {showGetStarted(events, !!(filterOutcome || filterModel.trim() || filterKeyId.trim() || filterGateway)) && (
             <section className="card gw-start">
               <h2>Get started</h2>
@@ -555,6 +576,21 @@ const client = new Anthropic({
               Default effect: <strong>{props.status.defaultEffect}</strong> &middot; OTLP ingestion:{" "}
               <strong>{props.status.otlpEnabled ? "active" : "off"}</strong> &middot; Retention:{" "}
               <strong>{props.status.eventRetentionDays}d</strong>
+              {props.status.monthlyGatewayEventsLimit > 0 && (
+                <>
+                  {" "}
+                  &middot; Monthly events:{" "}
+                  <strong>
+                    {props.status.monthlyGatewayEventsUsed.toLocaleString("en-US")} /{" "}
+                    {props.status.monthlyGatewayEventsLimit.toLocaleString("en-US")}
+                  </strong>
+                  {props.status.auditStoragePaused && (
+                    <span className="gw-pill gw-pill-muted" style={{ marginLeft: 6 }}>
+                      audit paused
+                    </span>
+                  )}
+                </>
+              )}
             </div>
             <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
               {lastRefreshed && (

@@ -10,6 +10,7 @@ import (
 	authpb "github.com/alphauslabs/jennah-sdk-go/jennah/auth/v1"
 	billingpb "github.com/alphauslabs/jennah-sdk-go/jennah/billing/v1"
 	"github.com/alphauslabs/jennah/pkg/authctx"
+	"github.com/alphauslabs/jennah/pkg/entitlements"
 	"google.golang.org/grpc"
 )
 
@@ -158,6 +159,24 @@ type stubRippleHandler struct {
 	authpb.UnimplementedAuthServiceServer
 }
 
+type stubGatewayEventMeter struct {
+	used   int64
+	paused bool
+}
+
+func (m *stubGatewayEventMeter) RecordCheck(context.Context, string, entitlements.Tier, time.Time) bool {
+	m.used++
+	return m.paused
+}
+
+func (m *stubGatewayEventMeter) AuditPaused(context.Context, string) bool {
+	return m.paused
+}
+
+func (m *stubGatewayEventMeter) MonthlyUsage(context.Context, string) (int64, bool) {
+	return m.used, true
+}
+
 func TestRegistryEnterpriseHooks(t *testing.T) {
 	r := NewRegistry()
 	ctx := context.Background()
@@ -214,6 +233,33 @@ func TestRegistryEnterpriseHooks(t *testing.T) {
 	r.SetGatewayRetentionResolver(nil)
 	if r.GatewayRetentionResolver() != nil {
 		t.Fatal("expected cleared gateway retention resolver")
+	}
+
+	nilReg.SetGatewayEventMeter(&stubGatewayEventMeter{used: 5})
+	if nilReg.GatewayEventMeter() != nil {
+		t.Fatal("expected nil event meter from nil registry")
+	}
+	em := &stubGatewayEventMeter{used: 42, paused: true}
+	r.SetGatewayEventMeter(em)
+	gotMeter := r.GatewayEventMeter()
+	if gotMeter == nil {
+		t.Fatal("expected registered gateway event meter")
+	}
+	if used, ok := gotMeter.MonthlyUsage(ctx, "ent-1"); !ok || used != 42 {
+		t.Fatalf("MonthlyUsage = (%d, %v), want (42, true)", used, ok)
+	}
+	if !gotMeter.AuditPaused(ctx, "ent-1") {
+		t.Fatal("expected AuditPaused = true")
+	}
+	if !gotMeter.RecordCheck(ctx, "ent-1", entitlements.TierPro, time.Time{}) {
+		t.Fatal("expected RecordCheck = true")
+	}
+	if used, ok := gotMeter.MonthlyUsage(ctx, "ent-1"); !ok || used != 43 {
+		t.Fatalf("MonthlyUsage after RecordCheck = (%d, %v), want (43, true)", used, ok)
+	}
+	r.SetGatewayEventMeter(nil)
+	if r.GatewayEventMeter() != nil {
+		t.Fatal("expected cleared gateway event meter")
 	}
 
 	if err := r.RegisterReconcileHook(stubReconcileHook{name: "dormancy"}); err != nil {

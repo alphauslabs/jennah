@@ -589,51 +589,11 @@ func (s *Store) RecordEvent(ctx context.Context, ev Event, incrementBudgets bool
 		}))
 
 		if incrementBudgets {
-			type bucket struct {
-				scopeKind BudgetScope
-				scopeID   string
-				period    BudgetPeriod
-				window    time.Time
+			budgetMuts, err := budgetUsageMutations(ctx, tx, ev, now)
+			if err != nil {
+				return err
 			}
-			buckets := []bucket{
-				{ScopeEnterprise, "", PeriodDaily, WindowStart(ev.OccurredAt, PeriodDaily)},
-				{ScopeEnterprise, "", PeriodMonthly, WindowStart(ev.OccurredAt, PeriodMonthly)},
-			}
-			if ev.KeyID != "" {
-				buckets = append(buckets,
-					bucket{ScopeAPIKey, ev.KeyID, PeriodDaily, WindowStart(ev.OccurredAt, PeriodDaily)},
-					bucket{ScopeAPIKey, ev.KeyID, PeriodMonthly, WindowStart(ev.OccurredAt, PeriodMonthly)},
-				)
-			}
-			totalTok := ev.InputTokens + ev.OutputTokens
-			for _, bk := range buckets {
-				var curIn, curOut, curCached, curTotal, curMicros, curReqs int64
-				row, err := tx.ReadRow(ctx, "GatewayBudgetUsage",
-					spanner.Key{ev.EnterpriseID, string(bk.scopeKind), bk.scopeID, string(bk.period), bk.window},
-					[]string{"InputTokens", "OutputTokens", "CachedTokens", "TotalTokens", "UsdMicros", "RequestCount"},
-				)
-				if err == nil {
-					if scanErr := row.Columns(&curIn, &curOut, &curCached, &curTotal, &curMicros, &curReqs); scanErr != nil {
-						return scanErr
-					}
-				} else if spanner.ErrCode(err) != codes.NotFound {
-					return err
-				}
-				muts = append(muts, spanner.InsertOrUpdateMap("GatewayBudgetUsage", map[string]any{
-					"EnterpriseId": ev.EnterpriseID,
-					"ScopeKind":    string(bk.scopeKind),
-					"ScopeId":      bk.scopeID,
-					"Period":       string(bk.period),
-					"WindowStart":  bk.window,
-					"InputTokens":  curIn + ev.InputTokens,
-					"OutputTokens": curOut + ev.OutputTokens,
-					"CachedTokens": curCached + ev.CachedTokens,
-					"TotalTokens":  curTotal + totalTok,
-					"UsdMicros":    curMicros + ev.USDMicros,
-					"RequestCount": curReqs + 1,
-					"UpdatedAt":    now,
-				}))
-			}
+			muts = append(muts, budgetMuts...)
 		}
 
 		inserted = true
@@ -643,6 +603,82 @@ func (s *Store) RecordEvent(ctx context.Context, ev Event, incrementBudgets bool
 		return false, fmt.Errorf("gatewaystore: record event: %w", err)
 	}
 	return inserted, nil
+}
+
+// RecordBudgetUsage increments matching UTC daily and monthly enterprise (and
+// API-key, when ev.KeyID is non-empty) GatewayBudgetUsage buckets without
+// inserting a GatewayEvents row.
+func (s *Store) RecordBudgetUsage(ctx context.Context, ev Event) error {
+	if strings.TrimSpace(ev.EnterpriseID) == "" {
+		return fmt.Errorf("%w: enterprise_id is required", ErrInvalidRule)
+	}
+	now := s.now()
+	if ev.OccurredAt.IsZero() {
+		ev.OccurredAt = now
+	} else {
+		ev.OccurredAt = ev.OccurredAt.UTC().Truncate(time.Microsecond)
+	}
+	_, err := s.client.ReadWriteTransaction(ctx, func(ctx context.Context, tx *spanner.ReadWriteTransaction) error {
+		muts, err := budgetUsageMutations(ctx, tx, ev, now)
+		if err != nil {
+			return err
+		}
+		return tx.BufferWrite(muts)
+	})
+	if err != nil {
+		return fmt.Errorf("gatewaystore: record budget usage: %w", err)
+	}
+	return nil
+}
+
+func budgetUsageMutations(ctx context.Context, tx *spanner.ReadWriteTransaction, ev Event, now time.Time) ([]*spanner.Mutation, error) {
+	type bucket struct {
+		scopeKind BudgetScope
+		scopeID   string
+		period    BudgetPeriod
+		window    time.Time
+	}
+	buckets := []bucket{
+		{ScopeEnterprise, "", PeriodDaily, WindowStart(ev.OccurredAt, PeriodDaily)},
+		{ScopeEnterprise, "", PeriodMonthly, WindowStart(ev.OccurredAt, PeriodMonthly)},
+	}
+	if ev.KeyID != "" {
+		buckets = append(buckets,
+			bucket{ScopeAPIKey, ev.KeyID, PeriodDaily, WindowStart(ev.OccurredAt, PeriodDaily)},
+			bucket{ScopeAPIKey, ev.KeyID, PeriodMonthly, WindowStart(ev.OccurredAt, PeriodMonthly)},
+		)
+	}
+	totalTok := ev.InputTokens + ev.OutputTokens
+	muts := make([]*spanner.Mutation, 0, len(buckets))
+	for _, bk := range buckets {
+		var curIn, curOut, curCached, curTotal, curMicros, curReqs int64
+		row, err := tx.ReadRow(ctx, "GatewayBudgetUsage",
+			spanner.Key{ev.EnterpriseID, string(bk.scopeKind), bk.scopeID, string(bk.period), bk.window},
+			[]string{"InputTokens", "OutputTokens", "CachedTokens", "TotalTokens", "UsdMicros", "RequestCount"},
+		)
+		if err == nil {
+			if scanErr := row.Columns(&curIn, &curOut, &curCached, &curTotal, &curMicros, &curReqs); scanErr != nil {
+				return nil, scanErr
+			}
+		} else if spanner.ErrCode(err) != codes.NotFound {
+			return nil, err
+		}
+		muts = append(muts, spanner.InsertOrUpdateMap("GatewayBudgetUsage", map[string]any{
+			"EnterpriseId": ev.EnterpriseID,
+			"ScopeKind":    string(bk.scopeKind),
+			"ScopeId":      bk.scopeID,
+			"Period":       string(bk.period),
+			"WindowStart":  bk.window,
+			"InputTokens":  curIn + ev.InputTokens,
+			"OutputTokens": curOut + ev.OutputTokens,
+			"CachedTokens": curCached + ev.CachedTokens,
+			"TotalTokens":  curTotal + totalTok,
+			"UsdMicros":    curMicros + ev.USDMicros,
+			"RequestCount": curReqs + 1,
+			"UpdatedAt":    now,
+		}))
+	}
+	return muts, nil
 }
 
 // ListEvents returns newest-first gateway audit events matching filter.

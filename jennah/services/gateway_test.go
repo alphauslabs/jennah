@@ -13,6 +13,7 @@ import (
 	"github.com/alphauslabs/jennah/jennah/app"
 	"github.com/alphauslabs/jennah/pkg/authctx"
 	"github.com/alphauslabs/jennah/pkg/entitlements"
+	"github.com/alphauslabs/jennah/pkg/extension"
 	"github.com/alphauslabs/jennah/pkg/gateway"
 	"github.com/alphauslabs/jennah/pkg/gatewaystore"
 	"github.com/alphauslabs/jennah/pkg/token"
@@ -179,6 +180,10 @@ func (f *fakeGatewayStore) RecordEvent(_ context.Context, ev gatewaystore.Event,
 	return true, nil
 }
 
+func (f *fakeGatewayStore) RecordBudgetUsage(_ context.Context, _ gatewaystore.Event) error {
+	return nil
+}
+
 func (f *fakeGatewayStore) ListEvents(_ context.Context, entID string, filter gatewaystore.EventFilter) (gatewaystore.EventPage, error) {
 	var out []gatewaystore.Event
 	for _, ev := range f.events {
@@ -249,6 +254,114 @@ func (f *fakeGatewayStore) GetTokenByHash(_ context.Context, hash string) (gatew
 // TouchToken discards the write: it arrives on a background goroutine.
 func (f *fakeGatewayStore) TouchToken(_ context.Context, _, _ string, _ time.Time) error {
 	return nil
+}
+
+type stubStatusEventMeter struct {
+	used   map[string]int64
+	paused map[string]bool
+	order  []string
+}
+
+func (m *stubStatusEventMeter) RecordCheck(context.Context, string, entitlements.Tier, time.Time) bool {
+	return false
+}
+
+func (m *stubStatusEventMeter) AuditPaused(_ context.Context, entID string) bool {
+	m.order = append(m.order, "paused")
+	return m.paused[entID]
+}
+
+func (m *stubStatusEventMeter) MonthlyUsage(_ context.Context, entID string) (int64, bool) {
+	m.order = append(m.order, "usage")
+	u, ok := m.used[entID]
+	return u, ok
+}
+
+func TestGetGatewayStatusRetentionAndEventLimits(t *testing.T) {
+	reg := extension.NewRegistry()
+	reg.SetGatewayRetentionResolver(func(_ context.Context, entID string) int {
+		switch entID {
+		case "ent-scale":
+			return 90
+		case "ent-team":
+			return 365
+		case "ent-enterprise":
+			return 365
+		default:
+			return 30
+		}
+	})
+	meter := &stubStatusEventMeter{
+		used: map[string]int64{
+			"ent-scale":      2_500_000,
+			"ent-enterprise": 12_000_000,
+		},
+		paused: map[string]bool{
+			"ent-scale":      true,
+			"ent-enterprise": false,
+		},
+	}
+	reg.SetGatewayEventMeter(meter)
+
+	st := newFakeGatewayStore()
+	cfg := app.Config{Gateway: &app.GatewayConfig{Enabled: true, EventRetentionDays: 90}}
+
+	metered := NewGateway(context.Background(), &app.Data{
+		Config:       cfg,
+		GatewayStore: st,
+		Extensions:   reg,
+	})
+	unmetered := NewGateway(context.Background(), &app.Data{
+		Config:       cfg,
+		GatewayStore: st,
+		Extensions:   reg,
+		Unmetered:    true,
+	})
+
+	ctxFor := func(entID string, tier entitlements.Tier) context.Context {
+		ctx := authctx.With(context.Background(), &authctx.Identity{UserID: "u-1", EnterpriseID: entID})
+		state, _ := entitlements.NewState(tier, time.Time{})
+		return entitlements.With(ctx, &state)
+	}
+
+	// Metered Scale enterprise: 90d retention, 2.5M limit, 2.5M used, paused.
+	resp, err := metered.GetGatewayStatus(ctxFor("ent-scale", entitlements.TierScale), &gatewaypb.GetGatewayStatusRequest{})
+	if err != nil {
+		t.Fatalf("Scale GetGatewayStatus: %v", err)
+	}
+	if resp.GetEventRetentionDays() != 90 || resp.GetMonthlyGatewayEventsLimit() != 2_500_000 ||
+		resp.GetMonthlyGatewayEventsUsed() != 2_500_000 || !resp.GetAuditStoragePaused() {
+		t.Fatalf("Scale status = retention:%d limit:%d used:%d paused:%v",
+			resp.GetEventRetentionDays(), resp.GetMonthlyGatewayEventsLimit(),
+			resp.GetMonthlyGatewayEventsUsed(), resp.GetAuditStoragePaused())
+	}
+	if len(meter.order) != 2 || meter.order[0] != "usage" || meter.order[1] != "paused" {
+		t.Fatalf("meter call order = %v, want [usage paused]", meter.order)
+	}
+
+	// Metered Enterprise tier: 365d retention, Unlimited -> limit 0, usage still reported.
+	resp, err = metered.GetGatewayStatus(ctxFor("ent-enterprise", entitlements.TierEnterprise), &gatewaypb.GetGatewayStatusRequest{})
+	if err != nil {
+		t.Fatalf("Enterprise GetGatewayStatus: %v", err)
+	}
+	if resp.GetEventRetentionDays() != 365 || resp.GetMonthlyGatewayEventsLimit() != 0 ||
+		resp.GetMonthlyGatewayEventsUsed() != 12_000_000 || resp.GetAuditStoragePaused() {
+		t.Fatalf("Enterprise status = retention:%d limit:%d used:%d paused:%v",
+			resp.GetEventRetentionDays(), resp.GetMonthlyGatewayEventsLimit(),
+			resp.GetMonthlyGatewayEventsUsed(), resp.GetAuditStoragePaused())
+	}
+
+	// Unmetered self-hosted server ignores commercial retention and event meter.
+	resp, err = unmetered.GetGatewayStatus(ctxFor("ent-team", entitlements.TierTeam), &gatewaypb.GetGatewayStatusRequest{})
+	if err != nil {
+		t.Fatalf("Unmetered GetGatewayStatus: %v", err)
+	}
+	if resp.GetEventRetentionDays() != 90 || resp.GetMonthlyGatewayEventsLimit() != 0 ||
+		resp.GetMonthlyGatewayEventsUsed() != 0 || resp.GetAuditStoragePaused() {
+		t.Fatalf("Unmetered status = retention:%d limit:%d used:%d paused:%v",
+			resp.GetEventRetentionDays(), resp.GetMonthlyGatewayEventsLimit(),
+			resp.GetMonthlyGatewayEventsUsed(), resp.GetAuditStoragePaused())
+	}
 }
 
 func TestGatewayServiceCRUDAndAPIKeyRefusal(t *testing.T) {

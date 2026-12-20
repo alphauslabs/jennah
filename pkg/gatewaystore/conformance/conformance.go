@@ -22,6 +22,7 @@ func Run(t *testing.T, newEnv func(t *testing.T) Env) {
 	t.Run("PoliciesCRUDAndIsolation", func(t *testing.T) { testPolicies(t, newEnv(t)) })
 	t.Run("BudgetsCRUDAndConflicts", func(t *testing.T) { testBudgets(t, newEnv(t)) })
 	t.Run("EventsDedupAndBudgetUsage", func(t *testing.T) { testEventsAndBudgetUsage(t, newEnv(t)) })
+	t.Run("RecordBudgetUsage", func(t *testing.T) { testRecordBudgetUsage(t, newEnv(t)) })
 	t.Run("PolicyApprovalTerms", func(t *testing.T) { testPolicyApproval(t, newEnv(t)) })
 	t.Run("ListEventsPaginationAndFilters", func(t *testing.T) { testListEvents(t, newEnv(t)) })
 	t.Run("GetUsageAggregation", func(t *testing.T) { testGetUsage(t, newEnv(t)) })
@@ -354,6 +355,90 @@ func testEventsAndBudgetUsage(t *testing.T, env Env) {
 		if u.TotalTokens != 1500 || u.USDMicros != 450 || u.RequestCount != 1 {
 			t.Fatalf("ListBudgetUsage entry = %+v, want 1500 total tokens / 450 micros / 1 req", u)
 		}
+	}
+}
+
+func testRecordBudgetUsage(t *testing.T, env Env) {
+	ctx := context.Background()
+	st := env.Store
+	ts := time.Date(2026, 12, 15, 14, 0, 0, 0, time.UTC)
+
+	if err := st.RecordBudgetUsage(ctx, gatewaystore.Event{InputTokens: 10}); !errors.Is(err, gatewaystore.ErrInvalidRule) {
+		t.Fatalf("empty enterprise_id err = %v, want ErrInvalidRule", err)
+	}
+
+	// Seed existing event + budget usage via RecordEvent.
+	if ins, err := st.RecordEvent(ctx, gatewaystore.Event{
+		EnterpriseID:  "ent-bu",
+		EventID:       "ev-seed",
+		OccurredAt:    ts,
+		KeyID:         "key-1",
+		Model:         "gpt-4o-mini",
+		Outcome:       gatewaystore.OutcomeAllow,
+		InputTokens:   100,
+		OutputTokens:  50,
+		CachedTokens:  10,
+		USDMicros:     200,
+		PricingStatus: gatewaystore.PricingPriced,
+	}, true); err != nil || !ins {
+		t.Fatalf("seed RecordEvent = (%v, %v), want (true, nil)", ins, err)
+	}
+
+	// RecordBudgetUsage with KeyID increments all 4 buckets without inserting an event.
+	if err := st.RecordBudgetUsage(ctx, gatewaystore.Event{
+		EnterpriseID: "ent-bu",
+		OccurredAt:   ts.Add(time.Minute),
+		KeyID:        "key-1",
+		InputTokens:  1000,
+		OutputTokens: 500,
+		CachedTokens: 200,
+		USDMicros:    450,
+	}); err != nil {
+		t.Fatalf("RecordBudgetUsage with key: %v", err)
+	}
+
+	// RecordBudgetUsage without KeyID increments only the 2 enterprise buckets.
+	if err := st.RecordBudgetUsage(ctx, gatewaystore.Event{
+		EnterpriseID: "ent-bu",
+		OccurredAt:   ts.Add(2 * time.Minute),
+		InputTokens:  300,
+		OutputTokens: 100,
+		CachedTokens: 50,
+		USDMicros:    120,
+	}); err != nil {
+		t.Fatalf("RecordBudgetUsage enterprise-only: %v", err)
+	}
+
+	usages, err := st.ListBudgetUsage(ctx, "ent-bu", ts)
+	if err != nil {
+		t.Fatalf("ListBudgetUsage: %v", err)
+	}
+	if len(usages) != 4 {
+		t.Fatalf("len(ListBudgetUsage) = %d, want 4", len(usages))
+	}
+	for _, u := range usages {
+		switch u.ScopeKind {
+		case gatewaystore.ScopeEnterprise:
+			if u.InputTokens != 1400 || u.OutputTokens != 650 || u.CachedTokens != 260 || u.TotalTokens != 2050 || u.USDMicros != 770 || u.RequestCount != 3 {
+				t.Fatalf("enterprise %s usage = %+v, want in=1400 out=650 cached=260 total=2050 usd=770 req=3", u.Period, u)
+			}
+		case gatewaystore.ScopeAPIKey:
+			if u.ScopeID != "key-1" {
+				t.Fatalf("unexpected api key scope %q", u.ScopeID)
+			}
+			if u.InputTokens != 1100 || u.OutputTokens != 550 || u.CachedTokens != 210 || u.TotalTokens != 1650 || u.USDMicros != 650 || u.RequestCount != 2 {
+				t.Fatalf("api_key %s usage = %+v, want in=1100 out=550 cached=210 total=1650 usd=650 req=2", u.Period, u)
+			}
+		}
+	}
+
+	// Only the seeded event must exist in GatewayEvents.
+	page, err := st.ListEvents(ctx, "ent-bu", gatewaystore.EventFilter{})
+	if err != nil {
+		t.Fatalf("ListEvents: %v", err)
+	}
+	if len(page.Events) != 1 || page.Events[0].EventID != "ev-seed" {
+		t.Fatalf("ListEvents = %+v, want only [ev-seed]", page.Events)
 	}
 }
 

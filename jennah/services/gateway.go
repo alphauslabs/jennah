@@ -98,23 +98,53 @@ func (s *gatewayService) GetGatewayStatus(ctx context.Context, _ *gatewaypb.GetG
 	}
 	maxTokens, activeTokens := s.gatewayTokenCounts(ctx, id.EnterpriseID)
 	cfg := s.resolvedConfig()
+	retentionDays := cfg.EventRetentionDays
+	var monthlyEventsLimit, monthlyEventsUsed int64
+	var auditStoragePaused bool
+	if !s.unmetered() {
+		if s.appdata != nil && s.appdata.Extensions != nil {
+			if fn := s.appdata.Extensions.GatewayRetentionResolver(); fn != nil {
+				if days := fn(ctx, id.EnterpriseID); days > 0 {
+					retentionDays = days
+				}
+			}
+		}
+		if st, ok := entitlements.From(ctx); ok {
+			if m := st.Ent().MaxGatewayEventsPerMonth; m > 0 {
+				monthlyEventsLimit = m
+			}
+		}
+		if s.appdata != nil && s.appdata.Extensions != nil {
+			if meter := s.appdata.Extensions.GatewayEventMeter(); meter != nil {
+				// Call MonthlyUsage before AuditPaused so a cold node's store
+				// read warms its in-memory count before checking pause state.
+				if used, ok := meter.MonthlyUsage(ctx, id.EnterpriseID); ok {
+					monthlyEventsUsed = used
+				}
+				auditStoragePaused = meter.AuditPaused(ctx, id.EnterpriseID)
+			}
+		}
+	}
 	opPolicies := s.operatorPolicies(cfg)
 	defEffect := gatewaypb.GatewayEffect_GATEWAY_EFFECT_ALLOW
 	if cfg.Policy.DefaultEffect == gateway.EffectDeny {
 		defEffect = gatewaypb.GatewayEffect_GATEWAY_EFFECT_DENY
 	}
 	return &gatewaypb.GetGatewayStatusResponse{
-		Enabled:              cfg.Enabled,
-		OtlpEnabled:          s.appdata != nil && s.appdata.GatewayOTLPEnabled,
-		DefaultEffect:        defEffect,
-		MaxRequestsPerMinute: int32(cfg.MaxRequestsPerMinute),
-		OperatorPolicyCount:  int32(len(opPolicies)),
-		EventRetentionDays:   int32(cfg.EventRetentionDays),
-		BodyRedactionActive:  s.appdata != nil && s.appdata.GatewayBodyRedaction,
-		OperatorPolicies:     opPolicies,
-		ControlPlaneEndpoint: cfg.PublicControlPlaneURL,
-		MaxGatewayTokens:     maxTokens,
-		ActiveGatewayTokens:  activeTokens,
+		Enabled:                   cfg.Enabled,
+		OtlpEnabled:               s.appdata != nil && s.appdata.GatewayOTLPEnabled,
+		DefaultEffect:             defEffect,
+		MaxRequestsPerMinute:      int32(cfg.MaxRequestsPerMinute),
+		OperatorPolicyCount:       int32(len(opPolicies)),
+		EventRetentionDays:        int32(retentionDays),
+		BodyRedactionActive:       s.appdata != nil && s.appdata.GatewayBodyRedaction,
+		OperatorPolicies:          opPolicies,
+		ControlPlaneEndpoint:      cfg.PublicControlPlaneURL,
+		MaxGatewayTokens:          maxTokens,
+		ActiveGatewayTokens:       activeTokens,
+		MonthlyGatewayEventsLimit: monthlyEventsLimit,
+		MonthlyGatewayEventsUsed:  monthlyEventsUsed,
+		AuditStoragePaused:        auditStoragePaused,
 	}, nil
 }
 

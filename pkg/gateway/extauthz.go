@@ -89,6 +89,10 @@ type Config struct {
 	// retention window in days. When nil or returning <= 0, EventRetentionDays
 	// is used.
 	EventRetentionDaysFor func(ctx context.Context, enterpriseID string) int
+	// EventMeter counts monthly governed gateway events and reports whether
+	// storing new GatewayEvents audit rows is currently paused. Nil disables
+	// event metering (used by self-hosted servers).
+	EventMeter extension.GatewayEventMeter
 	// DenialQueueSize bounds the async non-blocking queue that persists denied
 	// ext_authz decisions into Store (default 1024).
 	DenialQueueSize int
@@ -331,7 +335,9 @@ func (s *Server) Check(ctx context.Context, req *authv3.CheckRequest) (*authv3.C
 
 	if !s.allowRate(id.EnterpriseID) {
 		s.emitAudit(ctx, id, info, "deny", "rate_limited", "")
-		s.enqueueDenial(ctx, id, "", info, "", "rate_limited", int32(typev3.StatusCode_TooManyRequests))
+		if !s.auditPaused(ctx, id.EnterpriseID) {
+			s.enqueueDenial(ctx, id, "", info, "", "rate_limited", int32(typev3.StatusCode_TooManyRequests))
+		}
 		return deniedResponse(codes.ResourceExhausted, typev3.StatusCode_TooManyRequests, "rate_limit_error", "Enterprise gateway request rate limit exceeded.", "", ""), nil
 	}
 
@@ -344,15 +350,27 @@ func (s *Server) Check(ctx context.Context, req *authv3.CheckRequest) (*authv3.C
 		}
 		if stopped {
 			s.emitAudit(ctx, id, info, "deny", ReasonPlanRequired, "")
-			s.enqueueDenial(ctx, id, "", info, "", ReasonPlanRequired, int32(typev3.StatusCode_Forbidden))
+			if !s.auditPaused(ctx, id.EnterpriseID) {
+				s.enqueueDenial(ctx, id, "", info, "", ReasonPlanRequired, int32(typev3.StatusCode_Forbidden))
+			}
 			return deniedResponse(codes.PermissionDenied, typev3.StatusCode_Forbidden, ReasonPlanRequired,
 				"This enterprise's plan no longer includes the agent gateway. Move to a plan that includes it to restore the gateway.", "", ""), nil
 		}
 	}
 
+	// Count every authenticated, enterprise-matched check that reached governance
+	// evaluation (excluding missing/invalid credentials, enterprise_mismatch,
+	// rate_limited, and plan_required).
+	var auditPaused bool
+	if s.cfg.EventMeter != nil {
+		auditPaused = s.cfg.EventMeter.RecordCheck(ctx, id.EnterpriseID, entitlements.Tier(id.Tier), id.TrialEndsAt)
+	}
+
 	if info.Invalid != "" {
 		s.emitAudit(ctx, id, info, "deny", info.Invalid, "")
-		s.enqueueDenial(ctx, id, "", info, "", info.Invalid, int32(typev3.StatusCode_BadRequest))
+		if !auditPaused {
+			s.enqueueDenial(ctx, id, "", info, "", info.Invalid, int32(typev3.StatusCode_BadRequest))
+		}
 		return deniedResponse(codes.InvalidArgument, typev3.StatusCode_BadRequest, "invalid_request_error", invalidRequestMessage(info.Invalid), "", ""), nil
 	}
 
@@ -390,7 +408,9 @@ func (s *Server) Check(ctx context.Context, req *authv3.CheckRequest) (*authv3.C
 	dec := s.cfg.Policy.EvaluateWithDynamic(pIn, entRules)
 	if !dec.Allowed {
 		s.emitAudit(ctx, id, info, "deny", dec.Reason, dec.PolicyID)
-		s.enqueueDenial(ctx, id, role, info, dec.PolicyID, "policy_denied", int32(typev3.StatusCode_Forbidden))
+		if !auditPaused {
+			s.enqueueDenial(ctx, id, role, info, dec.PolicyID, "policy_denied", int32(typev3.StatusCode_Forbidden))
+		}
 		return deniedResponse(codes.PermissionDenied, typev3.StatusCode_Forbidden, "policy_denied", dec.Reason, dec.PolicyID, ""), nil
 	}
 
@@ -413,7 +433,9 @@ func (s *Server) Check(ctx context.Context, req *authv3.CheckRequest) (*authv3.C
 				reason = "denied by extension policy evaluator"
 			}
 			s.emitAudit(ctx, id, info, "deny", reason, dec.PolicyID)
-			s.enqueueDenial(ctx, id, role, info, dec.PolicyID, reason, int32(typev3.StatusCode_Forbidden))
+			if !auditPaused {
+				s.enqueueDenial(ctx, id, role, info, dec.PolicyID, reason, int32(typev3.StatusCode_Forbidden))
+			}
 			return deniedResponse(codes.PermissionDenied, typev3.StatusCode_Forbidden, "policy_denied", reason, dec.PolicyID, ""), nil
 		}
 	}
@@ -428,7 +450,9 @@ func (s *Server) Check(ctx context.Context, req *authv3.CheckRequest) (*authv3.C
 		budgetsWithUsage := assembleBudgetsWithUsage(id.EnterpriseID, entCfg.budgets, usage.byKey, now)
 		if exceeded, msg := checkBudgets(budgetsWithUsage, id); exceeded != nil {
 			s.emitAudit(ctx, id, info, "deny", "budget_exceeded", dec.PolicyID)
-			s.enqueueDenial(ctx, id, role, info, dec.PolicyID, "budget_exceeded", int32(typev3.StatusCode_TooManyRequests))
+			if !auditPaused {
+				s.enqueueDenial(ctx, id, role, info, dec.PolicyID, "budget_exceeded", int32(typev3.StatusCode_TooManyRequests))
+			}
 			return deniedResponse(codes.ResourceExhausted, typev3.StatusCode_TooManyRequests, "budget_exceeded", msg, dec.PolicyID, exceeded.BudgetID), nil
 		}
 		b, msg, err := s.checkPriced(ctx, entCfg.budgets, id, info.Model)
@@ -437,7 +461,9 @@ func (s *Server) Check(ctx context.Context, req *authv3.CheckRequest) (*authv3.C
 		}
 		if b != nil {
 			s.emitAudit(ctx, id, info, "deny", "model_unpriced", dec.PolicyID)
-			s.enqueueDenial(ctx, id, role, info, dec.PolicyID, "model_unpriced", int32(typev3.StatusCode_Forbidden))
+			if !auditPaused {
+				s.enqueueDenial(ctx, id, role, info, dec.PolicyID, "model_unpriced", int32(typev3.StatusCode_Forbidden))
+			}
 			return deniedResponse(codes.PermissionDenied, typev3.StatusCode_Forbidden, "model_unpriced", msg, dec.PolicyID, b.BudgetID), nil
 		}
 	}
@@ -447,19 +473,25 @@ func (s *Server) Check(ctx context.Context, req *authv3.CheckRequest) (*authv3.C
 	if dec.RequireApproval {
 		h, admittedBy, err := s.checkApproval(ctx, id, dec, info)
 		if err != nil {
-			s.enqueueDenial(ctx, id, role, info, dec.PolicyID, "gateway_store_unavailable", int32(typev3.StatusCode_ServiceUnavailable))
+			if !auditPaused {
+				s.enqueueDenial(ctx, id, role, info, dec.PolicyID, "gateway_store_unavailable", int32(typev3.StatusCode_ServiceUnavailable))
+			}
 			return s.storeUnavailable(ctx, id, info, err), nil
 		}
 		if h != nil {
 			resp, recorded := holdResponse(h, dec, info)
 			s.emitAudit(ctx, id, info, "deny", h.reason, dec.PolicyID)
-			s.enqueueDenial(ctx, id, role, info, dec.PolicyID, h.reason, int32(recorded))
+			if !auditPaused {
+				s.enqueueDenial(ctx, id, role, info, dec.PolicyID, h.reason, int32(recorded))
+			}
 			return resp, nil
 		}
 		// Recorded here, not left to the gateway's trace, so that an approved call
 		// shows in the traffic log even when it fails after this answer or no trace
 		// arrives.
-		s.enqueueAdmission(ctx, id, role, info, dec.PolicyID, admittedBy)
+		if !auditPaused {
+			s.enqueueAdmission(ctx, id, role, info, dec.PolicyID, admittedBy)
+		}
 	}
 
 	s.emitAudit(ctx, id, info, "allow", "", dec.PolicyID)
@@ -733,6 +765,10 @@ func (s *Server) checkPriced(ctx context.Context, budgets []gatewaystore.Budget,
 			model, b.BudgetID), nil
 	}
 	return nil, "", nil
+}
+
+func (s *Server) auditPaused(ctx context.Context, enterpriseID string) bool {
+	return s.cfg.EventMeter != nil && enterpriseID != "" && s.cfg.EventMeter.AuditPaused(ctx, enterpriseID)
 }
 
 func (s *Server) retentionDays(ctx context.Context, enterpriseID string) int {

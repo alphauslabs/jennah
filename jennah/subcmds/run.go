@@ -574,7 +574,12 @@ func run(ctx context.Context, done chan error) {
 		})
 
 		appdata.GatewayEnforcePlan = gwCfg.EnforcePlan && !appdata.Unmetered
-		retentionFn := appdata.Extensions.GatewayRetentionResolver()
+		var retentionFn extension.GatewayRetentionResolver
+		var eventMeter extension.GatewayEventMeter
+		if !appdata.Unmetered {
+			retentionFn = appdata.Extensions.GatewayRetentionResolver()
+			eventMeter = appdata.Extensions.GatewayEventMeter()
+		}
 		requester := services.NewGatewayApprovals(ctx, appdata)
 		defer requester.Close()
 		var roles gateway.RoleLookup
@@ -591,6 +596,7 @@ func run(ctx context.Context, done chan error) {
 			ConfigCacheTTL:        gwCfg.ConfigCacheTTL,
 			EventRetentionDays:    gwCfg.EventRetentionDays,
 			EventRetentionDaysFor: retentionFn,
+			EventMeter:            eventMeter,
 			Signer:                appdata.TokenSigner,
 			Keys:                  appdata.AuthStore,
 			Roles:                 roles,
@@ -640,6 +646,7 @@ func run(ctx context.Context, done chan error) {
 			OnUsageUpdated:        gwSrv.InvalidateEnterpriseUsage,
 			EventRetentionDays:    gwCfg.EventRetentionDays,
 			EventRetentionDaysFor: retentionFn,
+			EventMeter:            eventMeter,
 		})
 		appdata.GatewayOTLPEnabled = true
 		appdata.GatewayBodyRedaction = capturer.RedactionActive()

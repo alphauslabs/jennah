@@ -282,6 +282,12 @@ type Backend interface {
 	// are incremented in the same transaction.
 	RecordEvent(ctx context.Context, ev Event, incrementBudgets bool) (inserted bool, err error)
 
+	// RecordBudgetUsage increments matching UTC daily and monthly enterprise
+	// (and API-key, when ev.KeyID is non-empty) GatewayBudgetUsage buckets
+	// without inserting a GatewayEvents row. Used when audit event storage is
+	// paused so fail-closed token and USD budgets keep enforcing accurately.
+	RecordBudgetUsage(ctx context.Context, ev Event) error
+
 	ListEvents(ctx context.Context, enterpriseID string, filter EventFilter) (EventPage, error)
 	GetUsage(ctx context.Context, enterpriseID string, since, until time.Time) (UsageSummary, error)
 	SweepExpiredEvents(ctx context.Context, now time.Time) (int64, error)

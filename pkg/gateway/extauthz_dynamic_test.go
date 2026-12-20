@@ -16,22 +16,23 @@ import (
 )
 
 type memGatewayStore struct {
-	mu               sync.Mutex
-	policies         map[string][]gatewaystore.Policy
-	budgets          map[string][]gatewaystore.BudgetWithUsage
-	events           []gatewaystore.Event
-	listErr          error
-	listCalls        int
-	budgetCalls      int
-	budgetDefCalls   int
-	budgetUsageCalls int
-	prices           map[string][]gatewaystore.Price
-	priceErr         error
-	priceCalls       int
-	onListPolicies   func()
-	onListBudgetDefs func()
-	onListUsage      func()
-	onListPrices     func()
+	mu                sync.Mutex
+	policies          map[string][]gatewaystore.Policy
+	budgets           map[string][]gatewaystore.BudgetWithUsage
+	events            []gatewaystore.Event
+	budgetUsageEvents []gatewaystore.Event
+	listErr           error
+	listCalls         int
+	budgetCalls       int
+	budgetDefCalls    int
+	budgetUsageCalls  int
+	prices            map[string][]gatewaystore.Price
+	priceErr          error
+	priceCalls        int
+	onListPolicies    func()
+	onListBudgetDefs  func()
+	onListUsage       func()
+	onListPrices      func()
 }
 
 func newMemGatewayStore() *memGatewayStore {
@@ -160,6 +161,26 @@ func (m *memGatewayStore) RecordEvent(_ context.Context, ev gatewaystore.Event, 
 	defer m.mu.Unlock()
 	m.events = append(m.events, ev)
 	return true, nil
+}
+
+func (m *memGatewayStore) RecordBudgetUsage(_ context.Context, ev gatewaystore.Event) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.budgetUsageEvents = append(m.budgetUsageEvents, ev)
+	totalTok := ev.InputTokens + ev.OutputTokens
+	for i := range m.budgets[ev.EnterpriseID] {
+		bw := &m.budgets[ev.EnterpriseID][i]
+		if bw.Budget.ScopeKind == gatewaystore.ScopeAPIKey && bw.Budget.ScopeID != ev.KeyID {
+			continue
+		}
+		bw.Usage.InputTokens += ev.InputTokens
+		bw.Usage.OutputTokens += ev.OutputTokens
+		bw.Usage.CachedTokens += ev.CachedTokens
+		bw.Usage.TotalTokens += totalTok
+		bw.Usage.USDMicros += ev.USDMicros
+		bw.Usage.RequestCount++
+	}
+	return nil
 }
 
 func (m *memGatewayStore) ListEvents(_ context.Context, _ string, _ gatewaystore.EventFilter) (gatewaystore.EventPage, error) {

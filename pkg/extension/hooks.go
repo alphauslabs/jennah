@@ -8,6 +8,7 @@ import (
 
 	authpb "github.com/alphauslabs/jennah-sdk-go/jennah/auth/v1"
 	billingpb "github.com/alphauslabs/jennah-sdk-go/jennah/billing/v1"
+	"github.com/alphauslabs/jennah/pkg/entitlements"
 )
 
 // OnboardEvent describes a newly created enterprise triggered by first sign-in.
@@ -46,6 +47,23 @@ type RippleAuthHandler interface {
 // enterpriseID. Returning <= 0 falls back to the server's configured
 // gateway.eventRetentionDays.
 type GatewayRetentionResolver func(ctx context.Context, enterpriseID string) int
+
+// GatewayEventMeter counts monthly governed gateway events per enterprise and
+// reports whether persisting new GatewayEvents audit rows is currently paused.
+type GatewayEventMeter interface {
+	// RecordCheck increments the enterprise's current UTC-month governed event
+	// count in process and reports whether persisting new GatewayEvents audit
+	// rows is currently paused for that enterprise.
+	RecordCheck(ctx context.Context, enterpriseID string, tier entitlements.Tier, trialEndsAt time.Time) (auditPaused bool)
+
+	// AuditPaused reports whether persisting new GatewayEvents audit rows is
+	// currently paused for the enterprise (used by OTLPReceiver and status).
+	AuditPaused(ctx context.Context, enterpriseID string) bool
+
+	// MonthlyUsage returns the current UTC-month governed event count for the
+	// enterprise if known.
+	MonthlyUsage(ctx context.Context, enterpriseID string) (used int64, ok bool)
+}
 
 // ReconcileHook runs supplemental repair work on each designated lifecycle
 // reconciliation sweep tick (for example, finishing overdue enterprise dormancy
@@ -156,6 +174,28 @@ func (r *Registry) GatewayRetentionResolver() GatewayRetentionResolver {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	return r.gatewayRetention
+}
+
+// SetGatewayEventMeter installs or clears the monthly governed gateway event
+// meter. Passing nil disables event metering (used by self-hosted servers).
+func (r *Registry) SetGatewayEventMeter(m GatewayEventMeter) {
+	if r == nil {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.gatewayEventMeter = m
+}
+
+// GatewayEventMeter returns the registered GatewayEventMeter, or nil when none
+// is configured.
+func (r *Registry) GatewayEventMeter() GatewayEventMeter {
+	if r == nil {
+		return nil
+	}
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.gatewayEventMeter
 }
 
 // RegisterReconcileHook appends a supplemental lifecycle reconciliation hook.

@@ -49,6 +49,9 @@ func TestEnforcementModesAreDeliberate(t *testing.T) {
 		LimitSeats:   true,
 		// gateway-in-trial: the pricing page's gateway count, a commercial limit.
 		LimitGatewayTokens: true,
+		// enforce-gateway-event-limits: ships report-only until production counts
+		// are verified; flip to true in a separate reviewable step.
+		LimitGatewayEvents: false,
 		// The application-datastore limits (add-app-datastore) all ship report-only:
 		// their tier values are placeholders standing in for a live-instance
 		// measurement that has not been taken, so enforcing any of them would refuse a

@@ -352,6 +352,11 @@ type Entitlements struct {
 	// pricing page sells. A downgrade that leaves an enterprise above it revokes
 	// nothing; it only refuses new tokens until the count is below it.
 	MaxGatewayTokens int64
+	// MaxGatewayEventsPerMonth is the monthly governed gateway event allowance
+	// (enforce-gateway-event-limits). Reaching it is a soft cap: live policy,
+	// budget, and approval enforcement continues while storing new GatewayEvents
+	// audit rows pauses until the next UTC month or an upgrade.
+	MaxGatewayEventsPerMonth int64
 
 	// The application-datastore ceilings (add-app-datastore). These bound what a
 	// TENANT may declare; they are not the fleet-level bounds that protect the
@@ -537,6 +542,7 @@ var catalog = map[Tier]tierDef{
 			// Unreachable: Free does not grant GatewayGovernance. Positive, as every
 			// numeric limit on a usable tier is.
 			MaxGatewayTokens:                 2,
+			MaxGatewayEventsPerMonth:         500000,
 			MaxDatasets:                      2,
 			MaxTablesPerDataset:              10,
 			MaxColumnsPerTable:               64,
@@ -580,10 +586,11 @@ var catalog = map[Tier]tierDef{
 			// The trial evaluates the gateway as Pro has it: the capability and Pro's
 			// token limit (gateway-in-trial, design D1). TestTrialGrantsProAllowances
 			// pins both.
-			GatewayGovernance:   true,
-			MaxGatewayTokens:    2,
-			MaxQueryResults:     priorMaxQueryResults,
-			MaxDataQueryResults: priorMaxQueryResults,
+			GatewayGovernance:        true,
+			MaxGatewayTokens:         2,
+			MaxGatewayEventsPerMonth: 500000,
+			MaxQueryResults:          priorMaxQueryResults,
+			MaxDataQueryResults:      priorMaxQueryResults,
 			// A trial is an evaluation of Pro: its COST-BEARING allowances (formations,
 			// submission cap, scan budget, chunk ceiling, thinking level) are Pro's, and
 			// TestTrialGrantsProAllowances pins them together. Its guardrail fields stay
@@ -660,6 +667,7 @@ var catalog = map[Tier]tierDef{
 			MaxAPIKeys:                       25,     // UNDECIDED
 			MaxSeats:                         25,     // UNDECIDED
 			MaxGatewayTokens:                 2,      // the pricing page
+			MaxGatewayEventsPerMonth:         500000, // the pricing page (soft cap)
 			MaxDatasets:                      25,     // UNDECIDED
 			MaxTablesPerDataset:              100,    // UNDECIDED
 			MaxColumnsPerTable:               128,    // UNDECIDED
@@ -702,22 +710,23 @@ var catalog = map[Tier]tierDef{
 			// The rung the pricing page added because the Pro→Team jump was too big.
 			// Agents are the advertised number (500); keys and seats sit between Pro's
 			// 25 and Team's 100.
-			MaxQueryResults:                  750,    // UNDECIDED
-			MaxDataQueryResults:              750,    // UNDECIDED
-			MaxAgents:                        5000,   // ~10x the advertised 500; a guardrail, see TierPro
-			MaxSubjectScopes:                 500000, // UNDECIDED
-			MaxScopesPerQuery:                8,      // measured 2026-08-19
-			MaxScanRowsPerQuery:              250000, // ENFORCING; ~46ms + 8.6ms per 1,000 rows, see reportonly.go
-			MaxChunksPerScope:                250000, // = the scan budget, so every admitted scope stays queryable alone; see reportonly.go
-			MaxAPIKeys:                       50,     // UNDECIDED
-			MaxSeats:                         50,     // UNDECIDED
-			MaxGatewayTokens:                 6,      // the pricing page
-			MaxDatasets:                      50,     // UNDECIDED
-			MaxTablesPerDataset:              200,    // UNDECIDED
-			MaxColumnsPerTable:               192,    // UNDECIDED
-			MaxIndexesPerDataset:             100,    // UNDECIDED
-			MaxPendingApprovals:              2000,   // UNDECIDED
-			MaxApprovalNotificationsPerMonth: 25000,  // UNDECIDED
+			MaxQueryResults:                  750,     // UNDECIDED
+			MaxDataQueryResults:              750,     // UNDECIDED
+			MaxAgents:                        5000,    // ~10x the advertised 500; a guardrail, see TierPro
+			MaxSubjectScopes:                 500000,  // UNDECIDED
+			MaxScopesPerQuery:                8,       // measured 2026-08-19
+			MaxScanRowsPerQuery:              250000,  // ENFORCING; ~46ms + 8.6ms per 1,000 rows, see reportonly.go
+			MaxChunksPerScope:                250000,  // = the scan budget, so every admitted scope stays queryable alone; see reportonly.go
+			MaxAPIKeys:                       50,      // UNDECIDED
+			MaxSeats:                         50,      // UNDECIDED
+			MaxGatewayTokens:                 6,       // the pricing page
+			MaxGatewayEventsPerMonth:         2500000, // the pricing page (soft cap)
+			MaxDatasets:                      50,      // UNDECIDED
+			MaxTablesPerDataset:              200,     // UNDECIDED
+			MaxColumnsPerTable:               192,     // UNDECIDED
+			MaxIndexesPerDataset:             100,     // UNDECIDED
+			MaxPendingApprovals:              2000,    // UNDECIDED
+			MaxApprovalNotificationsPerMonth: 25000,   // UNDECIDED
 			MaxFormationUnits:                1800,
 			FormationWindow:                  WindowMonth,
 			OverageUnitBand:                  1496,
@@ -759,6 +768,7 @@ var catalog = map[Tier]tierDef{
 			MaxAPIKeys:                       100,       // UNDECIDED
 			MaxSeats:                         100,       // UNDECIDED
 			MaxGatewayTokens:                 20,        // the pricing page
+			MaxGatewayEventsPerMonth:         10000000,  // the pricing page (soft cap)
 			MaxDatasets:                      100,       // UNDECIDED
 			MaxTablesPerDataset:              500,       // UNDECIDED
 			MaxColumnsPerTable:               256,       // UNDECIDED
@@ -801,6 +811,7 @@ var catalog = map[Tier]tierDef{
 			MaxAPIKeys:                       Unlimited, // UNDECIDED
 			MaxSeats:                         Unlimited, // UNDECIDED
 			MaxGatewayTokens:                 100,       // the pricing page says "custom"; an operator raises it per contract
+			MaxGatewayEventsPerMonth:         Unlimited, // the pricing page says "custom"
 			MaxDatasets:                      Unlimited, // UNDECIDED
 			MaxTablesPerDataset:              Unlimited, // UNDECIDED
 			MaxColumnsPerTable:               Unlimited, // UNDECIDED

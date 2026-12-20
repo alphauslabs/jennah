@@ -49,6 +49,11 @@ export interface GatewayStatus {
   // and how many the enterprise has.
   maxGatewayTokens: number;
   activeGatewayTokens: number;
+  // Monthly governed gateway event allowance (0 when unlimited or unmetered),
+  // current UTC-month governed event count, and whether audit event storage is paused.
+  monthlyGatewayEventsLimit: number;
+  monthlyGatewayEventsUsed: number;
+  auditStoragePaused: boolean;
 }
 
 // A remote gateway's credential, as metadata. revokedAt and lastUsedAt are ""
@@ -355,6 +360,9 @@ export function normalizeStatus(raw: unknown): GatewayStatus {
     controlPlaneEndpoint: asStr(o.controlPlaneEndpoint),
     maxGatewayTokens: asNum(o.maxGatewayTokens),
     activeGatewayTokens: asNum(o.activeGatewayTokens),
+    monthlyGatewayEventsLimit: asNum(o.monthlyGatewayEventsLimit),
+    monthlyGatewayEventsUsed: asNum(o.monthlyGatewayEventsUsed),
+    auditStoragePaused: asBool(o.auditStoragePaused),
   };
 }
 

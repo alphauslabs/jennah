@@ -53,6 +53,9 @@ export default async function AgentGatewayPage() {
     controlPlaneEndpoint: "",
     maxGatewayTokens: 0,
     activeGatewayTokens: 0,
+    monthlyGatewayEventsLimit: 0,
+    monthlyGatewayEventsUsed: 0,
+    auditStoragePaused: false,
   };
 
   if (caps.readGatewayPolicies) {

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/alphauslabs/jennah/pkg/extension"
 	"github.com/alphauslabs/jennah/pkg/gatewaystore"
 	"github.com/golang/glog"
 	"github.com/google/uuid"
@@ -30,7 +31,11 @@ type OTLPConfig struct {
 	// retention window in days. When nil or returning <= 0, EventRetentionDays
 	// is used.
 	EventRetentionDaysFor func(ctx context.Context, enterpriseID string) int
-	Now                   func() time.Time
+	// EventMeter reports whether storing new GatewayEvents audit rows is
+	// currently paused for an enterprise. When paused, OTLPReceiver still
+	// updates GatewayBudgetUsage via Store.RecordBudgetUsage.
+	EventMeter extension.GatewayEventMeter
+	Now        func() time.Time
 }
 
 // OTLPReceiver implements opentelemetry.proto.collector.trace.v1.TraceServiceServer
@@ -100,6 +105,22 @@ func (r *OTLPReceiver) Export(ctx context.Context, req *coltracepb.ExportTraceSe
 					glog.Warningf("gateway otlp: price lookup failed for enterprise %s trace=%s span=%s: %v",
 						ev.EnterpriseID, ev.TraceID, ev.SpanID, err)
 					rejected++
+					continue
+				}
+				if r.cfg.EventMeter != nil && r.cfg.EventMeter.AuditPaused(ctx, ev.EnterpriseID) {
+					if err := r.cfg.Store.RecordBudgetUsage(ctx, ev); err != nil {
+						glog.Warningf("gateway otlp: RecordBudgetUsage failed for enterprise %s trace=%s span=%s: %v",
+							ev.EnterpriseID, ev.TraceID, ev.SpanID, err)
+						rejected++
+						continue
+					}
+					updatedEnts[ev.EnterpriseID] = struct{}{}
+					if r.cfg.S3Sink != nil {
+						r.cfg.S3Sink.Enqueue(ev)
+					}
+					if ev.CaptureDataset != "" && r.cfg.Capturer != nil {
+						r.cfg.Capturer.Capture(ctx, ev, captureBodies, promptText, respText)
+					}
 					continue
 				}
 				inserted, err := r.cfg.Store.RecordEvent(ctx, ev, true)

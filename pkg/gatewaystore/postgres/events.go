@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/alphauslabs/jennah/pkg/gatewaystore"
+	"github.com/jackc/pgx/v5"
 )
 
 // RecordEvent persists ev and, when inserted and incrementBudgets is true,
@@ -67,45 +68,8 @@ func (s *Store) RecordEvent(ctx context.Context, ev gatewaystore.Event, incremen
 	}
 
 	if incrementBudgets {
-		type bucket struct {
-			scopeKind gatewaystore.BudgetScope
-			scopeID   string
-			period    gatewaystore.BudgetPeriod
-			window    time.Time
-		}
-		buckets := []bucket{
-			{gatewaystore.ScopeEnterprise, "", gatewaystore.PeriodDaily, gatewaystore.WindowStart(ev.OccurredAt, gatewaystore.PeriodDaily)},
-			{gatewaystore.ScopeEnterprise, "", gatewaystore.PeriodMonthly, gatewaystore.WindowStart(ev.OccurredAt, gatewaystore.PeriodMonthly)},
-		}
-		if ev.KeyID != "" {
-			buckets = append(buckets,
-				bucket{gatewaystore.ScopeAPIKey, ev.KeyID, gatewaystore.PeriodDaily, gatewaystore.WindowStart(ev.OccurredAt, gatewaystore.PeriodDaily)},
-				bucket{gatewaystore.ScopeAPIKey, ev.KeyID, gatewaystore.PeriodMonthly, gatewaystore.WindowStart(ev.OccurredAt, gatewaystore.PeriodMonthly)},
-			)
-		}
-		totalTok := ev.InputTokens + ev.OutputTokens
-		for _, bk := range buckets {
-			if _, err := tx.Exec(ctx,
-				`INSERT INTO gateway_budget_usage (
-					enterprise_id, scope_kind, scope_id, period, window_start,
-					input_tokens, output_tokens, cached_tokens, total_tokens,
-					usd_micros, request_count, updated_at
-				) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
-				ON CONFLICT (enterprise_id, scope_kind, scope_id, period, window_start)
-				DO UPDATE SET
-					input_tokens  = gateway_budget_usage.input_tokens  + EXCLUDED.input_tokens,
-					output_tokens = gateway_budget_usage.output_tokens + EXCLUDED.output_tokens,
-					cached_tokens = gateway_budget_usage.cached_tokens + EXCLUDED.cached_tokens,
-					total_tokens  = gateway_budget_usage.total_tokens  + EXCLUDED.total_tokens,
-					usd_micros    = gateway_budget_usage.usd_micros    + EXCLUDED.usd_micros,
-					request_count = gateway_budget_usage.request_count + EXCLUDED.request_count,
-					updated_at    = EXCLUDED.updated_at`,
-				ev.EnterpriseID, string(bk.scopeKind), bk.scopeID, string(bk.period), bk.window,
-				ev.InputTokens, ev.OutputTokens, ev.CachedTokens, totalTok,
-				ev.USDMicros, int64(1), now,
-			); err != nil {
-				return false, fmt.Errorf("gatewaystore/postgres: increment budget usage: %w", err)
-			}
+		if err := incrementBudgetUsageTx(ctx, tx, ev, now); err != nil {
+			return false, err
 		}
 	}
 
@@ -113,6 +77,78 @@ func (s *Store) RecordEvent(ctx context.Context, ev gatewaystore.Event, incremen
 		return false, fmt.Errorf("gatewaystore/postgres: commit record event: %w", err)
 	}
 	return true, nil
+}
+
+// RecordBudgetUsage increments matching UTC daily and monthly enterprise (and
+// API-key, when ev.KeyID is non-empty) budget usage buckets without inserting a
+// gateway_events row.
+func (s *Store) RecordBudgetUsage(ctx context.Context, ev gatewaystore.Event) error {
+	if strings.TrimSpace(ev.EnterpriseID) == "" {
+		return fmt.Errorf("%w: enterprise_id is required", gatewaystore.ErrInvalidRule)
+	}
+	now := s.now()
+	if ev.OccurredAt.IsZero() {
+		ev.OccurredAt = now
+	} else {
+		ev.OccurredAt = ev.OccurredAt.UTC().Truncate(time.Microsecond)
+	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("gatewaystore/postgres: begin record budget usage: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	if err := incrementBudgetUsageTx(ctx, tx, ev, now); err != nil {
+		return err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("gatewaystore/postgres: commit record budget usage: %w", err)
+	}
+	return nil
+}
+
+func incrementBudgetUsageTx(ctx context.Context, tx pgx.Tx, ev gatewaystore.Event, now time.Time) error {
+	type bucket struct {
+		scopeKind gatewaystore.BudgetScope
+		scopeID   string
+		period    gatewaystore.BudgetPeriod
+		window    time.Time
+	}
+	buckets := []bucket{
+		{gatewaystore.ScopeEnterprise, "", gatewaystore.PeriodDaily, gatewaystore.WindowStart(ev.OccurredAt, gatewaystore.PeriodDaily)},
+		{gatewaystore.ScopeEnterprise, "", gatewaystore.PeriodMonthly, gatewaystore.WindowStart(ev.OccurredAt, gatewaystore.PeriodMonthly)},
+	}
+	if ev.KeyID != "" {
+		buckets = append(buckets,
+			bucket{gatewaystore.ScopeAPIKey, ev.KeyID, gatewaystore.PeriodDaily, gatewaystore.WindowStart(ev.OccurredAt, gatewaystore.PeriodDaily)},
+			bucket{gatewaystore.ScopeAPIKey, ev.KeyID, gatewaystore.PeriodMonthly, gatewaystore.WindowStart(ev.OccurredAt, gatewaystore.PeriodMonthly)},
+		)
+	}
+	totalTok := ev.InputTokens + ev.OutputTokens
+	for _, bk := range buckets {
+		if _, err := tx.Exec(ctx,
+			`INSERT INTO gateway_budget_usage (
+				enterprise_id, scope_kind, scope_id, period, window_start,
+				input_tokens, output_tokens, cached_tokens, total_tokens,
+				usd_micros, request_count, updated_at
+			) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+			ON CONFLICT (enterprise_id, scope_kind, scope_id, period, window_start)
+			DO UPDATE SET
+				input_tokens  = gateway_budget_usage.input_tokens  + EXCLUDED.input_tokens,
+				output_tokens = gateway_budget_usage.output_tokens + EXCLUDED.output_tokens,
+				cached_tokens = gateway_budget_usage.cached_tokens + EXCLUDED.cached_tokens,
+				total_tokens  = gateway_budget_usage.total_tokens  + EXCLUDED.total_tokens,
+				usd_micros    = gateway_budget_usage.usd_micros    + EXCLUDED.usd_micros,
+				request_count = gateway_budget_usage.request_count + EXCLUDED.request_count,
+				updated_at    = EXCLUDED.updated_at`,
+			ev.EnterpriseID, string(bk.scopeKind), bk.scopeID, string(bk.period), bk.window,
+			ev.InputTokens, ev.OutputTokens, ev.CachedTokens, totalTok,
+			ev.USDMicros, int64(1), now,
+		); err != nil {
+			return fmt.Errorf("gatewaystore/postgres: increment budget usage: %w", err)
+		}
+	}
+	return nil
 }
 
 // ListEvents returns newest-first gateway audit events matching filter.

@@ -43,8 +43,8 @@ github.com/alecthomas/template v0.0.0-20190718012654-fb15b899a751/go.mod h1:LOuy
 github.com/alecthomas/units v0.0.0-20151022065526-2efee857e7cf/go.mod h1:ybxpYRFXyAe+OPACYpWeL0wqObRcbAqCMya13uyzqw0=
 github.com/alecthomas/units v0.0.0-20190717042225-c3de453c63f4/go.mod h1:ybxpYRFXyAe+OPACYpWeL0wqObRcbAqCMya13uyzqw0=
 github.com/alecthomas/units v0.0.0-20190924025748-f65c72e2690d/go.mod h1:rBZYJk541a8SKzHPHnH3zbiI+7dagKZ0cgpgrD7Fyho=
-github.com/alphauslabs/jennah-sdk-go v0.88.0 h1:hwyzUKUp0hqTaprFh/6eerrmjuS1j1UweffmZ+vs/aw=
-github.com/alphauslabs/jennah-sdk-go v0.88.0/go.mod h1:HsRNoGyEmOMOzYPq2tpUWCFnAbi6OlLlMVZ+pUZLi1k=
+github.com/alphauslabs/jennah-sdk-go v0.89.0 h1:HDs1C0cFfPWFGyo6qKsyB3b/Cazf8kQjjcp66+ZHWms=
+github.com/alphauslabs/jennah-sdk-go v0.89.0/go.mod h1:HsRNoGyEmOMOzYPq2tpUWCFnAbi6OlLlMVZ+pUZLi1k=
 github.com/anthropics/anthropic-sdk-go v1.84.0 h1:mnAhggc5H5A98JYmhQELT+j4J89PYBFKnnSvUTNwNd8=
 github.com/anthropics/anthropic-sdk-go v1.84.0/go.mod h1:GThfYqPJoaQ/6pmibCI98Cr4y5su2FXMUHn3NrSSnIc=
 github.com/apache/arrow/go/v17 v17.0.0 h1:RRR2bdqKcdbss9Gxy2NS/hK8i4LDMh23L6BbkN5+F54=

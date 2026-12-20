@@ -27,6 +27,10 @@ const (
 	// LimitGatewayTokens is the counted ceiling on active remote gateway tokens per
 	// enterprise (gateway-in-trial).
 	LimitGatewayTokens Limit = "gateway_tokens"
+	// LimitGatewayEvents is the monthly soft cap on governed gateway events per
+	// enterprise (enforce-gateway-event-limits). When enforcing, reaching it
+	// pauses storing new GatewayEvents audit rows while live enforcement continues.
+	LimitGatewayEvents Limit = "gateway_events"
 
 	// The application-datastore limits (add-app-datastore).
 
@@ -152,6 +156,10 @@ var enforcing = map[Limit]bool{
 	// cost bound. Enforcing revokes nothing: an enterprise already above its limit
 	// keeps its tokens and is only refused new ones.
 	LimitGatewayTokens: true,
+	// Monthly governed gateway events (enforce-gateway-event-limits) ship
+	// report-only first so production ext_authz counts can be observed before
+	// pausing audit event storage. Flip to true in a separate reviewable step.
+	LimitGatewayEvents: false,
 
 	// The application-datastore limits all ship report-only, without exception.
 	//

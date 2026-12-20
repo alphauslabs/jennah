@@ -287,6 +287,23 @@ test("the gateway status carries the plan's token limit and the active count", (
   assert.equal(s.activeGatewayTokens, 1);
   const none = normalizeStatus({ enabled: true });
   assert.equal(none.maxGatewayTokens, 0, "no limit reported reads as no limit");
+  assert.equal(none.monthlyGatewayEventsLimit, 0, "no event limit reads as unlimited");
+  assert.equal(none.monthlyGatewayEventsUsed, 0);
+  assert.equal(none.auditStoragePaused, false);
+});
+
+test("the gateway status carries monthly governed event usage and pause state", () => {
+  const s = normalizeStatus({
+    enabled: true,
+    eventRetentionDays: 90,
+    monthlyGatewayEventsLimit: "2500000",
+    monthlyGatewayEventsUsed: "2500012",
+    auditStoragePaused: true,
+  });
+  assert.equal(s.eventRetentionDays, 90);
+  assert.equal(s.monthlyGatewayEventsLimit, 2500000);
+  assert.equal(s.monthlyGatewayEventsUsed, 2500012);
+  assert.equal(s.auditStoragePaused, true);
 });
 
 test("gatewayStop tells the grace from the stop", () => {

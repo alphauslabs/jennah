@@ -76,18 +76,19 @@ type ServiceRegistration struct {
 
 // Registry holds all active server extensions for a running Jennah process.
 type Registry struct {
-	mu               sync.RWMutex
-	providers        map[string]IdentityProvider
-	auditSinks       []AuditSink
-	evaluators       []PolicyEvaluator
-	interceptors     []grpc.UnaryServerInterceptor
-	services         []ServiceRegistration
-	onboardNotifiers []OnboardNotifier
-	billingHandler   BillingHandler
-	rippleAuth       RippleAuthHandler
-	gatewayRetention GatewayRetentionResolver
-	reconcileHooks   []ReconcileHook
-	workers          []BackgroundWorker
+	mu                sync.RWMutex
+	providers         map[string]IdentityProvider
+	auditSinks        []AuditSink
+	evaluators        []PolicyEvaluator
+	interceptors      []grpc.UnaryServerInterceptor
+	services          []ServiceRegistration
+	onboardNotifiers  []OnboardNotifier
+	billingHandler    BillingHandler
+	rippleAuth        RippleAuthHandler
+	gatewayRetention  GatewayRetentionResolver
+	gatewayEventMeter GatewayEventMeter
+	reconcileHooks    []ReconcileHook
+	workers           []BackgroundWorker
 }
 
 // NewRegistry returns an empty extension Registry.
