@@ -13,9 +13,10 @@ import (
 // Registry holds the configured providers. A nil provider means "not
 // configured"; callers check before use.
 type Registry struct {
-	google Provider
-	github Provider
-	oidc   Provider
+	google    Provider
+	github    Provider
+	microsoft Provider
+	oidc      Provider
 }
 
 // SetGoogle registers the Google provider.
@@ -29,6 +30,12 @@ func (r *Registry) SetGitHub(p Provider) { r.github = p }
 
 // GitHub returns the GitHub provider, or nil if unconfigured.
 func (r *Registry) GitHub() Provider { return r.github }
+
+// SetMicrosoft registers the Microsoft Entra ID provider.
+func (r *Registry) SetMicrosoft(p Provider) { r.microsoft = p }
+
+// Microsoft returns the Microsoft Entra ID provider, or nil if unconfigured.
+func (r *Registry) Microsoft() Provider { return r.microsoft }
 
 // SetOIDC registers the generic OIDC provider.
 func (r *Registry) SetOIDC(p Provider) { r.oidc = p }

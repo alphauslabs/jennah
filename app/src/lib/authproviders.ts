@@ -4,6 +4,7 @@
 export interface LoginProvidersConfig {
   googleEnabled: boolean;
   githubEnabled: boolean;
+  microsoftEnabled: boolean;
   oidcEnabled: boolean;
   oidcLabel: string;
 }
@@ -19,8 +20,9 @@ export function parseBoolFlag(v: string | undefined, defaultValue: boolean): boo
 
 // resolveLoginProviders reads provider visibility flags from env. Google and
 // GitHub default to enabled so hosted deployments that configure both require
-// no extra environment variables; self-hosted deployments using only OIDC (such
-// as local Docker Compose with Dex) can set GOOGLE_ENABLED=false and
+// no extra environment variables; Microsoft and OIDC default to disabled so
+// deployments opt in once configured. Self-hosted deployments using only OIDC
+// (such as local Docker Compose with Dex) can set GOOGLE_ENABLED=false and
 // GITHUB_ENABLED=false to hide unconfigured providers on /login.
 export function resolveLoginProviders(
   env: Record<string, string | undefined>,
@@ -28,6 +30,7 @@ export function resolveLoginProviders(
   return {
     googleEnabled: parseBoolFlag(env.GOOGLE_ENABLED, true),
     githubEnabled: parseBoolFlag(env.GITHUB_ENABLED, true),
+    microsoftEnabled: parseBoolFlag(env.MICROSOFT_ENABLED, false),
     oidcEnabled: parseBoolFlag(env.OIDC_ENABLED, false),
     oidcLabel: env.OIDC_LABEL?.trim() || "SSO (OIDC)",
   };
@@ -42,6 +45,8 @@ export function isLoginProviderEnabled(
       return cfg.googleEnabled;
     case "github":
       return cfg.githubEnabled;
+    case "microsoft":
+      return cfg.microsoftEnabled;
     case "oidc":
       return cfg.oidcEnabled;
     default:

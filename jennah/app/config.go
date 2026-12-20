@@ -1538,14 +1538,15 @@ type AuthConfig struct {
 	// AllowedAppOrigins are extra origins (scheme://host) permitted as an OAuth
 	// app_redirect target beyond the public base URL and loopback, e.g. the web
 	// console BFF at https://app.jennah.example.com. Exact origin match.
-	AllowedAppOrigins []string            `yaml:"allowedAppOrigins"`
-	JWTSigningKey     string              `yaml:"jwtSigningKey"` // Secret Manager ref to the access-token signing key
-	AccessTTL         string              `yaml:"accessTTL"`     // access-token lifetime as a Go duration, e.g. "1h"
-	RefreshTTL        string              `yaml:"refreshTTL"`    // refresh-token lifetime as a Go duration, e.g. "720h"
-	Google            *OAuthProvider      `yaml:"google"`
-	GitHub            *OAuthProvider      `yaml:"github"`
-	OIDC              *OIDCProviderConfig `yaml:"oidc"`
-	Ripple            *RippleConfig       `yaml:"ripple"`
+	AllowedAppOrigins []string                 `yaml:"allowedAppOrigins"`
+	JWTSigningKey     string                   `yaml:"jwtSigningKey"` // Secret Manager ref to the access-token signing key
+	AccessTTL         string                   `yaml:"accessTTL"`     // access-token lifetime as a Go duration, e.g. "1h"
+	RefreshTTL        string                   `yaml:"refreshTTL"`    // refresh-token lifetime as a Go duration, e.g. "720h"
+	Google            *OAuthProvider           `yaml:"google"`
+	GitHub            *OAuthProvider           `yaml:"github"`
+	Microsoft         *MicrosoftProviderConfig `yaml:"microsoft"`
+	OIDC              *OIDCProviderConfig      `yaml:"oidc"`
+	Ripple            *RippleConfig            `yaml:"ripple"`
 }
 
 // RippleConfig enables Ripple username/password sign-in (add-ripple-login).
@@ -1584,6 +1585,13 @@ type RippleConfig struct {
 type OAuthProvider struct {
 	ClientID     string `yaml:"clientID"`     // public identifier, safe in plaintext config
 	ClientSecret string `yaml:"clientSecret"` // secret reference (env://, file://, aws-sm://, gcp-sm://)
+}
+
+// MicrosoftProviderConfig configures Microsoft Entra ID (v2.0 OIDC) sign-in.
+type MicrosoftProviderConfig struct {
+	ClientID     string `yaml:"clientID"`     // Entra Application (client) ID
+	ClientSecret string `yaml:"clientSecret"` // secret reference resolved via pkg/secrets
+	Tenant       string `yaml:"tenant"`       // "common" (default), "organizations", "consumers", or a tenant UUID
 }
 
 // OIDCProviderConfig configures a generic OpenID Connect identity provider such

@@ -5,7 +5,18 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	authpb "github.com/alphauslabs/jennah-sdk-go/jennah/auth/v1"
 )
+
+func TestParseProvider(t *testing.T) {
+	if got := parseProvider("microsoft"); got != authpb.Provider_PROVIDER_MICROSOFT {
+		t.Fatalf("parseProvider(microsoft) = %v, want PROVIDER_MICROSOFT", got)
+	}
+	if got := parseProvider("unknown"); got != authpb.Provider_PROVIDER_UNSPECIFIED {
+		t.Fatalf("parseProvider(unknown) = %v, want PROVIDER_UNSPECIFIED", got)
+	}
+}
 
 func TestOAuthCookieSecure(t *testing.T) {
 	tests := []struct {

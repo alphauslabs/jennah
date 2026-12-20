@@ -1259,6 +1259,11 @@ func (s *service) providerFor(p authpb.Provider) (oauth.Provider, string, error)
 			return nil, "", status.Error(codes.FailedPrecondition, "GitHub login is not configured.")
 		}
 		return s.appdata.OAuth.GitHub(), "github", nil
+	case authpb.Provider_PROVIDER_MICROSOFT:
+		if s.appdata.OAuth == nil || s.appdata.OAuth.Microsoft() == nil {
+			return nil, "", status.Error(codes.FailedPrecondition, "Microsoft login is not configured.")
+		}
+		return s.appdata.OAuth.Microsoft(), "microsoft", nil
 	case authpb.Provider_PROVIDER_OIDC:
 		if s.appdata.OAuth == nil || s.appdata.OAuth.OIDC() == nil {
 			return nil, "", status.Error(codes.FailedPrecondition, "OIDC login is not configured.")
@@ -1403,6 +1408,8 @@ func providerEnum(p string) authpb.Provider {
 		return authpb.Provider_PROVIDER_GOOGLE
 	case "github":
 		return authpb.Provider_PROVIDER_GITHUB
+	case "microsoft":
+		return authpb.Provider_PROVIDER_MICROSOFT
 	case "oidc":
 		return authpb.Provider_PROVIDER_OIDC
 	case authstore.ProviderRipple:

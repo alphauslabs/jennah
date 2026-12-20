@@ -1287,6 +1287,28 @@ func buildAuth(ctx context.Context, appdata *app.Data, ac *app.AuthConfig) error
 		reg.SetGitHub(oauth.NewGitHub(ac.GitHub.ClientID, string(sec), redirectURL))
 		glog.Infof("auth: github provider configured (redirect=%s)", redirectURL)
 	}
+	if ac.Microsoft != nil && ac.Microsoft.ClientID != "" {
+		sec, err := secrets.Resolve(ctx, ac.Microsoft.ClientSecret)
+		if err != nil {
+			return fmt.Errorf("resolve microsoft clientSecret: %w", err)
+		}
+		redirectURL := strings.TrimRight(ac.PublicBaseURL, "/") + "/auth/microsoft/callback"
+		msProv, err := oauth.NewMicrosoft(oauth.MicrosoftConfig{
+			ClientID:     ac.Microsoft.ClientID,
+			ClientSecret: string(sec),
+			RedirectURL:  redirectURL,
+			Tenant:       ac.Microsoft.Tenant,
+		})
+		if err != nil {
+			return fmt.Errorf("configure microsoft provider: %w", err)
+		}
+		reg.SetMicrosoft(msProv)
+		tenant := ac.Microsoft.Tenant
+		if tenant == "" {
+			tenant = "common"
+		}
+		glog.Infof("auth: microsoft provider configured (tenant=%s redirect=%s)", tenant, redirectURL)
+	}
 	if ac.OIDC != nil && ac.OIDC.IssuerURL != "" {
 		var clientSecret string
 		if ac.OIDC.ClientSecret != "" {

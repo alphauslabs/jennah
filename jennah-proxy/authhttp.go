@@ -52,6 +52,14 @@ func (h *authHandlers) githubCallback(w http.ResponseWriter, r *http.Request) {
 	h.callback(w, r, authpb.Provider_PROVIDER_GITHUB)
 }
 
+func (h *authHandlers) microsoftLogin(w http.ResponseWriter, r *http.Request) {
+	h.startLogin(w, r, authpb.Provider_PROVIDER_MICROSOFT)
+}
+
+func (h *authHandlers) microsoftCallback(w http.ResponseWriter, r *http.Request) {
+	h.callback(w, r, authpb.Provider_PROVIDER_MICROSOFT)
+}
+
 func (h *authHandlers) oidcLogin(w http.ResponseWriter, r *http.Request) {
 	h.startLogin(w, r, authpb.Provider_PROVIDER_OIDC)
 }
@@ -168,7 +176,7 @@ func (h *authHandlers) devicePage(w http.ResponseWriter, r *http.Request) {
 	uc := strings.ToUpper(strings.TrimSpace(r.URL.Query().Get("user_code")))
 	provider := r.URL.Query().Get("provider")
 	if uc != "" && provider != "" {
-		if provider != "google" && provider != "github" && provider != "oidc" {
+		if provider != "google" && provider != "github" && provider != "microsoft" && provider != "oidc" {
 			http.Error(w, "unknown provider", http.StatusBadRequest)
 			return
 		}
@@ -213,6 +221,7 @@ var deviceLoginTmpl = template.Must(template.New("device").Parse(`<!doctype html
  <div class="row">
   <button name="provider" value="google" type="submit">Continue with Google</button>
   <button name="provider" value="github" type="submit">Continue with GitHub</button>
+  <button name="provider" value="microsoft" type="submit">Continue with Microsoft</button>
  </div>
 </form>
 </body></html>`))
@@ -332,6 +341,8 @@ func parseProvider(s string) authpb.Provider {
 		return authpb.Provider_PROVIDER_GOOGLE
 	case "github":
 		return authpb.Provider_PROVIDER_GITHUB
+	case "microsoft":
+		return authpb.Provider_PROVIDER_MICROSOFT
 	case "oidc":
 		return authpb.Provider_PROVIDER_OIDC
 	default:

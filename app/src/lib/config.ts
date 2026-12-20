@@ -21,6 +21,9 @@ export interface AppConfig {
   // does not configure those providers.
   googleEnabled: boolean;
   githubEnabled: boolean;
+  // Enable the Microsoft Entra ID sign-in button on /login (requires
+  // auth.microsoft configured on the jennah backend).
+  microsoftEnabled: boolean;
   // Enable the generic OIDC / SSO sign-in button on /login (requires auth.oidc
   // configured on the jennah backend).
   oidcEnabled: boolean;
@@ -53,6 +56,7 @@ export function getConfig(): AppConfig {
     sessionCookieName: process.env.SESSION_COOKIE_NAME || "jennah_session",
     googleEnabled: providers.googleEnabled,
     githubEnabled: providers.githubEnabled,
+    microsoftEnabled: providers.microsoftEnabled,
     oidcEnabled: providers.oidcEnabled,
     oidcLabel: providers.oidcLabel,
     gatewayPublicURL: (process.env.GATEWAY_PUBLIC_URL || "http://localhost:3000").replace(/\/$/, ""),

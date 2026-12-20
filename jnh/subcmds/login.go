@@ -27,24 +27,24 @@ func LoginCmd() *cobra.Command {
 	var device bool
 	cmd := &cobra.Command{
 		Use:   "login",
-		Short: "Sign in with Google, GitHub, OIDC, or Ripple",
+		Short: "Sign in with Google, GitHub, Microsoft, OIDC, or Ripple",
 		Long: `Sign in to jennah and save the session.
 
-Google, GitHub, and OIDC sign in through the browser (or the device-code flow
-with --device). Ripple (--provider ripple) asks for your Ripple username and
-password in the terminal, then for an authenticator or email code if your
-Ripple account requires one. The password is never accepted as a flag.
+Google, GitHub, Microsoft, and OIDC sign in through the browser (or the
+device-code flow with --device). Ripple (--provider ripple) asks for your Ripple
+username and password in the terminal, then for an authenticator or email code
+if your Ripple account requires one. The password is never accepted as a flag.
 Ripple sessions last at most 24 hours; use an API key for automation.`,
 		Annotations: noStructuredOutput(),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			switch provider {
-			case "google", "github", "oidc":
+			case "google", "github", "microsoft", "oidc":
 			case "ripple":
 				if device {
 					return errors.New("--device does not apply to --provider ripple")
 				}
 			default:
-				return fmt.Errorf("unknown provider %q (want google, github, oidc, or ripple)", provider)
+				return fmt.Errorf("unknown provider %q (want google, github, microsoft, oidc, or ripple)", provider)
 			}
 			cl := newClient(params.Endpoint)
 			ctx := cmd.Context()
@@ -80,7 +80,7 @@ Ripple sessions last at most 24 hours; use an API key for automation.`,
 			return nil
 		},
 	}
-	cmd.Flags().StringVar(&provider, "provider", "google", "identity provider: google, github, oidc, or ripple")
+	cmd.Flags().StringVar(&provider, "provider", "google", "identity provider: google, github, microsoft, oidc, or ripple")
 	cmd.Flags().StringVar(&username, "username", "", "Ripple username (prompted when omitted; --provider ripple only)")
 	cmd.Flags().BoolVar(&device, "device", false, "use the device-code flow (for headless/SSH sessions)")
 	return cmd

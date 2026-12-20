@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 
-type Provider = "google" | "github" | "oidc";
+type Provider = "google" | "github" | "microsoft" | "oidc";
 
 // ProviderButtons renders the OAuth and OIDC sign-in links. Each link is a plain
 // navigation to /api/auth/login, which mints the state cookie and redirects on
@@ -15,12 +15,14 @@ export default function ProviderButtons({
   returnTo,
   googleEnabled = true,
   githubEnabled = true,
+  microsoftEnabled = false,
   oidcEnabled = false,
   oidcLabel = "SSO (OIDC)",
 }: {
   returnTo: string;
   googleEnabled?: boolean;
   githubEnabled?: boolean;
+  microsoftEnabled?: boolean;
   oidcEnabled?: boolean;
   oidcLabel?: string;
 }) {
@@ -56,7 +58,7 @@ export default function ProviderButtons({
     </a>
   );
 
-  if (!oidcEnabled && !googleEnabled && !githubEnabled) {
+  if (!oidcEnabled && !googleEnabled && !githubEnabled && !microsoftEnabled) {
     return null;
   }
 
@@ -65,7 +67,19 @@ export default function ProviderButtons({
       {oidcEnabled ? link("oidc", oidcLabel, <OIDCIcon />) : null}
       {googleEnabled ? link("google", "Google", <GoogleIcon />) : null}
       {githubEnabled ? link("github", "GitHub", <GitHubIcon />) : null}
+      {microsoftEnabled ? link("microsoft", "Microsoft", <MicrosoftIcon />) : null}
     </div>
+  );
+}
+
+function MicrosoftIcon() {
+  return (
+    <svg viewBox="0 0 21 21" aria-hidden="true">
+      <rect x="1" y="1" width="9" height="9" fill="#F25022" />
+      <rect x="11" y="1" width="9" height="9" fill="#7FBA00" />
+      <rect x="1" y="11" width="9" height="9" fill="#00A4EF" />
+      <rect x="11" y="11" width="9" height="9" fill="#FFB900" />
+    </svg>
   );
 }
 

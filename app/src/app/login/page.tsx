@@ -47,12 +47,14 @@ export default async function LoginPage({
           returnTo={returnTo}
           googleEnabled={cfg.googleEnabled}
           githubEnabled={cfg.githubEnabled}
+          microsoftEnabled={cfg.microsoftEnabled}
           oidcEnabled={cfg.oidcEnabled}
           oidcLabel={cfg.oidcLabel}
         />
 
         {!cfg.googleEnabled &&
           !cfg.githubEnabled &&
+          !cfg.microsoftEnabled &&
           !cfg.oidcEnabled &&
           consoleExtensions.loginProviders.length === 0 && (
             <p className="auth-sub">

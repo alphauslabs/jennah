@@ -185,3 +185,22 @@ func TestProviderOIDCMapping(t *testing.T) {
 		t.Fatalf("configured OIDC = (%v, %q, %v)", prov, name, err)
 	}
 }
+
+func TestProviderMicrosoftMapping(t *testing.T) {
+	if got := providerEnum("microsoft"); got != authpb.Provider_PROVIDER_MICROSOFT {
+		t.Fatalf("providerEnum(microsoft) = %v, want PROVIDER_MICROSOFT", got)
+	}
+
+	// Unconfigured Microsoft returns FailedPrecondition.
+	s := &service{appdata: &app.Data{OAuth: &oauth.Registry{}}}
+	if _, _, err := s.providerFor(authpb.Provider_PROVIDER_MICROSOFT); status.Code(err) != codes.FailedPrecondition {
+		t.Fatalf("unconfigured Microsoft err = %v, want FailedPrecondition", err)
+	}
+
+	// Configured Microsoft returns provider and canonical name "microsoft".
+	s.appdata.OAuth.SetMicrosoft(stubOIDCProvider{})
+	prov, name, err := s.providerFor(authpb.Provider_PROVIDER_MICROSOFT)
+	if err != nil || prov == nil || name != "microsoft" {
+		t.Fatalf("configured Microsoft = (%v, %q, %v)", prov, name, err)
+	}
+}

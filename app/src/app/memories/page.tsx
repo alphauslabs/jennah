@@ -78,7 +78,7 @@ export default async function AgentsPage({
           Manage agent workspaces right here in the console, or use the <code>jnh</code>{" "}
           command-line client to create them, commit and query
           memory, manage datasets, and request approvals from your terminal.
-          Install it, then run <code>jnh login [--provider google|github|oidc]</code> (defaults to{" "}
+          Install it, then run <code>jnh login [--provider google|github|microsoft|oidc]</code> (defaults to{" "}
           <code>google</code>).
         </p>
 

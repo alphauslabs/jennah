@@ -208,6 +208,8 @@ func newMux(authh *authHandlers, billingh *billingHandlers, mcph http.Handler, g
 	mux.HandleFunc("/auth/google/callback", authh.googleCallback)
 	mux.HandleFunc("/auth/github/login", authh.githubLogin)
 	mux.HandleFunc("/auth/github/callback", authh.githubCallback)
+	mux.HandleFunc("/auth/microsoft/login", authh.microsoftLogin)
+	mux.HandleFunc("/auth/microsoft/callback", authh.microsoftCallback)
 	mux.HandleFunc("/auth/oidc/login", authh.oidcLogin)
 	mux.HandleFunc("/auth/oidc/callback", authh.oidcCallback)
 	mux.HandleFunc("/auth/device", authh.devicePage)

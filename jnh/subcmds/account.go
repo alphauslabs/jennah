@@ -152,6 +152,8 @@ func providerLabel(p authpb.Provider) string {
 		return "google"
 	case authpb.Provider_PROVIDER_GITHUB:
 		return "github"
+	case authpb.Provider_PROVIDER_MICROSOFT:
+		return "microsoft"
 	case authpb.Provider_PROVIDER_OIDC:
 		return "oidc"
 	default:
