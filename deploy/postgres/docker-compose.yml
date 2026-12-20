@@ -74,7 +74,7 @@ services:
       target: jennah-proxy
     depends_on:
       - jennah
-    command: ["-listen=:8090", "-grpc-endpoint=jennah:8080"]
+    command: ["-listen=:8090", "-grpc-endpoint=jennah:8080", "-public-base-url=http://localhost:${JENNAH_PROXY_PORT:-8090}"]
     ports:
       - "127.0.0.1:${JENNAH_PROXY_PORT:-8090}:8090"
 

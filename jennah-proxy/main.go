@@ -38,7 +38,7 @@ var (
 	listenAddr          = goflag.String("listen", ":8090", "Address for the HTTP/JSON gateway to listen on")
 	grpcEndpoint        = goflag.String("grpc-endpoint", "127.0.0.1:8080", "Target jennah gRPC server")
 	corsOrigins         = goflag.String("cors-origins", "", "Comma-separated exact origins allowed to call the API from a browser (e.g. https://app.example.com). Loopback origins are always allowed for local dev.")
-	publicBaseURL       = goflag.String("public-base-url", "", "Public origin of the proxy (e.g. https://jennah.example.com), used to build absolute device-login redirect URIs. Falls back to https://<request-host> when empty.")
+	publicBaseURL       = goflag.String("public-base-url", "", "Public origin of the proxy (e.g. https://jennah.example.com), used to build absolute device-login redirect URIs. Falls back to https://<request-host> (or http:// for plain-HTTP loopback) when empty.")
 	enableManagedAgents = goflag.Bool("enable-managed-agents", defaultEnableManagedAgents == "true", "Publish Enterprise managed-agents MCP tools (list_managed_agents and describe_managed_agent) on /mcp")
 )
 

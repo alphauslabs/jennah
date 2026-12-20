@@ -182,7 +182,11 @@ func (h *authHandlers) devicePage(w http.ResponseWriter, r *http.Request) {
 		}
 		base := h.publicBaseURL
 		if base == "" {
-			base = "https://" + r.Host // TLS terminates at the LB
+			scheme := "https://"
+			if !oauthCookieSecure(r) {
+				scheme = "http://"
+			}
+			base = scheme + r.Host
 		}
 		redirectURI := strings.TrimRight(base, "/") + "/auth/device/complete?device_uc=" + url.QueryEscape(uc)
 		loginURL := "/auth/" + provider + "/login?redirect_uri=" + url.QueryEscape(redirectURI)
@@ -212,7 +216,7 @@ var deviceLoginTmpl = template.Must(template.New("device").Parse(`<!doctype html
 <style>
  body{font:16px system-ui,sans-serif;max-width:28rem;margin:4rem auto;padding:0 1rem;color:#111}
  h1{font-size:1.4rem} input{font:inherit;letter-spacing:.15em;text-transform:uppercase;padding:.6rem;width:100%;box-sizing:border-box;text-align:center}
- .row{display:flex;gap:.5rem;margin-top:1rem} button{font:inherit;flex:1;padding:.6rem;cursor:pointer}
+ .row{display:flex;flex-wrap:wrap;gap:.5rem;margin-top:1rem} button{font:inherit;flex:1 1 11rem;padding:.6rem;cursor:pointer}
 </style></head><body>
 <h1>Authorize this device</h1>
 <p>Enter the code shown in your terminal, then continue with your provider.</p>
@@ -222,6 +226,7 @@ var deviceLoginTmpl = template.Must(template.New("device").Parse(`<!doctype html
   <button name="provider" value="google" type="submit">Continue with Google</button>
   <button name="provider" value="github" type="submit">Continue with GitHub</button>
   <button name="provider" value="microsoft" type="submit">Continue with Microsoft</button>
+  <button name="provider" value="oidc" type="submit">Continue with SSO (OIDC)</button>
  </div>
 </form>
 </body></html>`))
