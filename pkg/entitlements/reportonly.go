@@ -156,10 +156,12 @@ var enforcing = map[Limit]bool{
 	// cost bound. Enforcing revokes nothing: an enterprise already above its limit
 	// keeps its tokens and is only refused new ones.
 	LimitGatewayTokens: true,
-	// Monthly governed gateway events (enforce-gateway-event-limits) ship
-	// report-only first so production ext_authz counts can be observed before
-	// pausing audit event storage. Flip to true in a separate reviewable step.
-	LimitGatewayEvents: false,
+	// Monthly governed gateway events (enforce-gateway-event-limits). Flipped to
+	// enforcing on 2026-12-20 after the v0.211.0 report-only soak verified
+	// EnterpriseGatewayEventCounts matched governed ext_authz traffic (5 governed
+	// calls across AWS and GCP remote gateways), excluded pre-governance 401
+	// denials, fired no pause notices, and showed no errors or latency regressions.
+	LimitGatewayEvents: true,
 
 	// The application-datastore limits all ship report-only, without exception.
 	//

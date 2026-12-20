@@ -49,9 +49,12 @@ func TestEnforcementModesAreDeliberate(t *testing.T) {
 		LimitSeats:   true,
 		// gateway-in-trial: the pricing page's gateway count, a commercial limit.
 		LimitGatewayTokens: true,
-		// enforce-gateway-event-limits: ships report-only until production counts
-		// are verified; flip to true in a separate reviewable step.
-		LimitGatewayEvents: false,
+		// enforce-gateway-event-limits: flipped 2026-12-20 after the v0.211.0
+		// report-only soak verified EnterpriseGatewayEventCounts matched governed
+		// ext_authz traffic (5 governed calls across AWS and GCP remote gateways),
+		// excluded pre-governance 401 denials, fired no pause notices, and showed
+		// no errors or latency regressions.
+		LimitGatewayEvents: true,
 		// The application-datastore limits (add-app-datastore) all ship report-only:
 		// their tier values are placeholders standing in for a live-instance
 		// measurement that has not been taken, so enforcing any of them would refuse a
