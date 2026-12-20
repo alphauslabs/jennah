@@ -158,9 +158,13 @@ func (s *gatewayService) ResolveGatewayPrice(ctx context.Context, in *gatewaypb.
 }
 
 func (s *gatewayService) invalidatePrices(enterpriseID string) {
-	if s.appdata != nil && s.appdata.GatewayServer != nil {
+	if s.appdata == nil {
+		return
+	}
+	if s.appdata.GatewayServer != nil {
 		s.appdata.GatewayServer.Prices().Invalidate(enterpriseID)
 	}
+	s.publishInvalidation("prices", enterpriseID, "")
 }
 
 func priceToProto(p gatewaystore.Price) *gatewaypb.GatewayPrice {

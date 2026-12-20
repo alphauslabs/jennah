@@ -2584,7 +2584,7 @@ func (s *Store) resolveAPIKeyLive(ctx context.Context, keyHash string, now time.
 	go func() {
 		defer wg.Done()
 		entRow, rerr = s.controlPlaneRead(readWeak).ReadRow(ctx, "Enterprises", spanner.Key{entID},
-			[]string{"TrialEndsAt", "Tier", "AccessTokensInvalidBefore", "DeletedAt", "UpdatedAt"})
+			[]string{"TrialEndsAt", "Tier", "AccessTokensInvalidBefore", "LexicalEnabledAt", "LexicalReadyAt", "GatewayPlanEndedAt", "DeletedAt", "UpdatedAt"})
 	}()
 	if cached == nil {
 		wg.Add(1)
@@ -2603,13 +2603,13 @@ func (s *Store) resolveAPIKeyLive(ctx context.Context, keyHash string, now time.
 		return nil, rerr
 	}
 	var (
-		te, entInvalidBefore, entDeleted, entUpdated spanner.NullTime
-		entTier                                      spanner.NullString
+		te, entInvalidBefore, entLexicalEnabled, entLexicalReady, entGatewayEnded, entDeleted, entUpdated spanner.NullTime
+		entTier                                                                                           spanner.NullString
 	)
-	if err = entRow.Columns(&te, &entTier, &entInvalidBefore, &entDeleted, &entUpdated); err != nil {
+	if err = entRow.Columns(&te, &entTier, &entInvalidBefore, &entLexicalEnabled, &entLexicalReady, &entGatewayEnded, &entDeleted, &entUpdated); err != nil {
 		return nil, err
 	}
-	s.cacheEnterprise(entID, te, entTier, entInvalidBefore, entDeleted, entUpdated)
+	s.cacheEnterprise(entID, te, entTier, entInvalidBefore, entLexicalEnabled, entLexicalReady, entGatewayEnded, entDeleted, entUpdated)
 	// A tombstoned enterprise (deleted, which also tombstones its keys) rejects
 	// the key just as a hard-deleted one used to — see DeleteEnterprise.
 	if entDeleted.Valid {

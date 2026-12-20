@@ -85,11 +85,16 @@ type Row struct {
 	//
 	// This is the one the READ path gates on. The commit path gates on
 	// LexicalEnabledAt.
-	LexicalReadyAt  time.Time `json:"lexicalReadyAt"`
-	KeyID           string    `json:"keyId,omitempty"`
-	CreatedByUserID string    `json:"createdByUserId,omitempty"`
-	ExpiresAt       time.Time `json:"expiresAt"`
-	RevokedAt       time.Time `json:"revokedAt"`
+	LexicalReadyAt time.Time `json:"lexicalReadyAt"`
+	// GatewayPlanEndedAt is when a tier change last took the agent gateway away
+	// from the enterprise (gateway-in-trial). Zero means the column is NULL, in
+	// which case callers fall back to TrialEndsAt. It is cached so ext_authz and
+	// WhoAmI resolve gateway grace state from memory with no Spanner read.
+	GatewayPlanEndedAt time.Time `json:"gatewayPlanEndedAt"`
+	KeyID              string    `json:"keyId,omitempty"`
+	CreatedByUserID    string    `json:"createdByUserId,omitempty"`
+	ExpiresAt          time.Time `json:"expiresAt"`
+	RevokedAt          time.Time `json:"revokedAt"`
 	// Scopes is the API-key row's RBAC permission scope set; nil/empty means the
 	// key carries no explicit scope (resolves to the member-equivalent default).
 	Scopes          []string  `json:"scopes,omitempty"`
@@ -192,7 +197,7 @@ func DatasetKey(enterpriseID, datasetID string) string {
 
 // Per-table column lists read by both the puller and the full-reload bootstrap.
 var (
-	enterpriseCols = []string{"EnterpriseId", "TrialEndsAt", "Tier", "AccessTokensInvalidBefore", "LexicalEnabledAt", "LexicalReadyAt", "DeletedAt", "UpdatedAt"}
+	enterpriseCols = []string{"EnterpriseId", "TrialEndsAt", "Tier", "AccessTokensInvalidBefore", "LexicalEnabledAt", "LexicalReadyAt", "GatewayPlanEndedAt", "DeletedAt", "UpdatedAt"}
 	apiKeyCols     = []string{"KeyId", "KeyHash", "EnterpriseId", "CreatedByUserId", "ExpiresAt", "RevokedAt", "Scopes", "AgentSelectors", "DatasetSelectors", "SubjectSelectors", "DeletedAt", "UpdatedAt"}
 	agentDirCols   = []string{"EnterpriseId", "AgentInstanceId", "AgentName", "Region", "Status", "CreatedAt", "DeletedAt", "UpdatedAt", "ScopeKind"}
 	membershipCols = []string{"UserId", "EnterpriseId", "Role", "DeletedAt", "UpdatedAt"}
@@ -241,9 +246,10 @@ func scanEnterprise(r *spanner.Row) (string, Row, time.Time, bool, error) {
 		invalidBefore        spanner.NullTime
 		lexicalEnabledAt     spanner.NullTime
 		lexicalReadyAt       spanner.NullTime
+		gatewayPlanEndedAt   spanner.NullTime
 		deletedAt, updatedAt spanner.NullTime
 	)
-	if err := r.Columns(&entID, &trialEndsAt, &tier, &invalidBefore, &lexicalEnabledAt, &lexicalReadyAt, &deletedAt, &updatedAt); err != nil {
+	if err := r.Columns(&entID, &trialEndsAt, &tier, &invalidBefore, &lexicalEnabledAt, &lexicalReadyAt, &gatewayPlanEndedAt, &deletedAt, &updatedAt); err != nil {
 		return "", Row{}, time.Time{}, false, err
 	}
 	row := Row{
@@ -253,6 +259,7 @@ func scanEnterprise(r *spanner.Row) (string, Row, time.Time, bool, error) {
 		AccessTokensInvalidBefore: nullTime(invalidBefore),
 		LexicalEnabledAt:          nullTime(lexicalEnabledAt),
 		LexicalReadyAt:            nullTime(lexicalReadyAt),
+		GatewayPlanEndedAt:        nullTime(gatewayPlanEndedAt),
 	}
 	return entID, row, nullTime(updatedAt), deletedAt.Valid, nil
 }

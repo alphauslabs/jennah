@@ -16,16 +16,22 @@ import (
 )
 
 type memGatewayStore struct {
-	mu          sync.Mutex
-	policies    map[string][]gatewaystore.Policy
-	budgets     map[string][]gatewaystore.BudgetWithUsage
-	events      []gatewaystore.Event
-	listErr     error
-	listCalls   int
-	budgetCalls int
-	prices      map[string][]gatewaystore.Price
-	priceErr    error
-	priceCalls  int
+	mu               sync.Mutex
+	policies         map[string][]gatewaystore.Policy
+	budgets          map[string][]gatewaystore.BudgetWithUsage
+	events           []gatewaystore.Event
+	listErr          error
+	listCalls        int
+	budgetCalls      int
+	budgetDefCalls   int
+	budgetUsageCalls int
+	prices           map[string][]gatewaystore.Price
+	priceErr         error
+	priceCalls       int
+	onListPolicies   func()
+	onListBudgetDefs func()
+	onListUsage      func()
+	onListPrices     func()
 }
 
 func newMemGatewayStore() *memGatewayStore {
@@ -38,12 +44,18 @@ func newMemGatewayStore() *memGatewayStore {
 
 func (m *memGatewayStore) ListPolicies(_ context.Context, entID string) ([]gatewaystore.Policy, error) {
 	m.mu.Lock()
-	defer m.mu.Unlock()
 	m.listCalls++
-	if m.listErr != nil {
-		return nil, m.listErr
+	cb := m.onListPolicies
+	err := m.listErr
+	out := append([]gatewaystore.Policy(nil), m.policies[entID]...)
+	m.mu.Unlock()
+	if cb != nil {
+		cb()
 	}
-	return append([]gatewaystore.Policy(nil), m.policies[entID]...), nil
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 func (m *memGatewayStore) UpsertPolicy(_ context.Context, p gatewaystore.Policy) (gatewaystore.Policy, error) {
@@ -63,6 +75,54 @@ func (m *memGatewayStore) ListBudgets(_ context.Context, entID string, _ time.Ti
 	return append([]gatewaystore.BudgetWithUsage(nil), m.budgets[entID]...), nil
 }
 
+func (m *memGatewayStore) ListBudgetDefs(_ context.Context, entID string) ([]gatewaystore.Budget, error) {
+	m.mu.Lock()
+	m.budgetDefCalls++
+	cb := m.onListBudgetDefs
+	err := m.listErr
+	out := make([]gatewaystore.Budget, 0, len(m.budgets[entID]))
+	for _, bw := range m.budgets[entID] {
+		out = append(out, bw.Budget)
+	}
+	m.mu.Unlock()
+	if cb != nil {
+		cb()
+	}
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (m *memGatewayStore) ListBudgetUsage(_ context.Context, entID string, now time.Time) ([]gatewaystore.BudgetUsage, error) {
+	m.mu.Lock()
+	m.budgetUsageCalls++
+	cb := m.onListUsage
+	err := m.listErr
+	out := make([]gatewaystore.BudgetUsage, 0, len(m.budgets[entID]))
+	for _, bw := range m.budgets[entID] {
+		u := bw.Usage
+		if u.WindowStart.IsZero() {
+			u.WindowStart = gatewaystore.WindowStart(now, bw.Budget.Period)
+		}
+		if u.ScopeKind == "" {
+			u.ScopeKind = bw.Budget.ScopeKind
+			u.ScopeID = bw.Budget.ScopeID
+			u.Period = bw.Budget.Period
+			u.EnterpriseID = entID
+		}
+		out = append(out, u)
+	}
+	m.mu.Unlock()
+	if cb != nil {
+		cb()
+	}
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (m *memGatewayStore) UpsertBudget(_ context.Context, b gatewaystore.Budget) (gatewaystore.Budget, error) {
 	return b, nil
 }
@@ -72,12 +132,18 @@ func (m *memGatewayStore) DeleteBudget(_ context.Context, _, _ string) (bool, er
 
 func (m *memGatewayStore) ListPrices(_ context.Context, entID string) ([]gatewaystore.Price, error) {
 	m.mu.Lock()
-	defer m.mu.Unlock()
 	m.priceCalls++
-	if m.priceErr != nil {
-		return nil, m.priceErr
+	cb := m.onListPrices
+	err := m.priceErr
+	out := append([]gatewaystore.Price(nil), m.prices[entID]...)
+	m.mu.Unlock()
+	if cb != nil {
+		cb()
 	}
-	return append([]gatewaystore.Price(nil), m.prices[entID]...), nil
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 func (m *memGatewayStore) SetPrice(_ context.Context, p gatewaystore.Price) (gatewaystore.Price, error) {
 	return p, nil

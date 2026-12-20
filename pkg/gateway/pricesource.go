@@ -11,6 +11,7 @@ import (
 
 	"github.com/alphauslabs/jennah/pkg/gatewaystore"
 	"github.com/hashicorp/golang-lru/simplelru"
+	"golang.org/x/sync/singleflight"
 )
 
 // PriceOrigin says where a model's price comes from, in lookup order.
@@ -37,13 +38,21 @@ type PriceSourceConfig struct {
 	Now      func() time.Time
 }
 
+// hotPriceReader is optionally implemented by *gatewaystore.Store to serve
+// hot-path price misses with bounded staleness.
+type hotPriceReader interface {
+	ListPricesHot(ctx context.Context, enterpriseID string) ([]gatewaystore.Price, error)
+}
+
 // PriceSource resolves a model's price for one enterprise: its own prices
 // first, then the server's. ext_authz and OTLP ingestion share one, so the
 // price that lets a request through is the price its cost is recorded at.
 type PriceSource struct {
-	cfg   PriceSourceConfig
-	mu    sync.Mutex
-	cache *simplelru.LRU
+	cfg        PriceSourceConfig
+	mu         sync.Mutex
+	cache      *simplelru.LRU
+	generation uint64
+	sf         singleflight.Group
 }
 
 type cachedPrices struct {
@@ -74,34 +83,65 @@ func (s *PriceSource) Table() *PricingTable { return s.cfg.Table }
 
 // For returns enterpriseID's prices, at most CacheTTL old. It fails rather than
 // fall back to the server's prices, because recorded costs are permanent.
+// Concurrent misses for the same enterprise coalesce into one store read.
 func (s *PriceSource) For(ctx context.Context, enterpriseID string) (*EnterprisePrices, error) {
 	if s.cfg.Store == nil {
 		return NewEnterprisePrices(s.cfg.Table, nil), nil
 	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	now := s.cfg.Now()
 	s.mu.Lock()
 	v, ok := s.cache.Get(enterpriseID)
+	gen := s.generation
 	s.mu.Unlock()
 	if ok {
 		if c := v.(*cachedPrices); now.Sub(c.loadedAt) < s.cfg.CacheTTL {
 			return c.prices, nil
 		}
 	}
-	rows, err := s.cfg.Store.ListPrices(ctx, enterpriseID)
-	if err != nil {
-		return nil, fmt.Errorf("%w: %w", errPricesUnavailable, err)
+
+	ch := s.sf.DoChan(enterpriseID, func() (any, error) {
+		loadCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), singleflightLoadTimeout)
+		defer cancel()
+		var (
+			rows []gatewaystore.Price
+			err  error
+		)
+		if hr, ok := s.cfg.Store.(hotPriceReader); ok {
+			rows, err = hr.ListPricesHot(loadCtx, enterpriseID)
+		} else {
+			rows, err = s.cfg.Store.ListPrices(loadCtx, enterpriseID)
+		}
+		if err != nil {
+			return nil, fmt.Errorf("%w: %w", errPricesUnavailable, err)
+		}
+		prices := NewEnterprisePrices(s.cfg.Table, rows)
+		s.mu.Lock()
+		if s.generation == gen {
+			s.cache.Add(enterpriseID, &cachedPrices{loadedAt: s.cfg.Now(), prices: prices})
+		}
+		s.mu.Unlock()
+		return prices, nil
+	})
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case res := <-ch:
+		if res.Err != nil {
+			return nil, res.Err
+		}
+		return res.Val.(*EnterprisePrices), nil
 	}
-	prices := NewEnterprisePrices(s.cfg.Table, rows)
-	s.mu.Lock()
-	s.cache.Add(enterpriseID, &cachedPrices{loadedAt: now, prices: prices})
-	s.mu.Unlock()
-	return prices, nil
 }
 
 // Invalidate makes the next For call read enterpriseID's prices again.
 func (s *PriceSource) Invalidate(enterpriseID string) {
 	s.mu.Lock()
+	s.generation++
 	s.cache.Remove(enterpriseID)
+	s.sf.Forget(enterpriseID)
 	s.mu.Unlock()
 }
 

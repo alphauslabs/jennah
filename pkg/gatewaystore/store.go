@@ -14,11 +14,20 @@ import (
 
 // Store implements Backend over Cloud Spanner.
 type Store struct {
-	client *spanner.Client
-	clock  func() time.Time
+	client           *spanner.Client
+	clock            func() time.Time
+	readMaxStaleness time.Duration
 }
 
 var _ Backend = (*Store)(nil)
+
+// readMode selects strong vs bounded-staleness reads for Spanner queries.
+type readMode int
+
+const (
+	readStrong readMode = iota
+	readWeak
+)
 
 // New constructs a Cloud Spanner gatewaystore Backend.
 func New(client *spanner.Client) *Store {
@@ -35,13 +44,40 @@ func (s *Store) SetClock(fn func() time.Time) {
 	}
 }
 
+// SetReadMaxStaleness enables bounded-staleness reads for hot-path (*Hot)
+// lookups and initial GetTokenByHash reads. A duration <= 0 forces strong
+// reads. Management RPC methods always read strongly.
+func (s *Store) SetReadMaxStaleness(d time.Duration) {
+	if d < 0 {
+		d = 0
+	}
+	s.readMaxStaleness = d
+}
+
+func (s *Store) readTxn(m readMode) *spanner.ReadOnlyTransaction {
+	if m == readWeak && s.readMaxStaleness > 0 {
+		return s.client.Single().WithTimestampBound(spanner.MaxStaleness(s.readMaxStaleness))
+	}
+	return s.client.Single()
+}
+
 func (s *Store) now() time.Time {
 	return s.clock().UTC().Truncate(time.Microsecond)
 }
 
 // ListPolicies returns all policies for enterpriseID ordered by priority ASC,
-// policy_id ASC.
+// policy_id ASC using a strong read.
 func (s *Store) ListPolicies(ctx context.Context, enterpriseID string) ([]Policy, error) {
+	return s.listPolicies(ctx, s.readTxn(readStrong), enterpriseID)
+}
+
+// ListPoliciesHot returns all policies for enterpriseID ordered by priority
+// ASC, policy_id ASC, using bounded staleness when configured.
+func (s *Store) ListPoliciesHot(ctx context.Context, enterpriseID string) ([]Policy, error) {
+	return s.listPolicies(ctx, s.readTxn(readWeak), enterpriseID)
+}
+
+func (s *Store) listPolicies(ctx context.Context, ro *spanner.ReadOnlyTransaction, enterpriseID string) ([]Policy, error) {
 	stmt := spanner.Statement{
 		SQL: `SELECT PolicyId, Priority, Enabled, Effect, Description,
 		             Roles, KeyIds, Models, McpTools, Paths,
@@ -53,7 +89,7 @@ func (s *Store) ListPolicies(ctx context.Context, enterpriseID string) ([]Policy
 		      ORDER BY Priority ASC, PolicyId ASC`,
 		Params: map[string]any{"ent": enterpriseID},
 	}
-	iter := s.client.Single().Query(ctx, stmt)
+	iter := ro.Query(ctx, stmt)
 	defer iter.Stop()
 
 	var out []Policy
@@ -185,17 +221,67 @@ func (s *Store) DeletePolicy(ctx context.Context, enterpriseID, policyID string)
 }
 
 // ListBudgets returns all budgets for enterpriseID together with their current
-// UTC window consumption as of now.
+// UTC window consumption as of now from a single strong snapshot.
 func (s *Store) ListBudgets(ctx context.Context, enterpriseID string, now time.Time) ([]BudgetWithUsage, error) {
 	if now.IsZero() {
 		now = s.now()
 	}
-	dailyStart := WindowStart(now, PeriodDaily)
-	monthlyStart := WindowStart(now, PeriodMonthly)
 
 	ro := s.client.ReadOnlyTransaction()
 	defer ro.Close()
 
+	budgets, err := s.listBudgetDefs(ctx, ro, enterpriseID)
+	if err != nil {
+		return nil, err
+	}
+	if len(budgets) == 0 {
+		return nil, nil
+	}
+
+	usages, err := s.listBudgetUsage(ctx, ro, enterpriseID, now)
+	if err != nil {
+		return nil, err
+	}
+	type usageKey struct {
+		scopeKind BudgetScope
+		scopeID   string
+		period    BudgetPeriod
+	}
+	usageMap := make(map[usageKey]BudgetUsage, len(usages))
+	for _, u := range usages {
+		usageMap[usageKey{u.ScopeKind, u.ScopeID, u.Period}] = u
+	}
+
+	out := make([]BudgetWithUsage, 0, len(budgets))
+	for _, b := range budgets {
+		u, ok := usageMap[usageKey{b.ScopeKind, b.ScopeID, b.Period}]
+		if !ok {
+			u = BudgetUsage{
+				EnterpriseID: enterpriseID,
+				ScopeKind:    b.ScopeKind,
+				ScopeID:      b.ScopeID,
+				Period:       b.Period,
+				WindowStart:  WindowStart(now, b.Period),
+			}
+		}
+		out = append(out, BudgetWithUsage{Budget: b, Usage: u})
+	}
+	return out, nil
+}
+
+// ListBudgetDefs returns all budget definitions for enterpriseID without
+// reading usage counters.
+func (s *Store) ListBudgetDefs(ctx context.Context, enterpriseID string) ([]Budget, error) {
+	return s.listBudgetDefs(ctx, s.readTxn(readStrong), enterpriseID)
+}
+
+// ListBudgetDefsHot returns all budget definitions for enterpriseID using
+// bounded staleness when configured.
+func (s *Store) ListBudgetDefsHot(ctx context.Context, enterpriseID string) ([]Budget, error) {
+	return s.listBudgetDefs(ctx, s.readTxn(readWeak), enterpriseID)
+}
+
+func (s *Store) listBudgetDefs(ctx context.Context, ro *spanner.ReadOnlyTransaction, enterpriseID string) ([]Budget, error) {
 	stmt := spanner.Statement{
 		SQL: `SELECT BudgetId, ScopeKind, ScopeId, Period, MaxTokens, MaxUsdMicros,
 		             Enabled, CreatedAt, UpdatedAt
@@ -205,6 +291,8 @@ func (s *Store) ListBudgets(ctx context.Context, enterpriseID string, now time.T
 		Params: map[string]any{"ent": enterpriseID},
 	}
 	iter := ro.Query(ctx, stmt)
+	defer iter.Stop()
+
 	var budgets []Budget
 	for {
 		row, err := iter.Next()
@@ -212,7 +300,6 @@ func (s *Store) ListBudgets(ctx context.Context, enterpriseID string, now time.T
 			break
 		}
 		if err != nil {
-			iter.Stop()
 			return nil, fmt.Errorf("gatewaystore: list budgets: %w", err)
 		}
 		var (
@@ -224,7 +311,6 @@ func (s *Store) ListBudgets(ctx context.Context, enterpriseID string, now time.T
 			&b.BudgetID, &scopeKind, &b.ScopeID, &period,
 			&maxTokens, &maxMicros, &b.Enabled, &b.CreatedAt, &b.UpdatedAt,
 		); err != nil {
-			iter.Stop()
 			return nil, fmt.Errorf("gatewaystore: scan budget: %w", err)
 		}
 		b.EnterpriseID = enterpriseID
@@ -238,11 +324,30 @@ func (s *Store) ListBudgets(ctx context.Context, enterpriseID string, now time.T
 		}
 		budgets = append(budgets, b)
 	}
-	iter.Stop()
+	return budgets, nil
+}
 
-	if len(budgets) == 0 {
-		return nil, nil
+// ListBudgetUsage returns current UTC daily and monthly budget usage rows for
+// enterpriseID as of now.
+func (s *Store) ListBudgetUsage(ctx context.Context, enterpriseID string, now time.Time) ([]BudgetUsage, error) {
+	if now.IsZero() {
+		now = s.now()
 	}
+	return s.listBudgetUsage(ctx, s.readTxn(readStrong), enterpriseID, now)
+}
+
+// ListBudgetUsageHot returns current UTC daily and monthly budget usage rows
+// for enterpriseID as of now using bounded staleness when configured.
+func (s *Store) ListBudgetUsageHot(ctx context.Context, enterpriseID string, now time.Time) ([]BudgetUsage, error) {
+	if now.IsZero() {
+		now = s.now()
+	}
+	return s.listBudgetUsage(ctx, s.readTxn(readWeak), enterpriseID, now)
+}
+
+func (s *Store) listBudgetUsage(ctx context.Context, ro *spanner.ReadOnlyTransaction, enterpriseID string, now time.Time) ([]BudgetUsage, error) {
+	dailyStart := WindowStart(now, PeriodDaily)
+	monthlyStart := WindowStart(now, PeriodMonthly)
 
 	usageStmt := spanner.Statement{
 		SQL: `SELECT ScopeKind, ScopeId, Period, WindowStart,
@@ -258,20 +363,16 @@ func (s *Store) ListBudgets(ctx context.Context, enterpriseID string, now time.T
 			"monthly": monthlyStart,
 		},
 	}
-	type usageKey struct {
-		scopeKind BudgetScope
-		scopeID   string
-		period    BudgetPeriod
-	}
-	usageMap := map[usageKey]BudgetUsage{}
 	uiter := ro.Query(ctx, usageStmt)
+	defer uiter.Stop()
+
+	var out []BudgetUsage
 	for {
 		row, err := uiter.Next()
 		if err == iterator.Done {
 			break
 		}
 		if err != nil {
-			uiter.Stop()
 			return nil, fmt.Errorf("gatewaystore: list budget usage: %w", err)
 		}
 		var (
@@ -283,29 +384,12 @@ func (s *Store) ListBudgets(ctx context.Context, enterpriseID string, now time.T
 			&u.InputTokens, &u.OutputTokens, &u.CachedTokens, &u.TotalTokens,
 			&u.USDMicros, &u.RequestCount, &u.UpdatedAt,
 		); err != nil {
-			uiter.Stop()
 			return nil, fmt.Errorf("gatewaystore: scan budget usage: %w", err)
 		}
 		u.EnterpriseID = enterpriseID
 		u.ScopeKind = BudgetScope(scopeKind)
 		u.Period = BudgetPeriod(period)
-		usageMap[usageKey{u.ScopeKind, u.ScopeID, u.Period}] = u
-	}
-	uiter.Stop()
-
-	out := make([]BudgetWithUsage, 0, len(budgets))
-	for _, b := range budgets {
-		u, ok := usageMap[usageKey{b.ScopeKind, b.ScopeID, b.Period}]
-		if !ok {
-			u = BudgetUsage{
-				EnterpriseID: enterpriseID,
-				ScopeKind:    b.ScopeKind,
-				ScopeID:      b.ScopeID,
-				Period:       b.Period,
-				WindowStart:  WindowStart(now, b.Period),
-			}
-		}
-		out = append(out, BudgetWithUsage{Budget: b, Usage: u})
+		out = append(out, u)
 	}
 	return out, nil
 }
@@ -896,11 +980,22 @@ func (s *Store) RevokeToken(ctx context.Context, enterpriseID, tokenID string) (
 }
 
 // GetTokenByHash resolves a gateway token by its globally unique SHA-256 hash.
+// When readMaxStaleness is configured, it performs a bounded-staleness read
+// first and confirms ErrTokenNotFound strongly before returning not-found, so
+// a newly created token is never falsely cached as refused.
 func (s *Store) GetTokenByHash(ctx context.Context, tokenHash string) (GatewayToken, error) {
 	tokenHash = strings.TrimSpace(tokenHash)
 	if tokenHash == "" {
 		return GatewayToken{}, ErrTokenNotFound
 	}
+	tok, err := s.getTokenByHash(ctx, readWeak, tokenHash)
+	if err == ErrTokenNotFound && s.readMaxStaleness > 0 {
+		return s.getTokenByHash(ctx, readStrong, tokenHash)
+	}
+	return tok, err
+}
+
+func (s *Store) getTokenByHash(ctx context.Context, m readMode, tokenHash string) (GatewayToken, error) {
 	stmt := spanner.Statement{
 		SQL: `SELECT EnterpriseId, TokenId, Name, TokenHash, Last4, CreatedBy, CreatedAt, LastUsedAt, RevokedAt
 		      FROM GatewayTokens@{FORCE_INDEX=GatewayTokensByHash}
@@ -908,7 +1003,7 @@ func (s *Store) GetTokenByHash(ctx context.Context, tokenHash string) (GatewayTo
 		      LIMIT 1`,
 		Params: map[string]any{"hash": tokenHash},
 	}
-	iter := s.client.Single().Query(ctx, stmt)
+	iter := s.readTxn(m).Query(ctx, stmt)
 	defer iter.Stop()
 
 	row, err := iter.Next()

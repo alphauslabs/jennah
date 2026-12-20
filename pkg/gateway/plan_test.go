@@ -147,7 +147,8 @@ func TestGatewayPlanCheckReadsOnlyForCallersWithoutTheGateway(t *testing.T) {
 	if n := e.plans.reads.Load(); n != 0 {
 		t.Fatalf("grace start read %d times for an entitled caller, want 0", n)
 	}
-	// Without the gateway the read is cached across calls.
+	// Without the gateway, ext_authz delegates caching to Plans (authstore/cpcache)
+	// and does not maintain a duplicate local graceCache.
 	e.key.Tier, e.key.TrialEndsAt = entitlements.TierFree, time.Now().Add(-20*24*time.Hour)
 	e.plans.start["ent-1"] = e.key.TrialEndsAt
 	for range 3 {
@@ -155,8 +156,8 @@ func TestGatewayPlanCheckReadsOnlyForCallersWithoutTheGateway(t *testing.T) {
 			t.Fatalf("free caller past the grace not refused: %v", r.GetStatus())
 		}
 	}
-	if n := e.plans.reads.Load(); n != 1 {
-		t.Fatalf("grace start read %d times in one cache lifetime, want 1", n)
+	if n := e.plans.reads.Load(); n != 3 {
+		t.Fatalf("grace start read %d times for non-entitled caller, want 3", n)
 	}
 }
 

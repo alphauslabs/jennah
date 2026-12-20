@@ -219,9 +219,18 @@ type GatewayConfig struct {
 	StripAuthExcludePaths []string `yaml:"stripAuthExcludePaths"`
 	// MaxRequestsPerMinute limits gateway requests per enterprise (0 = unlimited).
 	MaxRequestsPerMinute int `yaml:"maxRequestsPerMinute"`
-	// PolicyCacheTTL bounds how long per-enterprise DB policies and budgets stay
+	// PolicyCacheTTL bounds how long per-enterprise budget usage snapshots stay
 	// cached in ext_authz (Go duration, default "5s").
 	PolicyCacheTTL string `yaml:"policyCacheTTL"`
+	// ConfigCacheTTL bounds how long per-enterprise DB policies and budget
+	// definitions stay cached in ext_authz (Go duration, default "60s").
+	ConfigCacheTTL string `yaml:"configCacheTTL"`
+	// PriceCacheTTL bounds how long per-enterprise model prices stay cached
+	// (Go duration, default "60s").
+	PriceCacheTTL string `yaml:"priceCacheTTL"`
+	// TokenCacheTTL bounds how long resolved jennah_gw_ tokens stay cached on
+	// each node (Go duration, default "30s").
+	TokenCacheTTL string `yaml:"tokenCacheTTL"`
 	// EventRetentionDays sets audit event TTL in days (default 90).
 	EventRetentionDays int `yaml:"eventRetentionDays"`
 	// Policies lists ordered static allow/deny and approval-gate rules.
@@ -337,6 +346,9 @@ type ResolvedGatewayConfig struct {
 	StripAuthExcludePaths []string
 	MaxRequestsPerMinute  int
 	PolicyCacheTTL        time.Duration
+	ConfigCacheTTL        time.Duration
+	PriceCacheTTL         time.Duration
+	TokenCacheTTL         time.Duration
 	EventRetentionDays    int
 	ModelPricing          []GatewayModelPriceConfig
 	AllowUnpricedModels   bool
@@ -440,6 +452,30 @@ func (c *Config) ResolveGateway() (ResolvedGatewayConfig, error) {
 			return ResolvedGatewayConfig{}, fmt.Errorf("gateway.policyCacheTTL %q must be a positive Go duration", raw)
 		}
 		cacheTTL = d
+	}
+	configCacheTTL := 60 * time.Second
+	if raw := strings.TrimSpace(g.ConfigCacheTTL); raw != "" {
+		d, err := time.ParseDuration(raw)
+		if err != nil || d <= 0 {
+			return ResolvedGatewayConfig{}, fmt.Errorf("gateway.configCacheTTL %q must be a positive Go duration", raw)
+		}
+		configCacheTTL = d
+	}
+	priceCacheTTL := 60 * time.Second
+	if raw := strings.TrimSpace(g.PriceCacheTTL); raw != "" {
+		d, err := time.ParseDuration(raw)
+		if err != nil || d <= 0 {
+			return ResolvedGatewayConfig{}, fmt.Errorf("gateway.priceCacheTTL %q must be a positive Go duration", raw)
+		}
+		priceCacheTTL = d
+	}
+	tokenCacheTTL := 30 * time.Second
+	if raw := strings.TrimSpace(g.TokenCacheTTL); raw != "" {
+		d, err := time.ParseDuration(raw)
+		if err != nil || d <= 0 {
+			return ResolvedGatewayConfig{}, fmt.Errorf("gateway.tokenCacheTTL %q must be a positive Go duration", raw)
+		}
+		tokenCacheTTL = d
 	}
 
 	rules := make([]gateway.Rule, 0, len(g.Policies))
@@ -562,6 +598,9 @@ func (c *Config) ResolveGateway() (ResolvedGatewayConfig, error) {
 		StripAuthExcludePaths:      excludes,
 		MaxRequestsPerMinute:       g.MaxRequestsPerMinute,
 		PolicyCacheTTL:             cacheTTL,
+		ConfigCacheTTL:             configCacheTTL,
+		PriceCacheTTL:              priceCacheTTL,
+		TokenCacheTTL:              tokenCacheTTL,
 		EventRetentionDays:         retentionDays,
 		ModelPricing:               pricing,
 		MaxApprovalRequestsPerHour: approvalsPerHour,

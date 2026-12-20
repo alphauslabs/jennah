@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/alphauslabs/jennah/jennah/app"
+	"github.com/alphauslabs/jennah/pkg/gateway"
 	cloudevents "github.com/cloudevents/sdk-go/v2"
 )
 
@@ -35,5 +36,73 @@ func TestBroadcastHandler_CatalogInvalidationIgnoresExtraFields(t *testing.T) {
 	}
 	if got.EnterpriseID != "ent-1" || got.DatasetID != "ds-1" {
 		t.Fatalf("got %+v, want ent-1/ds-1", got)
+	}
+}
+
+func TestBroadcastHandler_GatewayInvalidation(t *testing.T) {
+	srv, err := gateway.NewServer(gateway.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Close()
+	gwAuth := gateway.NewGatewayAuthenticator(gateway.GatewayAuthConfig{})
+	appdata := &app.Data{GatewayServer: srv, GatewayAuth: gwAuth}
+
+	send := func(payload map[string]any) error {
+		t.Helper()
+		ev := cloudevents.NewEvent()
+		ev.SetID("evt-gw")
+		ev.SetSource("test")
+		ev.SetType(CtrlBroadcastGatewayInvalidate)
+		if err := ev.SetData(cloudevents.ApplicationJSON, payload); err != nil {
+			t.Fatal(err)
+		}
+		msg, err := json.Marshal(ev)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = BroadcastHandler(appdata, msg)
+		return err
+	}
+
+	// Valid kinds succeed (including extra future fields).
+	if err := send(map[string]any{"kind": GatewayInvalidateConfig, "enterpriseId": "ent-1", "extra": true}); err != nil {
+		t.Fatalf("config invalidation failed: %v", err)
+	}
+	if err := send(map[string]any{"kind": GatewayInvalidatePrices, "enterpriseId": "ent-1"}); err != nil {
+		t.Fatalf("prices invalidation failed: %v", err)
+	}
+	if err := send(map[string]any{"kind": GatewayInvalidateToken, "enterpriseId": "ent-1", "tokenId": "tok-1"}); err != nil {
+		t.Fatalf("token invalidation failed: %v", err)
+	}
+
+	// Unknown kind is ignored without error.
+	if err := send(map[string]any{"kind": "future_kind", "enterpriseId": "ent-1"}); err != nil {
+		t.Fatalf("unknown kind should be ignored, got err=%v", err)
+	}
+
+	// Missing tenancy keys return an error.
+	if err := send(map[string]any{"kind": GatewayInvalidateConfig}); err == nil {
+		t.Fatal("expected error for missing enterpriseId on config invalidation")
+	}
+	if err := send(map[string]any{"kind": GatewayInvalidatePrices}); err == nil {
+		t.Fatal("expected error for missing enterpriseId on prices invalidation")
+	}
+	if err := send(map[string]any{"kind": GatewayInvalidateToken, "enterpriseId": "ent-1"}); err == nil {
+		t.Fatal("expected error for missing tokenId on token invalidation")
+	}
+
+	// Nil GatewayServer / GatewayAuth are safe no-ops.
+	emptyApp := &app.Data{}
+	ev := cloudevents.NewEvent()
+	ev.SetID("evt-nil")
+	ev.SetSource("test")
+	ev.SetType(CtrlBroadcastGatewayInvalidate)
+	if err := ev.SetData(cloudevents.ApplicationJSON, map[string]any{"kind": GatewayInvalidateToken, "enterpriseId": "ent-1", "tokenId": "tok-1"}); err != nil {
+		t.Fatal(err)
+	}
+	msg, _ := json.Marshal(ev)
+	if _, err := BroadcastHandler(emptyApp, msg); err != nil {
+		t.Fatalf("nil gateway fields should be no-op, got %v", err)
 	}
 }

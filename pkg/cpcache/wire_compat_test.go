@@ -90,8 +90,8 @@ func TestDeltaWireCompat_UnmarshalOlderPayload(t *testing.T) {
 		c.Apply(d)
 	}
 
-	if row, ok := c.LookupEnterprise("ent-1"); !ok || row.Tier != "pro" {
-		t.Errorf("enterprise lookup = (%+v, %v), want tier=pro", row, ok)
+	if row, ok := c.LookupEnterprise("ent-1"); !ok || row.Tier != "pro" || !row.GatewayPlanEndedAt.IsZero() {
+		t.Errorf("enterprise lookup = (%+v, %v), want tier=pro and zero GatewayPlanEndedAt", row, ok)
 	}
 	if row, ok := c.LookupAPIKey("hash-1"); !ok || row.KeyID != "key-1" || row.EnterpriseID != "ent-1" {
 		t.Errorf("apikey lookup = (%+v, %v), want key-1/ent-1", row, ok)
@@ -145,16 +145,17 @@ func TestDeltaWireCompat_JSONTagStability(t *testing.T) {
 		Op:       OpUpsert,
 		CommitTs: now,
 		Row: Row{
-			EnterpriseID:    "ent-1",
-			TrialEndsAt:     now,
-			Tier:            "pro",
-			KeyID:           "key-1",
-			AgentInstanceID: "agent-1",
-			MembershipRole:  "admin",
-			Permissions:     []string{"memory:read"},
-			DatasetID:       "ds-1",
-			Location:        "us-central1",
-			Database:        "db0001",
+			EnterpriseID:       "ent-1",
+			TrialEndsAt:        now,
+			Tier:               "pro",
+			GatewayPlanEndedAt: now,
+			KeyID:              "key-1",
+			AgentInstanceID:    "agent-1",
+			MembershipRole:     "admin",
+			Permissions:        []string{"memory:read"},
+			DatasetID:          "ds-1",
+			Location:           "us-central1",
+			Database:           "db0001",
 		},
 	}
 	b, err := json.Marshal(d)
@@ -175,7 +176,7 @@ func TestDeltaWireCompat_JSONTagStability(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, k := range []string{
-		"enterpriseId", "tier", "trialEndsAt", "keyId", "agentInstanceId",
+		"enterpriseId", "tier", "trialEndsAt", "gatewayPlanEndedAt", "keyId", "agentInstanceId",
 		"membershipRole", "permissions", "datasetId", "location", "database",
 	} {
 		if _, ok := row[k]; !ok {

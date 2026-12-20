@@ -98,6 +98,104 @@ func (s *Store) ListBudgets(ctx context.Context, enterpriseID string, now time.T
 	return out, nil
 }
 
+// ListBudgetDefs returns all budget definitions for enterpriseID without
+// reading usage counters.
+func (s *Store) ListBudgetDefs(ctx context.Context, enterpriseID string) ([]gatewaystore.Budget, error) {
+	rows, err := s.pool.Query(ctx,
+		`SELECT budget_id, scope_kind, scope_id, period,
+		        max_tokens, max_usd_micros, enabled, created_at, updated_at
+		 FROM gateway_budgets
+		 WHERE enterprise_id = $1
+		 ORDER BY scope_kind ASC, scope_id ASC, period ASC, budget_id ASC`,
+		enterpriseID,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("gatewaystore/postgres: list budget defs: %w", err)
+	}
+	defer rows.Close()
+
+	var out []gatewaystore.Budget
+	for rows.Next() {
+		var (
+			b                    gatewaystore.Budget
+			scopeKind, period    string
+			maxTokens, maxMicros sql.NullInt64
+		)
+		if err := rows.Scan(
+			&b.BudgetID, &scopeKind, &b.ScopeID, &period,
+			&maxTokens, &maxMicros, &b.Enabled, &b.CreatedAt, &b.UpdatedAt,
+		); err != nil {
+			return nil, fmt.Errorf("gatewaystore/postgres: scan budget def: %w", err)
+		}
+		b.EnterpriseID = enterpriseID
+		b.ScopeKind = gatewaystore.BudgetScope(scopeKind)
+		b.Period = gatewaystore.BudgetPeriod(period)
+		if maxTokens.Valid {
+			b.MaxTokens = maxTokens.Int64
+		}
+		if maxMicros.Valid {
+			b.MaxUSDMicros = maxMicros.Int64
+		}
+		b.CreatedAt = b.CreatedAt.UTC()
+		b.UpdatedAt = b.UpdatedAt.UTC()
+		out = append(out, b)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("gatewaystore/postgres: list budget defs rows: %w", err)
+	}
+	return out, nil
+}
+
+// ListBudgetUsage returns current UTC daily and monthly budget usage rows for
+// enterpriseID as of now.
+func (s *Store) ListBudgetUsage(ctx context.Context, enterpriseID string, now time.Time) ([]gatewaystore.BudgetUsage, error) {
+	if now.IsZero() {
+		now = s.now()
+	}
+	dailyStart := gatewaystore.WindowStart(now, gatewaystore.PeriodDaily)
+	monthlyStart := gatewaystore.WindowStart(now, gatewaystore.PeriodMonthly)
+
+	rows, err := s.pool.Query(ctx,
+		`SELECT scope_kind, scope_id, period, window_start,
+		        input_tokens, output_tokens, cached_tokens, total_tokens,
+		        usd_micros, request_count, updated_at
+		 FROM gateway_budget_usage
+		 WHERE enterprise_id = $1
+		   AND ((period = 'daily' AND window_start = $2::timestamptz)
+		     OR (period = 'monthly' AND window_start = $3::timestamptz))`,
+		enterpriseID, dailyStart, monthlyStart,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("gatewaystore/postgres: list budget usage: %w", err)
+	}
+	defer rows.Close()
+
+	var out []gatewaystore.BudgetUsage
+	for rows.Next() {
+		var (
+			u                 gatewaystore.BudgetUsage
+			scopeKind, period string
+		)
+		if err := rows.Scan(
+			&scopeKind, &u.ScopeID, &period, &u.WindowStart,
+			&u.InputTokens, &u.OutputTokens, &u.CachedTokens, &u.TotalTokens,
+			&u.USDMicros, &u.RequestCount, &u.UpdatedAt,
+		); err != nil {
+			return nil, fmt.Errorf("gatewaystore/postgres: scan budget usage: %w", err)
+		}
+		u.EnterpriseID = enterpriseID
+		u.ScopeKind = gatewaystore.BudgetScope(scopeKind)
+		u.Period = gatewaystore.BudgetPeriod(period)
+		u.WindowStart = u.WindowStart.UTC()
+		u.UpdatedAt = u.UpdatedAt.UTC()
+		out = append(out, u)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("gatewaystore/postgres: list budget usage rows: %w", err)
+	}
+	return out, nil
+}
+
 // UpsertBudget creates or replaces one budget, returning ErrBudgetConflict if a
 // different budget_id already owns (enterprise_id, scope_kind, scope_id, period).
 func (s *Store) UpsertBudget(ctx context.Context, b gatewaystore.Budget) (gatewaystore.Budget, error) {

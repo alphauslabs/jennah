@@ -213,3 +213,44 @@ func TestResolveGatewayApprovalTerms(t *testing.T) {
 		}
 	}
 }
+
+func TestResolveGatewayCacheTTLs(t *testing.T) {
+	got, err := (&Config{Gateway: &GatewayConfig{Enabled: true}}).ResolveGateway()
+	if err != nil {
+		t.Fatalf("ResolveGateway defaults: %v", err)
+	}
+	if got.PolicyCacheTTL != 5*time.Second ||
+		got.ConfigCacheTTL != 60*time.Second ||
+		got.PriceCacheTTL != 60*time.Second ||
+		got.TokenCacheTTL != 30*time.Second {
+		t.Fatalf("default TTLs = policy:%v config:%v price:%v token:%v, want 5s/60s/60s/30s",
+			got.PolicyCacheTTL, got.ConfigCacheTTL, got.PriceCacheTTL, got.TokenCacheTTL)
+	}
+
+	custom, err := (&Config{Gateway: &GatewayConfig{
+		Enabled:        true,
+		PolicyCacheTTL: "10s",
+		ConfigCacheTTL: "2m",
+		PriceCacheTTL:  "90s",
+		TokenCacheTTL:  "45s",
+	}}).ResolveGateway()
+	if err != nil {
+		t.Fatalf("ResolveGateway custom: %v", err)
+	}
+	if custom.PolicyCacheTTL != 10*time.Second ||
+		custom.ConfigCacheTTL != 2*time.Minute ||
+		custom.PriceCacheTTL != 90*time.Second ||
+		custom.TokenCacheTTL != 45*time.Second {
+		t.Fatalf("custom TTLs mismatch: %+v", custom)
+	}
+
+	for name, gc := range map[string]*GatewayConfig{
+		"bad configCacheTTL": {Enabled: true, ConfigCacheTTL: "0s"},
+		"bad priceCacheTTL":  {Enabled: true, PriceCacheTTL: "nope"},
+		"bad tokenCacheTTL":  {Enabled: true, TokenCacheTTL: "-5s"},
+	} {
+		if _, err := (&Config{Gateway: gc}).ResolveGateway(); err == nil {
+			t.Errorf("%s: expected validation error", name)
+		}
+	}
+}

@@ -286,6 +286,11 @@ func (s *Store) RoleFor(ctx context.Context, userID, enterpriseID string) (strin
 	return role, err
 }
 
+// RoleForCached delegates to RoleFor on PostgreSQL, which has no cpcache layer.
+func (s *Store) RoleForCached(ctx context.Context, userID, enterpriseID string) (string, error) {
+	return s.RoleFor(ctx, userID, enterpriseID)
+}
+
 // TrialEndsAtFor returns the enterprise's trial deadline (zero when NULL).
 func (s *Store) TrialEndsAtFor(ctx context.Context, enterpriseID string) (time.Time, error) {
 	var nt sql.NullTime

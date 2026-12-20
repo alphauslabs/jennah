@@ -445,8 +445,15 @@ func (s *Store) AccessTokenSuperseded(enterpriseID string, issuedAt time.Time) b
 // GatewayGraceStart returns when enterpriseID's plan stopped including the
 // gateway (see the package function GatewayGraceStart). It is read only for an
 // enterprise whose plan does not include the gateway, so it is off the path of
-// every entitled call. A missing or deleted enterprise gives the zero time.
+// every entitled call. When the control-plane cache is enabled and holds the
+// enterprise row, it answers from memory with no Spanner read. A missing or
+// deleted enterprise gives the zero time.
 func (s *Store) GatewayGraceStart(ctx context.Context, enterpriseID string) (time.Time, error) {
+	if s.cache != nil {
+		if row, ok := s.cache.LookupEnterprise(enterpriseID); ok {
+			return GatewayGraceStart(row.GatewayPlanEndedAt, row.TrialEndsAt), nil
+		}
+	}
 	row, err := s.sc.Single().ReadRow(ctx, "Enterprises", spanner.Key{enterpriseID},
 		[]string{"GatewayPlanEndedAt", "TrialEndsAt", "DeletedAt"})
 	if spanner.ErrCode(err) == codes.NotFound {

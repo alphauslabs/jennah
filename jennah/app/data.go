@@ -184,6 +184,11 @@ type Data struct {
 	// true. GatewayService drops revoked tokens from its cache.
 	GatewayAuth *gateway.GatewayAuthenticator
 
+	// GatewayInvalidatePublisher optionally broadcasts gateway cache invalidations
+	// ("config", "prices", or "token") to peer nodes over hedge after local
+	// invalidation. Nil when cluster broadcasting is not wired.
+	GatewayInvalidatePublisher func(kind, enterpriseID, tokenID string)
+
 	// GatewayOTLPEnabled and GatewayBodyRedaction report the active OTLP
 	// receiver and redact.Scrubber status for GetGatewayStatus.
 	GatewayOTLPEnabled   bool

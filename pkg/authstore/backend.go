@@ -18,6 +18,7 @@ type Backend interface {
 	// Accounts, enterprises, and memberships.
 	UpsertAccount(ctx context.Context, in UpsertInput) (*Account, error)
 	RoleFor(ctx context.Context, userID, enterpriseID string) (string, error)
+	RoleForCached(ctx context.Context, userID, enterpriseID string) (string, error)
 	TrialEndsAtFor(ctx context.Context, enterpriseID string) (time.Time, error)
 	EntitlementFor(ctx context.Context, enterpriseID string) (EnterpriseEntitlement, error)
 	SetTrialEndsAt(ctx context.Context, enterpriseID string, deadline time.Time) (time.Time, error)

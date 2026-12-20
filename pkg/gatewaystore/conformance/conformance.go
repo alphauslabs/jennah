@@ -333,6 +333,28 @@ func testEventsAndBudgetUsage(t *testing.T, env Env) {
 			t.Fatalf("budget %s usage = %+v, want 1500 total tokens / 450 micros / 1 req", id, u)
 		}
 	}
+
+	defs, err := st.ListBudgetDefs(ctx, "ent-u")
+	if err != nil {
+		t.Fatalf("ListBudgetDefs: %v", err)
+	}
+	if len(defs) != 3 {
+		t.Fatalf("len(ListBudgetDefs) = %d, want 3", len(defs))
+	}
+
+	usages, err := st.ListBudgetUsage(ctx, "ent-u", ts)
+	if err != nil {
+		t.Fatalf("ListBudgetUsage: %v", err)
+	}
+	// Daily + monthly for enterprise, plus daily + monthly for key-1.
+	if len(usages) != 4 {
+		t.Fatalf("len(ListBudgetUsage) = %d, want 4", len(usages))
+	}
+	for _, u := range usages {
+		if u.TotalTokens != 1500 || u.USDMicros != 450 || u.RequestCount != 1 {
+			t.Fatalf("ListBudgetUsage entry = %+v, want 1500 total tokens / 450 micros / 1 req", u)
+		}
+	}
 }
 
 func testListEvents(t *testing.T, env Env) {

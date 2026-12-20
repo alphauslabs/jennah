@@ -58,7 +58,19 @@ func (c *DatasetCapturer) Capture(ctx context.Context, ev gatewaystore.Event, ca
 		return
 	}
 
-	tbl, err := c.Datasets.GetTable(ctx, ev.EnterpriseID, ev.CaptureDataset, CaptureTableName)
+	tables, fromCache, err := c.Datasets.ListTablesCached(ctx, ev.EnterpriseID, ev.CaptureDataset, placement.CreatedAt)
+	var tbl *dsstore.Table
+	if err == nil {
+		for _, t := range tables {
+			if t != nil && t.LogicalName == CaptureTableName {
+				tbl = t
+				break
+			}
+		}
+	}
+	if err == nil && tbl == nil && fromCache {
+		tbl, err = c.Datasets.GetTable(ctx, ev.EnterpriseID, ev.CaptureDataset, CaptureTableName)
+	}
 	if err != nil || tbl == nil || tbl.Status != dsstore.SchemaReady {
 		glog.Warningf("gateway capture: table %s.%s not ready in enterprise %s (skipping): %v",
 			ev.CaptureDataset, CaptureTableName, ev.EnterpriseID, err)

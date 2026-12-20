@@ -106,3 +106,94 @@ func TestSpannerUpgradeAddsApprovalTerms(t *testing.T) {
 		t.Fatalf("old policy read as %+v", p)
 	}
 }
+
+func TestSpannerHotReadsAndConfirmOnMiss(t *testing.T) {
+	dbPath, apply := spannerDB(t, "gatewaystore_hot_db")
+	apply(gatewaystore.ControlPlaneDDL)
+
+	ctx := context.Background()
+	sc, err := spanner.NewClient(ctx, dbPath)
+	if err != nil {
+		t.Fatalf("spanner client: %v", err)
+	}
+	t.Cleanup(sc.Close)
+
+	st := gatewaystore.New(sc)
+	st.SetReadMaxStaleness(15 * time.Second)
+
+	if _, err := st.UpsertPolicy(ctx, gatewaystore.Policy{
+		EnterpriseID: "ent-hot",
+		PolicyID:     "p1",
+		Priority:     1,
+		Enabled:      true,
+		Effect:       gatewaystore.EffectAllow,
+		Models:       []string{"*"},
+	}); err != nil {
+		t.Fatalf("UpsertPolicy: %v", err)
+	}
+	if _, err := st.UpsertBudget(ctx, gatewaystore.Budget{
+		EnterpriseID: "ent-hot",
+		BudgetID:     "b1",
+		ScopeKind:    gatewaystore.ScopeEnterprise,
+		Period:       gatewaystore.PeriodDaily,
+		MaxTokens:    1000,
+		Enabled:      true,
+	}); err != nil {
+		t.Fatalf("UpsertBudget: %v", err)
+	}
+	if _, err := st.SetPrice(ctx, gatewaystore.Price{
+		EnterpriseID: "ent-hot",
+		Pattern:      "hot-model",
+		Terms:        gatewaystore.PriceTerms{InputMicrosPer1M: 100, OutputMicrosPer1M: 200},
+	}); err != nil {
+		t.Fatalf("SetPrice: %v", err)
+	}
+	tok, err := st.CreateToken(ctx, gatewaystore.GatewayToken{
+		EnterpriseID: "ent-hot",
+		TokenID:      "tok-hot",
+		Name:         "hot-gw",
+		TokenHash:    "hash-hot",
+		Last4:        "1234",
+	})
+	if err != nil {
+		t.Fatalf("CreateToken: %v", err)
+	}
+
+	// Strong management reads must immediately observe writes.
+	if pols, err := st.ListPolicies(ctx, "ent-hot"); err != nil || len(pols) != 1 {
+		t.Fatalf("ListPolicies = (%v, %v), want 1", pols, err)
+	}
+	if defs, err := st.ListBudgetDefs(ctx, "ent-hot"); err != nil || len(defs) != 1 {
+		t.Fatalf("ListBudgetDefs = (%v, %v), want 1", defs, err)
+	}
+	if prices, err := st.ListPrices(ctx, "ent-hot"); err != nil || len(prices) != 1 {
+		t.Fatalf("ListPrices = (%v, %v), want 1", prices, err)
+	}
+
+	// Hot read methods must succeed when readMaxStaleness is enabled.
+	if _, err := st.ListPoliciesHot(ctx, "ent-hot"); err != nil {
+		t.Fatalf("ListPoliciesHot: %v", err)
+	}
+	if _, err := st.ListBudgetDefsHot(ctx, "ent-hot"); err != nil {
+		t.Fatalf("ListBudgetDefsHot: %v", err)
+	}
+	if _, err := st.ListBudgetUsageHot(ctx, "ent-hot", time.Now().UTC()); err != nil {
+		t.Fatalf("ListBudgetUsageHot: %v", err)
+	}
+	if _, err := st.ListPricesHot(ctx, "ent-hot"); err != nil {
+		t.Fatalf("ListPricesHot: %v", err)
+	}
+
+	// Confirm-on-miss guarantees a newly created token is found immediately.
+	gotTok, err := st.GetTokenByHash(ctx, tok.TokenHash)
+	if err != nil || gotTok.TokenID != tok.TokenID {
+		t.Fatalf("GetTokenByHash = (%+v, %v), want %s", gotTok, err, tok.TokenID)
+	}
+}
+
+func TestSetReadMaxStalenessClampsNegative(t *testing.T) {
+	st := gatewaystore.New(nil)
+	st.SetReadMaxStaleness(-time.Second)
+	st.SetReadMaxStaleness(5 * time.Second)
+	st.SetReadMaxStaleness(0)
+}

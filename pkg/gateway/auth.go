@@ -12,6 +12,7 @@ import (
 	"github.com/alphauslabs/jennah/pkg/token"
 	"github.com/golang/glog"
 	"github.com/hashicorp/golang-lru/simplelru"
+	"golang.org/x/sync/singleflight"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
@@ -70,6 +71,7 @@ type GatewayAuthenticator struct {
 	// generation changes on every invalidation, so that a lookup that started
 	// before a revocation cannot cache the token after it.
 	generation uint64
+	sf         singleflight.Group
 }
 
 type cachedGatewayToken struct {
@@ -150,29 +152,52 @@ func (a *GatewayAuthenticator) authenticateToken(ctx context.Context, raw string
 	generation := a.generation
 	a.mu.Unlock()
 
-	tok, err := a.cfg.Tokens.GetTokenByHash(ctx, hash)
-	if err != nil && !errors.Is(err, gatewaystore.ErrTokenNotFound) {
-		// Not cached: the next call should ask again.
-		glog.Errorf("gateway auth: token lookup failed: %v", err)
-		return GatewayAuthResult{}, status.Error(codes.Unavailable, "gateway credential store is temporarily unavailable")
-	}
-	// A token without an enterprise would authenticate as unbound, so refuse it.
-	if err != nil || !tok.RevokedAt.IsZero() || tok.EnterpriseID == "" {
-		a.mu.Lock()
-		a.active.Remove(hash)
-		a.refused.Add(hash, now)
-		a.mu.Unlock()
-		return GatewayAuthResult{}, errInvalidGatewayCredential()
+	if err := ctx.Err(); err != nil {
+		return GatewayAuthResult{}, err
 	}
 
-	res := GatewayAuthResult{EnterpriseID: tok.EnterpriseID, TokenID: tok.TokenID}
-	a.mu.Lock()
-	if a.generation == generation {
-		a.active.Add(hash, cachedGatewayToken{result: res, loadedAt: now})
+	type authLoadResult struct {
+		result     GatewayAuthResult
+		lastUsedAt time.Time
 	}
-	a.mu.Unlock()
-	a.touch(res, tok.LastUsedAt, now)
-	return res, nil
+	ch := a.sf.DoChan(hash, func() (any, error) {
+		loadCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), singleflightLoadTimeout)
+		defer cancel()
+		tok, err := a.cfg.Tokens.GetTokenByHash(loadCtx, hash)
+		if err != nil && !errors.Is(err, gatewaystore.ErrTokenNotFound) {
+			// Not cached: the next call should ask again.
+			glog.Errorf("gateway auth: token lookup failed: %v", err)
+			return nil, status.Error(codes.Unavailable, "gateway credential store is temporarily unavailable")
+		}
+		loadNow := a.cfg.Now()
+		// A token without an enterprise would authenticate as unbound, so refuse it.
+		if err != nil || !tok.RevokedAt.IsZero() || tok.EnterpriseID == "" {
+			a.mu.Lock()
+			a.active.Remove(hash)
+			a.refused.Add(hash, loadNow)
+			a.mu.Unlock()
+			return nil, errInvalidGatewayCredential()
+		}
+
+		res := GatewayAuthResult{EnterpriseID: tok.EnterpriseID, TokenID: tok.TokenID}
+		a.mu.Lock()
+		if a.generation == generation {
+			a.active.Add(hash, cachedGatewayToken{result: res, loadedAt: loadNow})
+		}
+		a.mu.Unlock()
+		return authLoadResult{result: res, lastUsedAt: tok.LastUsedAt}, nil
+	})
+	select {
+	case <-ctx.Done():
+		return GatewayAuthResult{}, ctx.Err()
+	case res := <-ch:
+		if res.Err != nil {
+			return GatewayAuthResult{}, res.Err
+		}
+		out := res.Val.(authLoadResult)
+		a.touch(out.result, out.lastUsedAt, now)
+		return out.result, nil
+	}
 }
 
 // InvalidateToken drops a token from this node's cache so that its revocation
@@ -188,6 +213,9 @@ func (a *GatewayAuthenticator) InvalidateToken(enterpriseID, tokenID string) {
 	for _, k := range a.active.Keys() {
 		if v, ok := a.active.Peek(k); ok && v.(cachedGatewayToken).result == want {
 			a.active.Remove(k)
+			if hash, ok := k.(string); ok {
+				a.sf.Forget(hash)
+			}
 		}
 	}
 }

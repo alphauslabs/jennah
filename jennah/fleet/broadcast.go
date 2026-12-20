@@ -35,12 +35,33 @@ var (
 	// is what bounds correctness either way (see dsstore's catalogCache).
 	CtrlBroadcastCatalogInvalidate = "CTRL_BROADCAST_CATALOG_INVALIDATE"
 
+	// CtrlBroadcastGatewayInvalidate names one enterprise's cached gateway config,
+	// enterprise prices, or a single revoked gateway token so peer nodes drop it
+	// immediately instead of waiting for TTL expiry.
+	CtrlBroadcastGatewayInvalidate = "CTRL_BROADCAST_GATEWAY_INVALIDATE"
+
 	fnBroadcast = map[string]func(*app.Data, *cloudevents.Event) ([]byte, error){
 		CtrlBroadcastLeaderLiveness:    doBroadcastLeaderLiveness,
 		CtrlBroadcastCacheDelta:        doBroadcastCacheDelta,
 		CtrlBroadcastCatalogInvalidate: doBroadcastCatalogInvalidate,
+		CtrlBroadcastGatewayInvalidate: doBroadcastGatewayInvalidate,
 	}
 )
+
+const (
+	// GatewayInvalidateConfig invalidates cached policies and budget definitions.
+	GatewayInvalidateConfig = "config"
+	// GatewayInvalidatePrices invalidates cached enterprise model prices.
+	GatewayInvalidatePrices = "prices"
+	// GatewayInvalidateToken invalidates one revoked gateway token.
+	GatewayInvalidateToken = "token"
+)
+
+type gatewayInvalidation struct {
+	Kind         string `json:"kind"`
+	EnterpriseID string `json:"enterpriseId"`
+	TokenID      string `json:"tokenId,omitempty"`
+}
 
 // catalogInvalidation is the wire form of "this dataset's catalog changed".
 //
@@ -144,5 +165,47 @@ func doBroadcastCatalogInvalidate(appdata *app.Data, e *cloudevents.Event) ([]by
 	}
 	appdata.DatasetStore.InvalidateCatalog(inv.EnterpriseID, inv.DatasetID)
 	glog.Infof("catalogcache: invalidated ent=%s ds=%s from a broadcast", inv.EnterpriseID, inv.DatasetID)
+	return nil, nil
+}
+
+// doBroadcastGatewayInvalidate drops this node's cached gateway config,
+// enterprise model prices, or revoked gateway token. Unknown kinds log a
+// warning and return nil for additive forward compatibility.
+func doBroadcastGatewayInvalidate(appdata *app.Data, e *cloudevents.Event) ([]byte, error) {
+	var inv gatewayInvalidation
+	if err := json.Unmarshal(e.Data(), &inv); err != nil {
+		glog.Errorf("gatewaycache: unmarshal invalidation failed: %v", err)
+		return nil, err
+	}
+	switch inv.Kind {
+	case GatewayInvalidateConfig:
+		if inv.EnterpriseID == "" {
+			glog.Errorf("gatewaycache: config invalidation missing enterpriseId: %+v", inv)
+			return nil, fmt.Errorf("gateway invalidation missing enterpriseId")
+		}
+		if appdata.GatewayServer != nil {
+			appdata.GatewayServer.InvalidateEnterpriseConfig(inv.EnterpriseID)
+		}
+	case GatewayInvalidatePrices:
+		if inv.EnterpriseID == "" {
+			glog.Errorf("gatewaycache: prices invalidation missing enterpriseId: %+v", inv)
+			return nil, fmt.Errorf("gateway invalidation missing enterpriseId")
+		}
+		if appdata.GatewayServer != nil {
+			appdata.GatewayServer.Prices().Invalidate(inv.EnterpriseID)
+		}
+	case GatewayInvalidateToken:
+		if inv.EnterpriseID == "" || inv.TokenID == "" {
+			glog.Errorf("gatewaycache: token invalidation missing key: %+v", inv)
+			return nil, fmt.Errorf("gateway token invalidation missing enterpriseId or tokenId")
+		}
+		if appdata.GatewayAuth != nil {
+			appdata.GatewayAuth.InvalidateToken(inv.EnterpriseID, inv.TokenID)
+		}
+	default:
+		glog.Warningf("gatewaycache: ignoring unknown invalidation kind=%q ent=%s", inv.Kind, inv.EnterpriseID)
+		return nil, nil
+	}
+	glog.Infof("gatewaycache: invalidated kind=%s ent=%s token=%s from a broadcast", inv.Kind, inv.EnterpriseID, inv.TokenID)
 	return nil, nil
 }

@@ -1,10 +1,12 @@
 package authstore
 
 import (
+	"context"
 	"errors"
 	"testing"
 	"time"
 
+	"cloud.google.com/go/spanner"
 	"github.com/alphauslabs/jennah/pkg/cpcache"
 )
 
@@ -133,5 +135,102 @@ func TestCheckedRecently(t *testing.T) {
 	s2.keyCheck.Store("h", at(100))
 	if s2.checkedRecently(&s2.keyCheck, "h", at(100)) {
 		t.Fatal("zero budget must never be fresh")
+	}
+}
+
+func TestCacheEnterprisePreservesOptionalTimestamps(t *testing.T) {
+	s, c := storeWithCache(5 * time.Second)
+	trial := at(1000)
+	lexEnabled := at(2000)
+	lexReady := at(3000)
+	gwEnded := at(4000)
+	invalidBefore := at(5000)
+	updated := at(6000)
+
+	s.cacheEnterprise(
+		"ent-1",
+		spanner.NullTime{Time: trial, Valid: true},
+		spanner.NullString{StringVal: "pro", Valid: true},
+		spanner.NullTime{Time: invalidBefore, Valid: true},
+		spanner.NullTime{Time: lexEnabled, Valid: true},
+		spanner.NullTime{Time: lexReady, Valid: true},
+		spanner.NullTime{Time: gwEnded, Valid: true},
+		spanner.NullTime{},
+		spanner.NullTime{Time: updated, Valid: true},
+	)
+
+	row, ok := c.LookupEnterprise("ent-1")
+	if !ok {
+		t.Fatal("expected cached enterprise row")
+	}
+	if !row.TrialEndsAt.Equal(trial) ||
+		row.Tier != "pro" ||
+		!row.AccessTokensInvalidBefore.Equal(invalidBefore) ||
+		!row.LexicalEnabledAt.Equal(lexEnabled) ||
+		!row.LexicalReadyAt.Equal(lexReady) ||
+		!row.GatewayPlanEndedAt.Equal(gwEnded) {
+		t.Fatalf("cached enterprise row mismatch: %+v", row)
+	}
+}
+
+func TestGatewayGraceStartCacheFirst(t *testing.T) {
+	s, c := storeWithCache(5 * time.Second)
+	trial := at(1000)
+	gwEnded := at(2000)
+
+	// GatewayPlanEndedAt takes precedence over TrialEndsAt.
+	c.Apply(cpcache.Delta{
+		Table: cpcache.TableEnterprises,
+		Key:   "ent-ended",
+		Op:    cpcache.OpUpsert,
+		Row: cpcache.Row{
+			EnterpriseID:       "ent-ended",
+			TrialEndsAt:        trial,
+			GatewayPlanEndedAt: gwEnded,
+		},
+		CommitTs: at(10),
+	})
+	got, err := s.GatewayGraceStart(context.Background(), "ent-ended")
+	if err != nil || !got.Equal(gwEnded) {
+		t.Fatalf("GatewayGraceStart(ent-ended) = (%v, %v), want %v", got, err, gwEnded)
+	}
+
+	// Zero GatewayPlanEndedAt falls back to TrialEndsAt.
+	c.Apply(entDelta("ent-trial", trial, at(10)))
+	got, err = s.GatewayGraceStart(context.Background(), "ent-trial")
+	if err != nil || !got.Equal(trial) {
+		t.Fatalf("GatewayGraceStart(ent-trial) = (%v, %v), want %v", got, err, trial)
+	}
+}
+
+func TestRoleForCache(t *testing.T) {
+	s, c := storeWithCache(5 * time.Second)
+	key := cpcache.MembershipKey("u1", "e1")
+	c.Apply(cpcache.Delta{
+		Table:    cpcache.TableMemberships,
+		Key:      key,
+		Op:       cpcache.OpUpsert,
+		Row:      cpcache.Row{EnterpriseID: "e1", MembershipRole: RoleAdmin},
+		CommitTs: at(10),
+	})
+	s.mbrCheck.Store(key, at(100))
+
+	// Fresh membership hit.
+	role, err, handled := s.roleForCache("u1", "e1", at(103))
+	if !handled || err != nil || role != RoleAdmin {
+		t.Fatalf("fresh hit = (%q, %v, %v), want (admin, nil, true)", role, err, handled)
+	}
+
+	// Stale membership falls through.
+	if _, _, handled := s.roleForCache("u1", "e1", at(106)); handled {
+		t.Fatal("stale membership should fall through")
+	}
+
+	// Fresh confirmed absence returns ErrNotMember from cache.
+	absKey := cpcache.MembershipKey("u2", "e1")
+	s.mbrCheck.Store(absKey, at(100))
+	_, err, handled = s.roleForCache("u2", "e1", at(102))
+	if !handled || !errors.Is(err, ErrNotMember) {
+		t.Fatalf("absent memo = (%v, %v), want (ErrNotMember, true)", err, handled)
 	}
 }

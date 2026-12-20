@@ -34,6 +34,7 @@ var minimalDDL = []string{
 		AccessTokensInvalidBefore TIMESTAMP,
 		LexicalEnabledAt          TIMESTAMP,
 		LexicalReadyAt            TIMESTAMP,
+		GatewayPlanEndedAt        TIMESTAMP,
 		DeletedAt                 TIMESTAMP,
 		UpdatedAt                 TIMESTAMP OPTIONS (allow_commit_timestamp=true),
 	) PRIMARY KEY (EnterpriseId)`,

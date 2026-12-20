@@ -72,6 +72,10 @@ func Run(t *testing.T, newBackend func(t *testing.T) authstore.Backend) {
 		if err != nil || role != authstore.RoleRoot {
 			t.Fatalf("RoleFor = (%q, %v), want root", role, err)
 		}
+		cachedRole, err := b.RoleForCached(ctx, acc1.UserID, acc1.ActiveEnterpriseID)
+		if err != nil || cachedRole != authstore.RoleRoot {
+			t.Fatalf("RoleForCached = (%q, %v), want root", cachedRole, err)
+		}
 		rootUID, err := b.RootUserID(ctx, acc1.ActiveEnterpriseID)
 		if err != nil || rootUID != acc1.UserID {
 			t.Fatalf("RootUserID = (%q, %v), want %q", rootUID, err, acc1.UserID)

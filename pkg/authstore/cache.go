@@ -144,6 +144,58 @@ func (s *Store) countOne(ctx context.Context, stmt spanner.Statement) (int64, er
 	return n, nil
 }
 
+// RoleForCached returns the user's role in the enterprise, or ErrNotMember.
+// With the cache enabled, it answers from cpcache while the membership was
+// re-validated within the staleness budget (zero Spanner reads), falling back
+// to a weak read with strong confirmation on absence or tombstone. RefreshToken
+// and other callers requiring an authoritative read must continue using RoleFor.
+func (s *Store) RoleForCached(ctx context.Context, userID, enterpriseID string) (string, error) {
+	if s.cache == nil {
+		return s.RoleFor(ctx, userID, enterpriseID)
+	}
+	now := time.Now()
+	if role, err, handled := s.roleForCache(userID, enterpriseID, now); handled {
+		return role, err
+	}
+	glog.Infof("cpcache: miss for RoleForCached(user=%s ent=%s)", userID, enterpriseID)
+	return s.roleForLive(ctx, userID, enterpriseID, now)
+}
+
+func (s *Store) roleForCache(userID, enterpriseID string, now time.Time) (string, error, bool) {
+	if !s.checkedRecently(&s.mbrCheck, cpcache.MembershipKey(userID, enterpriseID), now) {
+		return "", nil, false
+	}
+	mrow, ok := s.cache.LookupMembership(userID, enterpriseID)
+	if !ok {
+		glog.Infof("cpcache: hit (not member) for RoleForCached(user=%s ent=%s)", userID, enterpriseID)
+		return "", ErrNotMember, true
+	}
+	glog.Infof("cpcache: hit for RoleForCached(user=%s ent=%s) role=%s", userID, enterpriseID, mrow.MembershipRole)
+	return mrow.MembershipRole, nil, true
+}
+
+func (s *Store) roleForLive(ctx context.Context, userID, enterpriseID string, now time.Time) (string, error) {
+	role, deletedAt, updatedAt, found, err := s.readMembership(ctx, readWeak, userID, enterpriseID)
+	if err != nil {
+		return "", err
+	}
+	if (!found || deletedAt.Valid) && !s.strongByDefault() {
+		role, deletedAt, updatedAt, found, err = s.readMembership(ctx, readStrong, userID, enterpriseID)
+		if err != nil {
+			return "", err
+		}
+	}
+	if !found {
+		s.mbrCheck.Store(cpcache.MembershipKey(userID, enterpriseID), now)
+		return "", ErrNotMember
+	}
+	s.cacheMembership(userID, enterpriseID, role, deletedAt, updatedAt, now)
+	if deletedAt.Valid {
+		return "", ErrNotMember
+	}
+	return role, nil
+}
+
 // ResolveForUser returns a user's effective permissions in an enterprise,
 // resolving the live membership role (never a token claim) and expanding it: a
 // built-in role from the code catalog (no further I/O) or a custom role's stored
@@ -384,7 +436,7 @@ func (s *Store) cacheRole(enterpriseID, roleID string, perms, agentSels, dataset
 // cacheEnterprise populates (or tombstones) the cached enterprise entry from a
 // live read using the row's real commit timestamp for correct last-writer-wins
 // ordering against concurrent deltas. No-op when the cache is disabled.
-func (s *Store) cacheEnterprise(enterpriseID string, trialEndsAt spanner.NullTime, tier spanner.NullString, invalidBefore, deletedAt, updatedAt spanner.NullTime) {
+func (s *Store) cacheEnterprise(enterpriseID string, trialEndsAt spanner.NullTime, tier spanner.NullString, invalidBefore, lexicalEnabledAt, lexicalReadyAt, gatewayPlanEndedAt, deletedAt, updatedAt spanner.NullTime) {
 	if s.cache == nil {
 		return
 	}
@@ -392,6 +444,9 @@ func (s *Store) cacheEnterprise(enterpriseID string, trialEndsAt spanner.NullTim
 		EnterpriseID:              enterpriseID,
 		Tier:                      tier.StringVal,
 		AccessTokensInvalidBefore: nullTimeValue(invalidBefore),
+		LexicalEnabledAt:          nullTimeValue(lexicalEnabledAt),
+		LexicalReadyAt:            nullTimeValue(lexicalReadyAt),
+		GatewayPlanEndedAt:        nullTimeValue(gatewayPlanEndedAt),
 	}
 	if trialEndsAt.Valid {
 		row.TrialEndsAt = trialEndsAt.Time

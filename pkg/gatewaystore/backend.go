@@ -260,6 +260,8 @@ type Backend interface {
 	DeletePolicy(ctx context.Context, enterpriseID, policyID string) (bool, error)
 
 	ListBudgets(ctx context.Context, enterpriseID string, now time.Time) ([]BudgetWithUsage, error)
+	ListBudgetDefs(ctx context.Context, enterpriseID string) ([]Budget, error)
+	ListBudgetUsage(ctx context.Context, enterpriseID string, now time.Time) ([]BudgetUsage, error)
 	UpsertBudget(ctx context.Context, b Budget) (Budget, error)
 	DeleteBudget(ctx context.Context, enterpriseID, budgetID string) (bool, error)
 

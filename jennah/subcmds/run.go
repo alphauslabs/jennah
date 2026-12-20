@@ -362,7 +362,8 @@ func run(ctx context.Context, done chan error) {
 		// Human approvals (add-human-approvals).
 		appdata.ApprovalStore = approvals.New(appdata.SpannerClient)
 		// Gateway governance policies, budgets, and audit events.
-		appdata.GatewayStore = gatewaystore.New(appdata.SpannerClient)
+		spGateway := gatewaystore.New(appdata.SpannerClient)
+		appdata.GatewayStore = spGateway
 
 		// Agent-workspace data layer: the control-plane AgentDirectory in MainDB plus
 		// per-enterprise data-plane schemas provisioned via the database admin client.
@@ -406,6 +407,7 @@ func run(ctx context.Context, done chan error) {
 		appdata.CacheParams = appdata.Config.ResolveCacheParams()
 		spAuth.SetTouchCoalesceWindow(appdata.CacheParams.TouchCoalesceWindow)
 		spAuth.SetReadMaxStaleness(appdata.CacheParams.ReadMaxStaleness)
+		spGateway.SetReadMaxStaleness(appdata.CacheParams.ReadMaxStaleness)
 		if spAgent != nil {
 			spAgent.SetReadMaxStaleness(appdata.CacheParams.ReadMaxStaleness)
 		}
@@ -558,22 +560,27 @@ func run(ctx context.Context, done chan error) {
 		}
 		// Shared by ext_authz and OTLP, so that a revoked token stops working on both.
 		gwAuth := gateway.NewGatewayAuthenticator(gateway.GatewayAuthConfig{
-			SharedSecret: gwCfg.SharedSecret,
-			RequireAuth:  gwCfg.RequireAuth,
-			Tokens:       appdata.GatewayStore,
+			SharedSecret:  gwCfg.SharedSecret,
+			RequireAuth:   gwCfg.RequireAuth,
+			Tokens:        appdata.GatewayStore,
+			TokenCacheTTL: gwCfg.TokenCacheTTL,
 		})
 		appdata.GatewayAuth = gwAuth
 		// Shared by ext_authz and OTLP, so that both use the same price.
 		prices := gateway.NewPriceSource(gateway.PriceSourceConfig{
 			Table:    gwCfg.PricingTable(),
 			Store:    appdata.GatewayStore,
-			CacheTTL: gwCfg.PolicyCacheTTL,
+			CacheTTL: gwCfg.PriceCacheTTL,
 		})
 
 		appdata.GatewayEnforcePlan = gwCfg.EnforcePlan && !appdata.Unmetered
 		retentionFn := appdata.Extensions.GatewayRetentionResolver()
 		requester := services.NewGatewayApprovals(ctx, appdata)
 		defer requester.Close()
+		var roles gateway.RoleLookup
+		if appdata.AuthStore != nil {
+			roles = cachedRoleLookup{st: appdata.AuthStore}
+		}
 		gwSrv, err := gateway.NewServer(gateway.Config{
 			Auth:                  gwAuth,
 			Policy:                gwCfg.Policy,
@@ -581,11 +588,12 @@ func run(ctx context.Context, done chan error) {
 			StripAuthExcludePaths: gwCfg.StripAuthExcludePaths,
 			MaxRequestsPerMinute:  gwCfg.MaxRequestsPerMinute,
 			PolicyCacheTTL:        gwCfg.PolicyCacheTTL,
+			ConfigCacheTTL:        gwCfg.ConfigCacheTTL,
 			EventRetentionDays:    gwCfg.EventRetentionDays,
 			EventRetentionDaysFor: retentionFn,
 			Signer:                appdata.TokenSigner,
 			Keys:                  appdata.AuthStore,
-			Roles:                 appdata.AuthStore,
+			Roles:                 roles,
 			Approvals:             appdata.ApprovalStore,
 			Requester:             requester,
 			Store:                 appdata.GatewayStore,
@@ -603,6 +611,9 @@ func run(ctx context.Context, done chan error) {
 		}
 		defer gwSrv.Close()
 		appdata.GatewayServer = gwSrv
+		appdata.GatewayInvalidatePublisher = func(kind, enterpriseID, tokenID string) {
+			fleet.PublishGatewayInvalidation(context.Background(), appdata, kind, enterpriseID, tokenID)
+		}
 
 		var s3Sink *gateway.S3AuditSink
 		if gwCfg.AuditS3 != nil {
@@ -626,7 +637,7 @@ func run(ctx context.Context, done chan error) {
 			Prices:                prices,
 			Capturer:              capturer,
 			S3Sink:                s3Sink,
-			OnUsageUpdated:        gwSrv.InvalidateEnterprise,
+			OnUsageUpdated:        gwSrv.InvalidateEnterpriseUsage,
 			EventRetentionDays:    gwCfg.EventRetentionDays,
 			EventRetentionDaysFor: retentionFn,
 		})
@@ -1336,6 +1347,15 @@ func buildAuth(ctx context.Context, appdata *app.Data, ac *app.AuthConfig) error
 	}
 	appdata.OAuth = reg
 	return nil
+}
+
+// cachedRoleLookup adapts authstore.Backend.RoleForCached to gateway.RoleLookup.
+type cachedRoleLookup struct {
+	st authstore.Backend
+}
+
+func (c cachedRoleLookup) RoleFor(ctx context.Context, userID, enterpriseID string) (string, error) {
+	return c.st.RoleForCached(ctx, userID, enterpriseID)
 }
 
 // newRerankerFor builds the reranking client from the resolved config. It is a

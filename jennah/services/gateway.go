@@ -224,9 +224,7 @@ func (s *gatewayService) UpsertGatewayPolicy(ctx context.Context, in *gatewaypb.
 	if err != nil {
 		return nil, mapGatewayStoreErr(err)
 	}
-	if s.appdata != nil && s.appdata.GatewayServer != nil {
-		s.appdata.GatewayServer.InvalidateEnterprise(id.EnterpriseID)
-	}
+	s.invalidateConfig(id.EnterpriseID)
 	return &gatewaypb.UpsertGatewayPolicyResponse{Policy: policyToProto(saved)}, nil
 }
 
@@ -276,9 +274,7 @@ func (s *gatewayService) DeleteGatewayPolicy(ctx context.Context, in *gatewaypb.
 	if err != nil {
 		return nil, mapGatewayStoreErr(err)
 	}
-	if s.appdata != nil && s.appdata.GatewayServer != nil {
-		s.appdata.GatewayServer.InvalidateEnterprise(id.EnterpriseID)
-	}
+	s.invalidateConfig(id.EnterpriseID)
 	return &gatewaypb.DeleteGatewayPolicyResponse{Deleted: deleted}, nil
 }
 
@@ -335,9 +331,7 @@ func (s *gatewayService) UpsertGatewayBudget(ctx context.Context, in *gatewaypb.
 	if err != nil {
 		return nil, mapGatewayStoreErr(err)
 	}
-	if s.appdata != nil && s.appdata.GatewayServer != nil {
-		s.appdata.GatewayServer.InvalidateEnterprise(id.EnterpriseID)
-	}
+	s.invalidateConfig(id.EnterpriseID)
 	return &gatewaypb.UpsertGatewayBudgetResponse{Budget: budgetToProto(saved, nil)}, nil
 }
 
@@ -361,9 +355,7 @@ func (s *gatewayService) DeleteGatewayBudget(ctx context.Context, in *gatewaypb.
 	if err != nil {
 		return nil, mapGatewayStoreErr(err)
 	}
-	if s.appdata != nil && s.appdata.GatewayServer != nil {
-		s.appdata.GatewayServer.InvalidateEnterprise(id.EnterpriseID)
-	}
+	s.invalidateConfig(id.EnterpriseID)
 	return &gatewaypb.DeleteGatewayBudgetResponse{Deleted: deleted}, nil
 }
 
@@ -549,11 +541,37 @@ func (s *gatewayService) RevokeGatewayToken(ctx context.Context, in *gatewaypb.R
 		return nil, mapGatewayStoreErr(err)
 	}
 	// Even when already revoked: another node may have done it.
-	s.appdata.GatewayAuth.InvalidateToken(id.EnterpriseID, tid)
+	s.invalidateToken(id.EnterpriseID, tid)
 	if revoked {
 		glog.Infof("RevokeGatewayToken: enterprise=%s token=%s by=%s", id.EnterpriseID, tid, id.UserID)
 	}
 	return &gatewaypb.RevokeGatewayTokenResponse{Revoked: revoked}, nil
+}
+
+func (s *gatewayService) invalidateConfig(enterpriseID string) {
+	if s.appdata == nil {
+		return
+	}
+	if s.appdata.GatewayServer != nil {
+		s.appdata.GatewayServer.InvalidateEnterpriseConfig(enterpriseID)
+	}
+	s.publishInvalidation("config", enterpriseID, "")
+}
+
+func (s *gatewayService) invalidateToken(enterpriseID, tokenID string) {
+	if s.appdata == nil {
+		return
+	}
+	if s.appdata.GatewayAuth != nil {
+		s.appdata.GatewayAuth.InvalidateToken(enterpriseID, tokenID)
+	}
+	s.publishInvalidation("token", enterpriseID, tokenID)
+}
+
+func (s *gatewayService) publishInvalidation(kind, enterpriseID, tokenID string) {
+	if s.appdata != nil && s.appdata.GatewayInvalidatePublisher != nil {
+		s.appdata.GatewayInvalidatePublisher(kind, enterpriseID, tokenID)
+	}
 }
 
 func gatewayTokenToProto(t gatewaystore.GatewayToken) *gatewaypb.GatewayToken {

@@ -161,10 +161,20 @@ func scanPrice(row *spanner.Row, enterpriseID string) (Price, error) {
 	return p, nil
 }
 
-// ListPrices returns the enterprise's prices ordered by pattern.
+// ListPrices returns the enterprise's prices ordered by pattern using a strong read.
 func (s *Store) ListPrices(ctx context.Context, enterpriseID string) ([]Price, error) {
+	return s.listPrices(ctx, s.readTxn(readStrong), enterpriseID)
+}
+
+// ListPricesHot returns the enterprise's prices ordered by pattern using
+// bounded staleness when configured.
+func (s *Store) ListPricesHot(ctx context.Context, enterpriseID string) ([]Price, error) {
+	return s.listPrices(ctx, s.readTxn(readWeak), enterpriseID)
+}
+
+func (s *Store) listPrices(ctx context.Context, ro *spanner.ReadOnlyTransaction, enterpriseID string) ([]Price, error) {
 	var out []Price
-	err := s.client.Single().Read(ctx, "GatewayPrices", spanner.Key{enterpriseID}.AsPrefix(), priceColumns).
+	err := ro.Read(ctx, "GatewayPrices", spanner.Key{enterpriseID}.AsPrefix(), priceColumns).
 		Do(func(row *spanner.Row) error {
 			p, err := scanPrice(row, enterpriseID)
 			if err != nil {

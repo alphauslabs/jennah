@@ -89,6 +89,18 @@ func (f *fakeGatewayStore) ListBudgets(_ context.Context, entID string, now time
 	return out, nil
 }
 
+func (f *fakeGatewayStore) ListBudgetDefs(_ context.Context, entID string) ([]gatewaystore.Budget, error) {
+	var out []gatewaystore.Budget
+	for _, b := range f.budgets[entID] {
+		out = append(out, b)
+	}
+	return out, nil
+}
+
+func (f *fakeGatewayStore) ListBudgetUsage(_ context.Context, _ string, _ time.Time) ([]gatewaystore.BudgetUsage, error) {
+	return nil, nil
+}
+
 func (f *fakeGatewayStore) UpsertBudget(_ context.Context, b gatewaystore.Budget) (gatewaystore.Budget, error) {
 	if err := gatewaystore.ValidateBudget(b); err != nil {
 		return gatewaystore.Budget{}, err
@@ -558,5 +570,85 @@ func TestGatewayTokenLimitUnmetered(t *testing.T) {
 	if got, err := svc.GetGatewayStatus(ctx, &gatewaypb.GetGatewayStatusRequest{}); err != nil ||
 		got.GetMaxGatewayTokens() != 0 || got.GetActiveGatewayTokens() != 101 {
 		t.Fatalf("status = (%d of %d, %v), want 101 and no limit", got.GetActiveGatewayTokens(), got.GetMaxGatewayTokens(), err)
+	}
+}
+
+func TestGatewayMutationsPublishInvalidations(t *testing.T) {
+	st := newFakeGatewayStore()
+	var calls []string
+	gwSrv, err := gateway.NewServer(gateway.Config{Store: st})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gwSrv.Close()
+	gwAuth := gateway.NewGatewayAuthenticator(gateway.GatewayAuthConfig{Tokens: st})
+	svc := NewGateway(context.Background(), &app.Data{
+		Config:        app.Config{Gateway: &app.GatewayConfig{Enabled: true}},
+		GatewayStore:  st,
+		GatewayServer: gwSrv,
+		GatewayAuth:   gwAuth,
+		GatewayInvalidatePublisher: func(kind, entID, tokID string) {
+			calls = append(calls, kind+":"+entID+":"+tokID)
+		},
+	})
+
+	ctx := authctx.With(context.Background(), &authctx.Identity{UserID: "u-admin", EnterpriseID: "ent-1"})
+	state, _ := entitlements.NewState(entitlements.TierPro, time.Time{})
+	ctx = entitlements.With(ctx, &state)
+
+	if _, err := svc.UpsertGatewayPolicy(ctx, &gatewaypb.UpsertGatewayPolicyRequest{
+		PolicyId: "p1",
+		Priority: 1,
+		Enabled:  true,
+		Effect:   gatewaypb.GatewayEffect_GATEWAY_EFFECT_ALLOW,
+	}); err != nil {
+		t.Fatalf("UpsertGatewayPolicy: %v", err)
+	}
+	if _, err := svc.DeleteGatewayPolicy(ctx, &gatewaypb.DeleteGatewayPolicyRequest{PolicyId: "p1"}); err != nil {
+		t.Fatalf("DeleteGatewayPolicy: %v", err)
+	}
+	if _, err := svc.UpsertGatewayBudget(ctx, &gatewaypb.UpsertGatewayBudgetRequest{
+		BudgetId:  "b1",
+		ScopeKind: gatewaypb.GatewayBudgetScope_GATEWAY_BUDGET_SCOPE_ENTERPRISE,
+		Period:    gatewaypb.GatewayBudgetPeriod_GATEWAY_BUDGET_PERIOD_DAILY,
+		MaxTokens: 1000,
+		Enabled:   true,
+	}); err != nil {
+		t.Fatalf("UpsertGatewayBudget: %v", err)
+	}
+	if _, err := svc.DeleteGatewayBudget(ctx, &gatewaypb.DeleteGatewayBudgetRequest{BudgetId: "b1"}); err != nil {
+		t.Fatalf("DeleteGatewayBudget: %v", err)
+	}
+	tok, err := svc.CreateGatewayToken(ctx, &gatewaypb.CreateGatewayTokenRequest{Name: "gw-1"})
+	if err != nil {
+		t.Fatalf("CreateGatewayToken: %v", err)
+	}
+	if _, err := svc.RevokeGatewayToken(ctx, &gatewaypb.RevokeGatewayTokenRequest{TokenId: tok.GetToken().GetTokenId()}); err != nil {
+		t.Fatalf("RevokeGatewayToken: %v", err)
+	}
+	if _, err := svc.SetGatewayPrice(ctx, &gatewaypb.SetGatewayPriceRequest{
+		Pattern: "my-model",
+		Terms: &gatewaypb.GatewayPriceTerms{Rates: &gatewaypb.GatewayPriceRates{
+			InputMicrosPerMillion:  new(int64(100)),
+			OutputMicrosPerMillion: new(int64(200)),
+		}},
+	}); err != nil {
+		t.Fatalf("SetGatewayPrice: %v", err)
+	}
+	if _, err := svc.DeleteGatewayPrice(ctx, &gatewaypb.DeleteGatewayPriceRequest{Pattern: "my-model"}); err != nil {
+		t.Fatalf("DeleteGatewayPrice: %v", err)
+	}
+
+	want := []string{
+		"config:ent-1:",
+		"config:ent-1:",
+		"config:ent-1:",
+		"config:ent-1:",
+		"token:ent-1:" + tok.GetToken().GetTokenId(),
+		"prices:ent-1:",
+		"prices:ent-1:",
+	}
+	if !slices.Equal(calls, want) {
+		t.Fatalf("published invalidations = %v, want %v", calls, want)
 	}
 }

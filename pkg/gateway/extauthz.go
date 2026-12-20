@@ -22,6 +22,7 @@ import (
 	"github.com/golang/glog"
 	"github.com/google/uuid"
 	"github.com/hashicorp/golang-lru/simplelru"
+	"golang.org/x/sync/singleflight"
 	"golang.org/x/time/rate"
 	rpcstatus "google.golang.org/genproto/googleapis/rpc/status"
 	"google.golang.org/grpc/codes"
@@ -33,7 +34,16 @@ const (
 	defaultEnterpriseCacheSize  = 4096
 	defaultPolicyCacheTTL       = 5 * time.Second
 	defaultDenialQueueSize      = 1024
+	singleflightLoadTimeout     = 15 * time.Second
 )
+
+// hotStoreReader is optionally implemented by *gatewaystore.Store to serve
+// hot-path cache misses with bounded staleness.
+type hotStoreReader interface {
+	ListPoliciesHot(ctx context.Context, enterpriseID string) ([]gatewaystore.Policy, error)
+	ListBudgetDefsHot(ctx context.Context, enterpriseID string) ([]gatewaystore.Budget, error)
+	ListBudgetUsageHot(ctx context.Context, enterpriseID string, now time.Time) ([]gatewaystore.BudgetUsage, error)
+}
 
 // RoleLookup resolves a caller's active membership role in an enterprise.
 // authstore.Backend satisfies this interface.
@@ -65,9 +75,13 @@ type Config struct {
 	StripAuthExcludePaths []string
 	// MaxRequestsPerMinute caps requests per minute per enterprise (0 = unlimited).
 	MaxRequestsPerMinute int
-	// PolicyCacheTTL bounds how long per-enterprise DB policies and budget usage
-	// snapshots stay cached in memory (default 5s).
+	// PolicyCacheTTL bounds how long per-enterprise budget usage snapshots stay
+	// cached in memory (default 5s). It also serves as the fallback TTL for
+	// ConfigCacheTTL when ConfigCacheTTL is unset.
 	PolicyCacheTTL time.Duration
+	// ConfigCacheTTL bounds how long per-enterprise DB policies and budget
+	// definitions stay cached in memory. Defaults to PolicyCacheTTL when <= 0.
+	ConfigCacheTTL time.Duration
 	// EventRetentionDays controls ExpiresAt stamped on denied audit events
 	// (default 90 days).
 	EventRetentionDays int
@@ -115,16 +129,24 @@ type GatewayPlanLookup interface {
 	GatewayGraceStart(ctx context.Context, enterpriseID string) (time.Time, error)
 }
 
-// graceEntry caches one enterprise's grace start for PolicyCacheTTL.
-type graceEntry struct {
-	loadedAt time.Time
-	start    time.Time
+type usageKey struct {
+	scopeKind gatewaystore.BudgetScope
+	scopeID   string
+	period    gatewaystore.BudgetPeriod
 }
 
-type enterpriseSnapshot struct {
-	loadedAt time.Time
-	policies []Rule
-	budgets  []gatewaystore.BudgetWithUsage
+type enterpriseConfig struct {
+	loadedAt         time.Time
+	policies         []Rule
+	budgets          []gatewaystore.Budget
+	hasEnabledBudget bool
+}
+
+type enterpriseUsage struct {
+	loadedAt   time.Time
+	dayStart   time.Time
+	monthStart time.Time
+	byKey      map[usageKey]gatewaystore.BudgetUsage
 }
 
 // Server implements envoy.service.auth.v3.AuthorizationServer for agentgateway.
@@ -137,9 +159,13 @@ type Server struct {
 
 	asks *askLimiter
 
-	cacheMu    sync.Mutex
-	entCache   *simplelru.LRU
-	graceCache *simplelru.LRU // enterpriseID -> graceEntry
+	cacheMu     sync.Mutex
+	configCache *simplelru.LRU // enterpriseID -> *enterpriseConfig
+	usageCache  *simplelru.LRU // enterpriseID -> *enterpriseUsage
+	configGen   uint64
+	usageGen    uint64
+	configSF    singleflight.Group
+	usageSF     singleflight.Group
 
 	denials        chan gatewaystore.Event
 	denialDone     chan struct{}
@@ -160,6 +186,9 @@ func NewServer(cfg Config) (*Server, error) {
 	if cfg.PolicyCacheTTL <= 0 {
 		cfg.PolicyCacheTTL = defaultPolicyCacheTTL
 	}
+	if cfg.ConfigCacheTTL <= 0 {
+		cfg.ConfigCacheTTL = cfg.PolicyCacheTTL
+	}
 	if cfg.Prices == nil {
 		cfg.Prices = NewPriceSource(PriceSourceConfig{Store: cfg.Store, CacheTTL: cfg.PolicyCacheTTL, Now: cfg.Now})
 	}
@@ -177,27 +206,27 @@ func NewServer(cfg Config) (*Server, error) {
 			return nil, fmt.Errorf("gateway: rate limiter cache: %w", err)
 		}
 	}
-	entLRU, err := simplelru.NewLRU(defaultEnterpriseCacheSize, nil)
+	configLRU, err := simplelru.NewLRU(defaultEnterpriseCacheSize, nil)
 	if err != nil {
-		return nil, fmt.Errorf("gateway: enterprise policy cache: %w", err)
+		return nil, fmt.Errorf("gateway: enterprise config cache: %w", err)
+	}
+	usageLRU, err := simplelru.NewLRU(defaultEnterpriseCacheSize, nil)
+	if err != nil {
+		return nil, fmt.Errorf("gateway: enterprise usage cache: %w", err)
 	}
 	if cfg.EnforcePlan && cfg.Plans == nil {
 		return nil, errors.New("gateway: EnforcePlan needs Plans")
-	}
-	graceLRU, err := simplelru.NewLRU(defaultEnterpriseCacheSize, nil)
-	if err != nil {
-		return nil, fmt.Errorf("gateway: grace cache: %w", err)
 	}
 	asks, err := newAskLimiter(cfg.MaxApprovalRequestsPerHour)
 	if err != nil {
 		return nil, fmt.Errorf("gateway: approval limiter cache: %w", err)
 	}
 	s := &Server{
-		cfg:        cfg,
-		asks:       asks,
-		limiters:   lru,
-		entCache:   entLRU,
-		graceCache: graceLRU,
+		cfg:         cfg,
+		asks:        asks,
+		limiters:    lru,
+		configCache: configLRU,
+		usageCache:  usageLRU,
 	}
 	if cfg.Store != nil {
 		s.denials = make(chan gatewaystore.Event, cfg.DenialQueueSize)
@@ -227,14 +256,39 @@ func (s *Server) DroppedDenials() int64 {
 	return s.droppedDenials.Load()
 }
 
-// InvalidateEnterprise evicts enterpriseID's cached policies and budget usage
-// immediately so mutations take effect on the very next Check call.
+// InvalidateEnterprise evicts both cached config (policies and budget
+// definitions) and cached budget usage for enterpriseID immediately.
 func (s *Server) InvalidateEnterprise(enterpriseID string) {
-	if s == nil || s.entCache == nil || enterpriseID == "" {
+	if s == nil || enterpriseID == "" {
+		return
+	}
+	s.InvalidateEnterpriseConfig(enterpriseID)
+	s.InvalidateEnterpriseUsage(enterpriseID)
+}
+
+// InvalidateEnterpriseConfig evicts enterpriseID's cached policies and budget
+// definitions immediately without disturbing cached budget usage.
+func (s *Server) InvalidateEnterpriseConfig(enterpriseID string) {
+	if s == nil || s.configCache == nil || enterpriseID == "" {
 		return
 	}
 	s.cacheMu.Lock()
-	s.entCache.Remove(enterpriseID)
+	s.configGen++
+	s.configCache.Remove(enterpriseID)
+	s.configSF.Forget(enterpriseID)
+	s.cacheMu.Unlock()
+}
+
+// InvalidateEnterpriseUsage evicts enterpriseID's cached budget usage
+// immediately without disturbing cached policies or budget definitions.
+func (s *Server) InvalidateEnterpriseUsage(enterpriseID string) {
+	if s == nil || s.usageCache == nil || enterpriseID == "" {
+		return
+	}
+	s.cacheMu.Lock()
+	s.usageGen++
+	s.usageCache.Remove(enterpriseID)
+	s.usageSF.Forget(enterpriseID)
 	s.cacheMu.Unlock()
 }
 
@@ -309,9 +363,9 @@ func (s *Server) Check(ctx context.Context, req *authv3.CheckRequest) (*authv3.C
 		}
 	}
 
-	var snap *enterpriseSnapshot
+	var entCfg *enterpriseConfig
 	if s.cfg.Store != nil {
-		snap, err = s.loadEnterpriseSnapshot(ctx, id.EnterpriseID)
+		entCfg, err = s.loadEnterpriseConfig(ctx, id.EnterpriseID)
 		if err != nil {
 			return s.storeUnavailable(ctx, id, info, err), nil
 		}
@@ -330,8 +384,8 @@ func (s *Server) Check(ctx context.Context, req *authv3.CheckRequest) (*authv3.C
 		MCPTool:      info.MCPTool,
 	}
 	var entRules []Rule
-	if snap != nil {
-		entRules = snap.policies
+	if entCfg != nil {
+		entRules = entCfg.policies
 	}
 	dec := s.cfg.Policy.EvaluateWithDynamic(pIn, entRules)
 	if !dec.Allowed {
@@ -365,13 +419,19 @@ func (s *Server) Check(ctx context.Context, req *authv3.CheckRequest) (*authv3.C
 	}
 
 	// Fail-closed token and USD budget check before forwarding upstream.
-	if snap != nil {
-		if exceeded, msg := checkBudgets(snap.budgets, id); exceeded != nil {
+	if entCfg != nil && entCfg.hasEnabledBudget {
+		now := s.cfg.Now().UTC()
+		usage, err := s.loadEnterpriseUsage(ctx, id.EnterpriseID, now)
+		if err != nil {
+			return s.storeUnavailable(ctx, id, info, err), nil
+		}
+		budgetsWithUsage := assembleBudgetsWithUsage(id.EnterpriseID, entCfg.budgets, usage.byKey, now)
+		if exceeded, msg := checkBudgets(budgetsWithUsage, id); exceeded != nil {
 			s.emitAudit(ctx, id, info, "deny", "budget_exceeded", dec.PolicyID)
 			s.enqueueDenial(ctx, id, role, info, dec.PolicyID, "budget_exceeded", int32(typev3.StatusCode_TooManyRequests))
 			return deniedResponse(codes.ResourceExhausted, typev3.StatusCode_TooManyRequests, "budget_exceeded", msg, dec.PolicyID, exceeded.BudgetID), nil
 		}
-		b, msg, err := s.checkPriced(ctx, snap.budgets, id, info.Model)
+		b, msg, err := s.checkPriced(ctx, entCfg.budgets, id, info.Model)
 		if err != nil {
 			return s.storeUnavailable(ctx, id, info, err), nil
 		}
@@ -412,30 +472,18 @@ const ReasonPlanRequired = "plan_required"
 
 // planStopped reports whether id's enterprise's gateway traffic is refused for
 // its plan. The plan comes from the caller's credential; the grace start is read
-// only when the plan lacks the gateway, and cached for PolicyCacheTTL, so an
-// entitled caller costs no read.
+// only when the plan lacks the gateway, and served from cpcache when enabled in
+// authstore, so an entitled caller costs no read.
 func (s *Server) planStopped(ctx context.Context, id *authctx.Identity) (bool, error) {
 	st, _ := entitlements.NewState(entitlements.Tier(id.Tier), id.TrialEndsAt)
 	if st.Ent().GatewayGovernance {
 		return false, nil
 	}
-	now := s.cfg.Now()
-	s.cacheMu.Lock()
-	v, ok := s.graceCache.Get(id.EnterpriseID)
-	s.cacheMu.Unlock()
-	var start time.Time
-	if e, _ := v.(graceEntry); ok && now.Sub(e.loadedAt) < s.cfg.PolicyCacheTTL {
-		start = e.start
-	} else {
-		var err error
-		if start, err = s.cfg.Plans.GatewayGraceStart(ctx, id.EnterpriseID); err != nil {
-			return false, err
-		}
-		s.cacheMu.Lock()
-		s.graceCache.Add(id.EnterpriseID, graceEntry{loadedAt: now, start: start})
-		s.cacheMu.Unlock()
+	start, err := s.cfg.Plans.GatewayGraceStart(ctx, id.EnterpriseID)
+	if err != nil {
+		return false, err
 	}
-	return entitlements.GatewayStopped(st, start, now), nil
+	return entitlements.GatewayStopped(st, start, s.cfg.Now()), nil
 }
 
 // storeUnavailable fails closed when what the gateway store holds for the
@@ -446,61 +494,186 @@ func (s *Server) storeUnavailable(ctx context.Context, id *authctx.Identity, inf
 	return deniedResponse(codes.Unavailable, typev3.StatusCode_ServiceUnavailable, "gateway_store_unavailable", "Gateway policy store is temporarily unavailable.", "", "")
 }
 
-func (s *Server) loadEnterpriseSnapshot(ctx context.Context, enterpriseID string) (*enterpriseSnapshot, error) {
+func (s *Server) listPoliciesForCheck(ctx context.Context, enterpriseID string) ([]gatewaystore.Policy, error) {
+	if hr, ok := s.cfg.Store.(hotStoreReader); ok {
+		return hr.ListPoliciesHot(ctx, enterpriseID)
+	}
+	return s.cfg.Store.ListPolicies(ctx, enterpriseID)
+}
+
+func (s *Server) listBudgetDefsForCheck(ctx context.Context, enterpriseID string) ([]gatewaystore.Budget, error) {
+	if hr, ok := s.cfg.Store.(hotStoreReader); ok {
+		return hr.ListBudgetDefsHot(ctx, enterpriseID)
+	}
+	return s.cfg.Store.ListBudgetDefs(ctx, enterpriseID)
+}
+
+func (s *Server) listBudgetUsageForCheck(ctx context.Context, enterpriseID string, now time.Time) ([]gatewaystore.BudgetUsage, error) {
+	if hr, ok := s.cfg.Store.(hotStoreReader); ok {
+		return hr.ListBudgetUsageHot(ctx, enterpriseID, now)
+	}
+	return s.cfg.Store.ListBudgetUsage(ctx, enterpriseID, now)
+}
+
+func (s *Server) loadEnterpriseConfig(ctx context.Context, enterpriseID string) (*enterpriseConfig, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	now := s.cfg.Now().UTC()
 	s.cacheMu.Lock()
-	if v, ok := s.entCache.Get(enterpriseID); ok {
-		snap := v.(*enterpriseSnapshot)
-		if now.Sub(snap.loadedAt) < s.cfg.PolicyCacheTTL {
+	if v, ok := s.configCache.Get(enterpriseID); ok {
+		ec := v.(*enterpriseConfig)
+		if now.Sub(ec.loadedAt) < s.cfg.ConfigCacheTTL {
 			s.cacheMu.Unlock()
-			return snap, nil
+			return ec, nil
 		}
 	}
+	gen := s.configGen
 	s.cacheMu.Unlock()
 
-	policies, err := s.cfg.Store.ListPolicies(ctx, enterpriseID)
-	if err != nil {
+	ch := s.configSF.DoChan(enterpriseID, func() (any, error) {
+		loadCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), singleflightLoadTimeout)
+		defer cancel()
+		policies, err := s.listPoliciesForCheck(loadCtx, enterpriseID)
+		if err != nil {
+			return nil, err
+		}
+		budgets, err := s.listBudgetDefsForCheck(loadCtx, enterpriseID)
+		if err != nil {
+			return nil, err
+		}
+
+		rules := make([]Rule, 0, len(policies))
+		for _, p := range policies {
+			if !p.Enabled {
+				continue
+			}
+			eff := EffectAllow
+			if p.Effect == gatewaystore.EffectDeny {
+				eff = EffectDeny
+			}
+			rules = append(rules, Rule{
+				ID:              p.PolicyID,
+				Effect:          eff,
+				Description:     p.Description,
+				Roles:           p.Roles,
+				KeyIDs:          p.KeyIDs,
+				Models:          p.Models,
+				MCPTools:        p.MCPTools,
+				Paths:           p.Paths,
+				RequireApproval: p.RequireApproval,
+				Approval:        p.Approval,
+				CaptureDataset:  p.CaptureDataset,
+				CaptureBodies:   p.CaptureBodies,
+			})
+		}
+
+		hasEnabled := false
+		for i := range budgets {
+			if budgets[i].Enabled {
+				hasEnabled = true
+				break
+			}
+		}
+
+		ec := &enterpriseConfig{
+			loadedAt:         s.cfg.Now().UTC(),
+			policies:         rules,
+			budgets:          budgets,
+			hasEnabledBudget: hasEnabled,
+		}
+		s.cacheMu.Lock()
+		if s.configGen == gen {
+			s.configCache.Add(enterpriseID, ec)
+		}
+		s.cacheMu.Unlock()
+		return ec, nil
+	})
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case res := <-ch:
+		if res.Err != nil {
+			return nil, res.Err
+		}
+		return res.Val.(*enterpriseConfig), nil
+	}
+}
+
+func (s *Server) loadEnterpriseUsage(ctx context.Context, enterpriseID string, now time.Time) (*enterpriseUsage, error) {
+	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	budgets, err := s.cfg.Store.ListBudgets(ctx, enterpriseID, now)
-	if err != nil {
-		return nil, err
-	}
+	dayStart := gatewaystore.WindowStart(now, gatewaystore.PeriodDaily)
+	monthStart := gatewaystore.WindowStart(now, gatewaystore.PeriodMonthly)
 
-	rules := make([]Rule, 0, len(policies))
-	for _, p := range policies {
-		if !p.Enabled {
-			continue
-		}
-		eff := EffectAllow
-		if p.Effect == gatewaystore.EffectDeny {
-			eff = EffectDeny
-		}
-		rules = append(rules, Rule{
-			ID:              p.PolicyID,
-			Effect:          eff,
-			Description:     p.Description,
-			Roles:           p.Roles,
-			KeyIDs:          p.KeyIDs,
-			Models:          p.Models,
-			MCPTools:        p.MCPTools,
-			Paths:           p.Paths,
-			RequireApproval: p.RequireApproval,
-			Approval:        p.Approval,
-			CaptureDataset:  p.CaptureDataset,
-			CaptureBodies:   p.CaptureBodies,
-		})
-	}
-
-	snap := &enterpriseSnapshot{
-		loadedAt: now,
-		policies: rules,
-		budgets:  budgets,
-	}
 	s.cacheMu.Lock()
-	s.entCache.Add(enterpriseID, snap)
+	if v, ok := s.usageCache.Get(enterpriseID); ok {
+		eu := v.(*enterpriseUsage)
+		if now.Sub(eu.loadedAt) < s.cfg.PolicyCacheTTL &&
+			eu.dayStart.Equal(dayStart) &&
+			eu.monthStart.Equal(monthStart) {
+			s.cacheMu.Unlock()
+			return eu, nil
+		}
+	}
+	gen := s.usageGen
 	s.cacheMu.Unlock()
-	return snap, nil
+
+	ch := s.usageSF.DoChan(enterpriseID, func() (any, error) {
+		loadCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), singleflightLoadTimeout)
+		defer cancel()
+		loadNow := s.cfg.Now().UTC()
+		loadDay := gatewaystore.WindowStart(loadNow, gatewaystore.PeriodDaily)
+		loadMonth := gatewaystore.WindowStart(loadNow, gatewaystore.PeriodMonthly)
+		usages, err := s.listBudgetUsageForCheck(loadCtx, enterpriseID, loadNow)
+		if err != nil {
+			return nil, err
+		}
+		byKey := make(map[usageKey]gatewaystore.BudgetUsage, len(usages))
+		for _, u := range usages {
+			byKey[usageKey{u.ScopeKind, u.ScopeID, u.Period}] = u
+		}
+		eu := &enterpriseUsage{
+			loadedAt:   loadNow,
+			dayStart:   loadDay,
+			monthStart: loadMonth,
+			byKey:      byKey,
+		}
+		s.cacheMu.Lock()
+		if s.usageGen == gen {
+			s.usageCache.Add(enterpriseID, eu)
+		}
+		s.cacheMu.Unlock()
+		return eu, nil
+	})
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case res := <-ch:
+		if res.Err != nil {
+			return nil, res.Err
+		}
+		return res.Val.(*enterpriseUsage), nil
+	}
+}
+
+func assembleBudgetsWithUsage(enterpriseID string, budgets []gatewaystore.Budget, byKey map[usageKey]gatewaystore.BudgetUsage, now time.Time) []gatewaystore.BudgetWithUsage {
+	out := make([]gatewaystore.BudgetWithUsage, 0, len(budgets))
+	for _, b := range budgets {
+		u, ok := byKey[usageKey{b.ScopeKind, b.ScopeID, b.Period}]
+		if !ok {
+			u = gatewaystore.BudgetUsage{
+				EnterpriseID: enterpriseID,
+				ScopeKind:    b.ScopeKind,
+				ScopeID:      b.ScopeID,
+				Period:       b.Period,
+				WindowStart:  gatewaystore.WindowStart(now, b.Period),
+			}
+		}
+		out = append(out, gatewaystore.BudgetWithUsage{Budget: b, Usage: u})
+	}
+	return out
 }
 
 func checkBudgets(budgets []gatewaystore.BudgetWithUsage, id *authctx.Identity) (*gatewaystore.Budget, string) {
@@ -540,12 +713,12 @@ func budgetCovers(b *gatewaystore.Budget, id *authctx.Identity) bool {
 // checkPriced returns the USD budget that makes a model without a price
 // refused, or nil. Such a model's spend would count as zero, so the budget
 // could never stop it.
-func (s *Server) checkPriced(ctx context.Context, budgets []gatewaystore.BudgetWithUsage, id *authctx.Identity, model string) (*gatewaystore.Budget, string, error) {
+func (s *Server) checkPriced(ctx context.Context, budgets []gatewaystore.Budget, id *authctx.Identity, model string) (*gatewaystore.Budget, string, error) {
 	if s.cfg.AllowUnpricedModels || model == "" {
 		return nil, "", nil
 	}
 	for i := range budgets {
-		b := &budgets[i].Budget
+		b := &budgets[i]
 		if b.MaxUSDMicros <= 0 || !budgetCovers(b, id) {
 			continue
 		}
