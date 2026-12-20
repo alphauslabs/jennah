@@ -18,7 +18,7 @@ make dev-up
 3. Waits for `jennah-proxy` (`/healthz`), `dex` (`/.well-known/openid-configuration`), and `jennah-console` (`/login`) to return HTTP 200.
 4. Mints a local `jennah_sk_` API key via `jennah bootstrap` and prints copy-pasteable `JENNAH_ENDPOINT`, `JENNAH_API_KEY`, and URLs.
 
-`make dev-up` leaves the database empty. To optionally populate sample memory, subjects, datasets, vocabulary, and pending approvals for the Web Console, sign in via Dex and run `make dev-seed` (via `scripts/dev-seed.sh`, idempotent):
+`make dev-up` leaves the database empty. To optionally populate sample memory, subjects, datasets, vocabulary, pending approvals, and Agent Gateway demo state (policies, budget, model price, and sample traffic) for the Web Console, sign in via Dex and run `make dev-seed` (via `scripts/dev-seed.sh`, idempotent):
 
 ```bash
 env -u JENNAH_API_KEY jnh login --provider oidc --endpoint http://localhost:8090

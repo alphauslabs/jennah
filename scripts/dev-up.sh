@@ -116,8 +116,9 @@ ${JNH_HINT}
   ${JNH_BIN} doctor --gateway "http://127.0.0.1:${GATEWAY_PORT}" --require-auth
   ${JNH_BIN} whoami
 
-Seed sample memory, subjects, datasets, vocabulary, and approvals (optional,
-after signing in via Dex as dev@localhost / dev):
+Seed sample memory, subjects, datasets, vocabulary, approvals, and gateway
+policies, budgets, prices, and traffic (optional, after signing in via Dex as
+dev@localhost / dev):
   env -u JENNAH_API_KEY ${JNH_BIN} login --provider oidc --endpoint http://localhost:${PROXY_PORT}
   make dev-seed
 

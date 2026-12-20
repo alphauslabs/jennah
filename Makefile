@@ -53,7 +53,7 @@ dev-up:
 dev-up-yb:
 	@$(BASE)/scripts/dev-up.sh --yugabyte
 
-# Seed the local dev stack with demo memory, subjects, datasets, vocabulary, and approvals.
+# Seed the local dev stack with demo memory, subjects, datasets, vocabulary, approvals, and gateway state.
 dev-seed:
 	@$(BASE)/scripts/dev-seed.sh
 

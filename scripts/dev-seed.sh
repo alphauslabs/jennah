@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Seed the local Jennah stack with demo vocabulary, agent and subject scopes,
 # memory (vector chunks, knowledge graph nodes and edges, and execution log
-# steps), application datasets (schemas and rows), and pending approvals.
+# steps), application datasets (schemas and rows), pending approvals, and Agent
+# Gateway demo state (policies, budget, model price, and sample allowed, held,
+# and denied traffic through agentgateway).
 #
 # Idempotent: safe to run multiple times against the same enterprise.
 #
@@ -13,13 +15,16 @@
 #
 # Optional env overrides:
 #   JENNAH_ENDPOINT   (default: http://localhost:8090)
+#   AGENTGATEWAY_URL  (default: http://127.0.0.1:3000; falls back to JENNAH_GATEWAY_URL)
 #   SEED_APPROVER     (default: dev@localhost)
 #   SEED_API_KEY      (optional: use an API key instead of the saved OIDC session)
+#   SEED_CALLER_TOKEN (optional: bearer token for agentgateway demo traffic)
 #   EMBEDDING_DIMS    (default: 3072, matching deploy/postgres/config.example.yaml)
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ENDPOINT="${JENNAH_ENDPOINT:-http://localhost:8090}"
+GATEWAY="${AGENTGATEWAY_URL:-${JENNAH_GATEWAY_URL:-http://127.0.0.1:3000}}"
 APPROVER="${SEED_APPROVER:-dev@localhost}"
 API_KEY="${SEED_API_KEY:-}"
 EMBEDDING_DIMS="${EMBEDDING_DIMS:-3072}"
@@ -46,6 +51,42 @@ run_jnh() {
     env -u JENNAH_API_KEY "$JNH_BIN" --endpoint "$ENDPOINT" --api-key "$API_KEY" "$@"
   else
     env -u JENNAH_API_KEY "$JNH_BIN" --endpoint "$ENDPOINT" "$@"
+  fi
+}
+
+resolve_caller_token() {
+  if [ -n "${SEED_CALLER_TOKEN:-}" ]; then
+    printf '%s' "$SEED_CALLER_TOKEN"
+    return
+  fi
+  if [ -n "$API_KEY" ]; then
+    printf '%s' "$API_KEY"
+    return
+  fi
+  local creds_file=""
+  case "$(uname -s)" in
+    Darwin)
+      creds_file="${HOME}/Library/Application Support/jennah/credentials"
+      ;;
+    MINGW*|MSYS*|CYGWIN*)
+      if [ -n "${APPDATA:-}" ]; then
+        creds_file="${APPDATA}/jennah/credentials"
+      fi
+      ;;
+    *)
+      creds_file="${XDG_CONFIG_HOME:-${HOME}/.config}/jennah/credentials"
+      ;;
+  esac
+  if [ -n "$creds_file" ] && [ -f "$creds_file" ]; then
+    python3 -c '
+import json, sys
+try:
+    with open(sys.argv[1], "r", encoding="utf-8") as fh:
+        data = json.load(fh)
+    print(data.get("access_token") or "", end="")
+except Exception:
+    pass
+' "$creds_file"
   fi
 }
 
@@ -746,11 +787,171 @@ else
   echo "    warning: could not create question approval: ${ASK_ERR}" >&2
 fi
 
+# ---------------------------------------------------------------------------
+# 6. Agent Gateway (Policies, Budgets, Model Prices, and Demo Traffic)
+# ---------------------------------------------------------------------------
+echo
+GW_SEEDED=0
+GW_APPROVAL_ID=""
+if [ -n "$API_KEY" ]; then
+  echo "==> 6. Skipping Agent Gateway seeding (policies, budgets, and prices require a user session, not SEED_API_KEY)"
+else
+  echo "==> 6. Configuring Agent Gateway policies, budget, and model price"
+  run_jnh gateway policies set demo-mcp-approval \
+    --mcp-tools 'create_agent' \
+    --require-approval \
+    --approvers "$APPROVER" \
+    --approval-quorum any \
+    --approval-ttl 72h \
+    --priority 10 \
+    --description "Require human approval before creating agents via MCP" >/dev/null
+  echo "    ensured policy: demo-mcp-approval"
+
+  run_jnh gateway policies set demo-deny-opus \
+    --models '*opus*' \
+    --effect deny \
+    --priority 20 \
+    --description "Block frontier opus models under the local dev budget" >/dev/null
+  echo "    ensured policy: demo-deny-opus"
+
+  EXISTING_DAILY_BUDGET="$(
+    run_jnh gateway budgets list -o json 2>/dev/null | python3 -c '
+import json, sys
+try:
+    data = json.load(sys.stdin)
+    for b in data.get("budgets") or []:
+        scope = str(b.get("scopeKind") or b.get("scope_kind") or b.get("scope") or "").lower()
+        period = str(b.get("period") or "").lower()
+        if "enterprise" in scope and "daily" in period:
+            print(b.get("budgetId") or b.get("budget_id") or "", end="")
+            break
+except Exception:
+    pass
+' || true
+  )"
+  if [ -z "$EXISTING_DAILY_BUDGET" ] || [ "$EXISTING_DAILY_BUDGET" = "demo-daily-usd" ]; then
+    run_jnh gateway budgets set demo-daily-usd \
+      --scope enterprise \
+      --period daily \
+      --max-usd 5.00 >/dev/null
+    echo "    ensured budget: demo-daily-usd (\$5.00/day)"
+    GW_BUDGET_SUMMARY="demo-daily-usd"
+  else
+    echo "    keeping existing enterprise daily budget: ${EXISTING_DAILY_BUDGET}"
+    GW_BUDGET_SUMMARY="${EXISTING_DAILY_BUDGET} (existing)"
+  fi
+
+  run_jnh gateway prices set 'local-vllm-*' \
+    --input-usd 0 \
+    --output-usd 0 >/dev/null
+  echo "    ensured price: local-vllm-* (\$0/1M tokens)"
+  GW_SEEDED=1
+
+  GW_BASE="${GATEWAY%/}"
+  if ! curl -sS -o /dev/null --max-time 2 "${GW_BASE}/"; then
+    echo "    agentgateway not reachable at ${GW_BASE}; skipping sample traffic probes"
+  else
+    CALLER_TOKEN="$(resolve_caller_token)"
+    if [ -z "$CALLER_TOKEN" ]; then
+      echo "    warning: could not read saved session token; skipping sample traffic probes" >&2
+    else
+      echo "    waiting 6s for gateway policyCacheTTL (5s)..."
+      sleep 6
+
+      ALLOW_BODY="$WORKDIR/gw-allow.json"
+      ALLOW_CODE="$(curl -sS -o "$ALLOW_BODY" -w '%{http_code}' \
+        -X POST "${GW_BASE}/mcp" \
+        -H "Authorization: Bearer ${CALLER_TOKEN}" \
+        -H "Content-Type: application/json" \
+        -H "Accept: application/json, text/event-stream" \
+        -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_datasets","arguments":{}}}')"
+      echo "    allowed /mcp list_datasets: HTTP ${ALLOW_CODE}"
+      if [ "$ALLOW_CODE" != "200" ]; then
+        echo "    warning: expected HTTP 200 for list_datasets, got: $(cat "$ALLOW_BODY")" >&2
+      fi
+
+      HOLD_BODY="$WORKDIR/gw-hold.json"
+      HOLD_CODE="$(curl -sS -o "$HOLD_BODY" -w '%{http_code}' \
+        -X POST "${GW_BASE}/mcp" \
+        -H "Authorization: Bearer ${CALLER_TOKEN}" \
+        -H "Content-Type: application/json" \
+        -H "Accept: application/json, text/event-stream" \
+        -d '{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"create_agent","arguments":{"agent_id":"demo-refund-bot"}}}')"
+      HOLD_INFO="$(python3 -c '
+import json, sys
+try:
+    with open(sys.argv[1], "r", encoding="utf-8") as fh:
+        data = json.load(fh)
+    meta = data.get("result", {}).get("_meta", {}).get("jennah/approval", {})
+    reason = meta.get("reason", "")
+    approval_id = meta.get("approval_id", "")
+    print(f"{reason} {approval_id}".strip())
+except Exception:
+    pass
+' "$HOLD_BODY")"
+      HOLD_REASON="$(printf '%s' "$HOLD_INFO" | awk '{print $1}')"
+      GW_APPROVAL_ID="$(printf '%s' "$HOLD_INFO" | awk '{print $2}')"
+      if [ -n "$GW_APPROVAL_ID" ]; then
+        echo "    held /mcp create_agent: HTTP ${HOLD_CODE} (${HOLD_REASON}, approval ${GW_APPROVAL_ID})"
+      else
+        echo "    warning: expected approval_pending for create_agent (HTTP ${HOLD_CODE}): $(cat "$HOLD_BODY")" >&2
+      fi
+
+      UNPRICED_BODY="$WORKDIR/gw-unpriced.json"
+      UNPRICED_CODE="$(curl -sS -o "$UNPRICED_BODY" -w '%{http_code}' \
+        -X POST "${GW_BASE}/v1/chat/completions" \
+        -H "Authorization: Bearer ${CALLER_TOKEN}" \
+        -H "Content-Type: application/json" \
+        -d '{"model":"demo-unpriced-model","messages":[{"role":"user","content":"hi"}]}')"
+      UNPRICED_TYPE="$(python3 -c '
+import json, sys
+try:
+    with open(sys.argv[1], "r", encoding="utf-8") as fh:
+        print(json.load(fh).get("error", {}).get("type", ""))
+except Exception:
+    pass
+' "$UNPRICED_BODY")"
+      echo "    denied /v1/chat/completions demo-unpriced-model: HTTP ${UNPRICED_CODE} (${UNPRICED_TYPE:-unknown})"
+      if [ "$UNPRICED_CODE" != "403" ]; then
+        echo "    warning: expected HTTP 403 for demo-unpriced-model, got: $(cat "$UNPRICED_BODY")" >&2
+      fi
+
+      OPUS_BODY="$WORKDIR/gw-opus.json"
+      OPUS_CODE="$(curl -sS -o "$OPUS_BODY" -w '%{http_code}' \
+        -X POST "${GW_BASE}/v1/chat/completions" \
+        -H "Authorization: Bearer ${CALLER_TOKEN}" \
+        -H "Content-Type: application/json" \
+        -d '{"model":"claude-opus-5-5","messages":[{"role":"user","content":"hi"}]}')"
+      OPUS_TYPE="$(python3 -c '
+import json, sys
+try:
+    with open(sys.argv[1], "r", encoding="utf-8") as fh:
+        print(json.load(fh).get("error", {}).get("type", ""))
+except Exception:
+    pass
+' "$OPUS_BODY")"
+      echo "    denied /v1/chat/completions claude-opus-5-5: HTTP ${OPUS_CODE} (${OPUS_TYPE:-unknown})"
+      if [ "$OPUS_CODE" != "403" ]; then
+        echo "    warning: expected HTTP 403 for claude-opus-5-5, got: $(cat "$OPUS_BODY")" >&2
+      fi
+    fi
+  fi
+fi
+
+GW_SUMMARY=""
+if [ "$GW_SEEDED" = "1" ]; then
+  GW_SUMMARY=$'\n'"  Gateway:     policies (demo-mcp-approval, demo-deny-opus), budget (${GW_BUDGET_SUMMARY:-demo-daily-usd}), price (local-vllm-*)"
+  if [ -n "$GW_APPROVAL_ID" ]; then
+    GW_SUMMARY="${GW_SUMMARY}"$'\n'"               held MCP approval: ${GW_APPROVAL_ID} (create_agent)"
+  fi
+fi
+
 cat <<EOF
 
 Local demo data is ready.
 
 Inspect in the Web Console (${CONSOLE_URL}):
+  Gateway:     ${CONSOLE_URL}/
   Agents:      ${CONSOLE_URL}/agents
   Subjects:    ${CONSOLE_URL}/subjects
   Datasets:    ${CONSOLE_URL}/datasets
@@ -761,5 +962,5 @@ Seeded resources:
   Agents:      support.triage-01, finops.guardrail-01
   Subjects:    acme.user.alice, acme.user.bob
   Datasets:    support-ops (customers, tickets), finops-ledger (daily_spend)
-  Approvals:   demo-seed-refund-9042, demo-seed-scale-down-gpu (approver: ${APPROVER})
+  Approvals:   demo-seed-refund-9042, demo-seed-scale-down-gpu (approver: ${APPROVER})${GW_SUMMARY}
 EOF
