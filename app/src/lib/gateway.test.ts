@@ -18,6 +18,7 @@ import {
   termsToProto,
   budgetPercent,
   budgetState,
+  callerLabel,
   formatTokenCount,
   formatUsdMicros,
   gatewayName,
@@ -125,6 +126,45 @@ test("gateway tokens, and the gateway an event came through, are normalized", ()
   assert.equal(gatewayName("t1", [t]), "aws-prod");
   assert.equal(gatewayName("t2", [t]), "t2");
   assert.equal(gatewayName("", [t]), "local");
+});
+
+test("callerLabel resolves API key labels and falls back cleanly", () => {
+  const keys = [
+    { keyId: "452e69e7-d120-4da2-89cc-f319e59590e1", label: "code-reviewer", revokedAt: "" },
+    { keyId: "a88b0321-08fe-409f-b049-003fc67b354a", label: "", revokedAt: "" },
+  ];
+  assert.equal(
+    callerLabel({ keyId: "452e69e7-d120-4da2-89cc-f319e59590e1", actorId: "actor-1", authType: "api_key" }, keys),
+    "code-reviewer",
+  );
+  assert.equal(
+    callerLabel({ keyId: "99999999-1111-2222-3333-444444444444", actorId: "", authType: "api_key" }, keys),
+    "99999999",
+  );
+  assert.equal(
+    callerLabel({ keyId: "a88b0321-08fe-409f-b049-003fc67b354a", actorId: "", authType: "api_key" }, keys),
+    "a88b0321",
+  );
+  assert.equal(
+    callerLabel({ keyId: "short", actorId: "", authType: "api_key" }, keys),
+    "short",
+  );
+  assert.equal(
+    callerLabel({ keyId: "", actorId: "8d0ee8fd-e6c6-41c7-a94f-cdebc61a3dc9", authType: "jwt" }, keys),
+    "jwt:8d0ee8fd",
+  );
+  assert.equal(
+    callerLabel({ keyId: "", actorId: "8d0ee8fd-e6c6-41c7-a94f-cdebc61a3dc9", authType: "api_key" }, keys),
+    "8d0ee8fd",
+  );
+  assert.equal(
+    callerLabel({ keyId: "", actorId: "8d0ee8fd-e6c6-41c7-a94f-cdebc61a3dc9", authType: "" }, keys),
+    "8d0ee8fd",
+  );
+  assert.equal(
+    callerLabel({ keyId: "", actorId: "", authType: "" }, keys),
+    "-",
+  );
 });
 
 test("gateway governance is offered on paid plans and when no tier is reported", () => {

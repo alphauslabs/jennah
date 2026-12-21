@@ -8,6 +8,7 @@ import {
   GATEWAY_GUIDE_URL,
   budgetPercent,
   budgetState,
+  callerLabel,
   formatHours,
   formatTokenCount,
   formatUsdMicros,
@@ -15,6 +16,7 @@ import {
   needsApprovers,
   parseCommaPatterns,
   windowSinceIso,
+  type GatewayApiKeyRef,
   type GatewayApprovalQuorum,
   type GatewayBudget,
   type GatewayBudgetPeriod,
@@ -43,6 +45,7 @@ interface Props {
   initialTokens: GatewayToken[] | null;
   // null when the prices could not be loaded.
   initialPrices: GatewayPrice[] | null;
+  initialApiKeys: GatewayApiKeyRef[];
   gatewayPublicURL: string;
   // The backend refuses writes other than deletes on a plan without the feature.
   planIncludesIt: boolean;
@@ -82,6 +85,7 @@ export default function AgentGateway(props: Props) {
   const [filterGateway, setFilterGateway] = useState("");
 
   const [tokens, setTokens] = useState<GatewayToken[]>(props.initialTokens ?? []);
+  const apiKeys = props.initialApiKeys;
   const activeTokens = tokens.filter((t) => !t.revokedAt).length;
   const [prices, setPrices] = useState<GatewayPrice[] | null>(props.initialPrices);
   // The unpriced model whose price the prices tab opens with.
@@ -730,12 +734,29 @@ const client = new Anthropic({
                 value={filterModel}
                 onChange={(e) => setFilterModel(e.target.value)}
               />
-              <input
-                className="gw-input"
-                placeholder="API key ID"
-                value={filterKeyId}
-                onChange={(e) => setFilterKeyId(e.target.value)}
-              />
+              {apiKeys.length > 0 ? (
+                <select
+                  className="gw-select"
+                  aria-label="Filter by caller"
+                  value={filterKeyId}
+                  onChange={(e) => setFilterKeyId(e.target.value)}
+                >
+                  <option value="">All callers</option>
+                  {apiKeys.map((k) => (
+                    <option key={k.keyId} value={k.keyId}>
+                      {k.label || (k.keyId.length > 8 ? k.keyId.slice(0, 8) : k.keyId)}
+                      {k.revokedAt ? " (revoked)" : ""}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <input
+                  className="gw-input"
+                  placeholder="API key ID"
+                  value={filterKeyId}
+                  onChange={(e) => setFilterKeyId(e.target.value)}
+                />
+              )}
               {tokens.length > 0 && (
                 <select
                   className="gw-select"
@@ -774,6 +795,7 @@ const client = new Anthropic({
                       <th>Time</th>
                       <th>Outcome</th>
                       <th>Gateway</th>
+                      <th>Caller</th>
                       <th>Model / Tool</th>
                       <th>Policy / Reason</th>
                       <th>HTTP</th>
@@ -791,7 +813,10 @@ const client = new Anthropic({
                         <td>
                           <span className={`gw-pill gw-pill-${ev.outcome}`}>{ev.outcome}</span>
                         </td>
-                        <td>{gatewayName(ev.gatewayTokenId, tokens)}</td>
+                        <td style={{ whiteSpace: "nowrap" }}>{gatewayName(ev.gatewayTokenId, tokens)}</td>
+                        <td title={ev.keyId || ev.actorId || undefined} style={{ whiteSpace: "nowrap" }}>
+                          {callerLabel(ev, apiKeys)}
+                        </td>
                         <td>
                           <code>{ev.model || ev.mcpTool || ev.path || "-"}</code>
                         </td>
@@ -799,16 +824,16 @@ const client = new Anthropic({
                           {ev.policyId && <code>{ev.policyId}</code>}
                           {ev.reason && <div className="muted" style={{ fontSize: 12 }}>{ev.reason}</div>}
                         </td>
-                        <td>{ev.httpStatus || "-"}</td>
-                        <td>{formatTokenCount(ev.inputTokens + ev.outputTokens)}</td>
-                        <td>
+                        <td style={{ whiteSpace: "nowrap" }}>{ev.httpStatus || "-"}</td>
+                        <td style={{ whiteSpace: "nowrap" }}>{formatTokenCount(ev.inputTokens + ev.outputTokens)}</td>
+                        <td style={{ whiteSpace: "nowrap" }}>
                           {ev.pricingStatus === "unpriced"
                             ? "unpriced"
                             : ev.pricingStatus === "priced"
                               ? formatUsdMicros(ev.usdMicros)
                               : "-"}
                         </td>
-                        <td>{ev.latencyMs > 0 ? `${ev.latencyMs}ms` : "-"}</td>
+                        <td style={{ whiteSpace: "nowrap" }}>{ev.latencyMs > 0 ? `${ev.latencyMs}ms` : "-"}</td>
                       </tr>
                     ))}
                   </tbody>

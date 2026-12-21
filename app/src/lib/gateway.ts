@@ -68,6 +68,13 @@ export interface GatewayToken {
   revokedAt: string;
 }
 
+// Minimal API key metadata used to label callers in gateway traffic views.
+export interface GatewayApiKeyRef {
+  keyId: string;
+  label: string;
+  revokedAt: string;
+}
+
 export interface GatewayBudgetUsage {
   windowStart: string;
   inputTokens: number;
@@ -578,6 +585,27 @@ export function normalizeUsage(raw: unknown): GatewayUsage {
 export function gatewayName(tokenId: string, tokens: GatewayToken[]): string {
   if (!tokenId) return "local";
   return tokens.find((t) => t.tokenId === tokenId)?.name || tokenId;
+}
+
+// callerLabel names the caller behind a gateway event: the API key label when
+// available, a shortened keyId or actorId fallback, or "-" when neither is set.
+export function callerLabel(
+  ev: Pick<GatewayEvent, "keyId" | "actorId" | "authType">,
+  keys: readonly GatewayApiKeyRef[],
+): string {
+  if (ev.keyId) {
+    const label = keys.find((k) => k.keyId === ev.keyId)?.label;
+    if (label) return label;
+    return ev.keyId.length > 8 ? ev.keyId.slice(0, 8) : ev.keyId;
+  }
+  if (ev.actorId) {
+    const short = ev.actorId.length > 8 ? ev.actorId.slice(0, 8) : ev.actorId;
+    if (ev.authType && ev.authType !== "api_key") {
+      return `${ev.authType}:${short}`;
+    }
+    return short;
+  }
+  return "-";
 }
 
 // The plans that include gateway governance. The backend enforces this; here it
