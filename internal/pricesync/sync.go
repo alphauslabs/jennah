@@ -29,10 +29,11 @@ type SkippedItem struct {
 
 // SyncResult captures the generated catalog and diagnostic details.
 type SyncResult struct {
-	Catalog Catalog
-	Diff    DiffReport
-	Skipped []SkippedItem
-	Notes   []string
+	Catalog       Catalog
+	Diff          DiffReport
+	PricesChanged bool
+	Skipped       []SkippedItem
+	Notes         []string
 }
 
 // Upstream pydantic/genai-prices schema types.
@@ -244,10 +245,11 @@ func Sync(raw []byte, prev *Catalog, opt Options) (SyncResult, error) {
 	sort.Strings(notes)
 	diff := BuildDiff(prev, cat, skipped, notes)
 	return SyncResult{
-		Catalog: cat,
-		Diff:    diff,
-		Skipped: skipped,
-		Notes:   notes,
+		Catalog:       cat,
+		Diff:          diff,
+		PricesChanged: !SamePrices(prev, &cat),
+		Skipped:       skipped,
+		Notes:         notes,
 	}, nil
 }
 

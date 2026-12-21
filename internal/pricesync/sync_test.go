@@ -221,3 +221,44 @@ func TestSyncDuplicatePrecedenceAndValidation(t *testing.T) {
 		t.Fatalf("expected ValidateCatalog error for broad pattern")
 	}
 }
+
+func TestSyncPricesChangedFlag(t *testing.T) {
+	first, err := Sync([]byte(testUpstreamJSON), nil, Options{
+		AsOfDate:  "2026-12-21",
+		SourceRef: "ref-1",
+		Now:       time.Date(2026, 12, 21, 0, 0, 0, 0, time.UTC),
+	})
+	if err != nil {
+		t.Fatalf("first Sync: %v", err)
+	}
+	if !first.PricesChanged {
+		t.Fatalf("expected PricesChanged=true when prev is nil")
+	}
+
+	// Re-syncing identical upstream data with different metadata must be a no-op.
+	second, err := Sync([]byte(testUpstreamJSON), &first.Catalog, Options{
+		AsOfDate:  "2026-12-22",
+		SourceRef: "ref-2",
+		Now:       time.Date(2026, 12, 22, 6, 0, 0, 0, time.UTC),
+	})
+	if err != nil {
+		t.Fatalf("second Sync: %v", err)
+	}
+	if second.PricesChanged || !SamePrices(&first.Catalog, &second.Catalog) {
+		t.Fatalf("expected PricesChanged=false when only metadata headers changed")
+	}
+
+	// Changing a rate or Retained flag must report PricesChanged=true.
+	modRate := first.Catalog
+	modRate.Prices = append([]Record(nil), first.Catalog.Prices...)
+	modRate.Prices[0].InputMicrosPer1M++
+	if SamePrices(&first.Catalog, &modRate) {
+		t.Fatalf("expected SamePrices=false after rate change")
+	}
+	modRetained := first.Catalog
+	modRetained.Prices = append([]Record(nil), first.Catalog.Prices...)
+	modRetained.Prices[0].Retained = true
+	if SamePrices(&first.Catalog, &modRetained) {
+		t.Fatalf("expected SamePrices=false after retained flag change")
+	}
+}

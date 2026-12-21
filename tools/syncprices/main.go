@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -59,14 +60,18 @@ func main() {
 	if err != nil {
 		fatal(err)
 	}
-	if err := pricesync.WriteCatalog(*outPath, res.Catalog); err != nil {
-		fatal(err)
-	}
 	summary := pricesync.FormatSummary(res.Diff)
 	if *sumPath != "" {
 		if err := os.WriteFile(*sumPath, []byte(summary), 0o644); err != nil {
 			fatal(err)
 		}
+	}
+	if prev != nil && !res.PricesChanged && filepath.Clean(*outPath) == filepath.Clean(*prevPath) {
+		fmt.Printf("no price changes; left %s unchanged (%d pattern(s))\n", *outPath, len(res.Catalog.Prices))
+		return
+	}
+	if err := pricesync.WriteCatalog(*outPath, res.Catalog); err != nil {
+		fatal(err)
 	}
 	fmt.Printf("wrote %d price pattern(s) to %s (added=%d changed=%d retained=%d anomalies=%d skipped=%d)\n",
 		len(res.Catalog.Prices), *outPath, len(res.Diff.Added), len(res.Diff.Changed),

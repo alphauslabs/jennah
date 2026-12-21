@@ -141,6 +141,21 @@ func WriteCatalog(path string, cat Catalog) error {
 	return os.WriteFile(path, b, 0o644)
 }
 
+// SamePrices reports whether a and b contain the exact same ordered price
+// entries, ignoring metadata headers (generated_at, source.ref, and as_of_date).
+func SamePrices(a, b *Catalog) bool {
+	if a == nil || b == nil || len(a.Prices) != len(b.Prices) {
+		return false
+	}
+	for i := range a.Prices {
+		x, y := a.Prices[i], b.Prices[i]
+		if x.Pattern != y.Pattern || x.Provider != y.Provider || x.Retained != y.Retained || x.Terms() != y.Terms() {
+			return false
+		}
+	}
+	return true
+}
+
 func isUnsafeBroadPattern(pat string) bool {
 	if pat == "*" || pat == "**" {
 		return true
