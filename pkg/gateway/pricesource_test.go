@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/alphauslabs/jennah/pkg/authstore"
+	"github.com/alphauslabs/jennah/pkg/extension"
 	"github.com/alphauslabs/jennah/pkg/gatewaystore"
 	"github.com/alphauslabs/jennah/pkg/token"
 	typev3 "github.com/envoyproxy/go-control-plane/envoy/type/v3"
@@ -207,5 +209,172 @@ func TestEnterprisePricesInCheckAndRecordedCost(t *testing.T) {
 	srv.InvalidateEnterprise("ent-a")
 	if code, body := check("ent-a", "gpt-6.2-sol"); code != 0 {
 		t.Errorf("check without a USD budget needs no prices: %v %s", code, body)
+	}
+}
+
+type atomicPriceCatalog struct {
+	snap atomic.Pointer[extension.GatewayPriceSnapshot]
+}
+
+func (c *atomicPriceCatalog) set(s extension.GatewayPriceSnapshot) {
+	cp := s
+	c.snap.Store(&cp)
+}
+
+func (c *atomicPriceCatalog) Snapshot() extension.GatewayPriceSnapshot {
+	if p := c.snap.Load(); p != nil {
+		return *p
+	}
+	return extension.GatewayPriceSnapshot{}
+}
+
+func TestGatewayPriceCatalogPrecedenceAndLiveReload(t *testing.T) {
+	ctx := context.Background()
+	cat := &atomicPriceCatalog{}
+	cat.set(extension.GatewayPriceSnapshot{
+		Version: "v1",
+		Overrides: []extension.GatewayPriceEntry{
+			{Pattern: "op-model", Terms: gatewaystore.PriceTerms{InputMicrosPer1M: 111}},
+			{Pattern: "gpt-6.2-sol", Terms: gatewaystore.PriceTerms{InputMicrosPer1M: 222}},
+			{Pattern: "ent-model", Terms: gatewaystore.PriceTerms{InputMicrosPer1M: 333}},
+			// Invalid entries must be skipped without corrupting valid ones.
+			{Pattern: "*", Terms: gatewaystore.PriceTerms{InputMicrosPer1M: 1}},
+			{Pattern: "neg-model", Terms: gatewaystore.PriceTerms{InputMicrosPer1M: -5}},
+			{Pattern: "over-model", Terms: gatewaystore.PriceTerms{InputMicrosPer1M: gatewaystore.MaxPriceMicrosPer1M + 1}},
+			{Pattern: "bad-long", Terms: gatewaystore.PriceTerms{InputMicrosPer1M: 10, LongInputMicrosPer1M: 20}},
+		},
+		Fallbacks: []extension.GatewayPriceEntry{
+			// Must not shadow built-in defaults.
+			{Pattern: "claude-opus-5-5", Terms: gatewaystore.PriceTerms{InputMicrosPer1M: 999}},
+			// Must price a model absent from built-in defaults.
+			{Pattern: "vendor.extra-1", Terms: gatewaystore.PriceTerms{InputMicrosPer1M: 444, OutputMicrosPer1M: 555}},
+		},
+	})
+
+	st := newMemGatewayStore()
+	st.prices["ent-a"] = []gatewaystore.Price{entPrice("ent-model", 100)}
+	st.budgets["ent-a"] = []gatewaystore.BudgetWithUsage{{Budget: gatewaystore.Budget{
+		EnterpriseID: "ent-a", BudgetID: "b1", ScopeKind: gatewaystore.ScopeEnterprise,
+		Period: gatewaystore.PeriodMonthly, MaxUSDMicros: 50_000_000, Enabled: true,
+	}}}
+	rawKey := "jennah_sk_catalog_1"
+	keys := &fakeKeys{byHash: map[string]*authstore.ResolvedAPIKey{
+		token.HashAPIKey(rawKey): {KeyID: "k1", EnterpriseID: "ent-a", CreatedByUserID: "u", Tier: "paid"},
+	}}
+	// Long TTL ensures only a catalog version bump triggers a reload.
+	prices := NewPriceSource(PriceSourceConfig{
+		Table:    NewPricingTable([]ModelPrice{{Pattern: "op-model", InputMicrosPer1M: 50}}),
+		Catalog:  cat,
+		Store:    st,
+		CacheTTL: time.Hour,
+	})
+	srv, err := NewServer(Config{Signer: testSigner(t), Keys: keys, Store: st, Prices: prices, Policy: PolicySet{DefaultEffect: EffectAllow}})
+	if err != nil {
+		t.Fatalf("NewServer: %v", err)
+	}
+	defer srv.Close()
+	spans := &spanStore{memGatewayStore: st}
+	rec := NewOTLPReceiver(OTLPConfig{Store: spans, Prices: srv.Prices()})
+
+	// Precedence checks against ent-a.
+	ep, err := prices.For(ctx, "ent-a")
+	if err != nil {
+		t.Fatalf("For: %v", err)
+	}
+	for _, tc := range []struct {
+		model  string
+		input  int64
+		origin PriceOrigin
+	}{
+		{"ent-model", 100, PriceOriginEnterprise},
+		{"op-model", 50, PriceOriginServer},
+		{"gpt-6.2-sol", 222, PriceOriginServer},
+		{"claude-opus-5-5", 4_000_000, PriceOriginBuiltIn},
+		{"vendor.extra-1", 444, PriceOriginServer},
+		{"vendor.extra-1-2026-01-02", 444, PriceOriginServer},
+		{"neg-model", 0, PriceOriginNone},
+		{"over-model", 0, PriceOriginNone},
+		{"bad-long", 0, PriceOriginNone},
+		{"unlisted-model", 0, PriceOriginNone},
+	} {
+		p, origin := ep.Lookup(tc.model)
+		if p.InputMicrosPer1M != tc.input || origin != tc.origin {
+			t.Errorf("Lookup(%q) = (%d, %d), want (%d, %d)", tc.model, p.InputMicrosPer1M, origin, tc.input, tc.origin)
+		}
+	}
+
+	// Same version must reuse the compiled table pointer (no-op fast path).
+	t1 := prices.Table()
+	t2 := prices.Table()
+	if t1 != t2 {
+		t.Fatalf("expected identical *PricingTable pointer when version is unchanged")
+	}
+
+	// ext_authz admits vendor.extra-1 and refuses vendor.extra-2.
+	check := func(model string) typev3.StatusCode {
+		t.Helper()
+		resp, err := srv.Check(ctx, makeCheckReq("POST", "/v1/chat/completions",
+			map[string]string{"authorization": "Bearer " + rawKey}, `{"model":"`+model+`"}`))
+		if err != nil {
+			t.Fatalf("Check(%s): %v", model, err)
+		}
+		return resp.GetDeniedResponse().GetStatus().GetCode()
+	}
+	if code := check("vendor.extra-1"); code != 0 {
+		t.Fatalf("vendor.extra-1 refused: %v", code)
+	}
+	if code := check("vendor.extra-2"); code != typev3.StatusCode_Forbidden {
+		t.Fatalf("vendor.extra-2 = %v, want 403", code)
+	}
+
+	// Bump catalog version: ext_authz and OTLP must reflect changes immediately.
+	cat.set(extension.GatewayPriceSnapshot{
+		Version: "v2",
+		Fallbacks: []extension.GatewayPriceEntry{
+			{Pattern: "vendor.extra-1", Terms: gatewaystore.PriceTerms{InputMicrosPer1M: 888, OutputMicrosPer1M: 999}},
+			{Pattern: "vendor.extra-2", Terms: gatewaystore.PriceTerms{InputMicrosPer1M: 777, OutputMicrosPer1M: 111}},
+		},
+	})
+	if prices.Table() == t1 {
+		t.Fatalf("expected new *PricingTable pointer after version bump")
+	}
+	if code := check("vendor.extra-2"); code != 0 {
+		t.Fatalf("vendor.extra-2 refused after version bump: %v", code)
+	}
+	_, err = rec.Export(ctx, &coltracepb.ExportTraceServiceRequest{ResourceSpans: []*tracepb.ResourceSpans{{ScopeSpans: []*tracepb.ScopeSpans{{
+		Spans: []*tracepb.Span{{Attributes: []*commonpb.KeyValue{
+			strAttr(HeaderOrgID, "ent-a"),
+			strAttr("gen_ai.response.model", "vendor.extra-1"),
+			intAttr("gen_ai.usage.input_tokens", 1_000_000),
+		}}},
+	}}}}})
+	if err != nil {
+		t.Fatalf("Export: %v", err)
+	}
+	if got := spans.spans[len(spans.spans)-1]; got.USDMicros != 888 || got.PricingStatus != gatewaystore.PricingPriced {
+		t.Fatalf("OTLP recorded %+v, want 888 priced", got)
+	}
+
+	// Store == nil also observes live reloads.
+	noStore := NewPriceSource(PriceSourceConfig{Catalog: cat})
+	if p, ok := noStore.Table().Lookup("vendor.extra-2"); !ok || p.InputMicrosPer1M != 777 {
+		t.Fatalf("no-store v2 lookup = (%+v, %v), want 777", p, ok)
+	}
+	epNoStore, err := noStore.For(ctx, "any")
+	if err != nil {
+		t.Fatalf("no-store For: %v", err)
+	}
+	if p, origin := epNoStore.Lookup("vendor.extra-2"); origin != PriceOriginServer || p.InputMicrosPer1M != 777 {
+		t.Fatalf("no-store For lookup = (%+v, %d), want 777 server", p, origin)
+	}
+	cat.set(extension.GatewayPriceSnapshot{
+		Version: "v3",
+		Fallbacks: []extension.GatewayPriceEntry{
+			{Pattern: "vendor.extra-2", Terms: gatewaystore.PriceTerms{InputMicrosPer1M: 123}},
+		},
+	})
+	epNoStore, _ = noStore.For(ctx, "any")
+	if p, origin := epNoStore.Lookup("vendor.extra-2"); origin != PriceOriginServer || p.InputMicrosPer1M != 123 {
+		t.Fatalf("no-store v3 For lookup = (%+v, %d), want 123 server", p, origin)
 	}
 }

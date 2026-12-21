@@ -9,6 +9,7 @@ import (
 	authpb "github.com/alphauslabs/jennah-sdk-go/jennah/auth/v1"
 	billingpb "github.com/alphauslabs/jennah-sdk-go/jennah/billing/v1"
 	"github.com/alphauslabs/jennah/pkg/entitlements"
+	"github.com/alphauslabs/jennah/pkg/gatewaystore"
 )
 
 // OnboardEvent describes a newly created enterprise triggered by first sign-in.
@@ -63,6 +64,30 @@ type GatewayEventMeter interface {
 	// MonthlyUsage returns the current UTC-month governed event count for the
 	// enterprise if known.
 	MonthlyUsage(ctx context.Context, enterpriseID string) (used int64, ok bool)
+}
+
+// GatewayPriceEntry is one server-level model price supplied by an extension.
+type GatewayPriceEntry struct {
+	Pattern string
+	Terms   gatewaystore.PriceTerms
+}
+
+// GatewayPriceSnapshot is an immutable versioned view of extension-supplied
+// server-level gateway prices. Overrides apply ahead of built-in defaults
+// (and after gateway.modelPricing and enterprise prices). Fallbacks apply
+// only when neither enterprise, gateway.modelPricing, nor built-in defaults
+// match the requested model.
+type GatewayPriceSnapshot struct {
+	Version   string
+	Overrides []GatewayPriceEntry
+	Fallbacks []GatewayPriceEntry
+}
+
+// GatewayPriceCatalog supplies optional server-level model prices to the
+// gateway. Implementations should return a pre-built immutable snapshot and
+// advance Version whenever entries change.
+type GatewayPriceCatalog interface {
+	Snapshot() GatewayPriceSnapshot
 }
 
 // ReconcileHook runs supplemental repair work on each designated lifecycle
@@ -196,6 +221,28 @@ func (r *Registry) GatewayEventMeter() GatewayEventMeter {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	return r.gatewayEventMeter
+}
+
+// SetGatewayPriceCatalog installs or clears the extension gateway price
+// catalog. Passing nil resets to built-in and configured server prices only.
+func (r *Registry) SetGatewayPriceCatalog(c GatewayPriceCatalog) {
+	if r == nil {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.gatewayPriceCatalog = c
+}
+
+// GatewayPriceCatalog returns the registered GatewayPriceCatalog, or nil when
+// none is configured.
+func (r *Registry) GatewayPriceCatalog() GatewayPriceCatalog {
+	if r == nil {
+		return nil
+	}
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.gatewayPriceCatalog
 }
 
 // RegisterReconcileHook appends a supplemental lifecycle reconciliation hook.

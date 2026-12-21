@@ -33,21 +33,37 @@ type LongContextPrice struct {
 type PricingTable struct {
 	overrides []ModelPrice
 	defaults  []ModelPrice
+	embedded  []ModelPrice
+	fallbacks []ModelPrice
 }
 
 // NewPricingTable builds a PricingTable merging operator overrides ahead of
 // DefaultModelPricing.
 func NewPricingTable(overrides []ModelPrice) *PricingTable {
-	cp := make([]ModelPrice, 0, len(overrides))
-	for _, o := range overrides {
-		if pat := strings.TrimSpace(o.Pattern); pat != "" {
-			o.Pattern = pat
-			cp = append(cp, o)
+	return NewPricingTableWithFallbacks(overrides, nil)
+}
+
+// NewPricingTableWithFallbacks builds a PricingTable merging overrides ahead of
+// DefaultModelPricing and fallbacks behind DefaultModelPricing.
+func NewPricingTableWithFallbacks(overrides, fallbacks []ModelPrice) *PricingTable {
+	clean := func(in []ModelPrice) []ModelPrice {
+		if len(in) == 0 {
+			return nil
 		}
+		cp := make([]ModelPrice, 0, len(in))
+		for _, o := range in {
+			if pat := strings.TrimSpace(o.Pattern); pat != "" {
+				o.Pattern = pat
+				cp = append(cp, o)
+			}
+		}
+		return cp
 	}
 	return &PricingTable{
-		overrides: cp,
-		defaults:  DefaultModelPricing,
+		overrides: clean(overrides),
+		defaults:  curatedModelPricing,
+		embedded:  embeddedModelPricing,
+		fallbacks: clean(fallbacks),
 	}
 }
 
@@ -64,13 +80,19 @@ func (t *PricingTable) Lookup(model string) (ModelPrice, bool) {
 
 func (t *PricingTable) lookup(lowerModel string) (ModelPrice, PriceOrigin) {
 	if t == nil {
-		t = &PricingTable{defaults: DefaultModelPricing}
+		t = &PricingTable{defaults: curatedModelPricing, embedded: embeddedModelPricing}
 	}
 	if p, ok := lookupSlice(t.overrides, lowerModel, undatedModel(lowerModel)); ok {
 		return p, PriceOriginServer
 	}
 	if p, ok := lookupSlice(t.defaults, lowerModel); ok {
 		return p, PriceOriginBuiltIn
+	}
+	if p, ok := lookupSlice(t.embedded, lowerModel); ok {
+		return p, PriceOriginBuiltIn
+	}
+	if p, ok := lookupSlice(t.fallbacks, lowerModel, undatedModel(lowerModel)); ok {
+		return p, PriceOriginServer
 	}
 	return ModelPrice{}, PriceOriginNone
 }

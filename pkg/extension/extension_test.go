@@ -11,6 +11,7 @@ import (
 	billingpb "github.com/alphauslabs/jennah-sdk-go/jennah/billing/v1"
 	"github.com/alphauslabs/jennah/pkg/authctx"
 	"github.com/alphauslabs/jennah/pkg/entitlements"
+	"github.com/alphauslabs/jennah/pkg/gatewaystore"
 	"google.golang.org/grpc"
 )
 
@@ -177,6 +178,12 @@ func (m *stubGatewayEventMeter) MonthlyUsage(context.Context, string) (int64, bo
 	return m.used, true
 }
 
+type stubGatewayPriceCatalog struct {
+	snap GatewayPriceSnapshot
+}
+
+func (c *stubGatewayPriceCatalog) Snapshot() GatewayPriceSnapshot { return c.snap }
+
 func TestRegistryEnterpriseHooks(t *testing.T) {
 	r := NewRegistry()
 	ctx := context.Background()
@@ -260,6 +267,30 @@ func TestRegistryEnterpriseHooks(t *testing.T) {
 	r.SetGatewayEventMeter(nil)
 	if r.GatewayEventMeter() != nil {
 		t.Fatal("expected cleared gateway event meter")
+	}
+
+	cat := &stubGatewayPriceCatalog{snap: GatewayPriceSnapshot{
+		Version: "v1",
+		Fallbacks: []GatewayPriceEntry{{
+			Pattern: "acme.extra-model",
+			Terms:   gatewaystore.PriceTerms{InputMicrosPer1M: 100, OutputMicrosPer1M: 200},
+		}},
+	}}
+	nilReg.SetGatewayPriceCatalog(cat)
+	if nilReg.GatewayPriceCatalog() != nil {
+		t.Fatal("expected nil price catalog from nil registry")
+	}
+	r.SetGatewayPriceCatalog(cat)
+	gotCat := r.GatewayPriceCatalog()
+	if gotCat == nil {
+		t.Fatal("expected registered gateway price catalog")
+	}
+	if snap := gotCat.Snapshot(); snap.Version != "v1" || len(snap.Fallbacks) != 1 || snap.Fallbacks[0].Pattern != "acme.extra-model" {
+		t.Fatalf("unexpected catalog snapshot: %+v", snap)
+	}
+	r.SetGatewayPriceCatalog(nil)
+	if r.GatewayPriceCatalog() != nil {
+		t.Fatal("expected cleared gateway price catalog")
 	}
 
 	if err := r.RegisterReconcileHook(stubReconcileHook{name: "dormancy"}); err != nil {

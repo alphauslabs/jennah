@@ -3,12 +3,14 @@ package services
 import (
 	"context"
 	"errors"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	gatewaypb "github.com/alphauslabs/jennah-sdk-go/jennah/gateway/v1"
 	"github.com/alphauslabs/jennah/jennah/app"
 	"github.com/alphauslabs/jennah/pkg/authctx"
+	"github.com/alphauslabs/jennah/pkg/extension"
 	"github.com/alphauslabs/jennah/pkg/gateway"
 	"github.com/alphauslabs/jennah/pkg/gatewaystore"
 	"google.golang.org/grpc/codes"
@@ -142,5 +144,84 @@ func TestGatewayServicePrices(t *testing.T) {
 	}
 	if err := mapGatewayStoreErr(errors.Join(gatewaystore.ErrPriceLimit)); status.Code(err) != codes.FailedPrecondition {
 		t.Errorf("price limit = %v", err)
+	}
+}
+
+type testAtomicCatalog struct {
+	snap atomic.Pointer[extension.GatewayPriceSnapshot]
+}
+
+func (c *testAtomicCatalog) set(s extension.GatewayPriceSnapshot) {
+	cp := s
+	c.snap.Store(&cp)
+}
+
+func (c *testAtomicCatalog) Snapshot() extension.GatewayPriceSnapshot {
+	if p := c.snap.Load(); p != nil {
+		return *p
+	}
+	return extension.GatewayPriceSnapshot{}
+}
+
+func TestResolveGatewayPriceUsesLiveCatalog(t *testing.T) {
+	st := newFakeGatewayStore()
+	cat := &testAtomicCatalog{}
+	cat.set(extension.GatewayPriceSnapshot{
+		Version: "v1",
+		Overrides: []extension.GatewayPriceEntry{
+			{Pattern: "gpt-6.2-sol", Terms: gatewaystore.PriceTerms{InputMicrosPer1M: 123, OutputMicrosPer1M: 456}},
+		},
+		Fallbacks: []extension.GatewayPriceEntry{
+			{Pattern: "ext.fallback-1", Terms: gatewaystore.PriceTerms{InputMicrosPer1M: 700, OutputMicrosPer1M: 800}},
+		},
+	})
+	gwSrv, err := gateway.NewServer(gateway.Config{
+		Store: st,
+		Prices: gateway.NewPriceSource(gateway.PriceSourceConfig{
+			Catalog:  cat,
+			Store:    st,
+			CacheTTL: time.Hour,
+		}),
+	})
+	if err != nil {
+		t.Fatalf("NewServer: %v", err)
+	}
+	defer gwSrv.Close()
+
+	svc := NewGateway(context.Background(), &app.Data{
+		Config:        app.Config{Gateway: &app.GatewayConfig{Enabled: true}},
+		GatewayStore:  st,
+		GatewayServer: gwSrv,
+	})
+	admin := authctx.With(context.Background(), &authctx.Identity{UserID: "u1", EnterpriseID: "ent-1"})
+
+	r, err := svc.ResolveGatewayPrice(admin, &gatewaypb.ResolveGatewayPriceRequest{Model: "gpt-6.2-sol"})
+	if err != nil {
+		t.Fatalf("Resolve override: %v", err)
+	}
+	if !r.GetPriced() || r.GetSource() != gatewaypb.GatewayPriceSource_GATEWAY_PRICE_SOURCE_SERVER || r.GetTerms().GetRates().GetInputMicrosPerMillion() != 123 {
+		t.Fatalf("override resolve = %+v, want SERVER 123", r)
+	}
+
+	r, err = svc.ResolveGatewayPrice(admin, &gatewaypb.ResolveGatewayPriceRequest{Model: "ext.fallback-1"})
+	if err != nil {
+		t.Fatalf("Resolve fallback: %v", err)
+	}
+	if !r.GetPriced() || r.GetSource() != gatewaypb.GatewayPriceSource_GATEWAY_PRICE_SOURCE_SERVER || r.GetTerms().GetRates().GetInputMicrosPerMillion() != 700 {
+		t.Fatalf("fallback resolve = %+v, want SERVER 700", r)
+	}
+
+	cat.set(extension.GatewayPriceSnapshot{
+		Version: "v2",
+		Fallbacks: []extension.GatewayPriceEntry{
+			{Pattern: "ext.fallback-1", Terms: gatewaystore.PriceTerms{InputMicrosPer1M: 999, OutputMicrosPer1M: 1111}},
+		},
+	})
+	r, err = svc.ResolveGatewayPrice(admin, &gatewaypb.ResolveGatewayPriceRequest{Model: "ext.fallback-1"})
+	if err != nil {
+		t.Fatalf("Resolve fallback v2: %v", err)
+	}
+	if r.GetTerms().GetRates().GetInputMicrosPerMillion() != 999 || r.GetSource() != gatewaypb.GatewayPriceSource_GATEWAY_PRICE_SOURCE_SERVER {
+		t.Fatalf("fallback v2 resolve = %+v, want SERVER 999", r)
 	}
 }

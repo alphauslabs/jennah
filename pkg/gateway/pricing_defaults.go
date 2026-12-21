@@ -1,19 +1,61 @@
 package gateway
 
-// DefaultModelPricing is the built-in micro-USD list price table. Operator
-// overrides in gateway.modelPricing are evaluated ahead of it.
-//
-// Checked on 2026-12-17 against:
-//   - https://platform.claude.com/docs/en/about-claude/pricing
-//   - https://developers.openai.com/api/docs/pricing
-//   - https://cloud.google.com/vertex-ai/generative-ai/pricing
-//   - the AWS Price List for Amazon Bedrock, us-east-1, published 2026-12-01
+import (
+	_ "embed"
+	"encoding/json"
+	"fmt"
+	"strings"
+)
+
+//go:embed pricing_defaults.json
+var embeddedDefaultPricingJSON []byte
+
+type defaultPriceCatalog struct {
+	SchemaVersion int                  `json:"schema_version"`
+	GeneratedAt   string               `json:"generated_at"`
+	Source        defaultPriceSource   `json:"source"`
+	Prices        []defaultPriceRecord `json:"prices"`
+}
+
+type defaultPriceSource struct {
+	Name      string   `json:"name"`
+	URL       string   `json:"url"`
+	Ref       string   `json:"ref,omitempty"`
+	Providers []string `json:"providers"`
+	AsOfDate  string   `json:"as_of_date"`
+}
+
+type defaultPriceRecord struct {
+	Pattern                string                    `json:"pattern"`
+	Provider               string                    `json:"provider"`
+	InputMicrosPer1M       int64                     `json:"input_micros_per_1m"`
+	OutputMicrosPer1M      int64                     `json:"output_micros_per_1m"`
+	CachedInputMicrosPer1M int64                     `json:"cached_input_micros_per_1m,omitempty"`
+	Long                   *defaultLongContextRecord `json:"long,omitempty"`
+	Retained               bool                      `json:"retained,omitempty"`
+}
+
+type defaultLongContextRecord struct {
+	AboveInputTokens       int64 `json:"above_input_tokens"`
+	InputMicrosPer1M       int64 `json:"input_micros_per_1m"`
+	OutputMicrosPer1M      int64 `json:"output_micros_per_1m"`
+	CachedInputMicrosPer1M int64 `json:"cached_input_micros_per_1m,omitempty"`
+}
+
+// DefaultModelPricing is the built-in micro-USD list price table, assembled
+// from curatedModelPricing ahead of the embedded pricing_defaults.json catalog.
+// Operator overrides in gateway.modelPricing and extension catalog Overrides
+// are evaluated ahead of it; extension catalog Fallbacks are evaluated after it.
 //
 // Entries name exact models, plus their dated versions, and never a whole
 // family: a new model must be unpriced until someone adds its price, not take
 // the price of an older one. The first match wins, so Bedrock entries, which
 // cost more, come before the general ones.
-var DefaultModelPricing = buildDefaultPricing()
+var (
+	curatedModelPricing  = buildCuratedDefaultPricing()
+	embeddedModelPricing = loadEmbeddedDefaultPricing()
+	DefaultModelPricing  = mergeDefaultPricing(curatedModelPricing, embeddedModelPricing)
+)
 
 // usd is a rate in USD per 1,000,000 tokens.
 type usd float64
@@ -67,7 +109,55 @@ func (r rates) openAILong() rates {
 // the global price, for Claude 4.5 and later.
 const bedrockRegional = 1.1
 
-func buildDefaultPricing() []ModelPrice {
+func loadEmbeddedDefaultPricing() []ModelPrice {
+	var cat defaultPriceCatalog
+	if err := json.Unmarshal(embeddedDefaultPricingJSON, &cat); err != nil {
+		panic(fmt.Sprintf("gateway: parse embedded pricing_defaults.json: %v", err))
+	}
+	if cat.SchemaVersion != 1 {
+		panic(fmt.Sprintf("gateway: unsupported pricing_defaults.json schema_version %d", cat.SchemaVersion))
+	}
+	embedded := make([]ModelPrice, 0, len(cat.Prices))
+	for _, r := range cat.Prices {
+		p := ModelPrice{
+			Pattern:                r.Pattern,
+			InputMicrosPer1M:       r.InputMicrosPer1M,
+			OutputMicrosPer1M:      r.OutputMicrosPer1M,
+			CachedInputMicrosPer1M: r.CachedInputMicrosPer1M,
+		}
+		if r.Long != nil {
+			p.Long = &LongContextPrice{
+				AboveInputTokens:       r.Long.AboveInputTokens,
+				InputMicrosPer1M:       r.Long.InputMicrosPer1M,
+				OutputMicrosPer1M:      r.Long.OutputMicrosPer1M,
+				CachedInputMicrosPer1M: r.Long.CachedInputMicrosPer1M,
+			}
+		}
+		embedded = append(embedded, p)
+	}
+	return embedded
+}
+
+func mergeDefaultPricing(curated, embedded []ModelPrice) []ModelPrice {
+	out := make([]ModelPrice, 0, len(curated)+len(embedded))
+	seen := make(map[string]bool, len(curated)+len(embedded))
+	for _, p := range curated {
+		key := strings.ToLower(strings.TrimSpace(p.Pattern))
+		out = append(out, p)
+		seen[key] = true
+	}
+	for _, p := range embedded {
+		key := strings.ToLower(strings.TrimSpace(p.Pattern))
+		if key == "" || seen[key] {
+			continue
+		}
+		out = append(out, p)
+		seen[key] = true
+	}
+	return out
+}
+
+func buildCuratedDefaultPricing() []ModelPrice {
 	var t []ModelPrice
 	add := func(r rates, id string, suffixes ...string) {
 		for _, s := range suffixes {

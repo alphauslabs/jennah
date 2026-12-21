@@ -9,7 +9,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/alphauslabs/jennah/pkg/extension"
 	"github.com/alphauslabs/jennah/pkg/gatewaystore"
+	"github.com/golang/glog"
 	"github.com/hashicorp/golang-lru/simplelru"
 	"golang.org/x/sync/singleflight"
 )
@@ -31,6 +33,10 @@ var errPricesUnavailable = errors.New("gateway: enterprise prices unavailable")
 type PriceSourceConfig struct {
 	// Table holds the server's prices. Nil uses the built-in table only.
 	Table *PricingTable
+	// Catalog optionally supplies live-reloaded extension overrides and
+	// fallbacks. Overrides apply after Table's overrides and ahead of built-in
+	// defaults; fallbacks apply only when built-in defaults do not match.
+	Catalog extension.GatewayPriceCatalog
 	// Store holds the enterprises' own prices. Nil means there are none.
 	Store gatewaystore.Backend
 	// CacheTTL bounds how long an enterprise's prices stay cached (default 5s).
@@ -48,11 +54,15 @@ type hotPriceReader interface {
 // first, then the server's. ext_authz and OTLP ingestion share one, so the
 // price that lets a request through is the price its cost is recorded at.
 type PriceSource struct {
-	cfg        PriceSourceConfig
-	mu         sync.Mutex
-	cache      *simplelru.LRU
-	generation uint64
-	sf         singleflight.Group
+	cfg            PriceSourceConfig
+	baseOverrides  []ModelPrice
+	mu             sync.Mutex
+	table          *PricingTable
+	catalogVersion string
+	catalogInit    bool
+	cache          *simplelru.LRU
+	generation     uint64
+	sf             singleflight.Group
 }
 
 type cachedPrices struct {
@@ -75,18 +85,75 @@ func NewPriceSource(cfg PriceSourceConfig) *PriceSource {
 	if err != nil {
 		panic(err) // Only a non-positive size fails.
 	}
-	return &PriceSource{cfg: cfg, cache: cache}
+	s := &PriceSource{
+		cfg:           cfg,
+		baseOverrides: slices.Clone(cfg.Table.overrides),
+		table:         cfg.Table,
+		cache:         cache,
+	}
+	if cfg.Catalog != nil {
+		s.currentTable()
+	}
+	return s
 }
 
-// Table returns the server's prices.
-func (s *PriceSource) Table() *PricingTable { return s.cfg.Table }
+// Table returns the server's current prices, reloading from cfg.Catalog when
+// its snapshot version has changed.
+func (s *PriceSource) Table() *PricingTable { return s.currentTable() }
+
+func (s *PriceSource) currentTable() *PricingTable {
+	if s.cfg.Catalog == nil {
+		s.mu.Lock()
+		t := s.table
+		s.mu.Unlock()
+		return t
+	}
+	snap := s.cfg.Catalog.Snapshot()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.catalogInit && snap.Version == s.catalogVersion {
+		return s.table
+	}
+	validOverrides := validateCatalogEntries("override", snap.Overrides)
+	validFallbacks := validateCatalogEntries("fallback", snap.Fallbacks)
+	mergedOverrides := make([]ModelPrice, 0, len(s.baseOverrides)+len(validOverrides))
+	mergedOverrides = append(mergedOverrides, s.baseOverrides...)
+	mergedOverrides = append(mergedOverrides, validOverrides...)
+	s.table = NewPricingTableWithFallbacks(mergedOverrides, validFallbacks)
+	s.catalogVersion = snap.Version
+	s.catalogInit = true
+	s.generation++
+	s.cache.Purge()
+	return s.table
+}
+
+func validateCatalogEntries(kind string, entries []extension.GatewayPriceEntry) []ModelPrice {
+	if len(entries) == 0 {
+		return nil
+	}
+	out := make([]ModelPrice, 0, len(entries))
+	for _, e := range entries {
+		pat := gatewaystore.NormalizePricePattern(e.Pattern)
+		if err := gatewaystore.ValidatePrice(gatewaystore.Price{
+			EnterpriseID: "_catalog",
+			Pattern:      pat,
+			Terms:        e.Terms,
+		}); err != nil {
+			glog.Warningf("gateway prices: skipping invalid extension %s entry %q: %v", kind, e.Pattern, err)
+			continue
+		}
+		out = append(out, modelPriceFromTerms(pat, e.Terms))
+	}
+	return out
+}
 
 // For returns enterpriseID's prices, at most CacheTTL old. It fails rather than
 // fall back to the server's prices, because recorded costs are permanent.
 // Concurrent misses for the same enterprise coalesce into one store read.
 func (s *PriceSource) For(ctx context.Context, enterpriseID string) (*EnterprisePrices, error) {
+	table := s.currentTable()
 	if s.cfg.Store == nil {
-		return NewEnterprisePrices(s.cfg.Table, nil), nil
+		return NewEnterprisePrices(table, nil), nil
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -117,7 +184,7 @@ func (s *PriceSource) For(ctx context.Context, enterpriseID string) (*Enterprise
 		if err != nil {
 			return nil, fmt.Errorf("%w: %w", errPricesUnavailable, err)
 		}
-		prices := NewEnterprisePrices(s.cfg.Table, rows)
+		prices := NewEnterprisePrices(s.currentTable(), rows)
 		s.mu.Lock()
 		if s.generation == gen {
 			s.cache.Add(enterpriseID, &cachedPrices{loadedAt: s.cfg.Now(), prices: prices})

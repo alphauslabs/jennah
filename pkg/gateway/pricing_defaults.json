@@ -1,0 +1,4362 @@
+{
+  "schema_version": 1,
+  "generated_at": "2026-12-21T19:47:37Z",
+  "source": {
+    "name": "pydantic/genai-prices",
+    "url": "https://raw.githubusercontent.com/pydantic/genai-prices/main/prices/data.json",
+    "ref": "7ca2a4e6a11d9360c13f449514902ed8be093a36",
+    "providers": [
+      "anthropic",
+      "aws",
+      "azure",
+      "google",
+      "openai"
+    ],
+    "as_of_date": "2026-12-21"
+  },
+  "prices": [
+    {
+      "pattern": "*global.anthropic.claude-sonnet-4-5-20250929",
+      "provider": "aws",
+      "input_micros_per_1m": 3000000,
+      "output_micros_per_1m": 15000000,
+      "cached_input_micros_per_1m": 300000
+    },
+    {
+      "pattern": "*global.anthropic.claude-haiku-4-5-20251001",
+      "provider": "aws",
+      "input_micros_per_1m": 1000000,
+      "output_micros_per_1m": 5000000,
+      "cached_input_micros_per_1m": 100000
+    },
+    {
+      "pattern": "*global.anthropic.claude-sonnet-4-20250514",
+      "provider": "aws",
+      "input_micros_per_1m": 3000000,
+      "output_micros_per_1m": 15000000,
+      "cached_input_micros_per_1m": 300000
+    },
+    {
+      "pattern": "*global.anthropic.claude-sonnet-4-6",
+      "provider": "aws",
+      "input_micros_per_1m": 3000000,
+      "output_micros_per_1m": 15000000,
+      "cached_input_micros_per_1m": 300000
+    },
+    {
+      "pattern": "*global.anthropic.claude-opus-4-5",
+      "provider": "aws",
+      "input_micros_per_1m": 5000000,
+      "output_micros_per_1m": 25000000,
+      "cached_input_micros_per_1m": 500000
+    },
+    {
+      "pattern": "*global.anthropic.claude-opus-4-6",
+      "provider": "aws",
+      "input_micros_per_1m": 5000000,
+      "output_micros_per_1m": 25000000,
+      "cached_input_micros_per_1m": 500000
+    },
+    {
+      "pattern": "*global.anthropic.claude-opus-4-7",
+      "provider": "aws",
+      "input_micros_per_1m": 5000000,
+      "output_micros_per_1m": 25000000,
+      "cached_input_micros_per_1m": 500000
+    },
+    {
+      "pattern": "*global.anthropic.claude-opus-4-8",
+      "provider": "aws",
+      "input_micros_per_1m": 5000000,
+      "output_micros_per_1m": 25000000,
+      "cached_input_micros_per_1m": 500000
+    },
+    {
+      "pattern": "*global.anthropic.claude-sonnet-5",
+      "provider": "aws",
+      "input_micros_per_1m": 3000000,
+      "output_micros_per_1m": 15000000,
+      "cached_input_micros_per_1m": 300000
+    },
+    {
+      "pattern": "*global.anthropic.claude-fable-5",
+      "provider": "aws",
+      "input_micros_per_1m": 10000000,
+      "output_micros_per_1m": 50000000,
+      "cached_input_micros_per_1m": 1000000
+    },
+    {
+      "pattern": "*global.anthropic.claude-opus-5",
+      "provider": "aws",
+      "input_micros_per_1m": 5000000,
+      "output_micros_per_1m": 25000000,
+      "cached_input_micros_per_1m": 500000
+    },
+    {
+      "pattern": "*global.amazon.nova-2-lite",
+      "provider": "aws",
+      "input_micros_per_1m": 300000,
+      "output_micros_per_1m": 2500000,
+      "cached_input_micros_per_1m": 75000
+    },
+    {
+      "pattern": "*mistral.mistral-large-3-675b-instruct",
+      "provider": "aws",
+      "input_micros_per_1m": 500000,
+      "output_micros_per_1m": 1500000
+    },
+    {
+      "pattern": "*anthropic.claude-sonnet-4-5-20250929",
+      "provider": "aws",
+      "input_micros_per_1m": 3300000,
+      "output_micros_per_1m": 16500000,
+      "cached_input_micros_per_1m": 330000
+    },
+    {
+      "pattern": "*anthropic.claude-haiku-4-5-20251001",
+      "provider": "aws",
+      "input_micros_per_1m": 1100000,
+      "output_micros_per_1m": 5500000,
+      "cached_input_micros_per_1m": 110000
+    },
+    {
+      "pattern": "*anthropic.claude-opus-4-1-20250805",
+      "provider": "aws",
+      "input_micros_per_1m": 15000000,
+      "output_micros_per_1m": 75000000,
+      "cached_input_micros_per_1m": 1500000
+    },
+    {
+      "pattern": "*anthropic.claude-sonnet-4-20250514",
+      "provider": "aws",
+      "input_micros_per_1m": 3000000,
+      "output_micros_per_1m": 15000000,
+      "cached_input_micros_per_1m": 300000
+    },
+    {
+      "pattern": "*meta.llama4-maverick-17b-instruct",
+      "provider": "aws",
+      "input_micros_per_1m": 240000,
+      "output_micros_per_1m": 970000
+    },
+    {
+      "pattern": "*anthropic.claude-opus-4-20250514",
+      "provider": "aws",
+      "input_micros_per_1m": 15000000,
+      "output_micros_per_1m": 75000000,
+      "cached_input_micros_per_1m": 1500000
+    },
+    {
+      "pattern": "*mistral.ministral-3-14b-instruct",
+      "provider": "aws",
+      "input_micros_per_1m": 200000,
+      "output_micros_per_1m": 200000
+    },
+    {
+      "pattern": "*mistral.mixtral-8x7b-instruct-v0",
+      "provider": "aws",
+      "input_micros_per_1m": 450000,
+      "output_micros_per_1m": 700000
+    },
+    {
+      "pattern": "*mistral.ministral-3-3b-instruct",
+      "provider": "aws",
+      "input_micros_per_1m": 100000,
+      "output_micros_per_1m": 100000
+    },
+    {
+      "pattern": "*mistral.ministral-3-8b-instruct",
+      "provider": "aws",
+      "input_micros_per_1m": 150000,
+      "output_micros_per_1m": 150000
+    },
+    {
+      "pattern": "*meta.llama4-scout-17b-instruct",
+      "provider": "aws",
+      "input_micros_per_1m": 170000,
+      "output_micros_per_1m": 660000
+    },
+    {
+      "pattern": "*mistral.mistral-7b-instruct-v0",
+      "provider": "aws",
+      "input_micros_per_1m": 150000,
+      "output_micros_per_1m": 200000
+    },
+    {
+      "pattern": "*mistral.voxtral-small-24b-2507",
+      "provider": "aws",
+      "input_micros_per_1m": 100000,
+      "output_micros_per_1m": 300000
+    },
+    {
+      "pattern": "*mistral.magistral-small-2509",
+      "provider": "aws",
+      "input_micros_per_1m": 500000,
+      "output_micros_per_1m": 1500000
+    },
+    {
+      "pattern": "*mistral.voxtral-mini-3b-2507",
+      "provider": "aws",
+      "input_micros_per_1m": 40000,
+      "output_micros_per_1m": 40000
+    },
+    {
+      "pattern": "*nvidia.nemotron-super-3-120b",
+      "provider": "aws",
+      "input_micros_per_1m": 150000,
+      "output_micros_per_1m": 650000
+    },
+    {
+      "pattern": "*anthropic.claude-sonnet-4-6",
+      "provider": "aws",
+      "input_micros_per_1m": 3300000,
+      "output_micros_per_1m": 16500000,
+      "cached_input_micros_per_1m": 330000
+    },
+    {
+      "pattern": "*meta.llama3-1-70b-instruct",
+      "provider": "aws",
+      "input_micros_per_1m": 720000,
+      "output_micros_per_1m": 720000
+    },
+    {
+      "pattern": "*meta.llama3-2-11b-instruct",
+      "provider": "aws",
+      "input_micros_per_1m": 160000,
+      "output_micros_per_1m": 160000
+    },
+    {
+      "pattern": "*meta.llama3-2-90b-instruct",
+      "provider": "aws",
+      "input_micros_per_1m": 720000,
+      "output_micros_per_1m": 720000
+    },
+    {
+      "pattern": "*meta.llama3-3-70b-instruct",
+      "provider": "aws",
+      "input_micros_per_1m": 720000,
+      "output_micros_per_1m": 720000
+    },
+    {
+      "pattern": "*mistral.mistral-large-2402",
+      "provider": "aws",
+      "input_micros_per_1m": 4000000,
+      "output_micros_per_1m": 12000000
+    },
+    {
+      "pattern": "*mistral.mistral-small-2402",
+      "provider": "aws",
+      "input_micros_per_1m": 1000000,
+      "output_micros_per_1m": 3000000
+    },
+    {
+      "pattern": "*mistral.pixtral-large-2502",
+      "provider": "aws",
+      "input_micros_per_1m": 2000000,
+      "output_micros_per_1m": 6000000
+    },
+    {
+      "pattern": "*nvidia.nemotron-nano-3-30b",
+      "provider": "aws",
+      "input_micros_per_1m": 60000,
+      "output_micros_per_1m": 240000
+    },
+    {
+      "pattern": "*nvidia.nemotron-nano-9b-v2",
+      "provider": "aws",
+      "input_micros_per_1m": 60000,
+      "output_micros_per_1m": 230000
+    },
+    {
+      "pattern": "*qwen.qwen3-coder-480b-a35b",
+      "provider": "aws",
+      "input_micros_per_1m": 450000,
+      "output_micros_per_1m": 1800000
+    },
+    {
+      "pattern": "*anthropic.claude-opus-4-5",
+      "provider": "aws",
+      "input_micros_per_1m": 5500000,
+      "output_micros_per_1m": 27500000,
+      "cached_input_micros_per_1m": 550000
+    },
+    {
+      "pattern": "*anthropic.claude-opus-4-6",
+      "provider": "aws",
+      "input_micros_per_1m": 5500000,
+      "output_micros_per_1m": 27500000,
+      "cached_input_micros_per_1m": 550000
+    },
+    {
+      "pattern": "*anthropic.claude-opus-4-7",
+      "provider": "aws",
+      "input_micros_per_1m": 5500000,
+      "output_micros_per_1m": 27500000,
+      "cached_input_micros_per_1m": 550000
+    },
+    {
+      "pattern": "*anthropic.claude-opus-4-8",
+      "provider": "aws",
+      "input_micros_per_1m": 5500000,
+      "output_micros_per_1m": 27500000,
+      "cached_input_micros_per_1m": 550000
+    },
+    {
+      "pattern": "*anthropic.claude-sonnet-5",
+      "provider": "aws",
+      "input_micros_per_1m": 3300000,
+      "output_micros_per_1m": 16500000,
+      "cached_input_micros_per_1m": 330000
+    },
+    {
+      "pattern": "*meta.llama3-1-8b-instruct",
+      "provider": "aws",
+      "input_micros_per_1m": 220000,
+      "output_micros_per_1m": 220000
+    },
+    {
+      "pattern": "*meta.llama3-2-1b-instruct",
+      "provider": "aws",
+      "input_micros_per_1m": 100000,
+      "output_micros_per_1m": 100000
+    },
+    {
+      "pattern": "*meta.llama3-2-3b-instruct",
+      "provider": "aws",
+      "input_micros_per_1m": 150000,
+      "output_micros_per_1m": 150000
+    },
+    {
+      "pattern": "*anthropic.claude-fable-5",
+      "provider": "aws",
+      "input_micros_per_1m": 11000000,
+      "output_micros_per_1m": 55000000,
+      "cached_input_micros_per_1m": 1100000
+    },
+    {
+      "pattern": "*meta.llama3-70b-instruct",
+      "provider": "aws",
+      "input_micros_per_1m": 2650000,
+      "output_micros_per_1m": 3500000
+    },
+    {
+      "pattern": "*qwen.qwen3-coder-30b-a3b",
+      "provider": "aws",
+      "input_micros_per_1m": 150000,
+      "output_micros_per_1m": 600000
+    },
+    {
+      "pattern": "*anthropic.claude-opus-5",
+      "provider": "aws",
+      "input_micros_per_1m": 5500000,
+      "output_micros_per_1m": 27500000,
+      "cached_input_micros_per_1m": 550000
+    },
+    {
+      "pattern": "*meta.llama3-8b-instruct",
+      "provider": "aws",
+      "input_micros_per_1m": 300000,
+      "output_micros_per_1m": 600000
+    },
+    {
+      "pattern": "*mistral.devstral-2-123b",
+      "provider": "aws",
+      "input_micros_per_1m": 400000,
+      "output_micros_per_1m": 2000000
+    },
+    {
+      "pattern": "*qwen.qwen3-vl-235b-a22b",
+      "provider": "aws",
+      "input_micros_per_1m": 530000,
+      "output_micros_per_1m": 2660000
+    },
+    {
+      "pattern": "*google.gemma-3-12b-it",
+      "provider": "aws",
+      "input_micros_per_1m": 90000,
+      "output_micros_per_1m": 290000
+    },
+    {
+      "pattern": "*google.gemma-3-27b-it",
+      "provider": "aws",
+      "input_micros_per_1m": 230000,
+      "output_micros_per_1m": 380000
+    },
+    {
+      "pattern": "*openai.gpt-oss-120b-1",
+      "provider": "aws",
+      "input_micros_per_1m": 150000,
+      "output_micros_per_1m": 600000
+    },
+    {
+      "pattern": "*google.gemma-3-4b-it",
+      "provider": "aws",
+      "input_micros_per_1m": 40000,
+      "output_micros_per_1m": 80000
+    },
+    {
+      "pattern": "*openai.gpt-oss-20b-1",
+      "provider": "aws",
+      "input_micros_per_1m": 70000,
+      "output_micros_per_1m": 300000
+    },
+    {
+      "pattern": "*amazon.nova-2-sonic",
+      "provider": "aws",
+      "input_micros_per_1m": 330000,
+      "output_micros_per_1m": 2750000
+    },
+    {
+      "pattern": "*qwen.qwen3-32b",
+      "provider": "aws",
+      "input_micros_per_1m": 150000,
+      "output_micros_per_1m": 600000
+    },
+    {
+      "pattern": "*deepseek.r1",
+      "provider": "aws",
+      "input_micros_per_1m": 1350000,
+      "output_micros_per_1m": 5400000
+    },
+    {
+      "pattern": "*us-gov.anthropic.claude-sonnet-4-5-20250929",
+      "provider": "aws",
+      "input_micros_per_1m": 3300000,
+      "output_micros_per_1m": 16500000,
+      "cached_input_micros_per_1m": 330000
+    },
+    {
+      "pattern": "*us-gov.anthropic.claude-haiku-4-5-20251001",
+      "provider": "aws",
+      "input_micros_per_1m": 1100000,
+      "output_micros_per_1m": 5500000,
+      "cached_input_micros_per_1m": 110000
+    },
+    {
+      "pattern": "*apac.anthropic.claude-sonnet-4-5-20250929",
+      "provider": "aws",
+      "input_micros_per_1m": 3300000,
+      "output_micros_per_1m": 16500000,
+      "cached_input_micros_per_1m": 330000
+    },
+    {
+      "pattern": "*us-gov.anthropic.claude-opus-4-1-20250805",
+      "provider": "aws",
+      "input_micros_per_1m": 15000000,
+      "output_micros_per_1m": 75000000,
+      "cached_input_micros_per_1m": 1500000
+    },
+    {
+      "pattern": "*us-gov.anthropic.claude-sonnet-4-20250514",
+      "provider": "aws",
+      "input_micros_per_1m": 3000000,
+      "output_micros_per_1m": 15000000,
+      "cached_input_micros_per_1m": 300000
+    },
+    {
+      "pattern": "*apac.anthropic.claude-haiku-4-5-20251001",
+      "provider": "aws",
+      "input_micros_per_1m": 1100000,
+      "output_micros_per_1m": 5500000,
+      "cached_input_micros_per_1m": 110000
+    },
+    {
+      "pattern": "*apac.anthropic.claude-opus-4-1-20250805",
+      "provider": "aws",
+      "input_micros_per_1m": 15000000,
+      "output_micros_per_1m": 75000000,
+      "cached_input_micros_per_1m": 1500000
+    },
+    {
+      "pattern": "*apac.anthropic.claude-sonnet-4-20250514",
+      "provider": "aws",
+      "input_micros_per_1m": 3000000,
+      "output_micros_per_1m": 15000000,
+      "cached_input_micros_per_1m": 300000
+    },
+    {
+      "pattern": "*au.anthropic.claude-sonnet-4-5-20250929",
+      "provider": "aws",
+      "input_micros_per_1m": 3300000,
+      "output_micros_per_1m": 16500000,
+      "cached_input_micros_per_1m": 330000
+    },
+    {
+      "pattern": "*eu.anthropic.claude-sonnet-4-5-20250929",
+      "provider": "aws",
+      "input_micros_per_1m": 3300000,
+      "output_micros_per_1m": 16500000,
+      "cached_input_micros_per_1m": 330000
+    },
+    {
+      "pattern": "*jp.anthropic.claude-sonnet-4-5-20250929",
+      "provider": "aws",
+      "input_micros_per_1m": 3300000,
+      "output_micros_per_1m": 16500000,
+      "cached_input_micros_per_1m": 330000
+    },
+    {
+      "pattern": "*us-gov.anthropic.claude-opus-4-20250514",
+      "provider": "aws",
+      "input_micros_per_1m": 15000000,
+      "output_micros_per_1m": 75000000,
+      "cached_input_micros_per_1m": 1500000
+    },
+    {
+      "pattern": "*us.anthropic.claude-sonnet-4-5-20250929",
+      "provider": "aws",
+      "input_micros_per_1m": 3300000,
+      "output_micros_per_1m": 16500000,
+      "cached_input_micros_per_1m": 330000
+    },
+    {
+      "pattern": "*au.anthropic.claude-haiku-4-5-20251001",
+      "provider": "aws",
+      "input_micros_per_1m": 1100000,
+      "output_micros_per_1m": 5500000,
+      "cached_input_micros_per_1m": 110000
+    },
+    {
+      "pattern": "*eu.anthropic.claude-haiku-4-5-20251001",
+      "provider": "aws",
+      "input_micros_per_1m": 1100000,
+      "output_micros_per_1m": 5500000,
+      "cached_input_micros_per_1m": 110000
+    },
+    {
+      "pattern": "*jp.anthropic.claude-haiku-4-5-20251001",
+      "provider": "aws",
+      "input_micros_per_1m": 1100000,
+      "output_micros_per_1m": 5500000,
+      "cached_input_micros_per_1m": 110000
+    },
+    {
+      "pattern": "*us.anthropic.claude-haiku-4-5-20251001",
+      "provider": "aws",
+      "input_micros_per_1m": 1100000,
+      "output_micros_per_1m": 5500000,
+      "cached_input_micros_per_1m": 110000
+    },
+    {
+      "pattern": "*apac.anthropic.claude-opus-4-20250514",
+      "provider": "aws",
+      "input_micros_per_1m": 15000000,
+      "output_micros_per_1m": 75000000,
+      "cached_input_micros_per_1m": 1500000
+    },
+    {
+      "pattern": "*au.anthropic.claude-opus-4-1-20250805",
+      "provider": "aws",
+      "input_micros_per_1m": 15000000,
+      "output_micros_per_1m": 75000000,
+      "cached_input_micros_per_1m": 1500000
+    },
+    {
+      "pattern": "*au.anthropic.claude-sonnet-4-20250514",
+      "provider": "aws",
+      "input_micros_per_1m": 3000000,
+      "output_micros_per_1m": 15000000,
+      "cached_input_micros_per_1m": 300000
+    },
+    {
+      "pattern": "*eu.anthropic.claude-opus-4-1-20250805",
+      "provider": "aws",
+      "input_micros_per_1m": 15000000,
+      "output_micros_per_1m": 75000000,
+      "cached_input_micros_per_1m": 1500000
+    },
+    {
+      "pattern": "*eu.anthropic.claude-sonnet-4-20250514",
+      "provider": "aws",
+      "input_micros_per_1m": 3000000,
+      "output_micros_per_1m": 15000000,
+      "cached_input_micros_per_1m": 300000
+    },
+    {
+      "pattern": "*gemini-2.5-flash-native-audio-preview",
+      "provider": "google",
+      "input_micros_per_1m": 500000,
+      "output_micros_per_1m": 2000000
+    },
+    {
+      "pattern": "*jp.anthropic.claude-opus-4-1-20250805",
+      "provider": "aws",
+      "input_micros_per_1m": 15000000,
+      "output_micros_per_1m": 75000000,
+      "cached_input_micros_per_1m": 1500000
+    },
+    {
+      "pattern": "*jp.anthropic.claude-sonnet-4-20250514",
+      "provider": "aws",
+      "input_micros_per_1m": 3000000,
+      "output_micros_per_1m": 15000000,
+      "cached_input_micros_per_1m": 300000
+    },
+    {
+      "pattern": "*us.anthropic.claude-opus-4-1-20250805",
+      "provider": "aws",
+      "input_micros_per_1m": 15000000,
+      "output_micros_per_1m": 75000000,
+      "cached_input_micros_per_1m": 1500000
+    },
+    {
+      "pattern": "*us.anthropic.claude-sonnet-4-20250514",
+      "provider": "aws",
+      "input_micros_per_1m": 3000000,
+      "output_micros_per_1m": 15000000,
+      "cached_input_micros_per_1m": 300000
+    },
+    {
+      "pattern": "*au.anthropic.claude-opus-4-20250514",
+      "provider": "aws",
+      "input_micros_per_1m": 15000000,
+      "output_micros_per_1m": 75000000,
+      "cached_input_micros_per_1m": 1500000
+    },
+    {
+      "pattern": "*eu.anthropic.claude-opus-4-20250514",
+      "provider": "aws",
+      "input_micros_per_1m": 15000000,
+      "output_micros_per_1m": 75000000,
+      "cached_input_micros_per_1m": 1500000
+    },
+    {
+      "pattern": "*jp.anthropic.claude-opus-4-20250514",
+      "provider": "aws",
+      "input_micros_per_1m": 15000000,
+      "output_micros_per_1m": 75000000,
+      "cached_input_micros_per_1m": 1500000
+    },
+    {
+      "pattern": "*us.anthropic.claude-opus-4-20250514",
+      "provider": "aws",
+      "input_micros_per_1m": 15000000,
+      "output_micros_per_1m": 75000000,
+      "cached_input_micros_per_1m": 1500000
+    },
+    {
+      "pattern": "*us-gov.anthropic.claude-sonnet-4-6",
+      "provider": "aws",
+      "input_micros_per_1m": 3300000,
+      "output_micros_per_1m": 16500000,
+      "cached_input_micros_per_1m": 330000
+    },
+    {
+      "pattern": "*apac.anthropic.claude-sonnet-4-6",
+      "provider": "aws",
+      "input_micros_per_1m": 3300000,
+      "output_micros_per_1m": 16500000,
+      "cached_input_micros_per_1m": 330000
+    },
+    {
+      "pattern": "*us-gov.anthropic.claude-opus-4-5",
+      "provider": "aws",
+      "input_micros_per_1m": 5500000,
+      "output_micros_per_1m": 27500000,
+      "cached_input_micros_per_1m": 550000
+    },
+    {
+      "pattern": "*us-gov.anthropic.claude-opus-4-6",
+      "provider": "aws",
+      "input_micros_per_1m": 5500000,
+      "output_micros_per_1m": 27500000,
+      "cached_input_micros_per_1m": 550000
+    },
+    {
+      "pattern": "*us-gov.anthropic.claude-opus-4-7",
+      "provider": "aws",
+      "input_micros_per_1m": 5500000,
+      "output_micros_per_1m": 27500000,
+      "cached_input_micros_per_1m": 550000
+    },
+    {
+      "pattern": "*us-gov.anthropic.claude-sonnet-5",
+      "provider": "aws",
+      "input_micros_per_1m": 3300000,
+      "output_micros_per_1m": 16500000,
+      "cached_input_micros_per_1m": 330000
+    },
+    {
+      "pattern": "*apac.anthropic.claude-opus-4-5",
+      "provider": "aws",
+      "input_micros_per_1m": 5500000,
+      "output_micros_per_1m": 27500000,
+      "cached_input_micros_per_1m": 550000
+    },
+    {
+      "pattern": "*apac.anthropic.claude-opus-4-6",
+      "provider": "aws",
+      "input_micros_per_1m": 5500000,
+      "output_micros_per_1m": 27500000,
+      "cached_input_micros_per_1m": 550000
+    },
+    {
+      "pattern": "*apac.anthropic.claude-opus-4-7",
+      "provider": "aws",
+      "input_micros_per_1m": 5500000,
+      "output_micros_per_1m": 27500000,
+      "cached_input_micros_per_1m": 550000
+    },
+    {
+      "pattern": "*apac.anthropic.claude-sonnet-5",
+      "provider": "aws",
+      "input_micros_per_1m": 3300000,
+      "output_micros_per_1m": 16500000,
+      "cached_input_micros_per_1m": 330000
+    },
+    {
+      "pattern": "*au.anthropic.claude-sonnet-4-6",
+      "provider": "aws",
+      "input_micros_per_1m": 3300000,
+      "output_micros_per_1m": 16500000,
+      "cached_input_micros_per_1m": 330000
+    },
+    {
+      "pattern": "*eu.anthropic.claude-sonnet-4-6",
+      "provider": "aws",
+      "input_micros_per_1m": 3300000,
+      "output_micros_per_1m": 16500000,
+      "cached_input_micros_per_1m": 330000
+    },
+    {
+      "pattern": "*gemini-2.5-flash-preview-04-17",
+      "provider": "google",
+      "input_micros_per_1m": 150000,
+      "output_micros_per_1m": 600000
+    },
+    {
+      "pattern": "*gemini-2.5-flash-preview-05-20",
+      "provider": "google",
+      "input_micros_per_1m": 150000,
+      "output_micros_per_1m": 600000
+    },
+    {
+      "pattern": "*gemini-3.1-flash-image-preview",
+      "provider": "google",
+      "input_micros_per_1m": 500000,
+      "output_micros_per_1m": 60000000
+    },
+    {
+      "pattern": "*jp.anthropic.claude-sonnet-4-6",
+      "provider": "aws",
+      "input_micros_per_1m": 3300000,
+      "output_micros_per_1m": 16500000,
+      "cached_input_micros_per_1m": 330000
+    },
+    {
+      "pattern": "*us.anthropic.claude-sonnet-4-6",
+      "provider": "aws",
+      "input_micros_per_1m": 3300000,
+      "output_micros_per_1m": 16500000,
+      "cached_input_micros_per_1m": 330000
+    },
+    {
+      "pattern": "*gemini-2.5-flash-lite-preview",
+      "provider": "google",
+      "input_micros_per_1m": 100000,
+      "output_micros_per_1m": 400000,
+      "cached_input_micros_per_1m": 10000
+    },
+    {
+      "pattern": "*au.anthropic.claude-opus-4-5",
+      "provider": "aws",
+      "input_micros_per_1m": 5500000,
+      "output_micros_per_1m": 27500000,
+      "cached_input_micros_per_1m": 550000
+    },
+    {
+      "pattern": "*au.anthropic.claude-opus-4-6",
+      "provider": "aws",
+      "input_micros_per_1m": 5500000,
+      "output_micros_per_1m": 27500000,
+      "cached_input_micros_per_1m": 550000
+    },
+    {
+      "pattern": "*au.anthropic.claude-opus-4-7",
+      "provider": "aws",
+      "input_micros_per_1m": 5500000,
+      "output_micros_per_1m": 27500000,
+      "cached_input_micros_per_1m": 550000
+    },
+    {
+      "pattern": "*au.anthropic.claude-opus-4-8",
+      "provider": "aws",
+      "input_micros_per_1m": 5500000,
+      "output_micros_per_1m": 27500000,
+      "cached_input_micros_per_1m": 550000
+    },
+    {
+      "pattern": "*au.anthropic.claude-sonnet-5",
+      "provider": "aws",
+      "input_micros_per_1m": 3300000,
+      "output_micros_per_1m": 16500000,
+      "cached_input_micros_per_1m": 330000
+    },
+    {
+      "pattern": "*eu.anthropic.claude-opus-4-5",
+      "provider": "aws",
+      "input_micros_per_1m": 5500000,
+      "output_micros_per_1m": 27500000,
+      "cached_input_micros_per_1m": 550000
+    },
+    {
+      "pattern": "*eu.anthropic.claude-opus-4-6",
+      "provider": "aws",
+      "input_micros_per_1m": 5500000,
+      "output_micros_per_1m": 27500000,
+      "cached_input_micros_per_1m": 550000
+    },
+    {
+      "pattern": "*eu.anthropic.claude-opus-4-7",
+      "provider": "aws",
+      "input_micros_per_1m": 5500000,
+      "output_micros_per_1m": 27500000,
+      "cached_input_micros_per_1m": 550000
+    },
+    {
+      "pattern": "*eu.anthropic.claude-opus-4-8",
+      "provider": "aws",
+      "input_micros_per_1m": 5500000,
+      "output_micros_per_1m": 27500000,
+      "cached_input_micros_per_1m": 550000
+    },
+    {
+      "pattern": "*eu.anthropic.claude-sonnet-5",
+      "provider": "aws",
+      "input_micros_per_1m": 3300000,
+      "output_micros_per_1m": 16500000,
+      "cached_input_micros_per_1m": 330000
+    },
+    {
+      "pattern": "*jp.anthropic.claude-opus-4-5",
+      "provider": "aws",
+      "input_micros_per_1m": 5500000,
+      "output_micros_per_1m": 27500000,
+      "cached_input_micros_per_1m": 550000
+    },
+    {
+      "pattern": "*jp.anthropic.claude-opus-4-6",
+      "provider": "aws",
+      "input_micros_per_1m": 5500000,
+      "output_micros_per_1m": 27500000,
+      "cached_input_micros_per_1m": 550000
+    },
+    {
+      "pattern": "*jp.anthropic.claude-opus-4-7",
+      "provider": "aws",
+      "input_micros_per_1m": 5500000,
+      "output_micros_per_1m": 27500000,
+      "cached_input_micros_per_1m": 550000
+    },
+    {
+      "pattern": "*jp.anthropic.claude-opus-4-8",
+      "provider": "aws",
+      "input_micros_per_1m": 5500000,
+      "output_micros_per_1m": 27500000,
+      "cached_input_micros_per_1m": 550000
+    },
+    {
+      "pattern": "*jp.anthropic.claude-sonnet-5",
+      "provider": "aws",
+      "input_micros_per_1m": 3300000,
+      "output_micros_per_1m": 16500000,
+      "cached_input_micros_per_1m": 330000
+    },
+    {
+      "pattern": "*us.anthropic.claude-opus-4-5",
+      "provider": "aws",
+      "input_micros_per_1m": 5500000,
+      "output_micros_per_1m": 27500000,
+      "cached_input_micros_per_1m": 550000
+    },
+    {
+      "pattern": "*us.anthropic.claude-opus-4-6",
+      "provider": "aws",
+      "input_micros_per_1m": 5500000,
+      "output_micros_per_1m": 27500000,
+      "cached_input_micros_per_1m": 550000
+    },
+    {
+      "pattern": "*us.anthropic.claude-opus-4-7",
+      "provider": "aws",
+      "input_micros_per_1m": 5500000,
+      "output_micros_per_1m": 27500000,
+      "cached_input_micros_per_1m": 550000
+    },
+    {
+      "pattern": "*us.anthropic.claude-opus-4-8",
+      "provider": "aws",
+      "input_micros_per_1m": 5500000,
+      "output_micros_per_1m": 27500000,
+      "cached_input_micros_per_1m": 550000
+    },
+    {
+      "pattern": "*us.anthropic.claude-sonnet-5",
+      "provider": "aws",
+      "input_micros_per_1m": 3300000,
+      "output_micros_per_1m": 16500000,
+      "cached_input_micros_per_1m": 330000
+    },
+    {
+      "pattern": "*au.anthropic.claude-fable-5",
+      "provider": "aws",
+      "input_micros_per_1m": 11000000,
+      "output_micros_per_1m": 55000000,
+      "cached_input_micros_per_1m": 1100000
+    },
+    {
+      "pattern": "*eu.anthropic.claude-fable-5",
+      "provider": "aws",
+      "input_micros_per_1m": 11000000,
+      "output_micros_per_1m": 55000000,
+      "cached_input_micros_per_1m": 1100000
+    },
+    {
+      "pattern": "*jp.anthropic.claude-fable-5",
+      "provider": "aws",
+      "input_micros_per_1m": 11000000,
+      "output_micros_per_1m": 55000000,
+      "cached_input_micros_per_1m": 1100000
+    },
+    {
+      "pattern": "*us.anthropic.claude-fable-5",
+      "provider": "aws",
+      "input_micros_per_1m": 11000000,
+      "output_micros_per_1m": 55000000,
+      "cached_input_micros_per_1m": 1100000
+    },
+    {
+      "pattern": "*au.anthropic.claude-opus-5",
+      "provider": "aws",
+      "input_micros_per_1m": 5500000,
+      "output_micros_per_1m": 27500000,
+      "cached_input_micros_per_1m": 550000
+    },
+    {
+      "pattern": "*claude-3-5-sonnet-20240620",
+      "provider": "aws",
+      "input_micros_per_1m": 3000000,
+      "output_micros_per_1m": 15000000,
+      "cached_input_micros_per_1m": 300000
+    },
+    {
+      "pattern": "*claude-3-5-sonnet-20241022",
+      "provider": "aws",
+      "input_micros_per_1m": 3000000,
+      "output_micros_per_1m": 15000000,
+      "cached_input_micros_per_1m": 300000
+    },
+    {
+      "pattern": "*claude-3-7-sonnet-20250219",
+      "provider": "aws",
+      "input_micros_per_1m": 3000000,
+      "output_micros_per_1m": 15000000,
+      "cached_input_micros_per_1m": 300000
+    },
+    {
+      "pattern": "*claude-sonnet-4-5-20250929",
+      "provider": "aws",
+      "input_micros_per_1m": 3300000,
+      "output_micros_per_1m": 16500000,
+      "cached_input_micros_per_1m": 330000
+    },
+    {
+      "pattern": "*eu.anthropic.claude-opus-5",
+      "provider": "aws",
+      "input_micros_per_1m": 5500000,
+      "output_micros_per_1m": 27500000,
+      "cached_input_micros_per_1m": 550000
+    },
+    {
+      "pattern": "*gemini-3-pro-image-preview",
+      "provider": "google",
+      "input_micros_per_1m": 2000000,
+      "output_micros_per_1m": 120000000
+    },
+    {
+      "pattern": "*jp.anthropic.claude-opus-5",
+      "provider": "aws",
+      "input_micros_per_1m": 5500000,
+      "output_micros_per_1m": 27500000,
+      "cached_input_micros_per_1m": 550000
+    },
+    {
+      "pattern": "*us.anthropic.claude-opus-5",
+      "provider": "aws",
+      "input_micros_per_1m": 5500000,
+      "output_micros_per_1m": 27500000,
+      "cached_input_micros_per_1m": 550000
+    },
+    {
+      "pattern": "*claude-3-5-haiku-20241022",
+      "provider": "aws",
+      "input_micros_per_1m": 800000,
+      "output_micros_per_1m": 4000000,
+      "cached_input_micros_per_1m": 80000
+    },
+    {
+      "pattern": "*claude-haiku-4-5-20251001",
+      "provider": "aws",
+      "input_micros_per_1m": 1100000,
+      "output_micros_per_1m": 5500000,
+      "cached_input_micros_per_1m": 110000
+    },
+    {
+      "pattern": "*gemini-2.0-flash-thinking",
+      "provider": "google",
+      "input_micros_per_1m": 100000,
+      "output_micros_per_1m": 400000,
+      "cached_input_micros_per_1m": 25000
+    },
+    {
+      "pattern": "*claude-3-sonnet-20240229",
+      "provider": "aws",
+      "input_micros_per_1m": 3000000,
+      "output_micros_per_1m": 15000000,
+      "cached_input_micros_per_1m": 300000
+    },
+    {
+      "pattern": "*claude-opus-4-1-20250805",
+      "provider": "aws",
+      "input_micros_per_1m": 15000000,
+      "output_micros_per_1m": 75000000,
+      "cached_input_micros_per_1m": 1500000
+    },
+    {
+      "pattern": "*claude-sonnet-4-20250514",
+      "provider": "aws",
+      "input_micros_per_1m": 3000000,
+      "output_micros_per_1m": 15000000,
+      "cached_input_micros_per_1m": 300000
+    },
+    {
+      "pattern": "*gemini-3.5-flash-preview",
+      "provider": "google",
+      "input_micros_per_1m": 1500000,
+      "output_micros_per_1m": 9000000,
+      "cached_input_micros_per_1m": 150000
+    },
+    {
+      "pattern": "*claude-3-haiku-20240307",
+      "provider": "aws",
+      "input_micros_per_1m": 250000,
+      "output_micros_per_1m": 1250000
+    },
+    {
+      "pattern": "*gemini-2.0-flash-latest",
+      "provider": "google",
+      "input_micros_per_1m": 100000,
+      "output_micros_per_1m": 400000,
+      "cached_input_micros_per_1m": 25000
+    },
+    {
+      "pattern": "*claude-3-opus-20240229",
+      "provider": "aws",
+      "input_micros_per_1m": 15000000,
+      "output_micros_per_1m": 75000000
+    },
+    {
+      "pattern": "*claude-opus-4-20250514",
+      "provider": "aws",
+      "input_micros_per_1m": 15000000,
+      "output_micros_per_1m": 75000000,
+      "cached_input_micros_per_1m": 1500000
+    },
+    {
+      "pattern": "*gemini-3.1-pro-preview",
+      "provider": "google",
+      "input_micros_per_1m": 2000000,
+      "output_micros_per_1m": 12000000,
+      "cached_input_micros_per_1m": 200000,
+      "long": {
+        "above_input_tokens": 200000,
+        "input_micros_per_1m": 4000000,
+        "output_micros_per_1m": 18000000,
+        "cached_input_micros_per_1m": 400000
+      }
+    },
+    {
+      "pattern": "*eu.amazon.nova-2-lite",
+      "provider": "aws",
+      "input_micros_per_1m": 330000,
+      "output_micros_per_1m": 2750000,
+      "cached_input_micros_per_1m": 82500
+    },
+    {
+      "pattern": "*gemini-2.0-flash-lite",
+      "provider": "google",
+      "input_micros_per_1m": 75000,
+      "output_micros_per_1m": 300000
+    },
+    {
+      "pattern": "*gemini-3.1-flash-lite",
+      "provider": "google",
+      "input_micros_per_1m": 250000,
+      "output_micros_per_1m": 1500000,
+      "cached_input_micros_per_1m": 25000
+    },
+    {
+      "pattern": "*gemini-3.5-flash-lite",
+      "provider": "google",
+      "input_micros_per_1m": 300000,
+      "output_micros_per_1m": 2500000,
+      "cached_input_micros_per_1m": 30000
+    },
+    {
+      "pattern": "*gemini-live-2.5-flash",
+      "provider": "google",
+      "input_micros_per_1m": 500000,
+      "output_micros_per_1m": 2000000
+    },
+    {
+      "pattern": "*jp.amazon.nova-2-lite",
+      "provider": "aws",
+      "input_micros_per_1m": 330000,
+      "output_micros_per_1m": 2750000,
+      "cached_input_micros_per_1m": 82500
+    },
+    {
+      "pattern": "*us.amazon.nova-2-lite",
+      "provider": "aws",
+      "input_micros_per_1m": 330000,
+      "output_micros_per_1m": 2750000,
+      "cached_input_micros_per_1m": 82500
+    },
+    {
+      "pattern": "*gemini-2.0-flash-exp",
+      "provider": "google",
+      "input_micros_per_1m": 100000,
+      "output_micros_per_1m": 400000,
+      "cached_input_micros_per_1m": 25000
+    },
+    {
+      "pattern": "*gemini-3-pro-preview",
+      "provider": "google",
+      "input_micros_per_1m": 2000000,
+      "output_micros_per_1m": 12000000,
+      "cached_input_micros_per_1m": 200000,
+      "long": {
+        "above_input_tokens": 200000,
+        "input_micros_per_1m": 4000000,
+        "output_micros_per_1m": 18000000,
+        "cached_input_micros_per_1m": 400000
+      }
+    },
+    {
+      "pattern": "*gemini-2.0-flash-0",
+      "provider": "google",
+      "input_micros_per_1m": 100000,
+      "output_micros_per_1m": 400000,
+      "cached_input_micros_per_1m": 25000
+    },
+    {
+      "pattern": "*claude-3-5-sonnet",
+      "provider": "google",
+      "input_micros_per_1m": 3000000,
+      "output_micros_per_1m": 15000000,
+      "cached_input_micros_per_1m": 300000
+    },
+    {
+      "pattern": "*claude-3-7-sonnet",
+      "provider": "google",
+      "input_micros_per_1m": 3000000,
+      "output_micros_per_1m": 15000000,
+      "cached_input_micros_per_1m": 300000
+    },
+    {
+      "pattern": "*claude-sonnet-4-6",
+      "provider": "aws",
+      "input_micros_per_1m": 3300000,
+      "output_micros_per_1m": 16500000,
+      "cached_input_micros_per_1m": 330000
+    },
+    {
+      "pattern": "*claude-3-5-haiku",
+      "provider": "google",
+      "input_micros_per_1m": 800000,
+      "output_micros_per_1m": 4000000,
+      "cached_input_micros_per_1m": 80000
+    },
+    {
+      "pattern": "*gemini-1.5-flash",
+      "provider": "google",
+      "input_micros_per_1m": 75000,
+      "output_micros_per_1m": 300000,
+      "cached_input_micros_per_1m": 18750,
+      "long": {
+        "above_input_tokens": 128000,
+        "input_micros_per_1m": 150000,
+        "output_micros_per_1m": 600000,
+        "cached_input_micros_per_1m": 37500
+      }
+    },
+    {
+      "pattern": "*gemini-3.6-flash",
+      "provider": "google",
+      "input_micros_per_1m": 1500000,
+      "output_micros_per_1m": 7500000,
+      "cached_input_micros_per_1m": 150000
+    },
+    {
+      "pattern": "*claude-4-6-opus",
+      "provider": "google",
+      "input_micros_per_1m": 5000000,
+      "output_micros_per_1m": 25000000,
+      "cached_input_micros_per_1m": 500000,
+      "long": {
+        "above_input_tokens": 200000,
+        "input_micros_per_1m": 10000000,
+        "output_micros_per_1m": 37500000,
+        "cached_input_micros_per_1m": 1000000
+      }
+    },
+    {
+      "pattern": "*claude-4-7-opus",
+      "provider": "google",
+      "input_micros_per_1m": 5000000,
+      "output_micros_per_1m": 25000000,
+      "cached_input_micros_per_1m": 500000
+    },
+    {
+      "pattern": "*claude-4-8-opus",
+      "provider": "google",
+      "input_micros_per_1m": 5000000,
+      "output_micros_per_1m": 25000000,
+      "cached_input_micros_per_1m": 500000
+    },
+    {
+      "pattern": "*claude-4-sonnet",
+      "provider": "google",
+      "input_micros_per_1m": 3000000,
+      "output_micros_per_1m": 15000000,
+      "cached_input_micros_per_1m": 300000
+    },
+    {
+      "pattern": "*claude-4.6-opus",
+      "provider": "google",
+      "input_micros_per_1m": 5000000,
+      "output_micros_per_1m": 25000000,
+      "cached_input_micros_per_1m": 500000,
+      "long": {
+        "above_input_tokens": 200000,
+        "input_micros_per_1m": 10000000,
+        "output_micros_per_1m": 37500000,
+        "cached_input_micros_per_1m": 1000000
+      }
+    },
+    {
+      "pattern": "*claude-4.7-opus",
+      "provider": "google",
+      "input_micros_per_1m": 5000000,
+      "output_micros_per_1m": 25000000,
+      "cached_input_micros_per_1m": 500000
+    },
+    {
+      "pattern": "*claude-4.8-opus",
+      "provider": "google",
+      "input_micros_per_1m": 5000000,
+      "output_micros_per_1m": 25000000,
+      "cached_input_micros_per_1m": 500000
+    },
+    {
+      "pattern": "*claude-5.0-opus",
+      "provider": "google",
+      "input_micros_per_1m": 5000000,
+      "output_micros_per_1m": 25000000,
+      "cached_input_micros_per_1m": 500000
+    },
+    {
+      "pattern": "*claude-opus-4-0",
+      "provider": "google",
+      "input_micros_per_1m": 15000000,
+      "output_micros_per_1m": 75000000,
+      "cached_input_micros_per_1m": 1500000
+    },
+    {
+      "pattern": "*claude-opus-4-1",
+      "provider": "google",
+      "input_micros_per_1m": 15000000,
+      "output_micros_per_1m": 75000000,
+      "cached_input_micros_per_1m": 1500000
+    },
+    {
+      "pattern": "*claude-opus-4-5",
+      "provider": "aws",
+      "input_micros_per_1m": 5500000,
+      "output_micros_per_1m": 27500000,
+      "cached_input_micros_per_1m": 550000
+    },
+    {
+      "pattern": "*claude-opus-4-6",
+      "provider": "aws",
+      "input_micros_per_1m": 5500000,
+      "output_micros_per_1m": 27500000,
+      "cached_input_micros_per_1m": 550000
+    },
+    {
+      "pattern": "*claude-opus-4-7",
+      "provider": "aws",
+      "input_micros_per_1m": 5500000,
+      "output_micros_per_1m": 27500000,
+      "cached_input_micros_per_1m": 550000
+    },
+    {
+      "pattern": "*claude-opus-4-8",
+      "provider": "aws",
+      "input_micros_per_1m": 5500000,
+      "output_micros_per_1m": 27500000,
+      "cached_input_micros_per_1m": 550000
+    },
+    {
+      "pattern": "*claude-opus-4.6",
+      "provider": "google",
+      "input_micros_per_1m": 5000000,
+      "output_micros_per_1m": 25000000,
+      "cached_input_micros_per_1m": 500000,
+      "long": {
+        "above_input_tokens": 200000,
+        "input_micros_per_1m": 10000000,
+        "output_micros_per_1m": 37500000,
+        "cached_input_micros_per_1m": 1000000
+      }
+    },
+    {
+      "pattern": "*claude-opus-4.7",
+      "provider": "google",
+      "input_micros_per_1m": 5000000,
+      "output_micros_per_1m": 25000000,
+      "cached_input_micros_per_1m": 500000
+    },
+    {
+      "pattern": "*claude-opus-4.8",
+      "provider": "google",
+      "input_micros_per_1m": 5000000,
+      "output_micros_per_1m": 25000000,
+      "cached_input_micros_per_1m": 500000
+    },
+    {
+      "pattern": "*claude-opus-5.0",
+      "provider": "google",
+      "input_micros_per_1m": 5000000,
+      "output_micros_per_1m": 25000000,
+      "cached_input_micros_per_1m": 500000
+    },
+    {
+      "pattern": "*claude-sonnet-4",
+      "provider": "google",
+      "input_micros_per_1m": 3000000,
+      "output_micros_per_1m": 15000000,
+      "cached_input_micros_per_1m": 300000
+    },
+    {
+      "pattern": "*claude-sonnet-5",
+      "provider": "aws",
+      "input_micros_per_1m": 3300000,
+      "output_micros_per_1m": 16500000,
+      "cached_input_micros_per_1m": 330000
+    },
+    {
+      "pattern": "*claude-3-haiku",
+      "provider": "google",
+      "input_micros_per_1m": 250000,
+      "output_micros_per_1m": 1250000,
+      "cached_input_micros_per_1m": 30000
+    },
+    {
+      "pattern": "*claude-fable-5",
+      "provider": "aws",
+      "input_micros_per_1m": 11000000,
+      "output_micros_per_1m": 55000000,
+      "cached_input_micros_per_1m": 1100000
+    },
+    {
+      "pattern": "*gemini-1.5-pro",
+      "provider": "google",
+      "input_micros_per_1m": 1250000,
+      "output_micros_per_1m": 5000000,
+      "long": {
+        "above_input_tokens": 128000,
+        "input_micros_per_1m": 2500000,
+        "output_micros_per_1m": 10000000
+      }
+    },
+    {
+      "pattern": "*gemini-2.5-pro",
+      "provider": "google",
+      "input_micros_per_1m": 1250000,
+      "output_micros_per_1m": 10000000,
+      "cached_input_micros_per_1m": 125000,
+      "long": {
+        "above_input_tokens": 200000,
+        "input_micros_per_1m": 2500000,
+        "output_micros_per_1m": 15000000,
+        "cached_input_micros_per_1m": 250000
+      }
+    },
+    {
+      "pattern": "*claude-3-opus",
+      "provider": "google",
+      "input_micros_per_1m": 15000000,
+      "output_micros_per_1m": 75000000,
+      "cached_input_micros_per_1m": 1500000
+    },
+    {
+      "pattern": "*claude-4-opus",
+      "provider": "google",
+      "input_micros_per_1m": 15000000,
+      "output_micros_per_1m": 75000000,
+      "cached_input_micros_per_1m": 1500000
+    },
+    {
+      "pattern": "*claude-5-opus",
+      "provider": "google",
+      "input_micros_per_1m": 5000000,
+      "output_micros_per_1m": 25000000,
+      "cached_input_micros_per_1m": 500000
+    },
+    {
+      "pattern": "*claude-opus-5",
+      "provider": "aws",
+      "input_micros_per_1m": 5500000,
+      "output_micros_per_1m": 27500000,
+      "cached_input_micros_per_1m": 550000
+    },
+    {
+      "pattern": "gemini-2.5-flash-preview-05-20:thinking",
+      "provider": "google",
+      "input_micros_per_1m": 150000,
+      "output_micros_per_1m": 600000
+    },
+    {
+      "pattern": "gpt-4o-mini-search-preview-2025-03-11",
+      "provider": "openai",
+      "input_micros_per_1m": 150000,
+      "output_micros_per_1m": 600000,
+      "cached_input_micros_per_1m": 75000
+    },
+    {
+      "pattern": "gemini-2.5-flash-preview:thinking",
+      "provider": "google",
+      "input_micros_per_1m": 150000,
+      "output_micros_per_1m": 600000
+    },
+    {
+      "pattern": "gemini-2.5-flash-preview-09-2025",
+      "provider": "google",
+      "input_micros_per_1m": 300000,
+      "output_micros_per_1m": 2500000,
+      "cached_input_micros_per_1m": 30000
+    },
+    {
+      "pattern": "gpt-4o-search-preview-2025-03-11",
+      "provider": "openai",
+      "input_micros_per_1m": 2500000,
+      "output_micros_per_1m": 10000000
+    },
+    {
+      "pattern": "o4-mini-deep-research-2025-06-26",
+      "provider": "openai",
+      "input_micros_per_1m": 2000000,
+      "output_micros_per_1m": 8000000,
+      "cached_input_micros_per_1m": 500000
+    },
+    {
+      "pattern": "gemini-2.5-flash-image-preview",
+      "provider": "google",
+      "input_micros_per_1m": 300000,
+      "output_micros_per_1m": 30000000
+    },
+    {
+      "pattern": "gpt-realtime-mini-2025-10-06",
+      "provider": "openai",
+      "input_micros_per_1m": 600000,
+      "output_micros_per_1m": 2400000,
+      "cached_input_micros_per_1m": 60000
+    },
+    {
+      "pattern": "gpt-realtime-mini-2025-12-15",
+      "provider": "openai",
+      "input_micros_per_1m": 600000,
+      "output_micros_per_1m": 2400000,
+      "cached_input_micros_per_1m": 60000
+    },
+    {
+      "pattern": "gpt-3.5-turbo-instruct-0914",
+      "provider": "openai",
+      "input_micros_per_1m": 1500000,
+      "output_micros_per_1m": 2000000
+    },
+    {
+      "pattern": "o3-deep-research-2025-06-26",
+      "provider": "openai",
+      "input_micros_per_1m": 10000000,
+      "output_micros_per_1m": 40000000,
+      "cached_input_micros_per_1m": 2500000
+    },
+    {
+      "pattern": "gemini-3-pro-image-preview",
+      "provider": "google",
+      "input_micros_per_1m": 2000000,
+      "output_micros_per_1m": 120000000
+    },
+    {
+      "pattern": "gpt-4o-mini-search-preview",
+      "provider": "openai",
+      "input_micros_per_1m": 150000,
+      "output_micros_per_1m": 600000,
+      "cached_input_micros_per_1m": 75000
+    },
+    {
+      "pattern": "phi-3-medium-128k-instruct",
+      "provider": "azure",
+      "input_micros_per_1m": 1000000,
+      "output_micros_per_1m": 1000000
+    },
+    {
+      "pattern": "phi-3.5-mini-128k-instruct",
+      "provider": "azure",
+      "input_micros_per_1m": 100000,
+      "output_micros_per_1m": 100000
+    },
+    {
+      "pattern": "gemini-1.0-pro-vision-001",
+      "provider": "google",
+      "input_micros_per_1m": 125000,
+      "output_micros_per_1m": 375000
+    },
+    {
+      "pattern": "gemini-3-pro-text-preview",
+      "provider": "google",
+      "input_micros_per_1m": 2000000,
+      "output_micros_per_1m": 12000000,
+      "cached_input_micros_per_1m": 200000,
+      "long": {
+        "above_input_tokens": 200000,
+        "input_micros_per_1m": 4000000,
+        "output_micros_per_1m": 18000000,
+        "cached_input_micros_per_1m": 400000
+      }
+    },
+    {
+      "pattern": "gpt-3.5-turbo-instruct-20*",
+      "provider": "openai",
+      "input_micros_per_1m": 1500000,
+      "output_micros_per_1m": 2000000
+    },
+    {
+      "pattern": "gpt-4-1106-vision-preview",
+      "provider": "openai",
+      "input_micros_per_1m": 10000000,
+      "output_micros_per_1m": 30000000
+    },
+    {
+      "pattern": "gpt-4o-transcribe-diarize",
+      "provider": "openai",
+      "input_micros_per_1m": 2500000,
+      "output_micros_per_1m": 10000000
+    },
+    {
+      "pattern": "gpt-audio-mini-2025-10-06",
+      "provider": "openai",
+      "input_micros_per_1m": 600000,
+      "output_micros_per_1m": 2400000
+    },
+    {
+      "pattern": "gpt-audio-mini-2025-12-15",
+      "provider": "openai",
+      "input_micros_per_1m": 600000,
+      "output_micros_per_1m": 2400000
+    },
+    {
+      "pattern": "phi-4-multimodal-instruct",
+      "provider": "azure",
+      "input_micros_per_1m": 50000,
+      "output_micros_per_1m": 100000
+    },
+    {
+      "pattern": "text-embedding-ada-002-v2",
+      "provider": "azure",
+      "input_micros_per_1m": 100000,
+      "output_micros_per_1m": 0
+    },
+    {
+      "pattern": "gemini-2.5-flash-preview",
+      "provider": "google",
+      "input_micros_per_1m": 150000,
+      "output_micros_per_1m": 600000
+    },
+    {
+      "pattern": "gpt-4-turbo-0125-preview",
+      "provider": "openai",
+      "input_micros_per_1m": 10000000,
+      "output_micros_per_1m": 30000000
+    },
+    {
+      "pattern": "gpt-image-1.5-2025-12-16",
+      "provider": "openai",
+      "input_micros_per_1m": 5000000,
+      "output_micros_per_1m": 10000000,
+      "cached_input_micros_per_1m": 1250000
+    },
+    {
+      "pattern": "phi-3-mini-128k-instruct",
+      "provider": "azure",
+      "input_micros_per_1m": 100000,
+      "output_micros_per_1m": 100000
+    },
+    {
+      "pattern": "gemini-2.5-flash-latest",
+      "provider": "google",
+      "input_micros_per_1m": 300000,
+      "output_micros_per_1m": 2500000,
+      "cached_input_micros_per_1m": 30000
+    },
+    {
+      "pattern": "gpt-4.1-mini-2025-04-14",
+      "provider": "openai",
+      "input_micros_per_1m": 400000,
+      "output_micros_per_1m": 1600000,
+      "cached_input_micros_per_1m": 100000
+    },
+    {
+      "pattern": "gpt-4.1-nano-2025-04-14",
+      "provider": "openai",
+      "input_micros_per_1m": 100000,
+      "output_micros_per_1m": 400000,
+      "cached_input_micros_per_1m": 25000
+    },
+    {
+      "pattern": "gpt-4o-audio-preview-20*",
+      "provider": "openai",
+      "input_micros_per_1m": 2500000,
+      "output_micros_per_1m": 10000000
+    },
+    {
+      "pattern": "gpt-4o-mini-realtime-20*",
+      "provider": "openai",
+      "input_micros_per_1m": 600000,
+      "output_micros_per_1m": 2400000,
+      "cached_input_micros_per_1m": 300000
+    },
+    {
+      "pattern": "gpt-5-4-mini-2026-03-17",
+      "provider": "openai",
+      "input_micros_per_1m": 750000,
+      "output_micros_per_1m": 4500000,
+      "cached_input_micros_per_1m": 75000
+    },
+    {
+      "pattern": "gpt-5-4-nano-2026-03-17",
+      "provider": "openai",
+      "input_micros_per_1m": 200000,
+      "output_micros_per_1m": 1250000,
+      "cached_input_micros_per_1m": 20000
+    },
+    {
+      "pattern": "gpt-5.4-mini-2026-03-17",
+      "provider": "openai",
+      "input_micros_per_1m": 750000,
+      "output_micros_per_1m": 4500000,
+      "cached_input_micros_per_1m": 75000
+    },
+    {
+      "pattern": "gpt-5.4-nano-2026-03-17",
+      "provider": "openai",
+      "input_micros_per_1m": 200000,
+      "output_micros_per_1m": 1250000,
+      "cached_input_micros_per_1m": 20000
+    },
+    {
+      "pattern": "gpt-realtime-2025-08-28",
+      "provider": "openai",
+      "input_micros_per_1m": 4000000,
+      "output_micros_per_1m": 16000000,
+      "cached_input_micros_per_1m": 400000
+    },
+    {
+      "pattern": "claude-opus-4-20250514",
+      "provider": "anthropic",
+      "input_micros_per_1m": 15000000,
+      "output_micros_per_1m": 75000000,
+      "cached_input_micros_per_1m": 1500000
+    },
+    {
+      "pattern": "gemini-2.5-flash-image",
+      "provider": "google",
+      "input_micros_per_1m": 300000,
+      "output_micros_per_1m": 30000000
+    },
+    {
+      "pattern": "gemini-3-flash-preview",
+      "provider": "google",
+      "input_micros_per_1m": 500000,
+      "output_micros_per_1m": 3000000,
+      "cached_input_micros_per_1m": 50000
+    },
+    {
+      "pattern": "gpt-3.5-turbo-16k-0613",
+      "provider": "openai",
+      "input_micros_per_1m": 3000000,
+      "output_micros_per_1m": 4000000
+    },
+    {
+      "pattern": "gpt-3.5-turbo-instruct",
+      "provider": "openai",
+      "input_micros_per_1m": 1500000,
+      "output_micros_per_1m": 2000000
+    },
+    {
+      "pattern": "gpt-4-turbo-2024-04-09",
+      "provider": "openai",
+      "input_micros_per_1m": 10000000,
+      "output_micros_per_1m": 30000000
+    },
+    {
+      "pattern": "gpt-4o-mini-2024-07-18",
+      "provider": "openai",
+      "input_micros_per_1m": 150000,
+      "output_micros_per_1m": 600000,
+      "cached_input_micros_per_1m": 75000
+    },
+    {
+      "pattern": "gpt-4o-mini-transcribe",
+      "provider": "openai",
+      "input_micros_per_1m": 1250000,
+      "output_micros_per_1m": 5000000
+    },
+    {
+      "pattern": "gpt-5-2-pro-2025-12-11",
+      "provider": "openai",
+      "input_micros_per_1m": 21000000,
+      "output_micros_per_1m": 168000000
+    },
+    {
+      "pattern": "gpt-5-4-pro-2026-03-05",
+      "provider": "openai",
+      "input_micros_per_1m": 30000000,
+      "output_micros_per_1m": 180000000,
+      "long": {
+        "above_input_tokens": 272000,
+        "input_micros_per_1m": 60000000,
+        "output_micros_per_1m": 270000000
+      }
+    },
+    {
+      "pattern": "gpt-5-5-pro-2026-04-23",
+      "provider": "openai",
+      "input_micros_per_1m": 30000000,
+      "output_micros_per_1m": 180000000
+    },
+    {
+      "pattern": "gpt-5.2-pro-2025-12-11",
+      "provider": "openai",
+      "input_micros_per_1m": 21000000,
+      "output_micros_per_1m": 168000000
+    },
+    {
+      "pattern": "gpt-5.4-pro-2026-03-05",
+      "provider": "openai",
+      "input_micros_per_1m": 30000000,
+      "output_micros_per_1m": 180000000,
+      "long": {
+        "above_input_tokens": 272000,
+        "input_micros_per_1m": 60000000,
+        "output_micros_per_1m": 270000000
+      }
+    },
+    {
+      "pattern": "gpt-5.5-pro-2026-04-23",
+      "provider": "openai",
+      "input_micros_per_1m": 30000000,
+      "output_micros_per_1m": 180000000
+    },
+    {
+      "pattern": "gpt-image-2-2026-04-21",
+      "provider": "openai",
+      "input_micros_per_1m": 5000000,
+      "output_micros_per_1m": 0,
+      "cached_input_micros_per_1m": 1250000
+    },
+    {
+      "pattern": "text-embedding-3-large",
+      "provider": "azure",
+      "input_micros_per_1m": 130000,
+      "output_micros_per_1m": 0
+    },
+    {
+      "pattern": "text-embedding-3-small",
+      "provider": "azure",
+      "input_micros_per_1m": 20000,
+      "output_micros_per_1m": 0
+    },
+    {
+      "pattern": "text-embedding-ada-002",
+      "provider": "azure",
+      "input_micros_per_1m": 100000,
+      "output_micros_per_1m": 0
+    },
+    {
+      "pattern": "gemini-2.5-flash-lite",
+      "provider": "google",
+      "input_micros_per_1m": 100000,
+      "output_micros_per_1m": 400000,
+      "cached_input_micros_per_1m": 10000
+    },
+    {
+      "pattern": "gpt-35-turbo-16k-0613",
+      "provider": "openai",
+      "input_micros_per_1m": 3000000,
+      "output_micros_per_1m": 4000000
+    },
+    {
+      "pattern": "gpt-4o-search-preview",
+      "provider": "openai",
+      "input_micros_per_1m": 2500000,
+      "output_micros_per_1m": 10000000
+    },
+    {
+      "pattern": "gpt-5-mini-2025-08-07",
+      "provider": "openai",
+      "input_micros_per_1m": 250000,
+      "output_micros_per_1m": 2000000,
+      "cached_input_micros_per_1m": 25000
+    },
+    {
+      "pattern": "gpt-oss-safeguard-20b",
+      "provider": "openai",
+      "input_micros_per_1m": 75000,
+      "output_micros_per_1m": 300000,
+      "cached_input_micros_per_1m": 37000
+    },
+    {
+      "pattern": "o1-preview-2024-09-12",
+      "provider": "azure",
+      "input_micros_per_1m": 15000000,
+      "output_micros_per_1m": 60000000,
+      "cached_input_micros_per_1m": 7500000
+    },
+    {
+      "pattern": "o4-mini-deep-research",
+      "provider": "openai",
+      "input_micros_per_1m": 2000000,
+      "output_micros_per_1m": 8000000,
+      "cached_input_micros_per_1m": 500000
+    },
+    {
+      "pattern": "claude-3-5-sonnet-20*",
+      "provider": "anthropic",
+      "input_micros_per_1m": 3000000,
+      "output_micros_per_1m": 15000000,
+      "cached_input_micros_per_1m": 300000
+    },
+    {
+      "pattern": "claude-3-7-sonnet-20*",
+      "provider": "anthropic",
+      "input_micros_per_1m": 3000000,
+      "output_micros_per_1m": 15000000,
+      "cached_input_micros_per_1m": 300000
+    },
+    {
+      "pattern": "claude-3.5-sonnet-20*",
+      "provider": "anthropic",
+      "input_micros_per_1m": 3000000,
+      "output_micros_per_1m": 15000000,
+      "cached_input_micros_per_1m": 300000
+    },
+    {
+      "pattern": "claude-3.7-sonnet-20*",
+      "provider": "anthropic",
+      "input_micros_per_1m": 3000000,
+      "output_micros_per_1m": 15000000,
+      "cached_input_micros_per_1m": 300000
+    },
+    {
+      "pattern": "claude-5.0-sonnet-20*",
+      "provider": "anthropic",
+      "input_micros_per_1m": 3000000,
+      "output_micros_per_1m": 15000000,
+      "cached_input_micros_per_1m": 300000
+    },
+    {
+      "pattern": "claude-sonnet-3-7-20*",
+      "provider": "anthropic",
+      "input_micros_per_1m": 3000000,
+      "output_micros_per_1m": 15000000,
+      "cached_input_micros_per_1m": 300000
+    },
+    {
+      "pattern": "claude-sonnet-3.7-20*",
+      "provider": "anthropic",
+      "input_micros_per_1m": 3000000,
+      "output_micros_per_1m": 15000000,
+      "cached_input_micros_per_1m": 300000
+    },
+    {
+      "pattern": "claude-sonnet-4-0-20*",
+      "provider": "anthropic",
+      "input_micros_per_1m": 3000000,
+      "output_micros_per_1m": 15000000,
+      "cached_input_micros_per_1m": 300000
+    },
+    {
+      "pattern": "claude-sonnet-4-2025",
+      "provider": "anthropic",
+      "input_micros_per_1m": 3000000,
+      "output_micros_per_1m": 15000000,
+      "cached_input_micros_per_1m": 300000
+    },
+    {
+      "pattern": "claude-sonnet-4-5-20*",
+      "provider": "anthropic",
+      "input_micros_per_1m": 3000000,
+      "output_micros_per_1m": 15000000,
+      "cached_input_micros_per_1m": 300000,
+      "long": {
+        "above_input_tokens": 200000,
+        "input_micros_per_1m": 6000000,
+        "output_micros_per_1m": 22500000,
+        "cached_input_micros_per_1m": 600000
+      }
+    },
+    {
+      "pattern": "claude-sonnet-4-6-20*",
+      "provider": "anthropic",
+      "input_micros_per_1m": 3000000,
+      "output_micros_per_1m": 15000000,
+      "cached_input_micros_per_1m": 300000
+    },
+    {
+      "pattern": "claude-sonnet-4.5-20*",
+      "provider": "anthropic",
+      "input_micros_per_1m": 3000000,
+      "output_micros_per_1m": 15000000,
+      "cached_input_micros_per_1m": 300000,
+      "long": {
+        "above_input_tokens": 200000,
+        "input_micros_per_1m": 6000000,
+        "output_micros_per_1m": 22500000,
+        "cached_input_micros_per_1m": 600000
+      }
+    },
+    {
+      "pattern": "claude-sonnet-4.6-20*",
+      "provider": "anthropic",
+      "input_micros_per_1m": 3000000,
+      "output_micros_per_1m": 15000000,
+      "cached_input_micros_per_1m": 300000
+    },
+    {
+      "pattern": "claude-sonnet-5.0-20*",
+      "provider": "anthropic",
+      "input_micros_per_1m": 3000000,
+      "output_micros_per_1m": 15000000,
+      "cached_input_micros_per_1m": 300000
+    },
+    {
+      "pattern": "gemini-embedding-001",
+      "provider": "google",
+      "input_micros_per_1m": 150000,
+      "output_micros_per_1m": 0
+    },
+    {
+      "pattern": "gpt-4-vision-preview",
+      "provider": "openai",
+      "input_micros_per_1m": 10000000,
+      "output_micros_per_1m": 30000000
+    },
+    {
+      "pattern": "gpt-4o-audio-preview",
+      "provider": "openai",
+      "input_micros_per_1m": 2500000,
+      "output_micros_per_1m": 10000000
+    },
+    {
+      "pattern": "gpt-4o-mini-audio-20*",
+      "provider": "openai",
+      "input_micros_per_1m": 150000,
+      "output_micros_per_1m": 600000
+    },
+    {
+      "pattern": "gpt-4o-mini-realtime",
+      "provider": "openai",
+      "input_micros_per_1m": 600000,
+      "output_micros_per_1m": 2400000,
+      "cached_input_micros_per_1m": 300000
+    },
+    {
+      "pattern": "gpt-5-pro-2025-10-06",
+      "provider": "openai",
+      "input_micros_per_1m": 15000000,
+      "output_micros_per_1m": 120000000
+    },
+    {
+      "pattern": "gpt-audio-2025-08-28",
+      "provider": "openai",
+      "input_micros_per_1m": 2500000,
+      "output_micros_per_1m": 10000000
+    },
+    {
+      "pattern": "phi-4-reasoning-plus",
+      "provider": "azure",
+      "input_micros_per_1m": 70000,
+      "output_micros_per_1m": 350000
+    },
+    {
+      "pattern": "claude-3-5-haiku-20*",
+      "provider": "anthropic",
+      "input_micros_per_1m": 800000,
+      "output_micros_per_1m": 4000000,
+      "cached_input_micros_per_1m": 80000
+    },
+    {
+      "pattern": "claude-3.5-haiku-20*",
+      "provider": "anthropic",
+      "input_micros_per_1m": 800000,
+      "output_micros_per_1m": 4000000,
+      "cached_input_micros_per_1m": 80000
+    },
+    {
+      "pattern": "claude-4-5-haiku-20*",
+      "provider": "anthropic",
+      "input_micros_per_1m": 1000000,
+      "output_micros_per_1m": 5000000,
+      "cached_input_micros_per_1m": 100000
+    },
+    {
+      "pattern": "claude-4.5-haiku-20*",
+      "provider": "anthropic",
+      "input_micros_per_1m": 1000000,
+      "output_micros_per_1m": 5000000,
+      "cached_input_micros_per_1m": 100000
+    },
+    {
+      "pattern": "claude-haiku-4-5-20*",
+      "provider": "anthropic",
+      "input_micros_per_1m": 1000000,
+      "output_micros_per_1m": 5000000,
+      "cached_input_micros_per_1m": 100000
+    },
+    {
+      "pattern": "claude-haiku-4.5-20*",
+      "provider": "anthropic",
+      "input_micros_per_1m": 1000000,
+      "output_micros_per_1m": 5000000,
+      "cached_input_micros_per_1m": 100000
+    },
+    {
+      "pattern": "ft:gpt-3.5-turbo-20*",
+      "provider": "openai",
+      "input_micros_per_1m": 3000000,
+      "output_micros_per_1m": 6000000
+    },
+    {
+      "pattern": "gemini-flash-1.5-8b",
+      "provider": "google",
+      "input_micros_per_1m": 37500,
+      "output_micros_per_1m": 150000,
+      "cached_input_micros_per_1m": 10000,
+      "long": {
+        "above_input_tokens": 128000,
+        "input_micros_per_1m": 75000,
+        "output_micros_per_1m": 300000,
+        "cached_input_micros_per_1m": 20000
+      }
+    },
+    {
+      "pattern": "gpt-4-turbo-preview",
+      "provider": "openai",
+      "input_micros_per_1m": 10000000,
+      "output_micros_per_1m": 30000000
+    },
+    {
+      "pattern": "gpt-5-1-chat-latest",
+      "provider": "openai",
+      "input_micros_per_1m": 1250000,
+      "output_micros_per_1m": 10000000,
+      "cached_input_micros_per_1m": 125000
+    },
+    {
+      "pattern": "gpt-5-2-chat-latest",
+      "provider": "openai",
+      "input_micros_per_1m": 1750000,
+      "output_micros_per_1m": 14000000,
+      "cached_input_micros_per_1m": 175000
+    },
+    {
+      "pattern": "gpt-5-3-chat-latest",
+      "provider": "openai",
+      "input_micros_per_1m": 1750000,
+      "output_micros_per_1m": 14000000,
+      "cached_input_micros_per_1m": 175000
+    },
+    {
+      "pattern": "gpt-5-5-chat-latest",
+      "provider": "openai",
+      "input_micros_per_1m": 5000000,
+      "output_micros_per_1m": 30000000,
+      "cached_input_micros_per_1m": 500000
+    },
+    {
+      "pattern": "gpt-5.1-chat-latest",
+      "provider": "openai",
+      "input_micros_per_1m": 1250000,
+      "output_micros_per_1m": 10000000,
+      "cached_input_micros_per_1m": 125000
+    },
+    {
+      "pattern": "gpt-5.2-chat-latest",
+      "provider": "openai",
+      "input_micros_per_1m": 1750000,
+      "output_micros_per_1m": 14000000,
+      "cached_input_micros_per_1m": 175000
+    },
+    {
+      "pattern": "gpt-5.3-chat-latest",
+      "provider": "openai",
+      "input_micros_per_1m": 1750000,
+      "output_micros_per_1m": 14000000,
+      "cached_input_micros_per_1m": 175000
+    },
+    {
+      "pattern": "gpt-5.5-chat-latest",
+      "provider": "openai",
+      "input_micros_per_1m": 5000000,
+      "output_micros_per_1m": 30000000,
+      "cached_input_micros_per_1m": 500000
+    },
+    {
+      "pattern": "phi-4-mini-instruct",
+      "provider": "azure",
+      "input_micros_per_1m": 80000,
+      "output_micros_per_1m": 350000,
+      "cached_input_micros_per_1m": 80000
+    },
+    {
+      "pattern": "claude-3-5-sonnet@*",
+      "provider": "anthropic",
+      "input_micros_per_1m": 3000000,
+      "output_micros_per_1m": 15000000,
+      "cached_input_micros_per_1m": 300000
+    },
+    {
+      "pattern": "claude-3-7-sonnet@*",
+      "provider": "anthropic",
+      "input_micros_per_1m": 3000000,
+      "output_micros_per_1m": 15000000,
+      "cached_input_micros_per_1m": 300000
+    },
+    {
+      "pattern": "claude-3-sonnet-20*",
+      "provider": "anthropic",
+      "input_micros_per_1m": 3000000,
+      "output_micros_per_1m": 15000000,
+      "cached_input_micros_per_1m": 300000
+    },
+    {
+      "pattern": "claude-3.5-sonnet@*",
+      "provider": "anthropic",
+      "input_micros_per_1m": 3000000,
+      "output_micros_per_1m": 15000000,
+      "cached_input_micros_per_1m": 300000
+    },
+    {
+      "pattern": "claude-3.7-sonnet@*",
+      "provider": "anthropic",
+      "input_micros_per_1m": 3000000,
+      "output_micros_per_1m": 15000000,
+      "cached_input_micros_per_1m": 300000
+    },
+    {
+      "pattern": "claude-4-5-opus-20*",
+      "provider": "anthropic",
+      "input_micros_per_1m": 5000000,
+      "output_micros_per_1m": 25000000,
+      "cached_input_micros_per_1m": 500000
+    },
+    {
+      "pattern": "claude-4-6-opus-20*",
+      "provider": "anthropic",
+      "input_micros_per_1m": 5000000,
+      "output_micros_per_1m": 25000000,
+      "cached_input_micros_per_1m": 500000
+    },
+    {
+      "pattern": "claude-4-7-opus-20*",
+      "provider": "anthropic",
+      "input_micros_per_1m": 5000000,
+      "output_micros_per_1m": 25000000,
+      "cached_input_micros_per_1m": 500000
+    },
+    {
+      "pattern": "claude-4-8-opus-20*",
+      "provider": "anthropic",
+      "input_micros_per_1m": 5000000,
+      "output_micros_per_1m": 25000000,
+      "cached_input_micros_per_1m": 500000
+    },
+    {
+      "pattern": "claude-4-sonnet-20*",
+      "provider": "anthropic",
+      "input_micros_per_1m": 3000000,
+      "output_micros_per_1m": 15000000,
+      "cached_input_micros_per_1m": 300000
+    },
+    {
+      "pattern": "claude-4.5-opus-20*",
+      "provider": "anthropic",
+      "input_micros_per_1m": 5000000,
+      "output_micros_per_1m": 25000000,
+      "cached_input_micros_per_1m": 500000
+    },
+    {
+      "pattern": "claude-4.6-opus-20*",
+      "provider": "anthropic",
+      "input_micros_per_1m": 5000000,
+      "output_micros_per_1m": 25000000,
+      "cached_input_micros_per_1m": 500000
+    },
+    {
+      "pattern": "claude-4.7-opus-20*",
+      "provider": "anthropic",
+      "input_micros_per_1m": 5000000,
+      "output_micros_per_1m": 25000000,
+      "cached_input_micros_per_1m": 500000
+    },
+    {
+      "pattern": "claude-4.8-opus-20*",
+      "provider": "anthropic",
+      "input_micros_per_1m": 5000000,
+      "output_micros_per_1m": 25000000,
+      "cached_input_micros_per_1m": 500000
+    },
+    {
+      "pattern": "claude-5-sonnet-20*",
+      "provider": "anthropic",
+      "input_micros_per_1m": 3000000,
+      "output_micros_per_1m": 15000000,
+      "cached_input_micros_per_1m": 300000
+    },
+    {
+      "pattern": "claude-5.0-opus-20*",
+      "provider": "anthropic",
+      "input_micros_per_1m": 5000000,
+      "output_micros_per_1m": 25000000,
+      "cached_input_micros_per_1m": 500000
+    },
+    {
+      "pattern": "claude-5.0-sonnet@*",
+      "provider": "anthropic",
+      "input_micros_per_1m": 3000000,
+      "output_micros_per_1m": 15000000,
+      "cached_input_micros_per_1m": 300000
+    },
+    {
+      "pattern": "claude-opus-4-0-20*",
+      "provider": "anthropic",
+      "input_micros_per_1m": 15000000,
+      "output_micros_per_1m": 75000000,
+      "cached_input_micros_per_1m": 1500000
+    },
+    {
+      "pattern": "claude-opus-4-1-20*",
+      "provider": "anthropic",
+      "input_micros_per_1m": 15000000,
+      "output_micros_per_1m": 75000000,
+      "cached_input_micros_per_1m": 1500000
+    },
+    {
+      "pattern": "claude-opus-4-5-20*",
+      "provider": "anthropic",
+      "input_micros_per_1m": 5000000,
+      "output_micros_per_1m": 25000000,
+      "cached_input_micros_per_1m": 500000
+    },
+    {
+      "pattern": "claude-opus-4-6-20*",
+      "provider": "anthropic",
+      "input_micros_per_1m": 5000000,
+      "output_micros_per_1m": 25000000,
+      "cached_input_micros_per_1m": 500000
+    },
+    {
+      "pattern": "claude-opus-4-7-20*",
+      "provider": "anthropic",
+      "input_micros_per_1m": 5000000,
+      "output_micros_per_1m": 25000000,
+      "cached_input_micros_per_1m": 500000
+    },
+    {
+      "pattern": "claude-opus-4-8-20*",
+      "provider": "anthropic",
+      "input_micros_per_1m": 5000000,
+      "output_micros_per_1m": 25000000,
+      "cached_input_micros_per_1m": 500000
+    },
+    {
+      "pattern": "claude-opus-4.1-20*",
+      "provider": "anthropic",
+      "input_micros_per_1m": 15000000,
+      "output_micros_per_1m": 75000000,
+      "cached_input_micros_per_1m": 1500000
+    },
+    {
+      "pattern": "claude-opus-4.5-20*",
+      "provider": "anthropic",
+      "input_micros_per_1m": 5000000,
+      "output_micros_per_1m": 25000000,
+      "cached_input_micros_per_1m": 500000
+    },
+    {
+      "pattern": "claude-opus-4.6-20*",
+      "provider": "anthropic",
+      "input_micros_per_1m": 5000000,
+      "output_micros_per_1m": 25000000,
+      "cached_input_micros_per_1m": 500000
+    },
+    {
+      "pattern": "claude-opus-4.7-20*",
+      "provider": "anthropic",
+      "input_micros_per_1m": 5000000,
+      "output_micros_per_1m": 25000000,
+      "cached_input_micros_per_1m": 500000
+    },
+    {
+      "pattern": "claude-opus-4.8-20*",
+      "provider": "anthropic",
+      "input_micros_per_1m": 5000000,
+      "output_micros_per_1m": 25000000,
+      "cached_input_micros_per_1m": 500000
+    },
+    {
+      "pattern": "claude-opus-5.0-20*",
+      "provider": "anthropic",
+      "input_micros_per_1m": 5000000,
+      "output_micros_per_1m": 25000000,
+      "cached_input_micros_per_1m": 500000
+    },
+    {
+      "pattern": "claude-sonnet-3-7@*",
+      "provider": "anthropic",
+      "input_micros_per_1m": 3000000,
+      "output_micros_per_1m": 15000000,
+      "cached_input_micros_per_1m": 300000
+    },
+    {
+      "pattern": "claude-sonnet-3.7@*",
+      "provider": "anthropic",
+      "input_micros_per_1m": 3000000,
+      "output_micros_per_1m": 15000000,
+      "cached_input_micros_per_1m": 300000
+    },
+    {
+      "pattern": "claude-sonnet-4-0@*",
+      "provider": "anthropic",
+      "input_micros_per_1m": 3000000,
+      "output_micros_per_1m": 15000000,
+      "cached_input_micros_per_1m": 300000
+    },
+    {
+      "pattern": "claude-sonnet-4-5@*",
+      "provider": "anthropic",
+      "input_micros_per_1m": 3000000,
+      "output_micros_per_1m": 15000000,
+      "cached_input_micros_per_1m": 300000,
+      "long": {
+        "above_input_tokens": 200000,
+        "input_micros_per_1m": 6000000,
+        "output_micros_per_1m": 22500000,
+        "cached_input_micros_per_1m": 600000
+      }
+    },
+    {
+      "pattern": "claude-sonnet-4-6@*",
+      "provider": "anthropic",
+      "input_micros_per_1m": 3000000,
+      "output_micros_per_1m": 15000000,
+      "cached_input_micros_per_1m": 300000
+    },
+    {
+      "pattern": "claude-sonnet-4.5@*",
+      "provider": "anthropic",
+      "input_micros_per_1m": 3000000,
+      "output_micros_per_1m": 15000000,
+      "cached_input_micros_per_1m": 300000,
+      "long": {
+        "above_input_tokens": 200000,
+        "input_micros_per_1m": 6000000,
+        "output_micros_per_1m": 22500000,
+        "cached_input_micros_per_1m": 600000
+      }
+    },
+    {
+      "pattern": "claude-sonnet-4.6@*",
+      "provider": "anthropic",
+      "input_micros_per_1m": 3000000,
+      "output_micros_per_1m": 15000000,
+      "cached_input_micros_per_1m": 300000
+    },
+    {
+      "pattern": "claude-sonnet-5-20*",
+      "provider": "anthropic",
+      "input_micros_per_1m": 3000000,
+      "output_micros_per_1m": 15000000,
+      "cached_input_micros_per_1m": 300000
+    },
+    {
+      "pattern": "claude-sonnet-5.0@*",
+      "provider": "anthropic",
+      "input_micros_per_1m": 3000000,
+      "output_micros_per_1m": 15000000,
+      "cached_input_micros_per_1m": 300000
+    },
+    {
+      "pattern": "gemma-4-26b-a4b-it",
+      "provider": "google",
+      "input_micros_per_1m": 60000,
+      "output_micros_per_1m": 330000
+    },
+    {
+      "pattern": "gpt-3.5-turbo-0125",
+      "provider": "openai",
+      "input_micros_per_1m": 500000,
+      "output_micros_per_1m": 1500000
+    },
+    {
+      "pattern": "gpt-3.5-turbo-0301",
+      "provider": "openai",
+      "input_micros_per_1m": 1500000,
+      "output_micros_per_1m": 2000000
+    },
+    {
+      "pattern": "gpt-3.5-turbo-0613",
+      "provider": "openai",
+      "input_micros_per_1m": 1500000,
+      "output_micros_per_1m": 2000000
+    },
+    {
+      "pattern": "gpt-3.5-turbo-1106",
+      "provider": "openai",
+      "input_micros_per_1m": 1000000,
+      "output_micros_per_1m": 2000000
+    },
+    {
+      "pattern": "gpt-4-0125-preview",
+      "provider": "openai",
+      "input_micros_per_1m": 10000000,
+      "output_micros_per_1m": 30000000
+    },
+    {
+      "pattern": "gpt-4-1106-preview",
+      "provider": "openai",
+      "input_micros_per_1m": 10000000,
+      "output_micros_per_1m": 30000000
+    },
+    {
+      "pattern": "gpt-4.1-2025-04-14",
+      "provider": "openai",
+      "input_micros_per_1m": 2000000,
+      "output_micros_per_1m": 8000000,
+      "cached_input_micros_per_1m": 500000
+    },
+    {
+      "pattern": "gpt-4.5-preview-20*",
+      "provider": "openai",
+      "input_micros_per_1m": 75000000,
+      "output_micros_per_1m": 150000000,
+      "cached_input_micros_per_1m": 37500000
+    },
+    {
+      "pattern": "gpt-4o-realtime-20*",
+      "provider": "openai",
+      "input_micros_per_1m": 5000000,
+      "output_micros_per_1m": 20000000,
+      "cached_input_micros_per_1m": 2500000
+    },
+    {
+      "pattern": "gpt-5-1-2025-11-13",
+      "provider": "openai",
+      "input_micros_per_1m": 1250000,
+      "output_micros_per_1m": 10000000,
+      "cached_input_micros_per_1m": 125000
+    },
+    {
+      "pattern": "gpt-5-1-codex-mini",
+      "provider": "openai",
+      "input_micros_per_1m": 250000,
+      "output_micros_per_1m": 2000000,
+      "cached_input_micros_per_1m": 25000
+    },
+    {
+      "pattern": "gpt-5-2-2025-12-11",
+      "provider": "openai",
+      "input_micros_per_1m": 1750000,
+      "output_micros_per_1m": 14000000,
+      "cached_input_micros_per_1m": 175000
+    },
+    {
+      "pattern": "gpt-5-4-2026-03-05",
+      "provider": "openai",
+      "input_micros_per_1m": 2500000,
+      "output_micros_per_1m": 15000000,
+      "cached_input_micros_per_1m": 250000,
+      "long": {
+        "above_input_tokens": 272000,
+        "input_micros_per_1m": 5000000,
+        "output_micros_per_1m": 22500000,
+        "cached_input_micros_per_1m": 500000
+      }
+    },
+    {
+      "pattern": "gpt-5-5-2026-04-23",
+      "provider": "openai",
+      "input_micros_per_1m": 5000000,
+      "output_micros_per_1m": 30000000,
+      "cached_input_micros_per_1m": 500000
+    },
+    {
+      "pattern": "gpt-5-5-2026-04-24",
+      "provider": "openai",
+      "input_micros_per_1m": 5000000,
+      "output_micros_per_1m": 30000000,
+      "cached_input_micros_per_1m": 500000
+    },
+    {
+      "pattern": "gpt-5.1-2025-11-13",
+      "provider": "openai",
+      "input_micros_per_1m": 1250000,
+      "output_micros_per_1m": 10000000,
+      "cached_input_micros_per_1m": 125000
+    },
+    {
+      "pattern": "gpt-5.1-codex-mini",
+      "provider": "openai",
+      "input_micros_per_1m": 250000,
+      "output_micros_per_1m": 2000000,
+      "cached_input_micros_per_1m": 25000
+    },
+    {
+      "pattern": "gpt-5.2-2025-12-11",
+      "provider": "openai",
+      "input_micros_per_1m": 1750000,
+      "output_micros_per_1m": 14000000,
+      "cached_input_micros_per_1m": 175000
+    },
+    {
+      "pattern": "gpt-5.4-2026-03-05",
+      "provider": "openai",
+      "input_micros_per_1m": 2500000,
+      "output_micros_per_1m": 15000000,
+      "cached_input_micros_per_1m": 250000,
+      "long": {
+        "above_input_tokens": 272000,
+        "input_micros_per_1m": 5000000,
+        "output_micros_per_1m": 22500000,
+        "cached_input_micros_per_1m": 500000
+      }
+    },
+    {
+      "pattern": "gpt-5.5-2026-04-23",
+      "provider": "openai",
+      "input_micros_per_1m": 5000000,
+      "output_micros_per_1m": 30000000,
+      "cached_input_micros_per_1m": 500000
+    },
+    {
+      "pattern": "gpt-5.5-2026-04-24",
+      "provider": "openai",
+      "input_micros_per_1m": 5000000,
+      "output_micros_per_1m": 30000000,
+      "cached_input_micros_per_1m": 500000
+    },
+    {
+      "pattern": "o1-mini-2024-09-12",
+      "provider": "azure",
+      "input_micros_per_1m": 1100000,
+      "output_micros_per_1m": 4400000,
+      "cached_input_micros_per_1m": 550000
+    },
+    {
+      "pattern": "o3-mini-2025-01-31",
+      "provider": "azure",
+      "input_micros_per_1m": 1100000,
+      "output_micros_per_1m": 4400000,
+      "cached_input_micros_per_1m": 550000
+    },
+    {
+      "pattern": "o4-mini-2025-04-16",
+      "provider": "azure",
+      "input_micros_per_1m": 1100000,
+      "output_micros_per_1m": 4400000,
+      "cached_input_micros_per_1m": 280000
+    },
+    {
+      "pattern": "text-embedding-ada",
+      "provider": "azure",
+      "input_micros_per_1m": 100000,
+      "output_micros_per_1m": 0
+    },
+    {
+      "pattern": "chatgpt-4o-latest",
+      "provider": "openai",
+      "input_micros_per_1m": 5000000,
+      "output_micros_per_1m": 15000000
+    },
+    {
+      "pattern": "claude-3-5-haiku@*",
+      "provider": "anthropic",
+      "input_micros_per_1m": 800000,
+      "output_micros_per_1m": 4000000,
+      "cached_input_micros_per_1m": 80000
+    },
+    {
+      "pattern": "claude-3-5-sonnet",
+      "provider": "anthropic",
+      "input_micros_per_1m": 3000000,
+      "output_micros_per_1m": 15000000,
+      "cached_input_micros_per_1m": 300000
+    },
+    {
+      "pattern": "claude-3-7-sonnet",
+      "provider": "anthropic",
+      "input_micros_per_1m": 3000000,
+      "output_micros_per_1m": 15000000,
+      "cached_input_micros_per_1m": 300000
+    },
+    {
+      "pattern": "claude-3-haiku-20*",
+      "provider": "anthropic",
+      "input_micros_per_1m": 250000,
+      "output_micros_per_1m": 1250000,
+      "cached_input_micros_per_1m": 30000
+    },
+    {
+      "pattern": "claude-3.5-haiku@*",
+      "provider": "anthropic",
+      "input_micros_per_1m": 800000,
+      "output_micros_per_1m": 4000000,
+      "cached_input_micros_per_1m": 80000
+    },
+    {
+      "pattern": "claude-3.5-sonnet",
+      "provider": "anthropic",
+      "input_micros_per_1m": 3000000,
+      "output_micros_per_1m": 15000000,
+      "cached_input_micros_per_1m": 300000
+    },
+    {
+      "pattern": "claude-3.7-sonnet",
+      "provider": "anthropic",
+      "input_micros_per_1m": 3000000,
+      "output_micros_per_1m": 15000000,
+      "cached_input_micros_per_1m": 300000
+    },
+    {
+      "pattern": "claude-4-5-haiku@*",
+      "provider": "anthropic",
+      "input_micros_per_1m": 1000000,
+      "output_micros_per_1m": 5000000,
+      "cached_input_micros_per_1m": 100000
+    },
+    {
+      "pattern": "claude-4.5-haiku@*",
+      "provider": "anthropic",
+      "input_micros_per_1m": 1000000,
+      "output_micros_per_1m": 5000000,
+      "cached_input_micros_per_1m": 100000
+    },
+    {
+      "pattern": "claude-5.0-sonnet",
+      "provider": "anthropic",
+      "input_micros_per_1m": 3000000,
+      "output_micros_per_1m": 15000000,
+      "cached_input_micros_per_1m": 300000
+    },
+    {
+      "pattern": "claude-fable-5-20*",
+      "provider": "anthropic",
+      "input_micros_per_1m": 10000000,
+      "output_micros_per_1m": 50000000,
+      "cached_input_micros_per_1m": 1000000
+    },
+    {
+      "pattern": "claude-haiku-4-5@*",
+      "provider": "anthropic",
+      "input_micros_per_1m": 1000000,
+      "output_micros_per_1m": 5000000,
+      "cached_input_micros_per_1m": 100000
+    },
+    {
+      "pattern": "claude-haiku-4.5@*",
+      "provider": "anthropic",
+      "input_micros_per_1m": 1000000,
+      "output_micros_per_1m": 5000000,
+      "cached_input_micros_per_1m": 100000
+    },
+    {
+      "pattern": "claude-sonnet-3-7",
+      "provider": "anthropic",
+      "input_micros_per_1m": 3000000,
+      "output_micros_per_1m": 15000000,
+      "cached_input_micros_per_1m": 300000
+    },
+    {
+      "pattern": "claude-sonnet-3.7",
+      "provider": "anthropic",
+      "input_micros_per_1m": 3000000,
+      "output_micros_per_1m": 15000000,
+      "cached_input_micros_per_1m": 300000
+    },
+    {
+      "pattern": "claude-sonnet-4-0",
+      "provider": "anthropic",
+      "input_micros_per_1m": 3000000,
+      "output_micros_per_1m": 15000000,
+      "cached_input_micros_per_1m": 300000
+    },
+    {
+      "pattern": "claude-sonnet-4-5",
+      "provider": "anthropic",
+      "input_micros_per_1m": 3000000,
+      "output_micros_per_1m": 15000000,
+      "cached_input_micros_per_1m": 300000,
+      "long": {
+        "above_input_tokens": 200000,
+        "input_micros_per_1m": 6000000,
+        "output_micros_per_1m": 22500000,
+        "cached_input_micros_per_1m": 600000
+      }
+    },
+    {
+      "pattern": "claude-sonnet-4-6",
+      "provider": "anthropic",
+      "input_micros_per_1m": 3000000,
+      "output_micros_per_1m": 15000000,
+      "cached_input_micros_per_1m": 300000
+    },
+    {
+      "pattern": "claude-sonnet-4.5",
+      "provider": "anthropic",
+      "input_micros_per_1m": 3000000,
+      "output_micros_per_1m": 15000000,
+      "cached_input_micros_per_1m": 300000,
+      "long": {
+        "above_input_tokens": 200000,
+        "input_micros_per_1m": 6000000,
+        "output_micros_per_1m": 22500000,
+        "cached_input_micros_per_1m": 600000
+      }
+    },
+    {
+      "pattern": "claude-sonnet-4.6",
+      "provider": "anthropic",
+      "input_micros_per_1m": 3000000,
+      "output_micros_per_1m": 15000000,
+      "cached_input_micros_per_1m": 300000
+    },
+    {
+      "pattern": "claude-sonnet-5.0",
+      "provider": "anthropic",
+      "input_micros_per_1m": 3000000,
+      "output_micros_per_1m": 15000000,
+      "cached_input_micros_per_1m": 300000
+    },
+    {
+      "pattern": "codex-mini-latest",
+      "provider": "openai",
+      "input_micros_per_1m": 1500000,
+      "output_micros_per_1m": 6000000,
+      "cached_input_micros_per_1m": 375000
+    },
+    {
+      "pattern": "gpt-3.5-turbo-16k",
+      "provider": "openai",
+      "input_micros_per_1m": 3000000,
+      "output_micros_per_1m": 4000000
+    },
+    {
+      "pattern": "gpt-4o-2024-05-13",
+      "provider": "openai",
+      "input_micros_per_1m": 2500000,
+      "output_micros_per_1m": 10000000,
+      "cached_input_micros_per_1m": 1250000
+    },
+    {
+      "pattern": "gpt-4o-2024-08-06",
+      "provider": "openai",
+      "input_micros_per_1m": 2500000,
+      "output_micros_per_1m": 10000000,
+      "cached_input_micros_per_1m": 1250000
+    },
+    {
+      "pattern": "gpt-4o-2024-11-20",
+      "provider": "openai",
+      "input_micros_per_1m": 2500000,
+      "output_micros_per_1m": 10000000,
+      "cached_input_micros_per_1m": 1250000
+    },
+    {
+      "pattern": "gpt-4o-mini-audio",
+      "provider": "openai",
+      "input_micros_per_1m": 150000,
+      "output_micros_per_1m": 600000
+    },
+    {
+      "pattern": "gpt-4o-transcribe",
+      "provider": "openai",
+      "input_micros_per_1m": 2500000,
+      "output_micros_per_1m": 10000000
+    },
+    {
+      "pattern": "gpt-5-1-codex-max",
+      "provider": "openai",
+      "input_micros_per_1m": 1250000,
+      "output_micros_per_1m": 10000000,
+      "cached_input_micros_per_1m": 125000
+    },
+    {
+      "pattern": "gpt-5-chat-latest",
+      "provider": "openai",
+      "input_micros_per_1m": 1250000,
+      "output_micros_per_1m": 10000000,
+      "cached_input_micros_per_1m": 125000
+    },
+    {
+      "pattern": "gpt-5.1-codex-max",
+      "provider": "openai",
+      "input_micros_per_1m": 1250000,
+      "output_micros_per_1m": 10000000,
+      "cached_input_micros_per_1m": 125000
+    },
+    {
+      "pattern": "gpt-realtime-mini",
+      "provider": "openai",
+      "input_micros_per_1m": 600000,
+      "output_micros_per_1m": 2400000,
+      "cached_input_micros_per_1m": 60000
+    },
+    {
+      "pattern": "o1-pro-2025-03-19",
+      "provider": "openai",
+      "input_micros_per_1m": 150000000,
+      "output_micros_per_1m": 600000000
+    },
+    {
+      "pattern": "o3-pro-2025-06-10",
+      "provider": "openai",
+      "input_micros_per_1m": 20000000,
+      "output_micros_per_1m": 80000000
+    },
+    {
+      "pattern": "claude-3-5-haiku",
+      "provider": "anthropic",
+      "input_micros_per_1m": 800000,
+      "output_micros_per_1m": 4000000,
+      "cached_input_micros_per_1m": 80000
+    },
+    {
+      "pattern": "claude-3-opus-20*",
+      "provider": "anthropic",
+      "input_micros_per_1m": 15000000,
+      "output_micros_per_1m": 75000000,
+      "cached_input_micros_per_1m": 1500000
+    },
+    {
+      "pattern": "claude-3-sonnet@*",
+      "provider": "anthropic",
+      "input_micros_per_1m": 3000000,
+      "output_micros_per_1m": 15000000,
+      "cached_input_micros_per_1m": 300000
+    },
+    {
+      "pattern": "claude-3.5-haiku",
+      "provider": "anthropic",
+      "input_micros_per_1m": 800000,
+      "output_micros_per_1m": 4000000,
+      "cached_input_micros_per_1m": 80000
+    },
+    {
+      "pattern": "claude-4-5-haiku",
+      "provider": "anthropic",
+      "input_micros_per_1m": 1000000,
+      "output_micros_per_1m": 5000000,
+      "cached_input_micros_per_1m": 100000
+    },
+    {
+      "pattern": "claude-4-5-opus@*",
+      "provider": "anthropic",
+      "input_micros_per_1m": 5000000,
+      "output_micros_per_1m": 25000000,
+      "cached_input_micros_per_1m": 500000
+    },
+    {
+      "pattern": "claude-4-6-opus@*",
+      "provider": "anthropic",
+      "input_micros_per_1m": 5000000,
+      "output_micros_per_1m": 25000000,
+      "cached_input_micros_per_1m": 500000
+    },
+    {
+      "pattern": "claude-4-7-opus@*",
+      "provider": "anthropic",
+      "input_micros_per_1m": 5000000,
+      "output_micros_per_1m": 25000000,
+      "cached_input_micros_per_1m": 500000
+    },
+    {
+      "pattern": "claude-4-8-opus@*",
+      "provider": "anthropic",
+      "input_micros_per_1m": 5000000,
+      "output_micros_per_1m": 25000000,
+      "cached_input_micros_per_1m": 500000
+    },
+    {
+      "pattern": "claude-4-opus-20*",
+      "provider": "anthropic",
+      "input_micros_per_1m": 15000000,
+      "output_micros_per_1m": 75000000,
+      "cached_input_micros_per_1m": 1500000
+    },
+    {
+      "pattern": "claude-4-sonnet@*",
+      "provider": "anthropic",
+      "input_micros_per_1m": 3000000,
+      "output_micros_per_1m": 15000000,
+      "cached_input_micros_per_1m": 300000
+    },
+    {
+      "pattern": "claude-4.5-haiku",
+      "provider": "anthropic",
+      "input_micros_per_1m": 1000000,
+      "output_micros_per_1m": 5000000,
+      "cached_input_micros_per_1m": 100000
+    },
+    {
+      "pattern": "claude-4.5-opus@*",
+      "provider": "anthropic",
+      "input_micros_per_1m": 5000000,
+      "output_micros_per_1m": 25000000,
+      "cached_input_micros_per_1m": 500000
+    },
+    {
+      "pattern": "claude-4.6-opus@*",
+      "provider": "anthropic",
+      "input_micros_per_1m": 5000000,
+      "output_micros_per_1m": 25000000,
+      "cached_input_micros_per_1m": 500000
+    },
+    {
+      "pattern": "claude-4.7-opus@*",
+      "provider": "anthropic",
+      "input_micros_per_1m": 5000000,
+      "output_micros_per_1m": 25000000,
+      "cached_input_micros_per_1m": 500000
+    },
+    {
+      "pattern": "claude-4.8-opus@*",
+      "provider": "anthropic",
+      "input_micros_per_1m": 5000000,
+      "output_micros_per_1m": 25000000,
+      "cached_input_micros_per_1m": 500000
+    },
+    {
+      "pattern": "claude-5-opus-20*",
+      "provider": "anthropic",
+      "input_micros_per_1m": 5000000,
+      "output_micros_per_1m": 25000000,
+      "cached_input_micros_per_1m": 500000
+    },
+    {
+      "pattern": "claude-5-sonnet@*",
+      "provider": "anthropic",
+      "input_micros_per_1m": 3000000,
+      "output_micros_per_1m": 15000000,
+      "cached_input_micros_per_1m": 300000
+    },
+    {
+      "pattern": "claude-5.0-opus@*",
+      "provider": "anthropic",
+      "input_micros_per_1m": 5000000,
+      "output_micros_per_1m": 25000000,
+      "cached_input_micros_per_1m": 500000
+    },
+    {
+      "pattern": "claude-haiku-4-5",
+      "provider": "anthropic",
+      "input_micros_per_1m": 1000000,
+      "output_micros_per_1m": 5000000,
+      "cached_input_micros_per_1m": 100000
+    },
+    {
+      "pattern": "claude-haiku-4.5",
+      "provider": "anthropic",
+      "input_micros_per_1m": 1000000,
+      "output_micros_per_1m": 5000000,
+      "cached_input_micros_per_1m": 100000
+    },
+    {
+      "pattern": "claude-opus-4-0@*",
+      "provider": "anthropic",
+      "input_micros_per_1m": 15000000,
+      "output_micros_per_1m": 75000000,
+      "cached_input_micros_per_1m": 1500000
+    },
+    {
+      "pattern": "claude-opus-4-1@*",
+      "provider": "anthropic",
+      "input_micros_per_1m": 15000000,
+      "output_micros_per_1m": 75000000,
+      "cached_input_micros_per_1m": 1500000
+    },
+    {
+      "pattern": "claude-opus-4-5@*",
+      "provider": "anthropic",
+      "input_micros_per_1m": 5000000,
+      "output_micros_per_1m": 25000000,
+      "cached_input_micros_per_1m": 500000
+    },
+    {
+      "pattern": "claude-opus-4-6@*",
+      "provider": "anthropic",
+      "input_micros_per_1m": 5000000,
+      "output_micros_per_1m": 25000000,
+      "cached_input_micros_per_1m": 500000
+    },
+    {
+      "pattern": "claude-opus-4-7@*",
+      "provider": "anthropic",
+      "input_micros_per_1m": 5000000,
+      "output_micros_per_1m": 25000000,
+      "cached_input_micros_per_1m": 500000
+    },
+    {
+      "pattern": "claude-opus-4-8@*",
+      "provider": "anthropic",
+      "input_micros_per_1m": 5000000,
+      "output_micros_per_1m": 25000000,
+      "cached_input_micros_per_1m": 500000
+    },
+    {
+      "pattern": "claude-opus-4.1@*",
+      "provider": "anthropic",
+      "input_micros_per_1m": 15000000,
+      "output_micros_per_1m": 75000000,
+      "cached_input_micros_per_1m": 1500000
+    },
+    {
+      "pattern": "claude-opus-4.5@*",
+      "provider": "anthropic",
+      "input_micros_per_1m": 5000000,
+      "output_micros_per_1m": 25000000,
+      "cached_input_micros_per_1m": 500000
+    },
+    {
+      "pattern": "claude-opus-4.6@*",
+      "provider": "anthropic",
+      "input_micros_per_1m": 5000000,
+      "output_micros_per_1m": 25000000,
+      "cached_input_micros_per_1m": 500000
+    },
+    {
+      "pattern": "claude-opus-4.7@*",
+      "provider": "anthropic",
+      "input_micros_per_1m": 5000000,
+      "output_micros_per_1m": 25000000,
+      "cached_input_micros_per_1m": 500000
+    },
+    {
+      "pattern": "claude-opus-4.8@*",
+      "provider": "anthropic",
+      "input_micros_per_1m": 5000000,
+      "output_micros_per_1m": 25000000,
+      "cached_input_micros_per_1m": 500000
+    },
+    {
+      "pattern": "claude-opus-5-20*",
+      "provider": "anthropic",
+      "input_micros_per_1m": 5000000,
+      "output_micros_per_1m": 25000000,
+      "cached_input_micros_per_1m": 500000
+    },
+    {
+      "pattern": "claude-opus-5.0@*",
+      "provider": "anthropic",
+      "input_micros_per_1m": 5000000,
+      "output_micros_per_1m": 25000000,
+      "cached_input_micros_per_1m": 500000
+    },
+    {
+      "pattern": "claude-sonnet-4@*",
+      "provider": "anthropic",
+      "input_micros_per_1m": 3000000,
+      "output_micros_per_1m": 15000000,
+      "cached_input_micros_per_1m": 300000
+    },
+    {
+      "pattern": "claude-sonnet-5@*",
+      "provider": "anthropic",
+      "input_micros_per_1m": 3000000,
+      "output_micros_per_1m": 15000000,
+      "cached_input_micros_per_1m": 300000
+    },
+    {
+      "pattern": "ft:gpt-3.5-turbo",
+      "provider": "openai",
+      "input_micros_per_1m": 3000000,
+      "output_micros_per_1m": 6000000
+    },
+    {
+      "pattern": "gemini-2.5-flash",
+      "provider": "google",
+      "input_micros_per_1m": 300000,
+      "output_micros_per_1m": 2500000,
+      "cached_input_micros_per_1m": 30000
+    },
+    {
+      "pattern": "gemini-3.5-flash",
+      "provider": "google",
+      "input_micros_per_1m": 1500000,
+      "output_micros_per_1m": 9000000,
+      "cached_input_micros_per_1m": 150000
+    },
+    {
+      "pattern": "gemini-flash-1.5",
+      "provider": "google",
+      "input_micros_per_1m": 75000,
+      "output_micros_per_1m": 300000,
+      "cached_input_micros_per_1m": 18750,
+      "long": {
+        "above_input_tokens": 128000,
+        "input_micros_per_1m": 150000,
+        "output_micros_per_1m": 600000,
+        "cached_input_micros_per_1m": 37500
+      }
+    },
+    {
+      "pattern": "gpt-35-turbo-16k",
+      "provider": "openai",
+      "input_micros_per_1m": 3000000,
+      "output_micros_per_1m": 4000000
+    },
+    {
+      "pattern": "gpt-5-2025-08-07",
+      "provider": "openai",
+      "input_micros_per_1m": 1250000,
+      "output_micros_per_1m": 10000000,
+      "cached_input_micros_per_1m": 125000
+    },
+    {
+      "pattern": "gpt-5-image-mini",
+      "provider": "openai",
+      "input_micros_per_1m": 2500000,
+      "output_micros_per_1m": 2000000,
+      "cached_input_micros_per_1m": 250000
+    },
+    {
+      "pattern": "gpt-image-1-mini",
+      "provider": "openai",
+      "input_micros_per_1m": 2000000,
+      "output_micros_per_1m": 0,
+      "cached_input_micros_per_1m": 200000
+    },
+    {
+      "pattern": "gpt-realtime-1.5",
+      "provider": "openai",
+      "input_micros_per_1m": 4000000,
+      "output_micros_per_1m": 16000000,
+      "cached_input_micros_per_1m": 400000
+    },
+    {
+      "pattern": "o3-deep-research",
+      "provider": "openai",
+      "input_micros_per_1m": 10000000,
+      "output_micros_per_1m": 40000000,
+      "cached_input_micros_per_1m": 2500000
+    },
+    {
+      "pattern": "text-davinci-001",
+      "provider": "openai",
+      "input_micros_per_1m": 20000000,
+      "output_micros_per_1m": 20000000
+    },
+    {
+      "pattern": "text-davinci-002",
+      "provider": "openai",
+      "input_micros_per_1m": 20000000,
+      "output_micros_per_1m": 20000000
+    },
+    {
+      "pattern": "text-davinci-003",
+      "provider": "openai",
+      "input_micros_per_1m": 20000000,
+      "output_micros_per_1m": 20000000
+    },
+    {
+      "pattern": "wizardlm-2-8x22b",
+      "provider": "azure",
+      "input_micros_per_1m": 480000,
+      "output_micros_per_1m": 480000
+    },
+    {
+      "pattern": "claude-3-haiku@*",
+      "provider": "anthropic",
+      "input_micros_per_1m": 250000,
+      "output_micros_per_1m": 1250000,
+      "cached_input_micros_per_1m": 30000
+    },
+    {
+      "pattern": "claude-3-sonnet",
+      "provider": "anthropic",
+      "input_micros_per_1m": 3000000,
+      "output_micros_per_1m": 15000000,
+      "cached_input_micros_per_1m": 300000
+    },
+    {
+      "pattern": "claude-4-5-opus",
+      "provider": "anthropic",
+      "input_micros_per_1m": 5000000,
+      "output_micros_per_1m": 25000000,
+      "cached_input_micros_per_1m": 500000
+    },
+    {
+      "pattern": "claude-4-6-opus",
+      "provider": "anthropic",
+      "input_micros_per_1m": 5000000,
+      "output_micros_per_1m": 25000000,
+      "cached_input_micros_per_1m": 500000
+    },
+    {
+      "pattern": "claude-4-7-opus",
+      "provider": "anthropic",
+      "input_micros_per_1m": 5000000,
+      "output_micros_per_1m": 25000000,
+      "cached_input_micros_per_1m": 500000
+    },
+    {
+      "pattern": "claude-4-8-opus",
+      "provider": "anthropic",
+      "input_micros_per_1m": 5000000,
+      "output_micros_per_1m": 25000000,
+      "cached_input_micros_per_1m": 500000
+    },
+    {
+      "pattern": "claude-4-sonnet",
+      "provider": "anthropic",
+      "input_micros_per_1m": 3000000,
+      "output_micros_per_1m": 15000000,
+      "cached_input_micros_per_1m": 300000
+    },
+    {
+      "pattern": "claude-4.5-opus",
+      "provider": "anthropic",
+      "input_micros_per_1m": 5000000,
+      "output_micros_per_1m": 25000000,
+      "cached_input_micros_per_1m": 500000
+    },
+    {
+      "pattern": "claude-4.6-opus",
+      "provider": "anthropic",
+      "input_micros_per_1m": 5000000,
+      "output_micros_per_1m": 25000000,
+      "cached_input_micros_per_1m": 500000
+    },
+    {
+      "pattern": "claude-4.7-opus",
+      "provider": "anthropic",
+      "input_micros_per_1m": 5000000,
+      "output_micros_per_1m": 25000000,
+      "cached_input_micros_per_1m": 500000
+    },
+    {
+      "pattern": "claude-4.8-opus",
+      "provider": "anthropic",
+      "input_micros_per_1m": 5000000,
+      "output_micros_per_1m": 25000000,
+      "cached_input_micros_per_1m": 500000
+    },
+    {
+      "pattern": "claude-5-sonnet",
+      "provider": "anthropic",
+      "input_micros_per_1m": 3000000,
+      "output_micros_per_1m": 15000000,
+      "cached_input_micros_per_1m": 300000
+    },
+    {
+      "pattern": "claude-5.0-opus",
+      "provider": "anthropic",
+      "input_micros_per_1m": 5000000,
+      "output_micros_per_1m": 25000000,
+      "cached_input_micros_per_1m": 500000
+    },
+    {
+      "pattern": "claude-fable-5@*",
+      "provider": "anthropic",
+      "input_micros_per_1m": 10000000,
+      "output_micros_per_1m": 50000000,
+      "cached_input_micros_per_1m": 1000000
+    },
+    {
+      "pattern": "claude-opus-4-0",
+      "provider": "anthropic",
+      "input_micros_per_1m": 15000000,
+      "output_micros_per_1m": 75000000,
+      "cached_input_micros_per_1m": 1500000
+    },
+    {
+      "pattern": "claude-opus-4-1",
+      "provider": "anthropic",
+      "input_micros_per_1m": 15000000,
+      "output_micros_per_1m": 75000000,
+      "cached_input_micros_per_1m": 1500000
+    },
+    {
+      "pattern": "claude-opus-4-5",
+      "provider": "anthropic",
+      "input_micros_per_1m": 5000000,
+      "output_micros_per_1m": 25000000,
+      "cached_input_micros_per_1m": 500000
+    },
+    {
+      "pattern": "claude-opus-4-6",
+      "provider": "anthropic",
+      "input_micros_per_1m": 5000000,
+      "output_micros_per_1m": 25000000,
+      "cached_input_micros_per_1m": 500000
+    },
+    {
+      "pattern": "claude-opus-4-7",
+      "provider": "anthropic",
+      "input_micros_per_1m": 5000000,
+      "output_micros_per_1m": 25000000,
+      "cached_input_micros_per_1m": 500000
+    },
+    {
+      "pattern": "claude-opus-4-8",
+      "provider": "anthropic",
+      "input_micros_per_1m": 5000000,
+      "output_micros_per_1m": 25000000,
+      "cached_input_micros_per_1m": 500000
+    },
+    {
+      "pattern": "claude-opus-4.1",
+      "provider": "anthropic",
+      "input_micros_per_1m": 15000000,
+      "output_micros_per_1m": 75000000,
+      "cached_input_micros_per_1m": 1500000
+    },
+    {
+      "pattern": "claude-opus-4.5",
+      "provider": "anthropic",
+      "input_micros_per_1m": 5000000,
+      "output_micros_per_1m": 25000000,
+      "cached_input_micros_per_1m": 500000
+    },
+    {
+      "pattern": "claude-opus-4.6",
+      "provider": "anthropic",
+      "input_micros_per_1m": 5000000,
+      "output_micros_per_1m": 25000000,
+      "cached_input_micros_per_1m": 500000
+    },
+    {
+      "pattern": "claude-opus-4.7",
+      "provider": "anthropic",
+      "input_micros_per_1m": 5000000,
+      "output_micros_per_1m": 25000000,
+      "cached_input_micros_per_1m": 500000
+    },
+    {
+      "pattern": "claude-opus-4.8",
+      "provider": "anthropic",
+      "input_micros_per_1m": 5000000,
+      "output_micros_per_1m": 25000000,
+      "cached_input_micros_per_1m": 500000
+    },
+    {
+      "pattern": "claude-opus-5.0",
+      "provider": "anthropic",
+      "input_micros_per_1m": 5000000,
+      "output_micros_per_1m": 25000000,
+      "cached_input_micros_per_1m": 500000
+    },
+    {
+      "pattern": "claude-sonnet-4",
+      "provider": "anthropic",
+      "input_micros_per_1m": 3000000,
+      "output_micros_per_1m": 15000000,
+      "cached_input_micros_per_1m": 300000
+    },
+    {
+      "pattern": "claude-sonnet-5",
+      "provider": "anthropic",
+      "input_micros_per_1m": 3000000,
+      "output_micros_per_1m": 15000000,
+      "cached_input_micros_per_1m": 300000
+    },
+    {
+      "pattern": "gpt-4.5-preview",
+      "provider": "openai",
+      "input_micros_per_1m": 75000000,
+      "output_micros_per_1m": 150000000,
+      "cached_input_micros_per_1m": 37500000
+    },
+    {
+      "pattern": "gpt-4o-mini-tts",
+      "provider": "openai",
+      "input_micros_per_1m": 600000,
+      "output_micros_per_1m": 12000000
+    },
+    {
+      "pattern": "gpt-4o-realtime",
+      "provider": "openai",
+      "input_micros_per_1m": 5000000,
+      "output_micros_per_1m": 20000000,
+      "cached_input_micros_per_1m": 2500000
+    },
+    {
+      "pattern": "gpt-4o:extended",
+      "provider": "openai",
+      "input_micros_per_1m": 6000000,
+      "output_micros_per_1m": 18000000
+    },
+    {
+      "pattern": "gpt-5.4-image-2",
+      "provider": "openai",
+      "input_micros_per_1m": 8000000,
+      "output_micros_per_1m": 15000000,
+      "cached_input_micros_per_1m": 2000000
+    },
+    {
+      "pattern": "gpt-chat-latest",
+      "provider": "openai",
+      "input_micros_per_1m": 5000000,
+      "output_micros_per_1m": 30000000,
+      "cached_input_micros_per_1m": 500000
+    },
+    {
+      "pattern": "claude-3-haiku",
+      "provider": "anthropic",
+      "input_micros_per_1m": 250000,
+      "output_micros_per_1m": 1250000,
+      "cached_input_micros_per_1m": 30000
+    },
+    {
+      "pattern": "claude-3-opus@*",
+      "provider": "anthropic",
+      "input_micros_per_1m": 15000000,
+      "output_micros_per_1m": 75000000,
+      "cached_input_micros_per_1m": 1500000
+    },
+    {
+      "pattern": "claude-4-opus@*",
+      "provider": "anthropic",
+      "input_micros_per_1m": 15000000,
+      "output_micros_per_1m": 75000000,
+      "cached_input_micros_per_1m": 1500000
+    },
+    {
+      "pattern": "claude-5-opus@*",
+      "provider": "anthropic",
+      "input_micros_per_1m": 5000000,
+      "output_micros_per_1m": 25000000,
+      "cached_input_micros_per_1m": 500000
+    },
+    {
+      "pattern": "claude-fable-5",
+      "provider": "anthropic",
+      "input_micros_per_1m": 10000000,
+      "output_micros_per_1m": 50000000,
+      "cached_input_micros_per_1m": 1000000
+    },
+    {
+      "pattern": "claude-opus-5@*",
+      "provider": "anthropic",
+      "input_micros_per_1m": 5000000,
+      "output_micros_per_1m": 25000000,
+      "cached_input_micros_per_1m": 500000
+    },
+    {
+      "pattern": "gemini-1.0-pro",
+      "provider": "google",
+      "input_micros_per_1m": 125000,
+      "output_micros_per_1m": 375000
+    },
+    {
+      "pattern": "gemini-pro-1.5",
+      "provider": "google",
+      "input_micros_per_1m": 1250000,
+      "output_micros_per_1m": 5000000,
+      "cached_input_micros_per_1m": 312500,
+      "long": {
+        "above_input_tokens": 128000,
+        "input_micros_per_1m": 2500000,
+        "output_micros_per_1m": 10000000,
+        "cached_input_micros_per_1m": 625000
+      }
+    },
+    {
+      "pattern": "gemma-2-27b-it",
+      "provider": "google",
+      "input_micros_per_1m": 650000,
+      "output_micros_per_1m": 650000
+    },
+    {
+      "pattern": "gemma-4-31b-it",
+      "provider": "google",
+      "input_micros_per_1m": 120000,
+      "output_micros_per_1m": 360000,
+      "cached_input_micros_per_1m": 90000
+    },
+    {
+      "pattern": "gpt-4-32k-0314",
+      "provider": "openai",
+      "input_micros_per_1m": 60000000,
+      "output_micros_per_1m": 120000000
+    },
+    {
+      "pattern": "gpt-4-32k-0613",
+      "provider": "openai",
+      "input_micros_per_1m": 60000000,
+      "output_micros_per_1m": 120000000
+    },
+    {
+      "pattern": "gpt-audio-mini",
+      "provider": "openai",
+      "input_micros_per_1m": 600000,
+      "output_micros_per_1m": 2400000
+    },
+    {
+      "pattern": "gpt-realtime-2",
+      "provider": "openai",
+      "input_micros_per_1m": 4000000,
+      "output_micros_per_1m": 24000000,
+      "cached_input_micros_per_1m": 400000
+    },
+    {
+      "pattern": "openai.gpt-5.4",
+      "provider": "aws",
+      "input_micros_per_1m": 2750000,
+      "output_micros_per_1m": 16500000,
+      "cached_input_micros_per_1m": 275000
+    },
+    {
+      "pattern": "openai.gpt-5.5",
+      "provider": "aws",
+      "input_micros_per_1m": 5500000,
+      "output_micros_per_1m": 33000000,
+      "cached_input_micros_per_1m": 550000
+    },
+    {
+      "pattern": "text-curie-001",
+      "provider": "openai",
+      "input_micros_per_1m": 2000000,
+      "output_micros_per_1m": 2000000
+    },
+    {
+      "pattern": "claude-3-opus",
+      "provider": "anthropic",
+      "input_micros_per_1m": 15000000,
+      "output_micros_per_1m": 75000000,
+      "cached_input_micros_per_1m": 1500000
+    },
+    {
+      "pattern": "claude-4-opus",
+      "provider": "anthropic",
+      "input_micros_per_1m": 15000000,
+      "output_micros_per_1m": 75000000,
+      "cached_input_micros_per_1m": 1500000
+    },
+    {
+      "pattern": "claude-5-opus",
+      "provider": "anthropic",
+      "input_micros_per_1m": 5000000,
+      "output_micros_per_1m": 25000000,
+      "cached_input_micros_per_1m": 500000
+    },
+    {
+      "pattern": "claude-opus-4",
+      "provider": "anthropic",
+      "input_micros_per_1m": 15000000,
+      "output_micros_per_1m": 75000000,
+      "cached_input_micros_per_1m": 1500000
+    },
+    {
+      "pattern": "claude-opus-5",
+      "provider": "anthropic",
+      "input_micros_per_1m": 5000000,
+      "output_micros_per_1m": 25000000,
+      "cached_input_micros_per_1m": 500000
+    },
+    {
+      "pattern": "ft:gpt-4-0-20*",
+      "provider": "openai",
+      "input_micros_per_1m": 30000000,
+      "output_micros_per_1m": 60000000
+    },
+    {
+      "pattern": "gpt-3.5-turbo",
+      "provider": "openai",
+      "input_micros_per_1m": 500000,
+      "output_micros_per_1m": 1500000
+    },
+    {
+      "pattern": "gpt-5-1-codex",
+      "provider": "openai",
+      "input_micros_per_1m": 1250000,
+      "output_micros_per_1m": 10000000,
+      "cached_input_micros_per_1m": 125000
+    },
+    {
+      "pattern": "gpt-5-2-codex",
+      "provider": "openai",
+      "input_micros_per_1m": 1750000,
+      "output_micros_per_1m": 14000000,
+      "cached_input_micros_per_1m": 175000
+    },
+    {
+      "pattern": "gpt-5-3-codex",
+      "provider": "openai",
+      "input_micros_per_1m": 1750000,
+      "output_micros_per_1m": 14000000,
+      "cached_input_micros_per_1m": 175000
+    },
+    {
+      "pattern": "gpt-5-5-codex",
+      "provider": "openai",
+      "input_micros_per_1m": 5000000,
+      "output_micros_per_1m": 30000000,
+      "cached_input_micros_per_1m": 500000
+    },
+    {
+      "pattern": "gpt-5-6-terra",
+      "provider": "openai",
+      "input_micros_per_1m": 2500000,
+      "output_micros_per_1m": 15000000,
+      "cached_input_micros_per_1m": 250000,
+      "long": {
+        "above_input_tokens": 272000,
+        "input_micros_per_1m": 5000000,
+        "output_micros_per_1m": 22500000,
+        "cached_input_micros_per_1m": 500000
+      }
+    },
+    {
+      "pattern": "gpt-5.1-codex",
+      "provider": "openai",
+      "input_micros_per_1m": 1250000,
+      "output_micros_per_1m": 10000000,
+      "cached_input_micros_per_1m": 125000
+    },
+    {
+      "pattern": "gpt-5.2-codex",
+      "provider": "openai",
+      "input_micros_per_1m": 1750000,
+      "output_micros_per_1m": 14000000,
+      "cached_input_micros_per_1m": 175000
+    },
+    {
+      "pattern": "gpt-5.3-codex",
+      "provider": "openai",
+      "input_micros_per_1m": 1750000,
+      "output_micros_per_1m": 14000000,
+      "cached_input_micros_per_1m": 175000
+    },
+    {
+      "pattern": "gpt-5.5-codex",
+      "provider": "openai",
+      "input_micros_per_1m": 5000000,
+      "output_micros_per_1m": 30000000,
+      "cached_input_micros_per_1m": 500000
+    },
+    {
+      "pattern": "gpt-5.6-terra",
+      "provider": "openai",
+      "input_micros_per_1m": 2500000,
+      "output_micros_per_1m": 15000000,
+      "cached_input_micros_per_1m": 250000,
+      "long": {
+        "above_input_tokens": 272000,
+        "input_micros_per_1m": 5000000,
+        "output_micros_per_1m": 22500000,
+        "cached_input_micros_per_1m": 500000
+      }
+    },
+    {
+      "pattern": "gpt-audio-1.5",
+      "provider": "openai",
+      "input_micros_per_1m": 2500000,
+      "output_micros_per_1m": 10000000
+    },
+    {
+      "pattern": "gpt-image-1.5",
+      "provider": "openai",
+      "input_micros_per_1m": 5000000,
+      "output_micros_per_1m": 10000000,
+      "cached_input_micros_per_1m": 1250000
+    },
+    {
+      "pattern": "o1-2024-12-17",
+      "provider": "azure",
+      "input_micros_per_1m": 15000000,
+      "output_micros_per_1m": 60000000,
+      "cached_input_micros_per_1m": 7500000
+    },
+    {
+      "pattern": "o3-2025-04-16",
+      "provider": "azure",
+      "input_micros_per_1m": 2000000,
+      "output_micros_per_1m": 8000000,
+      "cached_input_micros_per_1m": 500000
+    },
+    {
+      "pattern": "claude-v2-20*",
+      "provider": "anthropic",
+      "input_micros_per_1m": 8000000,
+      "output_micros_per_1m": 24000000
+    },
+    {
+      "pattern": "gpt-3.5-0301",
+      "provider": "openai",
+      "input_micros_per_1m": 1500000,
+      "output_micros_per_1m": 2000000
+    },
+    {
+      "pattern": "gpt-35-turbo",
+      "provider": "openai",
+      "input_micros_per_1m": 500000,
+      "output_micros_per_1m": 1500000
+    },
+    {
+      "pattern": "gpt-4.1-mini",
+      "provider": "openai",
+      "input_micros_per_1m": 400000,
+      "output_micros_per_1m": 1600000,
+      "cached_input_micros_per_1m": 100000
+    },
+    {
+      "pattern": "gpt-4.1-nano",
+      "provider": "openai",
+      "input_micros_per_1m": 100000,
+      "output_micros_per_1m": 400000,
+      "cached_input_micros_per_1m": 25000
+    },
+    {
+      "pattern": "gpt-5-1-chat",
+      "provider": "openai",
+      "input_micros_per_1m": 1250000,
+      "output_micros_per_1m": 10000000,
+      "cached_input_micros_per_1m": 125000
+    },
+    {
+      "pattern": "gpt-5-1-mini",
+      "provider": "openai",
+      "input_micros_per_1m": 250000,
+      "output_micros_per_1m": 2000000,
+      "cached_input_micros_per_1m": 25000
+    },
+    {
+      "pattern": "gpt-5-2-chat",
+      "provider": "openai",
+      "input_micros_per_1m": 1750000,
+      "output_micros_per_1m": 14000000,
+      "cached_input_micros_per_1m": 175000
+    },
+    {
+      "pattern": "gpt-5-3-chat",
+      "provider": "openai",
+      "input_micros_per_1m": 1750000,
+      "output_micros_per_1m": 14000000,
+      "cached_input_micros_per_1m": 175000
+    },
+    {
+      "pattern": "gpt-5-4-mini",
+      "provider": "openai",
+      "input_micros_per_1m": 750000,
+      "output_micros_per_1m": 4500000,
+      "cached_input_micros_per_1m": 75000
+    },
+    {
+      "pattern": "gpt-5-4-nano",
+      "provider": "openai",
+      "input_micros_per_1m": 200000,
+      "output_micros_per_1m": 1250000,
+      "cached_input_micros_per_1m": 20000
+    },
+    {
+      "pattern": "gpt-5-5-chat",
+      "provider": "openai",
+      "input_micros_per_1m": 5000000,
+      "output_micros_per_1m": 30000000,
+      "cached_input_micros_per_1m": 500000
+    },
+    {
+      "pattern": "gpt-5-6-luna",
+      "provider": "openai",
+      "input_micros_per_1m": 1000000,
+      "output_micros_per_1m": 6000000,
+      "cached_input_micros_per_1m": 100000,
+      "long": {
+        "above_input_tokens": 272000,
+        "input_micros_per_1m": 2000000,
+        "output_micros_per_1m": 9000000,
+        "cached_input_micros_per_1m": 200000
+      }
+    },
+    {
+      "pattern": "gpt-5.1-chat",
+      "provider": "openai",
+      "input_micros_per_1m": 1250000,
+      "output_micros_per_1m": 10000000,
+      "cached_input_micros_per_1m": 125000
+    },
+    {
+      "pattern": "gpt-5.1-mini",
+      "provider": "openai",
+      "input_micros_per_1m": 250000,
+      "output_micros_per_1m": 2000000,
+      "cached_input_micros_per_1m": 25000
+    },
+    {
+      "pattern": "gpt-5.2-chat",
+      "provider": "openai",
+      "input_micros_per_1m": 1750000,
+      "output_micros_per_1m": 14000000,
+      "cached_input_micros_per_1m": 175000
+    },
+    {
+      "pattern": "gpt-5.3-chat",
+      "provider": "openai",
+      "input_micros_per_1m": 1750000,
+      "output_micros_per_1m": 14000000,
+      "cached_input_micros_per_1m": 175000
+    },
+    {
+      "pattern": "gpt-5.4-mini",
+      "provider": "openai",
+      "input_micros_per_1m": 750000,
+      "output_micros_per_1m": 4500000,
+      "cached_input_micros_per_1m": 75000
+    },
+    {
+      "pattern": "gpt-5.4-nano",
+      "provider": "openai",
+      "input_micros_per_1m": 200000,
+      "output_micros_per_1m": 1250000,
+      "cached_input_micros_per_1m": 20000
+    },
+    {
+      "pattern": "gpt-5.5-chat",
+      "provider": "openai",
+      "input_micros_per_1m": 5000000,
+      "output_micros_per_1m": 30000000,
+      "cached_input_micros_per_1m": 500000
+    },
+    {
+      "pattern": "gpt-5.6-luna",
+      "provider": "openai",
+      "input_micros_per_1m": 1000000,
+      "output_micros_per_1m": 6000000,
+      "cached_input_micros_per_1m": 100000,
+      "long": {
+        "above_input_tokens": 272000,
+        "input_micros_per_1m": 2000000,
+        "output_micros_per_1m": 9000000,
+        "cached_input_micros_per_1m": 200000
+      }
+    },
+    {
+      "pattern": "gpt-oss-120b",
+      "provider": "openai",
+      "input_micros_per_1m": 39000,
+      "output_micros_per_1m": 180000
+    },
+    {
+      "pattern": "gpt-realtime",
+      "provider": "openai",
+      "input_micros_per_1m": 4000000,
+      "output_micros_per_1m": 16000000,
+      "cached_input_micros_per_1m": 400000
+    },
+    {
+      "pattern": "o3-mini-high",
+      "provider": "openai",
+      "input_micros_per_1m": 1100000,
+      "output_micros_per_1m": 4400000,
+      "cached_input_micros_per_1m": 550000
+    },
+    {
+      "pattern": "o4-mini-high",
+      "provider": "openai",
+      "input_micros_per_1m": 1100000,
+      "output_micros_per_1m": 4400000,
+      "cached_input_micros_per_1m": 275000
+    },
+    {
+      "pattern": "text-ada-001",
+      "provider": "openai",
+      "input_micros_per_1m": 400000,
+      "output_micros_per_1m": 400000
+    },
+    {
+      "pattern": "text-davinci",
+      "provider": "azure",
+      "input_micros_per_1m": 2000000,
+      "output_micros_per_1m": 0
+    },
+    {
+      "pattern": "babbage-002",
+      "provider": "azure",
+      "input_micros_per_1m": 400000,
+      "output_micros_per_1m": 0
+    },
+    {
+      "pattern": "claude-2-20*",
+      "provider": "anthropic",
+      "input_micros_per_1m": 8000000,
+      "output_micros_per_1m": 24000000
+    },
+    {
+      "pattern": "davinci-002",
+      "provider": "azure",
+      "input_micros_per_1m": 2000000,
+      "output_micros_per_1m": 0
+    },
+    {
+      "pattern": "gpt-4-turbo",
+      "provider": "openai",
+      "input_micros_per_1m": 10000000,
+      "output_micros_per_1m": 30000000
+    },
+    {
+      "pattern": "gpt-4o-mini",
+      "provider": "openai",
+      "input_micros_per_1m": 150000,
+      "output_micros_per_1m": 600000,
+      "cached_input_micros_per_1m": 75000
+    },
+    {
+      "pattern": "gpt-5-4-pro",
+      "provider": "openai",
+      "input_micros_per_1m": 30000000,
+      "output_micros_per_1m": 180000000,
+      "long": {
+        "above_input_tokens": 272000,
+        "input_micros_per_1m": 60000000,
+        "output_micros_per_1m": 270000000
+      }
+    },
+    {
+      "pattern": "gpt-5-5-pro",
+      "provider": "openai",
+      "input_micros_per_1m": 30000000,
+      "output_micros_per_1m": 180000000
+    },
+    {
+      "pattern": "gpt-5-6-sol",
+      "provider": "openai",
+      "input_micros_per_1m": 5000000,
+      "output_micros_per_1m": 30000000,
+      "cached_input_micros_per_1m": 500000,
+      "long": {
+        "above_input_tokens": 272000,
+        "input_micros_per_1m": 10000000,
+        "output_micros_per_1m": 45000000,
+        "cached_input_micros_per_1m": 1000000
+      }
+    },
+    {
+      "pattern": "gpt-5-codex",
+      "provider": "openai",
+      "input_micros_per_1m": 1250000,
+      "output_micros_per_1m": 10000000,
+      "cached_input_micros_per_1m": 125000
+    },
+    {
+      "pattern": "gpt-5-image",
+      "provider": "openai",
+      "input_micros_per_1m": 10000000,
+      "output_micros_per_1m": 10000000,
+      "cached_input_micros_per_1m": 1250000
+    },
+    {
+      "pattern": "gpt-5.2-pro",
+      "provider": "openai",
+      "input_micros_per_1m": 21000000,
+      "output_micros_per_1m": 168000000
+    },
+    {
+      "pattern": "gpt-5.4-pro",
+      "provider": "openai",
+      "input_micros_per_1m": 30000000,
+      "output_micros_per_1m": 180000000,
+      "long": {
+        "above_input_tokens": 272000,
+        "input_micros_per_1m": 60000000,
+        "output_micros_per_1m": 270000000
+      }
+    },
+    {
+      "pattern": "gpt-5.5-pro",
+      "provider": "openai",
+      "input_micros_per_1m": 30000000,
+      "output_micros_per_1m": 180000000
+    },
+    {
+      "pattern": "gpt-5.6-sol",
+      "provider": "openai",
+      "input_micros_per_1m": 5000000,
+      "output_micros_per_1m": 30000000,
+      "cached_input_micros_per_1m": 500000,
+      "long": {
+        "above_input_tokens": 272000,
+        "input_micros_per_1m": 10000000,
+        "output_micros_per_1m": 45000000,
+        "cached_input_micros_per_1m": 1000000
+      }
+    },
+    {
+      "pattern": "gpt-image-2",
+      "provider": "openai",
+      "input_micros_per_1m": 5000000,
+      "output_micros_per_1m": 0,
+      "cached_input_micros_per_1m": 1250000
+    },
+    {
+      "pattern": "gpt-oss-20b",
+      "provider": "openai",
+      "input_micros_per_1m": 29000,
+      "output_micros_per_1m": 140000
+    },
+    {
+      "pattern": "claude-v2@*",
+      "provider": "anthropic",
+      "input_micros_per_1m": 8000000,
+      "output_micros_per_1m": 24000000
+    },
+    {
+      "pattern": "codex-mini",
+      "provider": "openai",
+      "input_micros_per_1m": 1500000,
+      "output_micros_per_1m": 6000000,
+      "cached_input_micros_per_1m": 375000
+    },
+    {
+      "pattern": "ft:gpt-4-0",
+      "provider": "openai",
+      "input_micros_per_1m": 30000000,
+      "output_micros_per_1m": 60000000
+    },
+    {
+      "pattern": "gemini-pro",
+      "provider": "google",
+      "input_micros_per_1m": 125000,
+      "output_micros_per_1m": 375000
+    },
+    {
+      "pattern": "gpt-4-0314",
+      "provider": "openai",
+      "input_micros_per_1m": 30000000,
+      "output_micros_per_1m": 60000000
+    },
+    {
+      "pattern": "gpt-4-0613",
+      "provider": "openai",
+      "input_micros_per_1m": 30000000,
+      "output_micros_per_1m": 60000000
+    },
+    {
+      "pattern": "gpt-5-chat",
+      "provider": "openai",
+      "input_micros_per_1m": 1250000,
+      "output_micros_per_1m": 10000000,
+      "cached_input_micros_per_1m": 125000
+    },
+    {
+      "pattern": "gpt-5-mini",
+      "provider": "openai",
+      "input_micros_per_1m": 250000,
+      "output_micros_per_1m": 2000000,
+      "cached_input_micros_per_1m": 25000
+    },
+    {
+      "pattern": "gpt-5-nano",
+      "provider": "openai",
+      "input_micros_per_1m": 50000,
+      "output_micros_per_1m": 400000,
+      "cached_input_micros_per_1m": 5000
+    },
+    {
+      "pattern": "o1-preview",
+      "provider": "azure",
+      "input_micros_per_1m": 15000000,
+      "output_micros_per_1m": 60000000,
+      "cached_input_micros_per_1m": 7500000
+    },
+    {
+      "pattern": "o4-mini-20*",
+      "provider": "azure",
+      "input_micros_per_1m": 1100000,
+      "output_micros_per_1m": 4400000,
+      "cached_input_micros_per_1m": 280000
+    },
+    {
+      "pattern": "text-curie",
+      "provider": "azure",
+      "input_micros_per_1m": 2000000,
+      "output_micros_per_1m": 0
+    },
+    {
+      "pattern": "claude-2@*",
+      "provider": "anthropic",
+      "input_micros_per_1m": 8000000,
+      "output_micros_per_1m": 24000000
+    },
+    {
+      "pattern": "claude-v1",
+      "provider": "anthropic",
+      "input_micros_per_1m": 8000000,
+      "output_micros_per_1m": 24000000
+    },
+    {
+      "pattern": "claude-v2",
+      "provider": "anthropic",
+      "input_micros_per_1m": 8000000,
+      "output_micros_per_1m": 24000000
+    },
+    {
+      "pattern": "gpt-4-32k",
+      "provider": "openai",
+      "input_micros_per_1m": 60000000,
+      "output_micros_per_1m": 120000000
+    },
+    {
+      "pattern": "gpt-5-pro",
+      "provider": "openai",
+      "input_micros_per_1m": 15000000,
+      "output_micros_per_1m": 120000000
+    },
+    {
+      "pattern": "gpt-audio",
+      "provider": "openai",
+      "input_micros_per_1m": 2500000,
+      "output_micros_per_1m": 10000000
+    },
+    {
+      "pattern": "claude-2",
+      "provider": "anthropic",
+      "input_micros_per_1m": 8000000,
+      "output_micros_per_1m": 24000000
+    },
+    {
+      "pattern": "babbage",
+      "provider": "openai",
+      "input_micros_per_1m": 500000,
+      "output_micros_per_1m": 500000
+    },
+    {
+      "pattern": "davinci",
+      "provider": "openai",
+      "input_micros_per_1m": 20000000,
+      "output_micros_per_1m": 20000000
+    },
+    {
+      "pattern": "gpt-4.1",
+      "provider": "openai",
+      "input_micros_per_1m": 2000000,
+      "output_micros_per_1m": 8000000,
+      "cached_input_micros_per_1m": 500000
+    },
+    {
+      "pattern": "gpt-5-1",
+      "provider": "openai",
+      "input_micros_per_1m": 1250000,
+      "output_micros_per_1m": 10000000,
+      "cached_input_micros_per_1m": 125000
+    },
+    {
+      "pattern": "gpt-5-2",
+      "provider": "openai",
+      "input_micros_per_1m": 1750000,
+      "output_micros_per_1m": 14000000,
+      "cached_input_micros_per_1m": 175000
+    },
+    {
+      "pattern": "gpt-5-3",
+      "provider": "openai",
+      "input_micros_per_1m": 1750000,
+      "output_micros_per_1m": 14000000,
+      "cached_input_micros_per_1m": 175000
+    },
+    {
+      "pattern": "gpt-5-4",
+      "provider": "openai",
+      "input_micros_per_1m": 2500000,
+      "output_micros_per_1m": 15000000,
+      "cached_input_micros_per_1m": 250000,
+      "long": {
+        "above_input_tokens": 272000,
+        "input_micros_per_1m": 5000000,
+        "output_micros_per_1m": 22500000,
+        "cached_input_micros_per_1m": 500000
+      }
+    },
+    {
+      "pattern": "gpt-5-5",
+      "provider": "openai",
+      "input_micros_per_1m": 5000000,
+      "output_micros_per_1m": 30000000,
+      "cached_input_micros_per_1m": 500000
+    },
+    {
+      "pattern": "gpt-5-6",
+      "provider": "openai",
+      "input_micros_per_1m": 5000000,
+      "output_micros_per_1m": 30000000,
+      "cached_input_micros_per_1m": 500000,
+      "long": {
+        "above_input_tokens": 272000,
+        "input_micros_per_1m": 10000000,
+        "output_micros_per_1m": 45000000,
+        "cached_input_micros_per_1m": 1000000
+      }
+    },
+    {
+      "pattern": "gpt-5.1",
+      "provider": "openai",
+      "input_micros_per_1m": 1250000,
+      "output_micros_per_1m": 10000000,
+      "cached_input_micros_per_1m": 125000
+    },
+    {
+      "pattern": "gpt-5.2",
+      "provider": "openai",
+      "input_micros_per_1m": 1750000,
+      "output_micros_per_1m": 14000000,
+      "cached_input_micros_per_1m": 175000
+    },
+    {
+      "pattern": "gpt-5.3",
+      "provider": "openai",
+      "input_micros_per_1m": 1750000,
+      "output_micros_per_1m": 14000000,
+      "cached_input_micros_per_1m": 175000
+    },
+    {
+      "pattern": "gpt-5.4",
+      "provider": "openai",
+      "input_micros_per_1m": 2500000,
+      "output_micros_per_1m": 15000000,
+      "cached_input_micros_per_1m": 250000,
+      "long": {
+        "above_input_tokens": 272000,
+        "input_micros_per_1m": 5000000,
+        "output_micros_per_1m": 22500000,
+        "cached_input_micros_per_1m": 500000
+      }
+    },
+    {
+      "pattern": "gpt-5.5",
+      "provider": "openai",
+      "input_micros_per_1m": 5000000,
+      "output_micros_per_1m": 30000000,
+      "cached_input_micros_per_1m": 500000
+    },
+    {
+      "pattern": "gpt-5.6",
+      "provider": "openai",
+      "input_micros_per_1m": 5000000,
+      "output_micros_per_1m": 30000000,
+      "cached_input_micros_per_1m": 500000,
+      "long": {
+        "above_input_tokens": 272000,
+        "input_micros_per_1m": 10000000,
+        "output_micros_per_1m": 45000000,
+        "cached_input_micros_per_1m": 1000000
+      }
+    },
+    {
+      "pattern": "o1-mini",
+      "provider": "azure",
+      "input_micros_per_1m": 1100000,
+      "output_micros_per_1m": 4400000,
+      "cached_input_micros_per_1m": 550000
+    },
+    {
+      "pattern": "o3-mini",
+      "provider": "azure",
+      "input_micros_per_1m": 1100000,
+      "output_micros_per_1m": 4400000,
+      "cached_input_micros_per_1m": 550000
+    },
+    {
+      "pattern": "o4-mini",
+      "provider": "azure",
+      "input_micros_per_1m": 1100000,
+      "output_micros_per_1m": 4400000,
+      "cached_input_micros_per_1m": 280000
+    },
+    {
+      "pattern": "gpt-4o",
+      "provider": "openai",
+      "input_micros_per_1m": 2500000,
+      "output_micros_per_1m": 10000000,
+      "cached_input_micros_per_1m": 1250000
+    },
+    {
+      "pattern": "o1-pro",
+      "provider": "openai",
+      "input_micros_per_1m": 150000000,
+      "output_micros_per_1m": 600000000
+    },
+    {
+      "pattern": "o3-pro",
+      "provider": "openai",
+      "input_micros_per_1m": 20000000,
+      "output_micros_per_1m": 80000000
+    },
+    {
+      "pattern": "curie",
+      "provider": "openai",
+      "input_micros_per_1m": 2000000,
+      "output_micros_per_1m": 2000000
+    },
+    {
+      "pattern": "gpt-4",
+      "provider": "openai",
+      "input_micros_per_1m": 30000000,
+      "output_micros_per_1m": 60000000
+    },
+    {
+      "pattern": "gpt-5",
+      "provider": "openai",
+      "input_micros_per_1m": 1250000,
+      "output_micros_per_1m": 10000000,
+      "cached_input_micros_per_1m": 125000
+    },
+    {
+      "pattern": "phi-4",
+      "provider": "azure",
+      "input_micros_per_1m": 70000,
+      "output_micros_per_1m": 140000
+    },
+    {
+      "pattern": "ada",
+      "provider": "openai",
+      "input_micros_per_1m": 400000,
+      "output_micros_per_1m": 400000
+    },
+    {
+      "pattern": "o1",
+      "provider": "azure",
+      "input_micros_per_1m": 15000000,
+      "output_micros_per_1m": 60000000,
+      "cached_input_micros_per_1m": 7500000
+    },
+    {
+      "pattern": "o3",
+      "provider": "azure",
+      "input_micros_per_1m": 2000000,
+      "output_micros_per_1m": 8000000,
+      "cached_input_micros_per_1m": 500000
+    }
+  ]
+}

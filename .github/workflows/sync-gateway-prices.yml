@@ -1,0 +1,51 @@
+name: sync-gateway-prices
+
+on:
+  schedule:
+    - cron: '0 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  sync-prices:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version: "1.27"
+
+      - name: Fetch pinned genai-prices snapshot
+        id: upstream
+        run: |
+          REF="$(git ls-remote https://github.com/pydantic/genai-prices.git refs/heads/main | awk '{print $1}')"
+          test -n "$REF"
+          echo "ref=$REF" >> "$GITHUB_OUTPUT"
+          curl -sfL "https://raw.githubusercontent.com/pydantic/genai-prices/${REF}/prices/data.json" -o /tmp/genai-prices.json
+
+      - name: Sync default pricing catalog
+        run: |
+          go run ./tools/syncprices \
+            -in /tmp/genai-prices.json \
+            -ref "${{ steps.upstream.outputs.ref }}" \
+            -prev pkg/gateway/pricing_defaults.json \
+            -out pkg/gateway/pricing_defaults.json \
+            -summary /tmp/price-diff.md
+
+      - name: Run pricing tests
+        run: go test ./pkg/gateway/... ./internal/pricesync/...
+
+      - name: Open or update pricing sync PR
+        uses: peter-evans/create-pull-request@v7
+        with:
+          branch: chore/sync-gateway-prices
+          commit-message: "chore(gateway): refresh default model pricing"
+          title: "chore(gateway): refresh default model pricing"
+          body-path: /tmp/price-diff.md
+          add-paths: |
+            pkg/gateway/pricing_defaults.json
+          delete-branch: true

@@ -133,7 +133,7 @@ func (s *gatewayService) ResolveGatewayPrice(ctx context.Context, in *gatewaypb.
 	if err != nil {
 		return nil, mapGatewayStoreErr(err)
 	}
-	table := s.resolvedConfig().PricingTable()
+	table := s.serverPricingTable()
 	price, origin := gateway.NewEnterprisePrices(table, rows).Lookup(in.GetModel())
 	if origin == gateway.PriceOriginNone {
 		return &gatewaypb.ResolveGatewayPriceResponse{}, nil
@@ -155,6 +155,13 @@ func (s *gatewayService) ResolveGatewayPrice(ctx context.Context, in *gatewaypb.
 		out.Source = gatewaypb.GatewayPriceSource_GATEWAY_PRICE_SOURCE_BUILT_IN
 	}
 	return out, nil
+}
+
+func (s *gatewayService) serverPricingTable() *gateway.PricingTable {
+	if s.appdata != nil && s.appdata.GatewayServer != nil {
+		return s.appdata.GatewayServer.Prices().Table()
+	}
+	return s.resolvedConfig().PricingTable()
 }
 
 func (s *gatewayService) invalidatePrices(enterpriseID string) {

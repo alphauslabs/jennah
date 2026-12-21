@@ -13,7 +13,7 @@ BASE = $(CURDIR)
 # Discover all top-level dirs that contain a 'package main' (excluding vendor/,
 # bin/, .terraform/, and examples/: the latter holds self-contained example
 # modules with their own go.mod that are not part of this module's build).
-BINS = $(sort $(patsubst %/,%,$(dir $(shell grep -rl --include='*.go' '^package main' $(BASE) 2> /dev/null | grep -v '/vendor/' | grep -v '/examples/' | grep -v '/\.terraform/'))))
+BINS = $(sort $(patsubst %/,%,$(dir $(shell grep -rl --include='*.go' '^package main' $(BASE) 2> /dev/null | grep -v '/vendor/' | grep -v '/examples/' | grep -v '/\.terraform/' | grep -v '/tools/'))))
 BINS := $(filter-out bin vendor,$(notdir $(BINS)))
 
 .PHONY: all clean test test-emulator emulator-up emulator-down dev-up dev-up-yb dev-seed dev-down dev-clean docs hooks secrets $(BINS)

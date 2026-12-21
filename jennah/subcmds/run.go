@@ -569,6 +569,7 @@ func run(ctx context.Context, done chan error) {
 		// Shared by ext_authz and OTLP, so that both use the same price.
 		prices := gateway.NewPriceSource(gateway.PriceSourceConfig{
 			Table:    gwCfg.PricingTable(),
+			Catalog:  appdata.Extensions.GatewayPriceCatalog(),
 			Store:    appdata.GatewayStore,
 			CacheTTL: gwCfg.PriceCacheTTL,
 		})

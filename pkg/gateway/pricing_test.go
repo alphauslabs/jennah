@@ -254,3 +254,68 @@ func TestCheckPricedErrorFailureMode(t *testing.T) {
 		t.Fatalf("allow mode price error audit = %+v, want %q", last, ReasonFailOpenStoreUnavailable)
 	}
 }
+
+func TestEmbeddedDefaultPricingInvariants(t *testing.T) {
+	var cat defaultPriceCatalog
+	if err := json.Unmarshal(embeddedDefaultPricingJSON, &cat); err != nil {
+		t.Fatalf("unmarshal embedded pricing_defaults.json: %v", err)
+	}
+	if cat.SchemaVersion != 1 {
+		t.Fatalf("schema_version = %d, want 1", cat.SchemaVersion)
+	}
+	seen := map[string]bool{}
+	for _, r := range cat.Prices {
+		pat := strings.ToLower(strings.TrimSpace(r.Pattern))
+		if pat == "" || pat != r.Pattern {
+			t.Errorf("pattern %q must be non-empty, trimmed, and lowercase", r.Pattern)
+		}
+		if seen[pat] {
+			t.Errorf("duplicate pattern %q in pricing_defaults.json", pat)
+		}
+		seen[pat] = true
+		if pat == "*" || (strings.HasPrefix(pat, "*") && strings.HasSuffix(pat, "*")) {
+			t.Errorf("pattern %q is too broad", pat)
+		}
+		if r.InputMicrosPer1M <= 0 {
+			t.Errorf("pattern %q has non-positive input rate %d", pat, r.InputMicrosPer1M)
+		}
+		terms := gatewaystore.PriceTerms{
+			InputMicrosPer1M:       r.InputMicrosPer1M,
+			OutputMicrosPer1M:      r.OutputMicrosPer1M,
+			CachedInputMicrosPer1M: r.CachedInputMicrosPer1M,
+		}
+		if r.Long != nil {
+			terms.LongAboveInputTokens = r.Long.AboveInputTokens
+			terms.LongInputMicrosPer1M = r.Long.InputMicrosPer1M
+			terms.LongOutputMicrosPer1M = r.Long.OutputMicrosPer1M
+			terms.LongCachedInputMicrosPer1M = r.Long.CachedInputMicrosPer1M
+		}
+		if err := gatewaystore.ValidatePrice(gatewaystore.Price{
+			EnterpriseID: "_embedded",
+			Pattern:      pat,
+			Terms:        terms,
+		}); err != nil {
+			t.Errorf("pattern %q failed ValidatePrice: %v", pat, err)
+		}
+	}
+
+	// Curated entries must precede embedded entries with the same pattern.
+	merged := mergeDefaultPricing(
+		[]ModelPrice{{Pattern: "same-model", InputMicrosPer1M: 111}},
+		[]ModelPrice{
+			{Pattern: "same-model", InputMicrosPer1M: 999},
+			{Pattern: "embedded-only", InputMicrosPer1M: 222},
+		},
+	)
+	if len(merged) != 2 || merged[0].InputMicrosPer1M != 111 || merged[1].Pattern != "embedded-only" {
+		t.Fatalf("mergeDefaultPricing = %+v, want curated same-model (111) then embedded-only (222)", merged)
+	}
+	// A curated glob pattern must still beat an exact embedded pattern.
+	tbl := &PricingTable{
+		defaults: []ModelPrice{{Pattern: "*glob-precedence-1", InputMicrosPer1M: 111}},
+		embedded: []ModelPrice{{Pattern: "glob-precedence-1", InputMicrosPer1M: 999}},
+	}
+	if p, origin := tbl.lookup("glob-precedence-1"); origin != PriceOriginBuiltIn || p.InputMicrosPer1M != 111 {
+		t.Fatalf("curated glob vs embedded exact = (%+v, %d), want 111 built-in", p, origin)
+	}
+}
