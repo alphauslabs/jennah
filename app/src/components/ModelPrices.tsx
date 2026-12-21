@@ -3,6 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import LocalTime from "@/components/LocalTime";
 import {
+  GATEWAY_PRICING_DEFAULTS_URL,
+  GATEWAY_PRICING_DOCS_URL,
   emptyPriceForm,
   formatRate,
   parsePriceForm,
@@ -181,9 +183,17 @@ export default function ModelPrices({
       <section className="card">
         <h2>Model prices</h2>
         <p className="muted" style={{ marginTop: 0 }}>
-          USD budgets and spend use these prices first, then the server&apos;s. Add one for a model that has no
-          price, or for a rate you negotiated. A change applies to usage recorded from then on. All prices are USD
-          per 1M tokens.
+          USD budgets and spend resolve prices in order: your enterprise overrides here first, then the
+          server&apos;s configuration, and finally Jennah&apos;s{" "}
+          <a href={GATEWAY_PRICING_DEFAULTS_URL} target="_blank" rel="noreferrer">
+            built-in default list prices
+          </a>{" "}
+          (covering major Claude, OpenAI, Gemini, and Amazon Nova models). Add an override for an unpriced model
+          or a negotiated rate. Changes apply to usage recorded from then on, in USD per 1M tokens. See the{" "}
+          <a href={GATEWAY_PRICING_DOCS_URL} target="_blank" rel="noreferrer">
+            model prices guide
+          </a>{" "}
+          for details.
         </p>
 
         {error && <div className="gw-error" role="alert">{error}</div>}
@@ -192,7 +202,10 @@ export default function ModelPrices({
         {prices === null ? (
           <p className="gw-error">Model prices could not be loaded. Reload the page to try again.</p>
         ) : prices.length === 0 ? (
-          <p className="muted">No prices of your own yet. Every model uses the server&apos;s price.</p>
+          <p className="muted">
+            No enterprise price overrides yet. Traffic uses server and built-in default list prices (use{" "}
+            <strong>Check a model</strong> below to look up any model&apos;s active rate).
+          </p>
         ) : (
           <div className="gw-table-wrap">
             <table className="gw-table">

@@ -644,6 +644,12 @@ export function gatewayModuleURL(path: string): string {
 export const GATEWAY_GUIDE_URL =
   "https://getjennah.alphaus.cloud/docs/gateway/#remote-gateways-in-your-own-network";
 
+export const GATEWAY_PRICING_DOCS_URL =
+  "https://getjennah.alphaus.cloud/docs/gateway/#model-prices";
+
+export const GATEWAY_PRICING_DEFAULTS_URL =
+  "https://github.com/alphauslabs/jennah/blob/main/pkg/gateway/pricing_defaults.go";
+
 // remoteGatewayHost formats the control-plane endpoint as the host:port pair
 // agentgateway connects to, plus whether it uses TLS.
 export function remoteGatewayHost(controlPlaneEndpoint: string): { host: string; tls: boolean } {

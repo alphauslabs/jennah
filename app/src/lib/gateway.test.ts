@@ -31,6 +31,8 @@ import {
   planIncludesGateway,
   remoteGatewayHost,
   GATEWAY_GUIDE_URL,
+  GATEWAY_PRICING_DEFAULTS_URL,
+  GATEWAY_PRICING_DOCS_URL,
   AGENTGATEWAY_IMAGE,
   GATEWAY_MODULES,
   GATEWAY_MODULES_REF,
@@ -318,9 +320,13 @@ test("the console points to the Terraform modules at the version their READMEs p
 
 test("the gateway guide has the section the console links to", (t) => {
   assert.ok(GATEWAY_GUIDE_URL.endsWith("#remote-gateways-in-your-own-network"));
+  assert.ok(GATEWAY_PRICING_DOCS_URL.endsWith("#model-prices"));
+  assert.ok(GATEWAY_PRICING_DEFAULTS_URL.endsWith("/pkg/gateway/pricing_defaults.go"));
   const guide = path.join(import.meta.dirname, "../../../docs/docs/gateway.md");
   if (!fs.existsSync(guide)) return t.skip("docs not present");
-  assert.match(fs.readFileSync(guide, "utf8"), /\n## Remote gateways in your own network\n/);
+  const text = fs.readFileSync(guide, "utf8");
+  assert.match(text, /\n## Remote gateways in your own network\n/);
+  assert.match(text, /\n## Model prices\n/);
 });
 
 test("the gateway status carries the plan's token limit and the active count", () => {
