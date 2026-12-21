@@ -687,7 +687,7 @@ const client = new Anthropic({
                               unpriced
                             </span>
                           )}
-                          {m.hasUnpriced && m.model && canWriteBudgets && (
+                          {m.hasUnpriced && m.usdMicros === 0 && m.model && canWriteBudgets && (
                             <button
                               type="button"
                               className="btn small"
