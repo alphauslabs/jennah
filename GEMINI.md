@@ -14,3 +14,8 @@
 - During surge replacement, old (`N-1`) and new (`N`) instances overlap on shared databases and hedge clusters.
 - Static DDL changes must be additive within a single release. Use expand-and-contract across two releases for drops, renames, or type narrowing (enforced by `jennah/subcmds/ddlguard_test.go`).
 - Wire payloads (`cpcache.Delta`, hedge broadcasts, and gRPC/protobuf messages) must stay additive: do not rename existing JSON tags, reuse protobuf field numbers, or reject unknown fields on broadcast receivers.
+
+## Release Versioning
+Follow semantic versioning (`vMAJOR.MINOR.PATCH` for platform/console tags and `jnh-vMAJOR.MINOR.PATCH` for CLI tags):
+- Bump the minor version for new features (resetting patch to 0).
+- Bump the patch version for small edits, refactors, and bug fixes.
