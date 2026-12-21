@@ -447,7 +447,7 @@ const client = new Anthropic({
             className={`btn small${tab === "overview" ? " is-on" : ""}`}
             onClick={() => setTab("overview")}
           >
-            Overview &amp; Traffic
+            Overview &amp; traffic
           </button>
         )}
         {/* Setting up comes first: a gateway and agents pointed at it. The
@@ -613,7 +613,7 @@ const client = new Anthropic({
               >
                 Refresh
               </button>
-              {(["24h", "7d", "30d"] as const).map((r) => (
+              {(["24h", "7d", "30d", "90d"] as const).map((r) => (
                 <button
                   key={r}
                   type="button"

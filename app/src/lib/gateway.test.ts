@@ -111,6 +111,8 @@ test("parseCommaPatterns and windowSinceIso handle edge cases", () => {
   const now = new Date("2026-12-16T00:00:00.000Z");
   assert.equal(windowSinceIso("24h", now), "2026-12-15T00:00:00.000Z");
   assert.equal(windowSinceIso("7d", now), "2026-12-09T00:00:00.000Z");
+  assert.equal(windowSinceIso("30d", now), "2026-11-16T00:00:00.000Z");
+  assert.equal(windowSinceIso("90d", now), "2026-09-17T00:00:00.000Z");
 });
 
 test("gateway tokens, and the gateway an event came through, are normalized", () => {
