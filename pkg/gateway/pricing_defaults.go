@@ -188,6 +188,7 @@ func buildDefaultPricing() []ModelPrice {
 		"gemini-4-carbon":   {in: 4, out: 20, cached: 0.20},
 		"gemini-4-argon":    {in: 4, out: 20, cached: 0.20},
 		"gemini-4-hydrogen": {in: 1.50, out: 7.50, cached: 0.075},
+		"gemini-helium":     {in: 1.50, out: 7.50, cached: 0.075},
 		// Prices from 2027-01-01. Until then Google charges half.
 		"gemini-3.8-flash": {in: 1.50, out: 7.50, cached: 0.15},
 		"gemini-3.7-flash": {in: 1.50, out: 7.50, cached: 0.15},

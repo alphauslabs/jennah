@@ -46,6 +46,8 @@ func TestDefaultPricing(t *testing.T) {
 		"gpt-5.4-mini":                                   {750_000, 4_500_000, 75_000},
 		"gpt-4o-mini-2024-07-18":                         {150_000, 600_000, 75_000},
 		"gemini-4-carbon":                                {4 * m, 20 * m, 200_000},
+		"gemini-helium":                                  {1_500_000, 7_500_000, 75_000},
+		"publishers/google/models/gemini-helium":         {1_500_000, 7_500_000, 75_000},
 		"google/gemini-3.8-flash":                        {1_500_000, 7_500_000, 150_000},
 		"gemini-3.5-flash-lite":                          {300_000, 2_500_000, 30_000},
 		"publishers/google/models/gemini-2.5-flash-lite": {100_000, 400_000, 10_000},
