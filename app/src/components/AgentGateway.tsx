@@ -674,7 +674,7 @@ const client = new Anthropic({
                     </tr>
                   </thead>
                   <tbody>
-                    {usage.byModel.map((m) => (
+                    {usage.byModel.slice(0, 10).map((m) => (
                       <tr key={m.model}>
                         <td><code>{m.model}</code></td>
                         <td>{m.requestCount.toLocaleString("en-US")}</td>
