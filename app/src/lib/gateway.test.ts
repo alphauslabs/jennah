@@ -321,7 +321,7 @@ test("the console points to the Terraform modules at the version their READMEs p
 test("the gateway guide has the section the console links to", (t) => {
   assert.ok(GATEWAY_GUIDE_URL.endsWith("#remote-gateways-in-your-own-network"));
   assert.ok(GATEWAY_PRICING_DOCS_URL.endsWith("#model-prices"));
-  assert.ok(GATEWAY_PRICING_DEFAULTS_URL.endsWith("/pkg/gateway/pricing_defaults.go"));
+  assert.ok(GATEWAY_PRICING_DEFAULTS_URL.endsWith("/pkg/gateway/pricing_defaults.json"));
   const guide = path.join(import.meta.dirname, "../../../docs/docs/gateway.md");
   if (!fs.existsSync(guide)) return t.skip("docs not present");
   const text = fs.readFileSync(guide, "utf8");

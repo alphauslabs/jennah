@@ -188,7 +188,7 @@ export default function ModelPrices({
           <a href={GATEWAY_PRICING_DEFAULTS_URL} target="_blank" rel="noreferrer">
             built-in default list prices
           </a>{" "}
-          (covering major Claude, OpenAI, Gemini, and Amazon Nova models). Add an override for an unpriced model
+          (curated rules plus an embedded catalog of public list prices across major providers). Add an override for an unpriced model
           or a negotiated rate. Changes apply to usage recorded from then on, in USD per 1M tokens. See the{" "}
           <a href={GATEWAY_PRICING_DOCS_URL} target="_blank" rel="noreferrer">
             model prices guide

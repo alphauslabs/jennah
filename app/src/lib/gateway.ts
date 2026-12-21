@@ -648,7 +648,7 @@ export const GATEWAY_PRICING_DOCS_URL =
   "https://getjennah.alphaus.cloud/docs/gateway/#model-prices";
 
 export const GATEWAY_PRICING_DEFAULTS_URL =
-  "https://github.com/alphauslabs/jennah/blob/main/pkg/gateway/pricing_defaults.go";
+  "https://github.com/alphauslabs/jennah/blob/main/pkg/gateway/pricing_defaults.json";
 
 // remoteGatewayHost formats the control-plane endpoint as the host:port pair
 // agentgateway connects to, plus whether it uses TLS.
