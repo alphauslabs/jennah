@@ -663,6 +663,44 @@ const client = new Anthropic({
             </div>
           </div>
 
+          {usage && usage.byKey.length > 0 && (
+            <section className="card">
+              <h2>Top callers ({range})</h2>
+              <div className="gw-table-wrap">
+                <table className="gw-table">
+                  <thead>
+                    <tr>
+                      <th>Caller</th>
+                      <th>Requests</th>
+                      <th>Total tokens</th>
+                      <th>Estimated USD</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {usage.byKey.slice(0, 10).map((k, idx) => {
+                      const revoked = Boolean(apiKeys.find((a) => a.keyId === k.keyId)?.revokedAt);
+                      return (
+                        <tr key={k.keyId || idx}>
+                          <td title={k.keyId || undefined}>
+                            {callerLabel({ keyId: k.keyId, actorId: "", authType: "api_key" }, apiKeys)}
+                            {revoked && (
+                              <span className="gw-pill gw-pill-muted" style={{ marginLeft: 6 }}>
+                                revoked
+                              </span>
+                            )}
+                          </td>
+                          <td>{k.requestCount.toLocaleString("en-US")}</td>
+                          <td>{formatTokenCount(k.totalTokens)}</td>
+                          <td>{formatUsdMicros(k.usdMicros)}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          )}
+
           {usage && usage.byModel.length > 0 && (
             <section className="card">
               <h2>Top models ({range})</h2>

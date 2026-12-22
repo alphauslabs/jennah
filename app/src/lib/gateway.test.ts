@@ -104,9 +104,13 @@ test("normalizers convert protojson int64 strings and enums cleanly", () => {
     totalRequests: "10",
     usdMicros: "450000",
     byModel: [{ model: "gpt-4o-mini", requestCount: "10", usdMicros: "450000" }],
+    byKey: [{ keyId: "key-1", requestCount: "7", totalTokens: "12000", usdMicros: "300000" }],
   });
   assert.equal(u.totalRequests, 10);
   assert.equal(u.byModel.length, 1);
+  assert.deepEqual(u.byKey, [
+    { keyId: "key-1", requestCount: 7, totalTokens: 12000, usdMicros: 300000 },
+  ]);
 });
 
 test("parseCommaPatterns and windowSinceIso handle edge cases", () => {
