@@ -23,19 +23,25 @@ func TestDefaultPricing(t *testing.T) {
 	pt := NewPricingTable(nil)
 	// Prices in micro-USD for 1M tokens, at prompts below any long-context tier.
 	for model, want := range map[string][3]int64{
+		"claude-opus-5-6":                                {4 * m, 20 * m, 200_000},
 		"claude-opus-5-5":                                {4 * m, 20 * m, 200_000},
 		"claude-opus-5":                                  {5 * m, 25 * m, 500_000},
 		"claude-opus-4-6":                                {5 * m, 25 * m, 500_000},
 		"claude-opus-4-5@20251101":                       {5 * m, 25 * m, 500_000},
 		"claude-opus-4-1-20250805":                       {15 * m, 75 * m, 1_500_000},
+		"claude-sonnet-5-6":                              {2 * m, 10 * m, 100_000},
 		"claude-sonnet-5-5":                              {2 * m, 10 * m, 100_000},
 		"claude-sonnet-5":                                {2 * m, 10 * m, 200_000},
 		"claude-fable-5-2":                               {8 * m, 40 * m, 200_000},
 		"claude-fable-5":                                 {10 * m, 50 * m, 1 * m},
 		"claude-haiku-5-5":                               {100_000, 500_000, 10_000},
+		"us.anthropic.claude-opus-5-6":                   {4_400_000, 22 * m, 220_000},
 		"us.anthropic.claude-opus-5-5":                   {4_400_000, 22 * m, 220_000},
+		"us.anthropic.claude-sonnet-5-6":                 {2_200_000, 11 * m, 110_000},
 		"anthropic.claude-opus-4-6-v1":                   {5_500_000, 27_500_000, 550_000},
+		"global.anthropic.claude-opus-5-6":               {4 * m, 20 * m, 200_000},
 		"global.anthropic.claude-opus-5-5":               {4 * m, 20 * m, 200_000},
+		"global.anthropic.claude-sonnet-5-6":             {2 * m, 10 * m, 100_000},
 		"us.anthropic.claude-haiku-4-5-20251001-v1:0":    {1_100_000, 5_500_000, 110_000},
 		"us.anthropic.claude-sonnet-4-20250514-v1:0":     {3 * m, 15 * m, 300_000},
 		"us.amazon.nova-2-lite-v1:0":                     {330_000, 2_750_000, 82_500},
@@ -59,7 +65,7 @@ func TestDefaultPricing(t *testing.T) {
 	}
 
 	// A model newer than the table must not take an older model's price.
-	for _, model := range []string{"claude-opus-5-6", "claude-sonnet-6", "gpt-6.2-sol-pro", "gpt-5.5-cyber-preview", "gemini-3.8-flash-cyber", "gemini-5-neon"} {
+	for _, model := range []string{"claude-opus-5-7", "claude-sonnet-6", "gpt-6.2-sol-pro", "gpt-5.5-cyber-preview", "gemini-3.8-flash-cyber", "gemini-5-neon"} {
 		if p, ok := pt.Lookup(model); ok {
 			t.Errorf("%s took the price of %q", model, p.Pattern)
 		}

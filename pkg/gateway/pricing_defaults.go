@@ -179,6 +179,7 @@ func buildCuratedDefaultPricing() []ModelPrice {
 		claude("claude-"+name+"-5-1", bedrockRegional, rates{in: 10, out: 50, cached: 0.25})
 		claude("claude-"+name+"-5", bedrockRegional, rates{in: 10, out: 50, cached: 1})
 	}
+	claude("claude-opus-5-6", bedrockRegional, rates{in: 4, out: 20, cached: 0.20})
 	claude("claude-opus-5-5", bedrockRegional, rates{in: 4, out: 20, cached: 0.20})
 	for _, v := range []string{"5", "4-8", "4-7", "4-6", "4-5"} {
 		claude("claude-opus-"+v, bedrockRegional, rates{in: 5, out: 25, cached: 0.50})
@@ -186,6 +187,7 @@ func buildCuratedDefaultPricing() []ModelPrice {
 	for _, v := range []string{"4-1", "4"} {
 		claude("claude-opus-"+v, 1, rates{in: 15, out: 75, cached: 1.50})
 	}
+	claude("claude-sonnet-5-6", bedrockRegional, rates{in: 2, out: 10, cached: 0.10})
 	claude("claude-sonnet-5-5", bedrockRegional, rates{in: 2, out: 10, cached: 0.10})
 	claude("claude-sonnet-5", bedrockRegional, rates{in: 2, out: 10, cached: 0.20})
 	for _, v := range []string{"4-6", "4-5"} {
