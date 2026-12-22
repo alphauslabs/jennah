@@ -329,6 +329,37 @@ h2 {
   padding: 4px 8px 20px;
 }
 
+.sidebar-toggle {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  flex: none;
+}
+
+.sidebar-toggle:hover {
+  background: #eef0f3;
+  color: var(--fg);
+}
+
+.sidebar-toggle:focus-visible {
+  outline: 2px solid var(--accent-strong);
+  outline-offset: 1px;
+}
+
+.sidebar-toggle svg {
+  width: 17px;
+  height: 17px;
+}
+
 .sidebar-nav {
   flex: 1;
   min-height: 0;
@@ -433,6 +464,95 @@ h2 {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.signout-form {
+  margin-top: 14px;
+}
+
+.signout-btn {
+  width: 100%;
+}
+
+.signout-icon {
+  display: none;
+}
+
+@media (min-width: 721px) {
+  .console {
+    transition: grid-template-columns 160ms ease;
+  }
+  .console.is-collapsed {
+    grid-template-columns: 64px 1fr;
+  }
+  .console.is-collapsed .sidebar {
+    padding: 24px 8px;
+    align-items: center;
+  }
+  .console.is-collapsed .sidebar-brand {
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+    padding: 4px 0 16px;
+    width: 100%;
+  }
+  .console.is-collapsed .brand-name {
+    display: none;
+  }
+  .console.is-collapsed .sidebar-toggle {
+    margin-left: 0;
+  }
+  .console.is-collapsed .sidebar-nav,
+  .console.is-collapsed .nav-external {
+    width: 100%;
+    align-items: center;
+  }
+  .console.is-collapsed .nav-link {
+    justify-content: center;
+    width: 42px;
+    height: 38px;
+    padding: 0;
+  }
+  .console.is-collapsed .nav-label,
+  .console.is-collapsed .nav-ext {
+    display: none;
+  }
+  .console.is-collapsed .sidebar-foot {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding-top: 12px;
+  }
+  .console.is-collapsed .foot-details {
+    display: none;
+  }
+  .console.is-collapsed .signout-form {
+    margin-top: 0;
+  }
+  .console.is-collapsed .signout-btn {
+    width: 42px;
+    height: 38px;
+    padding: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .console.is-collapsed .signout-icon {
+    display: block;
+  }
+  .console.is-collapsed .signout-label {
+    display: none;
+  }
+  .console.is-collapsed .content {
+    max-width: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .console {
+    transition: none;
+  }
 }
 
 
@@ -2071,6 +2191,9 @@ table.table tr:last-child td {
   }
   .sidebar-nav {
     overflow-y: visible;
+  }
+  .sidebar-toggle {
+    display: none;
   }
   .content {
     padding: 24px 16px;

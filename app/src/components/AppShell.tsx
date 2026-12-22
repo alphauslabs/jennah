@@ -1,7 +1,10 @@
 import Link from "next/link";
+import { cookies } from "next/headers";
 import type { Identity } from "@/lib/backend";
 import type { Capabilities } from "@/lib/perms";
+import { parseSidebarCollapsed, SIDEBAR_COOKIE_NAME } from "@/lib/sidebar";
 import { consoleExtensions, type ExtensionNavIcon, type ExtensionNavItem } from "@/extensions";
+import ConsoleFrame from "@/components/ConsoleFrame";
 import GatewayStopStrip from "@/components/GatewayStopStrip";
 
 type CoreNav = "agent-gateway" | "agents" | "subjects" | "datasets" | "approvals" | "team" | "settings";
@@ -13,7 +16,7 @@ type Nav = CoreNav | (string & {});
 // active nav item and the identity resolved by requireIdentity(). The trial-ended
 // strip sits above the whole thing, sidebar included, since a lapsed trial blocks
 // every menu section alike.
-export default function AppShell({
+export default async function AppShell({
   active,
   id,
   activeEnterprise,
@@ -46,6 +49,10 @@ export default function AppShell({
     id.memberships.find((m) => m.enterpriseId === activeEnterprise)
       ?.enterpriseName || activeEnterprise;
 
+  const initialCollapsed = parseSidebarCollapsed(
+    (await cookies()).get(SIDEBAR_COOKIE_NAME)?.value,
+  );
+
   const navAfterGateway = consoleExtensions.navItems.filter(
     (item) =>
       (item.placement === "after-agent-gateway" || item.placement === "after-llm-proxy") &&
@@ -55,6 +62,139 @@ export default function AppShell({
     (item) => item.placement === "before-settings" && item.visible?.(caps) !== false,
   );
 
+  const nav = (
+    <nav className="sidebar-nav">
+      <Link className={navClass(active === "agent-gateway")} href="/" title="Agent gateway" aria-label="Agent gateway">
+        <NavIcon of="agent-gateway" />
+        <span className="nav-label">Agent gateway</span>
+      </Link>
+      {navAfterGateway.map((item) => (
+        <ExtensionNavLink key={item.id} item={item} active={active === item.id} />
+      ))}
+      <Link className={navClass(active === "agents")} href="/memories" title="Agent memory" aria-label="Agent memory">
+        <NavIcon of="agents" />
+        <span className="nav-label">Agent memory</span>
+      </Link>
+      {/* Subjects is the SUBJECT-kind view of memory scopes, beside Agents
+          rather than merged into it: one page whose contents depended on a
+          kind toggle would mean two things depending on where the reader left
+          it, and every agent workspace would appear on two pages at once. The
+          platform draws the same line, keeping its agent-kind surface
+          unchanged rather than generalizing it.
+
+          Gated on the same capability as Agents, because the platform gates
+          the scope lifecycle on the same agent.agents:* permissions for both
+          kinds: what varies by kind is the selector namespace granting reach,
+          not the permission gating the verb. */}
+      {caps?.readAgents === false ? null : (
+        <Link className={navClass(active === "subjects")} href="/subjects" title="Subjects" aria-label="Subjects">
+          <NavIcon of="subjects" />
+          <span className="nav-label">Subjects</span>
+        </Link>
+      )}
+      {caps?.readDatasets === false ? null : (
+        <Link className={navClass(active === "datasets")} href="/datasets" title="Datasets" aria-label="Datasets">
+          <NavIcon of="datasets" />
+          <span className="nav-label">Datasets</span>
+        </Link>
+      )}
+      {/* Approvals is shown to EVERY member, with no capability check, and
+          that is deliberate: the personal queue needs no permission because
+          it returns only what was addressed to the caller. Hiding it behind
+          approval.requests:read would hide it from precisely the people
+          being asked to decide something. */}
+      <Link className={navClass(active === "approvals")} href="/approvals" title="Approvals" aria-label="Approvals">
+        <NavIcon of="approvals" />
+        <span className="nav-label">Approvals</span>
+      </Link>
+      <Link className={navClass(active === "team")} href="/team" title="Team" aria-label="Team">
+        <NavIcon of="team" />
+        <span className="nav-label">Team</span>
+      </Link>
+      {navBeforeSettings.map((item) => (
+        <ExtensionNavLink key={item.id} item={item} active={active === item.id} />
+      ))}
+      <Link className={navClass(active === "settings")} href="/settings" title="Settings" aria-label="Settings">
+        <NavIcon of="settings" />
+        <span className="nav-label">Settings</span>
+      </Link>
+
+      {/* The docs live in the menu rather than the footer, but they leave the
+          console, so they're grouped below the pages and carry the ↗ marker. */}
+      <div className="nav-external">
+        <a
+          className="nav-link"
+          href="https://getjennah.alphaus.cloud/docs/"
+          target="_blank"
+          rel="noreferrer"
+          title="Documentation"
+          aria-label="Documentation"
+        >
+          <NavIcon of="docs" />
+          <span className="nav-label">Documentation</span>
+          <span className="nav-ext" aria-hidden="true">
+            ↗
+          </span>
+        </a>
+        <a
+          className="nav-link"
+          href="https://getjennah.alphaus.cloud/api/"
+          target="_blank"
+          rel="noreferrer"
+          title="API Reference"
+          aria-label="API Reference"
+        >
+          <NavIcon of="api" />
+          <span className="nav-label">API Reference</span>
+          <span className="nav-ext" aria-hidden="true">
+            ↗
+          </span>
+        </a>
+      </div>
+    </nav>
+  );
+
+  const footer = (
+    <div className="sidebar-foot">
+      <div className="foot-details">
+        <div className="foot-label">Signed in as</div>
+        <div className="foot-user" title={id.email}>
+          {id.name || id.email || "-"}
+        </div>
+        <div className="foot-label" style={{ marginTop: 10 }}>
+          Enterprise
+        </div>
+        <code className="foot-ent" title={activeEnterprise}>
+          {activeName || "-"}
+        </code>
+      </div>
+      <form className="signout-form" action="/api/auth/logout" method="post">
+        <button
+          className="btn small signout-btn"
+          type="submit"
+          aria-label="Sign out"
+          title={`Sign out (${id.name || id.email || activeName || "-"})`}
+        >
+          <svg
+            className="nav-icon signout-icon"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.75"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+            <path d="M16 17l5-5-5-5" />
+            <path d="M21 12H9" />
+          </svg>
+          <span className="signout-label">Sign out</span>
+        </button>
+      </form>
+    </div>
+  );
+
   return (
     <>
       {consoleExtensions.banners.map((Banner, i) => (
@@ -62,129 +202,18 @@ export default function AppShell({
       ))}
       <GatewayStopStrip entitlement={id.entitlement} now={Date.now()} />
 
-      <div className="console">
-        <aside className="sidebar">
-          <div className="sidebar-brand">
-            <span className="brand-mark" aria-hidden="true" />
-            <span className="brand-name">Jennah</span>
-          </div>
-
-          <nav className="sidebar-nav">
-            <Link className={navClass(active === "agent-gateway")} href="/">
-              <NavIcon of="agent-gateway" />
-              Agent gateway
-            </Link>
-            {navAfterGateway.map((item) => (
-              <ExtensionNavLink key={item.id} item={item} active={active === item.id} />
-            ))}
-            <Link className={navClass(active === "agents")} href="/memories">
-              <NavIcon of="agents" />
-              Agent memory
-            </Link>
-            {/* Subjects is the SUBJECT-kind view of memory scopes, beside Agents
-                rather than merged into it: one page whose contents depended on a
-                kind toggle would mean two things depending on where the reader left
-                it, and every agent workspace would appear on two pages at once. The
-                platform draws the same line, keeping its agent-kind surface
-                unchanged rather than generalizing it.
-
-                Gated on the same capability as Agents, because the platform gates
-                the scope lifecycle on the same agent.agents:* permissions for both
-                kinds: what varies by kind is the selector namespace granting reach,
-                not the permission gating the verb. */}
-            {caps?.readAgents === false ? null : (
-              <Link className={navClass(active === "subjects")} href="/subjects">
-                <NavIcon of="subjects" />
-                Subjects
-              </Link>
-            )}
-            {caps?.readDatasets === false ? null : (
-              <Link className={navClass(active === "datasets")} href="/datasets">
-                <NavIcon of="datasets" />
-                Datasets
-              </Link>
-            )}
-            {/* Approvals is shown to EVERY member, with no capability check, and
-                that is deliberate: the personal queue needs no permission because
-                it returns only what was addressed to the caller. Hiding it behind
-                approval.requests:read would hide it from precisely the people
-                being asked to decide something. */}
-            <Link className={navClass(active === "approvals")} href="/approvals">
-              <NavIcon of="approvals" />
-              <span>Approvals</span>
-            </Link>
-            <Link className={navClass(active === "team")} href="/team">
-              <NavIcon of="team" />
-              Team
-            </Link>
-            {navBeforeSettings.map((item) => (
-              <ExtensionNavLink key={item.id} item={item} active={active === item.id} />
-            ))}
-            <Link className={navClass(active === "settings")} href="/settings">
-              <NavIcon of="settings" />
-              Settings
-            </Link>
-
-            {/* The docs live in the menu rather than the footer, but they leave the
-                console, so they're grouped below the pages and carry the ↗ marker. */}
-            <div className="nav-external">
-              <a
-                className="nav-link"
-                href="https://getjennah.alphaus.cloud/docs/"
-                target="_blank"
-                rel="noreferrer"
-              >
-                <NavIcon of="docs" />
-                Documentation
-                <span className="nav-ext" aria-hidden="true">
-                  ↗
-                </span>
-              </a>
-              <a
-                className="nav-link"
-                href="https://getjennah.alphaus.cloud/api/"
-                target="_blank"
-                rel="noreferrer"
-              >
-                <NavIcon of="api" />
-                API Reference
-                <span className="nav-ext" aria-hidden="true">
-                  ↗
-                </span>
-              </a>
-            </div>
-          </nav>
-
-          <div className="sidebar-foot">
-            <div className="foot-label">Signed in as</div>
-            <div className="foot-user" title={id.email}>
-              {id.name || id.email || "-"}
-            </div>
-            <div className="foot-label" style={{ marginTop: 10 }}>
-              Enterprise
-            </div>
-            <code className="foot-ent" title={activeEnterprise}>
-              {activeName || "-"}
-            </code>
-            <form action="/api/auth/logout" method="post" style={{ marginTop: 14 }}>
-              <button className="btn small" type="submit" style={{ width: "100%" }}>
-                Sign out
-              </button>
-            </form>
-          </div>
-        </aside>
-
-        <main className={wide ? "content wide" : "content"}>{children}</main>
-      </div>
+      <ConsoleFrame initialCollapsed={initialCollapsed} wide={wide} nav={nav} footer={footer}>
+        {children}
+      </ConsoleFrame>
     </>
   );
 }
 
 function ExtensionNavLink({ item, active }: { item: ExtensionNavItem; active: boolean }) {
   return (
-    <Link className={navClass(active)} href={item.href}>
+    <Link className={navClass(active)} href={item.href} title={item.label} aria-label={item.label}>
       <NavIcon of={item.icon} />
-      {item.label}
+      <span className="nav-label">{item.label}</span>
     </Link>
   );
 }

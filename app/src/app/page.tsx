@@ -137,7 +137,7 @@ export default async function AgentGatewayPage() {
   ]);
 
   return (
-    <AppShell active="agent-gateway" id={id} activeEnterprise={active} caps={caps}>
+    <AppShell active="agent-gateway" id={id} activeEnterprise={active} caps={caps} wide>
       <header className="page-head">
         <h1>Agent gateway</h1>
         <p className="muted">
