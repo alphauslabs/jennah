@@ -25,6 +25,9 @@ test("Top callers renders directly above Top models using usage.byKey", () => {
   assert.match(section, /revoked/);
   assert.match(section, /<th>Caller<\/th>/);
   assert.match(section, /<th>Requests<\/th>/);
-  assert.match(section, /<th>Total tokens<\/th>/);
+  assert.match(section, /<th>Input tokens<\/th>/);
+  assert.match(section, /<th>Output tokens<\/th>/);
   assert.match(section, /<th>Estimated USD<\/th>/);
+  assert.match(section, /k\.hasUnpriced/);
+  assert.match(section, /unpriced/);
 });

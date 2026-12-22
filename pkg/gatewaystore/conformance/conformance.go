@@ -560,7 +560,7 @@ func testGetUsage(t *testing.T, env Env) {
 	if len(sum.ByModel) != 2 || sum.ByModel[0].Model != "claude-sonnet" || sum.ByModel[1].Model != "custom-vllm" || !sum.ByModel[1].HasUnpriced {
 		t.Fatalf("ByModel = %+v", sum.ByModel)
 	}
-	if len(sum.ByKey) != 2 || sum.ByKey[0].KeyID != "k1" || sum.ByKey[0].TotalTokens != 2000 {
+	if len(sum.ByKey) != 2 || sum.ByKey[0].KeyID != "k1" || sum.ByKey[0].InputTokens != 1400 || sum.ByKey[0].OutputTokens != 600 || sum.ByKey[0].TotalTokens != 2000 || !sum.ByKey[0].HasUnpriced || sum.ByKey[1].HasUnpriced {
 		t.Fatalf("ByKey = %+v", sum.ByKey)
 	}
 }

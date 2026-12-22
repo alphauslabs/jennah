@@ -140,8 +140,12 @@ export interface GatewayModelUsage {
 export interface GatewayKeyUsage {
   keyId: string;
   requestCount: number;
+  inputTokens: number;
+  outputTokens: number;
+  cachedTokens: number;
   totalTokens: number;
   usdMicros: number;
+  hasUnpriced: boolean;
 }
 
 export interface GatewayUsage {
@@ -554,8 +558,12 @@ export function normalizeUsage(raw: unknown): GatewayUsage {
         return {
           keyId: asStr(k.keyId),
           requestCount: asNum(k.requestCount),
+          inputTokens: asNum(k.inputTokens),
+          outputTokens: asNum(k.outputTokens),
+          cachedTokens: asNum(k.cachedTokens),
           totalTokens: asNum(k.totalTokens),
           usdMicros: asNum(k.usdMicros),
+          hasUnpriced: asBool(k.hasUnpriced),
         };
       })
     : [];

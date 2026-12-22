@@ -230,8 +230,12 @@ type ModelUsage struct {
 type KeyUsage struct {
 	KeyID        string
 	RequestCount int64
+	InputTokens  int64
+	OutputTokens int64
+	CachedTokens int64
 	TotalTokens  int64
 	USDMicros    int64
+	HasUnpriced  bool
 }
 
 // UsageSummary aggregates request counts, tokens, and USD spend over a window.

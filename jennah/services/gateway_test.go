@@ -196,6 +196,7 @@ func (f *fakeGatewayStore) ListEvents(_ context.Context, entID string, filter ga
 
 func (f *fakeGatewayStore) GetUsage(_ context.Context, entID string, since, until time.Time) (gatewaystore.UsageSummary, error) {
 	sum := gatewaystore.UsageSummary{Since: since, Until: until}
+	byKey := map[string]*gatewaystore.KeyUsage{}
 	for _, ev := range f.events {
 		if ev.EnterpriseID != entID {
 			continue
@@ -203,8 +204,28 @@ func (f *fakeGatewayStore) GetUsage(_ context.Context, entID string, since, unti
 		sum.TotalRequests++
 		sum.InputTokens += ev.InputTokens
 		sum.OutputTokens += ev.OutputTokens
+		sum.CachedTokens += ev.CachedTokens
 		sum.TotalTokens += ev.InputTokens + ev.OutputTokens
 		sum.USDMicros += ev.USDMicros
+		if ev.KeyID != "" {
+			ku := byKey[ev.KeyID]
+			if ku == nil {
+				ku = &gatewaystore.KeyUsage{KeyID: ev.KeyID}
+				byKey[ev.KeyID] = ku
+			}
+			ku.RequestCount++
+			ku.InputTokens += ev.InputTokens
+			ku.OutputTokens += ev.OutputTokens
+			ku.CachedTokens += ev.CachedTokens
+			ku.TotalTokens += ev.InputTokens + ev.OutputTokens
+			ku.USDMicros += ev.USDMicros
+			if ev.PricingStatus == gatewaystore.PricingUnpriced {
+				ku.HasUnpriced = true
+			}
+		}
+	}
+	for _, ku := range byKey {
+		sum.ByKey = append(sum.ByKey, *ku)
 	}
 	return sum, nil
 }
@@ -468,14 +489,17 @@ func TestGatewayServiceCRUDAndAPIKeyRefusal(t *testing.T) {
 
 	// 5. Events and usage reads return enterprise-scoped data.
 	st.events = append(st.events, gatewaystore.Event{
-		EnterpriseID: "ent-1",
-		EventID:      "e1",
-		OccurredAt:   time.Now().UTC(),
-		Model:        "gpt-4o-mini",
-		Outcome:      gatewaystore.OutcomeAllow,
-		InputTokens:  1000,
-		OutputTokens: 500,
-		USDMicros:    450,
+		EnterpriseID:  "ent-1",
+		EventID:       "e1",
+		OccurredAt:    time.Now().UTC(),
+		KeyID:         "key-1",
+		Model:         "gpt-4o-mini",
+		Outcome:       gatewaystore.OutcomeAllow,
+		InputTokens:   1000,
+		OutputTokens:  500,
+		CachedTokens:  200,
+		USDMicros:     450,
+		PricingStatus: gatewaystore.PricingUnpriced,
 	})
 	evs, err := svc.ListGatewayEvents(adminCtx, &gatewaypb.ListGatewayEventsRequest{})
 	if err != nil || len(evs.GetEvents()) != 1 {
@@ -484,6 +508,13 @@ func TestGatewayServiceCRUDAndAPIKeyRefusal(t *testing.T) {
 	usage, err := svc.GetGatewayUsage(adminCtx, &gatewaypb.GetGatewayUsageRequest{})
 	if err != nil || usage.GetTotalTokens() != 1500 || usage.GetUsdMicros() != 450 {
 		t.Fatalf("GetGatewayUsage: (%+v, %v)", usage, err)
+	}
+	if len(usage.GetByKey()) != 1 {
+		t.Fatalf("GetGatewayUsage byKey = %+v", usage.GetByKey())
+	}
+	ku := usage.GetByKey()[0]
+	if ku.GetKeyId() != "key-1" || ku.GetInputTokens() != 1000 || ku.GetOutputTokens() != 500 || ku.GetCachedTokens() != 200 || ku.GetTotalTokens() != 1500 || !ku.GetHasUnpriced() {
+		t.Fatalf("GetGatewayUsage byKey[0] = %+v", ku)
 	}
 }
 

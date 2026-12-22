@@ -466,6 +466,10 @@ func (s *gatewayService) GetGatewayUsage(ctx context.Context, in *gatewaypb.GetG
 			RequestCount: k.RequestCount,
 			TotalTokens:  k.TotalTokens,
 			UsdMicros:    k.USDMicros,
+			InputTokens:  k.InputTokens,
+			OutputTokens: k.OutputTokens,
+			CachedTokens: k.CachedTokens,
+			HasUnpriced:  k.HasUnpriced,
 		})
 	}
 	return &gatewaypb.GetGatewayUsageResponse{

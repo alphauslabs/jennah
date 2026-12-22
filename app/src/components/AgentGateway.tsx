@@ -672,7 +672,8 @@ const client = new Anthropic({
                     <tr>
                       <th>Caller</th>
                       <th>Requests</th>
-                      <th>Total tokens</th>
+                      <th>Input tokens</th>
+                      <th>Output tokens</th>
                       <th>Estimated USD</th>
                     </tr>
                   </thead>
@@ -690,8 +691,16 @@ const client = new Anthropic({
                             )}
                           </td>
                           <td>{k.requestCount.toLocaleString("en-US")}</td>
-                          <td>{formatTokenCount(k.totalTokens)}</td>
-                          <td>{formatUsdMicros(k.usdMicros)}</td>
+                          <td>{formatTokenCount(k.inputTokens)}</td>
+                          <td>{formatTokenCount(k.outputTokens)}</td>
+                          <td>
+                            {formatUsdMicros(k.usdMicros)}
+                            {k.hasUnpriced && (
+                              <span className="gw-pill gw-pill-muted" style={{ marginLeft: 6 }}>
+                                unpriced
+                              </span>
+                            )}
+                          </td>
                         </tr>
                       );
                     })}

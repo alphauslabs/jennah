@@ -309,8 +309,14 @@ func (s *Store) GetUsage(ctx context.Context, enterpriseID string, since, until 
 				byKey[keyID] = ku
 			}
 			ku.RequestCount++
+			ku.InputTokens += inTok
+			ku.OutputTokens += outTok
+			ku.CachedTokens += cTok
 			ku.TotalTokens += inTok + outTok
 			ku.USDMicros += usdMicros
+			if gatewaystore.PricingStatus(pricingStatus) == gatewaystore.PricingUnpriced {
+				ku.HasUnpriced = true
+			}
 		}
 	}
 	if err := rows.Err(); err != nil {
