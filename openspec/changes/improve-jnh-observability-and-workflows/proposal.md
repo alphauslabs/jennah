@@ -8,7 +8,7 @@ Several `jnh` commands omit operational details that the API already returns or 
 
 - Render `GetApprovalResponse.decisions` in `jnh approvals get` as a `DECISIONS` table section below approvers (and as `"decision"` records in `-o ndjson`).
 - Expand `jnh gateway status` to display `monthlyGatewayEvents` (`used / limit` or `used`), `auditStoragePaused`, and `bodyRedactionActive`.
-- Expand `jnh gateway usage` to display `errorRequests`, `inputTokens`, `outputTokens`, and `cachedTokens`, plus `BY MODEL` and `BY KEY` breakdown tables (and `"modelUsage"` and `"keyUsage"` records in `-o ndjson`). Coordinate edits in `jnh/subcmds/gateway.go` with the open `add-gateway-all-time-usage` change.
+- Expand `jnh gateway usage` to display `errorRequests`, `inputTokens`, `outputTokens`, and `cachedTokens`, plus `TOP CALLERS` (`by_key`) above `TOP MODELS` (`by_model`) breakdown tables with matching columns (`REQUESTS`, `INPUT TOKENS`, `OUTPUT TOKENS`, `ESTIMATED USD`, and `UNPRICED`), best-effort API key label resolution (falling back to `keyId`), an optional `--top` flag (default `10`, `0` for all in table mode), and `"keyUsage"` followed by `"modelUsage"` records in `-o ndjson`. Coordinate edits in `jnh/subcmds/gateway.go` with the open `add-gateway-all-time-usage` change.
 - Print `formation_units`, `summarized_structures`, and `redactions` in `jnh agents memory form` table receipts, and print `edge_supersessions` and `chunk_supersessions` rows in `jnh agents|scopes memory commit` receipts when non-zero.
 - Add `--wait` and `--wait-timeout` polling flags to `jnh scopes create` and `jnh datasets create`, mirroring `jnh agents create`, while ensuring `jnh datasets create --with-key --wait` never loses the one-time API key secret if polling fails or times out.
 - Add `jnh mcp connect` to mint a least-privilege API key with exact MCP scopes and output the remote `/mcp?...` endpoint URL and `Authorization: Bearer` header, matching `app/`'s `/mcp` flow. Update `hasProtocolOutput` so `jnh mcp connect` supports normal structured and table output while `jnh mcp` continues refusing explicit `--output` flags.
@@ -31,6 +31,6 @@ Several `jnh` commands omit operational details that the API already returns or 
 
 - CLI files: `jnh/subcmds/approvals.go`, `jnh/subcmds/gateway.go`, `jnh/subcmds/memoryform.go`, `jnh/subcmds/memorywrite.go`, `jnh/subcmds/scopes.go`, `jnh/subcmds/datasets.go`, `jnh/subcmds/mcp.go`, and `jnh/subcmds/output.go`.
 - Tests: `jnh/subcmds/approvals_test.go`, `jnh/subcmds/gateway_test.go`, `jnh/subcmds/memoryform_test.go`, `jnh/subcmds/memory_write_test.go`, `jnh/subcmds/scopes_test.go`, `jnh/subcmds/datasets_test.go`, `jnh/subcmds/mcpbridge_test.go`, and `jnh/subcmds/output_test.go`.
-- Dependencies: None. All fields and RPCs are already in `github.com/alphauslabs/jennah-sdk-go v0.89.0`.
+- Dependencies: None. All fields and RPCs are already in `github.com/alphauslabs/jennah-sdk-go v0.90.0` (including `input_tokens`, `output_tokens`, `cached_tokens`, and `has_unpriced` on `GatewayKeyUsage`).
 - Coordination: `add-gateway-all-time-usage` also modifies `jnh/subcmds/gateway.go` to add `--all` to `jnh gateway usage`. Keep edits strictly additive and avoid touching `--all`, `--since`, or `--until` flag handling.
 - Server and wire compatibility: No backend, schema, or protobuf changes.

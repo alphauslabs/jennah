@@ -7,7 +7,7 @@
 ## 2. Gateway status and usage telemetry
 
 - [ ] 2.1 Extend `gatewayStatusView` in `jnh/subcmds/gateway.go` with `monthlyGatewayEvents`, `auditStoragePaused`, and `bodyRedactionActive` (omitting empty quota/pause fields when unmetered). Verify with unit tests in `jnh/subcmds/gateway_test.go`.
-- [ ] 2.2 Extend `gatewayUsageView` and add `printGatewayUsage` (`gatewayModelUsageView`, `gatewayKeyUsageView`) in `jnh/subcmds/gateway.go` for error count, token splits, table breakdown sections, and deduplicated NDJSON streaming without touching `--since`, `--until`, or `--all` flags (coordinating with `add-gateway-all-time-usage`). Verify with unit tests in `jnh/subcmds/gateway_test.go`.
+- [ ] 2.2 Extend `gatewayUsageView` and add `printGatewayUsage` (`gatewayKeyUsageView`, `gatewayModelUsageView`) in `jnh/subcmds/gateway.go` for error count, token splits, `TOP CALLERS` above `TOP MODELS` with parity columns (`REQUESTS`, `INPUT TOKENS`, `OUTPUT TOKENS`, `ESTIMATED USD`, and `UNPRICED`), best-effort `ListAPIKeys` label resolution (with ` (revoked)` suffix and silent `keyId` fallback), `--top` (default `10`, `0` for all in table mode), and deduplicated NDJSON streaming (`"usage"`, `"keyUsage"`, then `"modelUsage"`) without touching `--since`, `--until`, or `--all` flags (coordinating with `add-gateway-all-time-usage`). Verify with unit tests in `jnh/subcmds/gateway_test.go`.
 
 ## 3. Memory formation and commit receipt completeness
 

@@ -2,7 +2,7 @@
 
 ## Context
 
-See `proposal.md` for motivation and scope. All target RPCs and fields are already published in `github.com/alphauslabs/jennah-sdk-go v0.89.0`.
+See `proposal.md` for motivation and scope. All target RPCs and fields are already published in `github.com/alphauslabs/jennah-sdk-go v0.90.0`.
 
 Key constraints in `jnh/subcmds/`:
 - `add-gateway-all-time-usage` is an open change in this repository that also edits `jnh/subcmds/gateway.go` to add `--all` to `jnh gateway usage`.
@@ -39,7 +39,9 @@ Key constraints in `jnh/subcmds/`:
 
 - `gatewayStatusView` adds: `monthlyGatewayEvents` (`omitEmpty: true`: `fmt.Sprintf("%d / %d", used, limit)` when `limit > 0`, `strconv.FormatInt(used, 10)` when `used > 0 && limit == 0`), `auditStoragePaused` (`omitEmpty: true`: `"yes"` when true), and `bodyRedactionActive` (`yesNo`).
 - `gatewayUsageView` adds `errorRequests`, `inputTokens`, `outputTokens`, and `cachedTokens`.
-- `gatewayUsageCmd` uses a `printGatewayUsage(out)` helper: `-o json` prints `out` verbatim; `-o ndjson` clones `out`, clears `ByModel` and `ByKey`, streams `"usage"`, then `"modelUsage"`, then `"keyUsage"`; table mode (when not projecting) prints the summary record followed by `BY MODEL` and `BY KEY` tables when non-empty.
+- `gatewayUsageCmd` uses a `printGatewayUsage(out, keyLabels, top)` helper: `-o json` prints `out` verbatim; `-o ndjson` clones `out`, clears `ByModel` and `ByKey`, and streams all entries as `"usage"`, then `"keyUsage"`, then `"modelUsage"`; table mode (when not projecting) prints the summary record followed by `TOP CALLERS` (`byKey`) above `TOP MODELS` (`byModel`) when non-empty, both using identical metric columns (`CALLER`/`MODEL`, `REQUESTS`, `INPUT TOKENS`, `OUTPUT TOKENS`, `ESTIMATED USD`, and `UNPRICED`).
+- Best-effort API key label resolution in table mode calls `ListAPIKeys` to display `<label>` (plus ` (revoked)` when `revoked_at` is set) in `TOP CALLERS`, silently falling back to raw `keyId` if the caller lacks permission to list keys or if a key is missing.
+- `--top` (default `10`, `0` for all) limits breakdown rows in table mode only, leaving `-o json`, `-o ndjson`, `--since`, `--until`, and `--all` behavior untouched.
 
 ### 3. Formation warnings and commit supersession rows
 
