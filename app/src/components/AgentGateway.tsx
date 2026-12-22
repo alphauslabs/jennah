@@ -667,7 +667,7 @@ const client = new Anthropic({
             <section className="card">
               <h2>Top callers ({range})</h2>
               <div className="gw-table-wrap">
-                <table className="gw-table">
+                <table className="gw-table gw-table-breakdown">
                   <thead>
                     <tr>
                       <th>Caller</th>
@@ -714,7 +714,7 @@ const client = new Anthropic({
             <section className="card">
               <h2>Top models ({range})</h2>
               <div className="gw-table-wrap">
-                <table className="gw-table">
+                <table className="gw-table gw-table-breakdown">
                   <thead>
                     <tr>
                       <th>Model</th>

@@ -7,6 +7,7 @@ import { readFileSync } from "node:fs";
 
 const SRC = readFileSync(new URL("./AgentGateway.tsx", import.meta.url), "utf8");
 const CODE = SRC.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+const CSS = readFileSync(new URL("../app/globals.css", import.meta.url), "utf8");
 
 test("Top callers renders directly above Top models using usage.byKey", () => {
   const callersGate = CODE.indexOf("usage && usage.byKey.length > 0");
@@ -30,4 +31,20 @@ test("Top callers renders directly above Top models using usage.byKey", () => {
   assert.match(section, /<th>Estimated USD<\/th>/);
   assert.match(section, /k\.hasUnpriced/);
   assert.match(section, /unpriced/);
+});
+
+test("Top callers and Top models share fixed breakdown column widths", () => {
+  const callersGate = CODE.indexOf("usage && usage.byKey.length > 0");
+  const modelsGate = CODE.indexOf("usage && usage.byModel.length > 0");
+  const trafficHeading = CODE.indexOf("<h2>Recent traffic</h2>");
+
+  const callersSection = CODE.slice(callersGate, modelsGate);
+  const modelsSection = CODE.slice(modelsGate, trafficHeading);
+
+  assert.match(callersSection, /className="gw-table gw-table-breakdown"/);
+  assert.match(modelsSection, /className="gw-table gw-table-breakdown"/);
+  assert.match(CSS, /\.gw-table-breakdown\s*\{[^}]*table-layout:\s*fixed;/);
+  for (const col of [1, 2, 3, 4, 5]) {
+    assert.match(CSS, new RegExp(`\\.gw-table-breakdown th:nth-child\\(${col}\\),\\s*\\.gw-table-breakdown td:nth-child\\(${col}\\)\\s*\\{[^}]*width:\\s*\\d+%;`));
+  }
 });

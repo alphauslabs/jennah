@@ -2887,6 +2887,36 @@ a.catalog-card:hover {
   color: var(--muted);
   font-weight: 600;
 }
+.gw-table-breakdown {
+  table-layout: fixed;
+  min-width: 860px;
+}
+.gw-table-breakdown th:nth-child(1),
+.gw-table-breakdown td:nth-child(1) {
+  width: 34%;
+}
+.gw-table-breakdown th:nth-child(2),
+.gw-table-breakdown td:nth-child(2) {
+  width: 13%;
+}
+.gw-table-breakdown th:nth-child(3),
+.gw-table-breakdown td:nth-child(3) {
+  width: 16%;
+}
+.gw-table-breakdown th:nth-child(4),
+.gw-table-breakdown td:nth-child(4) {
+  width: 16%;
+}
+.gw-table-breakdown th:nth-child(5),
+.gw-table-breakdown td:nth-child(5) {
+  width: 21%;
+}
+.gw-table-breakdown td:first-child {
+  overflow-wrap: anywhere;
+}
+.gw-table-breakdown td:nth-child(n + 2) {
+  font-variant-numeric: tabular-nums;
+}
 .gw-pill {
   display: inline-block;
   padding: 2px 8px;
