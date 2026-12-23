@@ -2,7 +2,7 @@ import "server-only";
 import { redirect } from "next/navigation";
 import type { IronSession } from "iron-session";
 import { getSession, type SessionData } from "./session";
-import { resolveIdentityWith } from "./authcore";
+import { refreshPagePath, resolveIdentityWith } from "./authcore";
 import * as backend from "./backend";
 
 // requireIdentity is the shared guard for authenticated console pages. It
@@ -23,7 +23,7 @@ export async function requireIdentity(
   });
   if (outcome.kind === "redirect-login") redirect("/login");
   if (outcome.kind === "redirect-refresh") {
-    redirect(`/api/auth/refresh?to=${encodeURIComponent(returnTo)}`);
+    redirect(refreshPagePath(returnTo));
   }
   return { session, id: outcome.id };
 }

@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { getSession, isAuthenticated } from "@/lib/session";
 import { accessTokenFresh } from "@/lib/auth";
+import { refreshPagePath } from "@/lib/authcore";
 import { safeLocalPath } from "@/lib/http";
 import * as backend from "@/lib/backend";
 
@@ -22,7 +23,7 @@ export default async function OnboardingPage({
   if (!isAuthenticated(session)) redirect("/login");
   if (!accessTokenFresh(session)) {
     const to = returnTo ? `/onboarding?returnTo=${encodeURIComponent(returnTo)}` : "/onboarding";
-    redirect(`/api/auth/refresh?to=${encodeURIComponent(to)}`);
+    redirect(refreshPagePath(to));
   }
 
   let id: backend.Identity | null = null;

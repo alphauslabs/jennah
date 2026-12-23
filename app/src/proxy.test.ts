@@ -107,7 +107,7 @@ test("the wildcard entries still protect their subtrees", () => {
 // Sign-in and the BFF must never be captured, or the redirect is circular and the
 // public API routes stop working.
 test("login and API routes are not captured", () => {
-  for (const path of ["/login", "/api/auth/callback", "/api/approvals/describe", "/invite"]) {
+  for (const path of ["/login", "/auth/refresh", "/api/auth/callback", "/api/approvals/describe", "/invite"]) {
     assert.equal(isProtected(path), false, `${path} must not be protected`);
   }
 });

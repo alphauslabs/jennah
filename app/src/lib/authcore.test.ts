@@ -1,10 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
   escapeHtml,
   freshAccessTokenWith,
   handleRefreshRoute,
+  refreshApiPath,
+  refreshPagePath,
   resolveIdentityWith,
+  sanitizeRefreshTarget,
   type RefreshSession,
   type TokenSet,
 } from "./authcore";
@@ -273,4 +277,57 @@ test("resolveIdentityWith redirects to refresh only on 401 and re-throws transie
 
 test("escapeHtml escapes attribute-breaking characters", () => {
   assert.equal(escapeHtml(`/a?x="1"&y=<2>'3'`), "/a?x=&quot;1&quot;&amp;y=&lt;2&gt;&#39;3&#39;");
+});
+
+test("sanitizeRefreshTarget allows safe local paths and rejects unsafe or looping targets", () => {
+  assert.equal(sanitizeRefreshTarget("/memories?size=50"), "/memories?size=50");
+  assert.equal(
+    sanitizeRefreshTarget("/onboarding?returnTo=%2Finvite"),
+    "/onboarding?returnTo=%2Finvite",
+  );
+  assert.equal(sanitizeRefreshTarget("/"), "/");
+
+  for (const bad of [
+    null,
+    undefined,
+    "",
+    "https://evil.com",
+    "//evil.com",
+    "/\\evil.com",
+    "/auth/refresh",
+    "/auth/refresh?to=/x",
+    "/api",
+    "/api/auth/refresh",
+    "/api/auth/refresh?to=/memories",
+  ]) {
+    assert.equal(sanitizeRefreshTarget(bad), "/", `expected fallback for ${String(bad)}`);
+  }
+});
+
+test("refreshPagePath and refreshApiPath encode safe targets and fall back to /", () => {
+  assert.equal(refreshPagePath("/memories?size=50"), "/auth/refresh?to=%2Fmemories%3Fsize%3D50");
+  assert.equal(refreshApiPath("/memories?size=50"), "/api/auth/refresh?to=%2Fmemories%3Fsize%3D50");
+  assert.equal(refreshPagePath("/auth/refresh?to=/x"), "/auth/refresh?to=%2F");
+  assert.equal(refreshApiPath("/api/auth/refresh"), "/api/auth/refresh?to=%2F");
+  assert.equal(refreshPagePath("https://evil.com"), "/auth/refresh?to=%2F");
+  assert.equal(refreshApiPath("//evil.com"), "/api/auth/refresh?to=%2F");
+});
+
+test("server component guards bounce through refreshPagePath and RefreshBounce uses location.replace", () => {
+  const guardSrc = readFileSync(new URL("./guard.ts", import.meta.url), "utf8");
+  const onboardingSrc = readFileSync(
+    new URL("../app/onboarding/page.tsx", import.meta.url),
+    "utf8",
+  );
+  const bounceSrc = readFileSync(
+    new URL("../components/RefreshBounce.tsx", import.meta.url),
+    "utf8",
+  );
+
+  assert.match(guardSrc, /redirect\(refreshPagePath\(/);
+  assert.doesNotMatch(guardSrc, /\/api\/auth\/refresh/);
+  assert.match(onboardingSrc, /redirect\(refreshPagePath\(/);
+  assert.doesNotMatch(onboardingSrc, /\/api\/auth\/refresh/);
+  assert.match(bounceSrc, /refreshApiPath\(/);
+  assert.match(bounceSrc, /window\.location\.replace\(/);
 });

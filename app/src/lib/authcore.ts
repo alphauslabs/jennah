@@ -171,3 +171,39 @@ export function escapeHtml(s: string): string {
     .replaceAll('"', "&quot;")
     .replaceAll("'", "&#39;");
 }
+
+// sanitizeRefreshTarget returns `raw` only when it is a safe same-origin local
+// path that will not loop back into /auth/refresh or any /api route handler.
+export function sanitizeRefreshTarget(
+  raw: string | null | undefined,
+  fallback = "/",
+): string {
+  if (
+    typeof raw !== "string" ||
+    !raw.startsWith("/") ||
+    raw.startsWith("//") ||
+    raw.startsWith("/\\")
+  ) {
+    return fallback;
+  }
+  const pathname = raw.split(/[?#]/, 1)[0];
+  if (pathname === "/auth/refresh" || pathname === "/api" || pathname.startsWith("/api/")) {
+    return fallback;
+  }
+  return raw;
+}
+
+// refreshPagePath builds the App Router bounce page URL for Server Component
+// redirects. Server Components redirect here instead of directly to
+// /api/auth/refresh because during client-side <Link> RSC navigation, bouncing
+// through a Route Handler that returns 303 back to the same route segment
+// leaves Next.js's RedirectErrorBoundary rendering null.
+export function refreshPagePath(returnTo: string): string {
+  return `/auth/refresh?to=${encodeURIComponent(sanitizeRefreshTarget(returnTo))}`;
+}
+
+// refreshApiPath builds the cookie-mutating Route Handler URL reached via a
+// full browser navigation from the /auth/refresh bounce page.
+export function refreshApiPath(returnTo: string): string {
+  return `/api/auth/refresh?to=${encodeURIComponent(sanitizeRefreshTarget(returnTo))}`;
+}
