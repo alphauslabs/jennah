@@ -11,17 +11,17 @@ export default function RefreshBounce({ to }: { to: string }) {
   }, [href]);
 
   return (
-    <main className="auth shell">
+    <main className="auth shell" style={{ minHeight: "100vh" }}>
       <div className="auth-card">
         <div className="brand">
           <span className="brand-mark" aria-hidden="true" />
           <span className="brand-name">Jennah</span>
         </div>
-        <p className="muted" style={{ margin: "12px 0 0" }}>
+        <p className="auth-sub" style={{ margin: 0 }}>
           Refreshing your session...
         </p>
         <noscript>
-          <p className="muted" style={{ margin: "12px 0 0" }}>
+          <p className="auth-sub" style={{ margin: "12px 0 0" }}>
             <a href={href}>Continue</a>
           </p>
         </noscript>
