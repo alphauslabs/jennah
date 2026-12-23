@@ -6,7 +6,7 @@
 
 **The Apache 2.0 governance control plane for AI agents, paired with [`agentgateway`](https://github.com/agentgateway/agentgateway) as the data plane.**
 
-Jennah sits behind `agentgateway` over Envoy v3 `ext_authz` and OTLP to enforce fail-closed LLM and MCP policies, gateway-enforced MCP human approvals (SHA-256 canonical action binding and atomic single-use enforcement), hard USD and token budgets (including `403 model_unpriced` and `429 budget_exceeded`), and in-VPC prompt residency on one transactional **PostgreSQL 16+** database, with **Google Cloud Spanner** and **YugabyteDB** (v2025.2+ YSQL) supported by the same conformance suite.
+Jennah sits behind `agentgateway` over Envoy v3 `ext_authz` and OTLP to enforce fail-closed LLM and MCP policies, gateway-enforced MCP human approvals (SHA-256 canonical action binding and atomic single-use enforcement), hard USD and token budgets (including `403 model_unpriced` and `429 budget_exceeded`), and in-VPC prompt residency on one transactional **PostgreSQL 16+** database, with **Google Cloud Spanner**, and **YugabyteDB** (v2025.2+ YSQL) supported by the same conformance suite.
 
 **Full Apache 2.0, zero paywalls:** self-hosted Jennah runs unmetered with no SSO, RBAC, or gateway-token paywalls.
 
