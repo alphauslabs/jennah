@@ -2,6 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import { fromJson } from "@bufbuild/protobuf";
+import { GetGatewayUsageRequestSchema } from "jennah-sdk-ts/gen/jennah/gateway/v1/gateway_pb";
 import {
   approvalTermsToProto,
   emptyPriceForm,
@@ -407,4 +409,9 @@ test("gateway window helpers support the All lifetime range", () => {
     `since=${encodeURIComponent("2026-12-23T00:00:00.000Z")}`,
   );
   assert.equal(windowSinceIso("90d", now), "2026-09-25T00:00:00.000Z");
+});
+
+test("jennah-sdk-ts GetGatewayUsageRequest preserves allTime field", () => {
+  const req = fromJson(GetGatewayUsageRequestSchema, { allTime: true }, { ignoreUnknownFields: true });
+  assert.equal(req.allTime, true);
 });
