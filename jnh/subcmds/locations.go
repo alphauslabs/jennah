@@ -90,6 +90,7 @@ var locationView = view[*platformpb.Location]{
 	cols: []column[*platformpb.Location]{
 		{name: "id", header: "LOCATION", value: func(l *platformpb.Location) string { return l.GetId() }},
 		{name: "description", header: "DESCRIPTION", value: func(l *platformpb.Location) string { return dashIfEmpty(l.GetDescription()) }},
+		{name: "geography", header: "GEOGRAPHY", value: func(l *platformpb.Location) string { return geographyLabel(l.GetGeography()) }},
 		{name: "serves", header: "SERVES", value: func(l *platformpb.Location) string { return servesLabel(l) }},
 		{name: "embeddingDimensions", header: "EMBEDDING DIMS", value: func(l *platformpb.Location) string {
 			if d := l.GetDatasets().GetEmbeddingDimensions(); d > 0 {
@@ -121,4 +122,19 @@ func surfaceLabel(name string, isDefault bool) string {
 		return name + " (default)"
 	}
 	return name
+}
+
+func geographyLabel(g platformpb.Geography) string {
+	switch g {
+	case platformpb.Geography_GEOGRAPHY_SINGLE_REGION:
+		return "single-region"
+	case platformpb.Geography_GEOGRAPHY_MULTI_REGION:
+		return "multi-region"
+	case platformpb.Geography_GEOGRAPHY_GLOBAL:
+		return "global"
+	case platformpb.Geography_GEOGRAPHY_UNSPECIFIED:
+		return "-"
+	default:
+		return g.String()
+	}
 }

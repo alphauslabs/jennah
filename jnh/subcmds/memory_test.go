@@ -17,6 +17,7 @@ import (
 
 	agentpb "github.com/alphauslabs/jennah-sdk-go/jennah/agent/v1"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/structpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
@@ -1045,4 +1046,357 @@ func TestInspectSinglePageAndTailKeepTheDefault(t *testing.T) {
 	if l := limitsOf(got[0]); l != want {
 		t.Errorf("tail limits = %+v, want %+v", l, want)
 	}
+}
+
+func TestReadQueryMemoryRequestFromYAMLAndStdin(t *testing.T) {
+	body := `link: true
+fusion_direction: graph_first
+as_of: "2026-10-01T09:00:00Z"
+semantic:
+  query_text: "where is the office"
+  limit: 5
+graph:
+  start:
+    label: Person
+  limit: 10
+`
+	path := filepath.Join(t.TempDir(), "query.yaml")
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	for _, tc := range []struct {
+		name string
+		src  string
+		in   io.Reader
+	}{
+		{"file", path, nil},
+		{"stdin", "-", strings.NewReader(body)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req, err := readQueryMemoryRequest(tc.src, tc.in, "my-agent")
+			if err != nil {
+				t.Fatalf("readQueryMemoryRequest: %v", err)
+			}
+			if !req.GetLink() {
+				t.Error("expected link=true")
+			}
+			if got := req.GetFusionDirection(); got != agentpb.FusionDirection_FUSION_DIRECTION_GRAPH_FIRST {
+				t.Errorf("fusionDirection = %v, want FUSION_DIRECTION_GRAPH_FIRST", got)
+			}
+			if req.GetAsOf() == nil || !req.GetAsOf().AsTime().Equal(mustTime(t, "2026-10-01T09:00:00Z")) {
+				t.Errorf("asOf = %v, want 2026-10-01T09:00:00Z", req.GetAsOf())
+			}
+			if req.GetSemantic().GetQueryText() != "where is the office" || req.GetSemantic().GetLimit() != 5 {
+				t.Errorf("semantic = %v", req.GetSemantic())
+			}
+			if req.GetGraph().GetStart().GetLabel() != "Person" || req.GetGraph().GetLimit() != 10 {
+				t.Errorf("graph = %v", req.GetGraph())
+			}
+		})
+	}
+}
+
+func TestReadQueryMemoryRequestStrictRefusals(t *testing.T) {
+	t.Run("unknown field", func(t *testing.T) {
+		_, err := readQueryMemoryRequest("-", strings.NewReader(`{"unknown_field": true}`), "agent-a")
+		if err == nil || !strings.Contains(err.Error(), "unknown_field") {
+			t.Fatalf("error = %v, want refusal naming unknown_field", err)
+		}
+	})
+	t.Run("unknown enum", func(t *testing.T) {
+		_, err := readQueryMemoryRequest("-", strings.NewReader(`{"fusion_direction": "sideways"}`), "agent-a")
+		if err == nil || !strings.Contains(err.Error(), "sideways") {
+			t.Fatalf("error = %v, want refusal naming sideways", err)
+		}
+	})
+}
+
+func TestReadQueryMemoryRequestScopeIDHandling(t *testing.T) {
+	for _, key := range []string{"scope_id", "scopeId", "agent_instance_id", "agentInstanceId"} {
+		t.Run("conflict_"+key, func(t *testing.T) {
+			body := fmt.Sprintf(`{"%s":"agent-b","semantic":{"query_text":"hi"}}`, key)
+			_, err := readQueryMemoryRequest("-", strings.NewReader(body), "agent-a")
+			var refusal *cliError
+			if !errors.As(err, &refusal) || refusal.Reason() != ReasonConflictingFlags {
+				t.Fatalf("error = %v, want ReasonConflictingFlags", err)
+			}
+			if !strings.Contains(err.Error(), "agent-b") || !strings.Contains(err.Error(), "agent-a") {
+				t.Errorf("error = %q, want both scope ids named", err.Error())
+			}
+		})
+		t.Run("matching_"+key, func(t *testing.T) {
+			body := fmt.Sprintf(`{"%s":"agent-a","semantic":{"query_text":"hi"}}`, key)
+			req, err := readQueryMemoryRequest("-", strings.NewReader(body), "agent-a")
+			if err != nil {
+				t.Fatalf("readQueryMemoryRequest: %v", err)
+			}
+			if req.GetScopeId() != "" || req.GetAgentInstanceId() != "" {
+				t.Errorf("expected route scope stripped, got scope=%q agent=%q", req.GetScopeId(), req.GetAgentInstanceId())
+			}
+		})
+	}
+}
+
+func TestMemoryQueryFromFileConflictingFlags(t *testing.T) {
+	resetPresentation(t)
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("JENNAH_API_KEY", "")
+	path := filepath.Join(t.TempDir(), "query.yaml")
+	if err := os.WriteFile(path, []byte(`semantic: {query_text: hi}`), 0o600); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	for _, tc := range []struct {
+		flag string
+		args []string
+	}{
+		{"text", []string{"--text", "hello"}},
+		{"limit", []string{"--limit", "5"}},
+		{"log-limit", []string{"--log-limit", "5"}},
+		{"graph-json", []string{"--graph-json", "g.json"}},
+		{"scope", []string{"--scope", "other"}},
+		{"filter", []string{"--filter", "k=v"}},
+		{"as-of-valid", []string{"--as-of-valid", "2026-10-01"}},
+		{"as-of-tx", []string{"--as-of-tx", "2026-10-01"}},
+		{"since", []string{"--since", "2026-10-01"}},
+	} {
+		t.Run(tc.flag, func(t *testing.T) {
+			cmd := memoryQueryCmd(agentMemoryFamily())
+			cmd.SetArgs(append([]string{"agent-a", "--from-file", path}, tc.args...))
+			cmd.SilenceUsage, cmd.SilenceErrors = true, true
+			err := cmd.Execute()
+			var refusal *cliError
+			if !errors.As(err, &refusal) || refusal.Reason() != ReasonConflictingFlags {
+				t.Fatalf("flag --%s: error = %v, want ReasonConflictingFlags", tc.flag, err)
+			}
+			if !strings.Contains(err.Error(), "--"+tc.flag) {
+				t.Errorf("error = %q, want it to name --%s", err.Error(), tc.flag)
+			}
+		})
+	}
+}
+
+func TestMemoryQueryFromFileAllowsDefaultLimitAndSendsRequest(t *testing.T) {
+	resetPresentation(t)
+	pres = presentation{format: FormatTable}
+	var gotPath string
+	var gotReq agentpb.QueryMemoryRequest
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		b, _ := io.ReadAll(r.Body)
+		if err := protojsonUnmarshal.Unmarshal(b, &gotReq); err != nil {
+			t.Errorf("unmarshal request: %v", err)
+		}
+		writeProto(w, &agentpb.QueryMemoryResponse{
+			Semantic: &agentpb.SemanticResult{Matches: []*agentpb.SemanticMatch{{ChunkId: "c-1", RawContent: "ok"}}},
+		})
+	}))
+	defer srv.Close()
+
+	t.Setenv("JENNAH_API_KEY", "jennah_sk_l_test")
+	restore := setEndpoint(t, srv.URL)
+	defer restore()
+
+	path := filepath.Join(t.TempDir(), "query.yaml")
+	body := `link: true
+fusion_direction: graph_first
+semantic:
+  query_text: "hello"
+  limit: 3
+graph:
+  start:
+    label: Person
+`
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+
+	var execErr error
+	out := captureStdout(t, func() {
+		cmd := memoryQueryCmd(agentMemoryFamily())
+		cmd.SetArgs([]string{"agent-a", "--from-file", path})
+		cmd.SilenceUsage, cmd.SilenceErrors = true, true
+		execErr = cmd.Execute()
+	})
+	if execErr != nil {
+		t.Fatalf("execute: %v", execErr)
+	}
+	if gotPath != "/v1/agents/agent-a/memory:query" {
+		t.Errorf("path = %q, want /v1/agents/agent-a/memory:query", gotPath)
+	}
+	if !gotReq.GetLink() || gotReq.GetFusionDirection() != agentpb.FusionDirection_FUSION_DIRECTION_GRAPH_FIRST {
+		t.Errorf("sent request = %+v", &gotReq)
+	}
+	if !strings.Contains(out, "c-1") {
+		t.Errorf("output = %q, want c-1", out)
+	}
+}
+
+func TestPrintMemoryQueryFused(t *testing.T) {
+	fused := &agentpb.FusedResult{Items: []*structpb.Struct{
+		graphRow(t, map[string]any{"score": 0.9, "chunk_id": "c-1", "n0_id": "alice"}),
+		graphRow(t, map[string]any{"score": 0.7, "chunk_id": "c-2", "note": "extra"}),
+	}}
+	render := func(out *agentpb.QueryMemoryResponse, format Format) string {
+		resetPresentation(t)
+		pres = presentation{format: format}
+		return captureStdout(t, func() {
+			if err := printMemoryQuery(out, false, timeBounds{}); err != nil {
+				t.Fatalf("printMemoryQuery: %v", err)
+			}
+		})
+	}
+
+	fusedOnly := &agentpb.QueryMemoryResponse{Fused: fused}
+	const wantTable = "N0_ID  CHUNK_ID  NOTE   SCORE\n" +
+		"alice  c-1       -      0.9\n" +
+		"-      c-2       extra  0.7\n"
+	got := render(fusedOnly, FormatTable)
+	if got != wantTable {
+		t.Errorf("table =\n%s\nwant\n%s", got, wantTable)
+	}
+	if again := render(fusedOnly, FormatTable); again != got {
+		t.Error("two renders of the same fused result differ")
+	}
+
+	withSections := &agentpb.QueryMemoryResponse{
+		Semantic: &agentpb.SemanticResult{Matches: []*agentpb.SemanticMatch{{ChunkId: "c-1"}}},
+		Graph:    &agentpb.GraphResult{Rows: []*structpb.Struct{graphRow(t, map[string]any{"n0_id": "alice"})}},
+		Fused:    fused,
+	}
+	got = render(withSections, FormatTable)
+	i, j, k := strings.Index(got, "DISTANCE"), strings.Index(got, "N0_ID\n"), strings.Index(got, "\n\nN0_ID  CHUNK_ID")
+	if i < 0 || j < i || k < j {
+		t.Errorf("output = %q, want semantic, then graph, then fused after a section break", got)
+	}
+
+	if empty := render(&agentpb.QueryMemoryResponse{Fused: &agentpb.FusedResult{}}, FormatTable); empty != "No fused items.\n" {
+		t.Errorf("empty fused = %q, want empty note", empty)
+	}
+
+	ndjson := render(fusedOnly, FormatNDJSON)
+	lines := strings.Split(strings.TrimSpace(ndjson), "\n")
+	if len(lines) != 2 {
+		t.Fatalf("ndjson = %q, want one record per fused item", ndjson)
+	}
+	for _, l := range lines {
+		if !strings.HasPrefix(l, `{"section":"fused","record":{`) {
+			t.Errorf("ndjson line %q, want a fused-tagged record", l)
+		}
+	}
+
+	doc := render(fusedOnly, FormatJSON)
+	if !strings.Contains(doc, `"fused"`) || !strings.Contains(doc, `"chunk_id": "c-1"`) {
+		t.Errorf("json = %q, want the response verbatim", doc)
+	}
+}
+
+func TestMemoryQueryFusedProjectionRefused(t *testing.T) {
+	for _, p := range []presentation{
+		{format: FormatTable, fields: []string{"score"}},
+		{format: FormatName},
+	} {
+		resetPresentation(t)
+		pres = p
+		err := printMemoryQuery(&agentpb.QueryMemoryResponse{Fused: &agentpb.FusedResult{}}, false, timeBounds{})
+		var refusal *cliError
+		if !errors.As(err, &refusal) || refusal.Reason() != ReasonConflictingFlags || !strings.Contains(err.Error(), "fused results") {
+			t.Errorf("pres=%+v: printMemoryQuery err = %v, want fused projection refusal", p, err)
+		}
+
+		t.Setenv("HOME", t.TempDir())
+		t.Setenv("JENNAH_API_KEY", "")
+		path := filepath.Join(t.TempDir(), "query.yaml")
+		if err := os.WriteFile(path, []byte("link: true\nsemantic: {query_text: hi}\ngraph: {start: {label: Person}}\n"), 0o600); err != nil {
+			t.Fatalf("write: %v", err)
+		}
+		cmd := memoryQueryCmd(agentMemoryFamily())
+		cmd.SetArgs([]string{"agent-a", "--from-file", path})
+		cmd.SilenceUsage, cmd.SilenceErrors = true, true
+		err = cmd.Execute()
+		if !errors.As(err, &refusal) || refusal.Reason() != ReasonConflictingFlags || !strings.Contains(err.Error(), "fused results") {
+			t.Errorf("pres=%+v: cmd err = %v, want local fused projection refusal", p, err)
+		}
+	}
+}
+
+func TestInspectValidityColumns(t *testing.T) {
+	ts1 := timestamppb.New(mustTime(t, "2026-08-24T09:00:00Z"))
+	ts2 := timestamppb.New(mustTime(t, "2026-09-01T10:00:00Z"))
+
+	t.Run("temporal rows show VALID FROM and VALID TO before TAGS", func(t *testing.T) {
+		resetPresentation(t)
+		pres = presentation{format: FormatTable}
+		out := &agentpb.InspectMemoryResponse{
+			Vectors: &agentpb.VectorInspectResult{Chunks: []*agentpb.VectorChunkInfo{
+				{ChunkId: "c-1", RawContent: "old", TokenCount: proto.Int64(2), UpdatedAt: ts1, ValidAt: ts1, InvalidAt: ts2, Metadata: map[string]string{"k": "v"}},
+				{ChunkId: "c-2", RawContent: "new", TokenCount: proto.Int64(3), UpdatedAt: ts2},
+			}},
+			Graph: &agentpb.GraphInspectResult{
+				Edges: []*agentpb.GraphEdge{
+					{EdgeId: "e-1", SourceNodeId: "a", TargetNodeId: "b", RelationshipType: "KNOWS", UpdatedAt: ts1, ValidAt: ts1},
+					{EdgeId: "e-2", SourceNodeId: "b", TargetNodeId: "c", RelationshipType: "KNOWS", UpdatedAt: ts2, InvalidAt: ts2},
+				},
+			},
+		}
+		got := captureStdout(t, func() {
+			if err := printInspect(out); err != nil {
+				t.Fatalf("printInspect: %v", err)
+			}
+		})
+		if n := strings.Count(got, "VALID FROM"); n != 2 {
+			t.Errorf("got %d VALID FROM headers, want 2:\n%s", n, got)
+		}
+		if n := strings.Count(got, "VALID TO"); n != 2 {
+			t.Errorf("got %d VALID TO headers, want 2:\n%s", n, got)
+		}
+		chunkHeader := strings.Split(got, "\n")[0]
+		if strings.Index(chunkHeader, "VALID TO") > strings.Index(chunkHeader, "TAGS") {
+			t.Errorf("chunk header = %q, want VALID TO before TAGS", chunkHeader)
+		}
+		if !strings.Contains(got, "2026-08-24T09:00:00Z  2026-09-01T10:00:00Z") {
+			t.Errorf("output missing chunk validity timestamps:\n%s", got)
+		}
+	})
+
+	t.Run("untemporal rows omit validity columns", func(t *testing.T) {
+		resetPresentation(t)
+		pres = presentation{format: FormatTable}
+		out := &agentpb.InspectMemoryResponse{
+			Vectors: &agentpb.VectorInspectResult{Chunks: []*agentpb.VectorChunkInfo{
+				{ChunkId: "c-1", RawContent: "hello", TokenCount: proto.Int64(3), UpdatedAt: ts1},
+			}},
+			Graph: &agentpb.GraphInspectResult{
+				Edges: []*agentpb.GraphEdge{
+					{EdgeId: "e-1", SourceNodeId: "n-1", TargetNodeId: "n-2", RelationshipType: "WORKS_AT", UpdatedAt: ts1},
+				},
+			},
+		}
+		got := captureStdout(t, func() {
+			if err := printInspect(out); err != nil {
+				t.Fatalf("printInspect: %v", err)
+			}
+		})
+		if strings.Contains(got, "VALID FROM") || strings.Contains(got, "VALID TO") {
+			t.Errorf("untemporal inspect showed validity columns:\n%s", got)
+		}
+	})
+
+	t.Run("projection keeps validAt and invalidAt on untemporal chunks", func(t *testing.T) {
+		resetPresentation(t)
+		pres = presentation{format: FormatTable, fields: []string{"validAt", "invalidAt"}}
+		out := &agentpb.InspectMemoryResponse{
+			Vectors: &agentpb.VectorInspectResult{Chunks: []*agentpb.VectorChunkInfo{
+				{ChunkId: "c-1", RawContent: "hello", UpdatedAt: ts1},
+			}},
+		}
+		got := captureStdout(t, func() {
+			if err := printInspect(out); err != nil {
+				t.Fatalf("printInspect: %v", err)
+			}
+		})
+		want := "VALID FROM  VALID TO\n-           -\n"
+		if got != want {
+			t.Errorf("projected output =\n%q\nwant\n%q", got, want)
+		}
+	})
 }

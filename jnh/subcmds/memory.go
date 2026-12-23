@@ -151,7 +151,7 @@ func memoryCmd(fam memoryFamily) *cobra.Command {
 // bound on how many, or about which of them the caller may reach, is checked
 // here; see the flag's help for why.
 func memoryQueryCmd(fam memoryFamily) *cobra.Command {
-	var text, graphJSON, asOfValid, asOfTx, since string
+	var fromFile, text, graphJSON, asOfValid, asOfTx, since string
 	var limit, logLimit int
 	var extra, filter []string
 	cmd := &cobra.Command{
@@ -161,31 +161,54 @@ func memoryQueryCmd(fam memoryFamily) *cobra.Command {
 		Args:              cobra.ExactArgs(1),
 		ValidArgsFunction: completeFrom(fam.complete),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			// The document is read and refused, like every other local refusal, before
-			// any credential work: a caller learns a traversal is malformed without a
-			// login and without a round trip.
-			// The instants are parsed before the document is read so that a typo in
-			// one is reported as itself, whatever else is wrong with the command.
-			tb, err := resolveTimeBounds(asOfValid, asOfTx, since, time.Now())
-			if err != nil {
-				return err
-			}
-			var graph *agentpb.GraphQuery
-			if graphJSON != "" {
-				g, err := readGraphDocument(graphJSON, cmd.InOrStdin())
+			var in *agentpb.QueryMemoryRequest
+			var tb timeBounds
+			var err error
+			if fromFile != "" {
+				for _, flag := range []string{"text", "limit", "log-limit", "graph-json", "scope", "filter", "as-of-valid", "as-of-tx", "since"} {
+					if cmd.Flags().Changed(flag) {
+						return refuse(ReasonConflictingFlags,
+							"--from-file cannot be combined with --%s: supply the whole QueryMemoryRequest in the file, or use flags without --from-file", flag)
+					}
+				}
+				in, err = readQueryMemoryRequest(fromFile, cmd.InOrStdin(), args[0])
 				if err != nil {
 					return err
 				}
-				graph = g
-				// Checked here rather than at print time so that a refusal is made before
-				// the request is, not after the platform has answered it.
-				if pres.projecting() {
+				// Checked before credentials so a refusal happens without a login or round trip.
+				if pres.projecting() && in.GetLink() {
+					return refuseFusedProjection()
+				}
+				if pres.projecting() && in.GetGraph() != nil {
 					return refuseGraphProjection()
 				}
-			}
-			in, err := buildQueryMemoryRequest(text, limit, logLimit, graph, extra, filter, tb)
-			if err != nil {
-				return err
+			} else {
+				// The document is read and refused, like every other local refusal, before
+				// any credential work: a caller learns a traversal is malformed without a
+				// login and without a round trip.
+				// The instants are parsed before the document is read so that a typo in
+				// one is reported as itself, whatever else is wrong with the command.
+				tb, err = resolveTimeBounds(asOfValid, asOfTx, since, time.Now())
+				if err != nil {
+					return err
+				}
+				var graph *agentpb.GraphQuery
+				if graphJSON != "" {
+					g, err := readGraphDocument(graphJSON, cmd.InOrStdin())
+					if err != nil {
+						return err
+					}
+					graph = g
+					// Checked here rather than at print time so that a refusal is made before
+					// the request is, not after the platform has answered it.
+					if pres.projecting() {
+						return refuseGraphProjection()
+					}
+				}
+				in, err = buildQueryMemoryRequest(text, limit, logLimit, graph, extra, filter, tb)
+				if err != nil {
+					return err
+				}
 			}
 			ctx := cmd.Context()
 			cl, creds, err := session()
@@ -201,9 +224,10 @@ func memoryQueryCmd(fam memoryFamily) *cobra.Command {
 			// One scope means one possible origin, so the provenance column is
 			// dropped: a column carrying the same value on every row is noise, and
 			// adding one would change every existing single-scope rendering.
-			return printMemoryQuery(&out, len(extra) > 0, tb)
+			return printMemoryQuery(&out, len(in.GetAdditionalScopes()) > 0, tb)
 		},
 	}
+	cmd.Flags().StringVar(&fromFile, "from-file", "", "path to a QueryMemoryRequest as JSON or YAML, or - for standard input")
 	cmd.Flags().StringVar(&text, "text", "", "semantic query text (embedded server-side)")
 	cmd.Flags().IntVar(&limit, "limit", 10, "max semantic matches to return")
 	cmd.Flags().IntVar(&logLimit, "log-limit", 0, "if >0, also return this many recent execution-log steps")
@@ -512,6 +536,55 @@ func readGraphDocument(path string, stdin io.Reader) (*agentpb.GraphQuery, error
 	return &g, nil
 }
 
+// readQueryMemoryRequest reads a QueryMemoryRequest from a file, or from stdin
+// when path is "-", as JSON or YAML. It validates and strips any route scope id
+// so the destination always comes from the command line, normalizes enum
+// shorthands, and decodes strictly.
+func readQueryMemoryRequest(path string, stdin io.Reader, targetScope string) (*agentpb.QueryMemoryRequest, error) {
+	var raw []byte
+	var err error
+	name := path
+	if path == "-" {
+		name = "standard input"
+		raw, err = io.ReadAll(stdin)
+	} else {
+		raw, err = os.ReadFile(path)
+	}
+	if err != nil {
+		return nil, err
+	}
+	body, err := decodeJSONOrYAML(raw, name)
+	if err != nil {
+		return nil, err
+	}
+	for _, k := range []string{"scope_id", "scopeId", "agent_instance_id", "agentInstanceId"} {
+		v, present := body[k]
+		if !present {
+			continue
+		}
+		if s, ok := v.(string); ok {
+			if s != "" && s != targetScope {
+				return nil, refuse(ReasonConflictingFlags,
+					"the request file names scope %q but the command names %q: the target scope comes from the command line", s, targetScope).
+					withHint("drop %s from the file, or run the command for %s", k, s)
+			}
+			delete(body, k)
+		}
+	}
+	var in agentpb.QueryMemoryRequest
+	if err := normalizeRequest(body, in.ProtoReflect().Descriptor(), name); err != nil {
+		return nil, err
+	}
+	normalized, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	if err := requestUnmarshal.Unmarshal(normalized, &in); err != nil {
+		return nil, fmt.Errorf("%s is not a valid memory query request: %w", name, err)
+	}
+	return &in, nil
+}
+
 // refuseGraphProjection explains why --fields and -o name cannot select from a
 // graph result: its columns are the traversal's bindings, defined by the caller's
 // document rather than by a view this CLI publishes, so there is no field list to
@@ -522,10 +595,27 @@ func refuseGraphProjection() error {
 		projectionFlag()).withHint("read the result with -o json or -o ndjson and select from that")
 }
 
+// refuseFusedProjection explains why --fields and -o name cannot select from
+// fused results: their fields are dynamic rather than a fixed view published by
+// this command.
+func refuseFusedProjection() error {
+	return refuse(ReasonConflictingFlags,
+		"%s cannot select from fused results: their fields are dynamic, set by the query rather than published by this command",
+		projectionFlag()).withHint("read the result with -o json or -o ndjson and select from that")
+}
+
 const memoryQueryLongHelp = `Query one scope's memory, and optionally other scopes alongside it.
 
 A query with no --scope reads the scope you named, and is exactly what it was
 before scopes had a kind.
+
+ADVANCED REQUESTS FROM A FILE
+
+--from-file <file|-> reads a whole QueryMemoryRequest as JSON or YAML (or - for
+standard input), parsed strictly with enum normalization. Use it for shapes
+that have no flag form: link, fusion_direction, physical as_of, and precomputed
+embeddings. It cannot be combined with flag-based query options, and any scope
+id in the file must match the scope named on the command line.
 
 NARROWING BY METADATA
 
@@ -1093,6 +1183,12 @@ var (
 			{name: "tokenCount", header: "TOKENS", value: func(c *agentpb.VectorChunkInfo) string { return strconv.FormatInt(c.GetTokenCount(), 10) }},
 			{name: "truncated", header: "TRUNCATED", value: func(c *agentpb.VectorChunkInfo) string { return yesNo(c.GetTruncated()) }},
 			{name: "updatedAt", header: "UPDATED", value: func(c *agentpb.VectorChunkInfo) string { return formatTimestamp(c.GetUpdatedAt()) }},
+			{name: "validAt", header: "VALID FROM", value: func(c *agentpb.VectorChunkInfo) string {
+				return dashIfEmpty(formatTimestamp(c.GetValidAt()))
+			}},
+			{name: "invalidAt", header: "VALID TO", value: func(c *agentpb.VectorChunkInfo) string {
+				return dashIfEmpty(formatTimestamp(c.GetInvalidAt()))
+			}},
 			{name: "metadata", header: "TAGS", value: func(c *agentpb.VectorChunkInfo) string {
 				return truncateCell(renderMetadata(c.GetMetadata()), memoryCellWidth)
 			}},
@@ -1150,6 +1246,12 @@ var (
 			{name: "relationshipType", header: "RELATIONSHIP", value: func(e *agentpb.GraphEdge) string { return e.GetRelationshipType() }},
 			{name: "targetNodeId", header: "TARGET", value: func(e *agentpb.GraphEdge) string { return e.GetTargetNodeId() }},
 			{name: "updatedAt", header: "UPDATED", value: func(e *agentpb.GraphEdge) string { return formatTimestamp(e.GetUpdatedAt()) }},
+			{name: "validAt", header: "VALID FROM", value: func(e *agentpb.GraphEdge) string {
+				return dashIfEmpty(formatTimestamp(e.GetValidAt()))
+			}},
+			{name: "invalidAt", header: "VALID TO", value: func(e *agentpb.GraphEdge) string {
+				return dashIfEmpty(formatTimestamp(e.GetInvalidAt()))
+			}},
 			{name: "metadata", header: "TAGS", value: func(e *agentpb.GraphEdge) string {
 				return truncateCell(renderMetadata(e.GetMetadata()), memoryCellWidth)
 			}},
@@ -1264,6 +1366,21 @@ func classedIf(rows []*agentpb.GraphNode, v view[*agentpb.GraphNode]) view[*agen
 	return v.without("nodeType")
 }
 
+// validIf drops the bi-temporal validity columns from a listing whose rows carry
+// neither valid_at nor invalid_at, so untemporal workspaces keep their existing
+// output. A projection keeps both columns for taggedIf's reason.
+func validIf[T proto.Message](rows []T, validAt, invalidAt func(T) *timestamppb.Timestamp, v view[T]) view[T] {
+	if pres.projecting() {
+		return v
+	}
+	for _, r := range rows {
+		if validAt(r) != nil || invalidAt(r) != nil {
+			return v
+		}
+	}
+	return v.without("validAt", "invalidAt")
+}
+
 // memoryCellWidth is how much of a free-text field a table cell shows. Fixed,
 // not fitted: see truncateCell.
 const memoryCellWidth = 60
@@ -1333,6 +1450,7 @@ func printMemoryQuery(out *agentpb.QueryMemoryResponse, multi bool, tb timeBound
 	matches := out.GetSemantic().GetMatches()
 	steps := out.GetLog().GetSteps()
 	paths := out.GetGraph().GetRows()
+	fused := out.GetFused().GetItems()
 	sections := 0
 	if out.GetSemantic() != nil {
 		sections++
@@ -1343,6 +1461,12 @@ func printMemoryQuery(out *agentpb.QueryMemoryResponse, multi bool, tb timeBound
 	if out.GetGraph() != nil {
 		if pres.projecting() {
 			return refuseGraphProjection()
+		}
+		sections++
+	}
+	if out.GetFused() != nil {
+		if pres.projecting() {
+			return refuseFusedProjection()
 		}
 		sections++
 	}
@@ -1363,7 +1487,10 @@ func printMemoryQuery(out *agentpb.QueryMemoryResponse, multi bool, tb timeBound
 		if err := streamTagged("log", steps); err != nil {
 			return err
 		}
-		return streamTagged("graph", paths)
+		if err := streamTagged("graph", paths); err != nil {
+			return err
+		}
+		return streamTagged("fused", fused)
 	}
 	if pres.projecting() && sections > 1 {
 		return refuseMultiSectionProjection()
@@ -1416,6 +1543,18 @@ func printMemoryQuery(out *agentpb.QueryMemoryResponse, multi bool, tb timeBound
 			notes.empty = "No graph paths " + readAt + "."
 		}
 		if err := printListing(graphPathView(paths), paths, out, notes); err != nil {
+			return err
+		}
+	}
+	if out.GetFused() != nil {
+		if out.GetSemantic() != nil || out.GetLog() != nil || out.GetGraph() != nil {
+			sectionBreak()
+		}
+		notes := listNotes{empty: "No fused items.", footer: readAt}
+		if readAt != "" {
+			notes.empty = "No fused items " + readAt + "."
+		}
+		if err := printListing(graphPathView(fused), fused, out, notes); err != nil {
 			return err
 		}
 	}
@@ -1639,7 +1778,8 @@ func printInspect(out *agentpb.InspectMemoryResponse) error {
 	// tags are and the table it always had everywhere else.
 	if out.GetVectors() != nil {
 		if err := section(func() error {
-			v := taggedIf(chunks, (*agentpb.VectorChunkInfo).GetMetadata, chunkView, chunkPlainView)
+			v := validIf(chunks, (*agentpb.VectorChunkInfo).GetValidAt, (*agentpb.VectorChunkInfo).GetInvalidAt,
+				taggedIf(chunks, (*agentpb.VectorChunkInfo).GetMetadata, chunkView, chunkPlainView))
 			return printListing(v, chunks, out, listNotes{empty: "No stored chunks."})
 		}); err != nil {
 			return err
@@ -1653,7 +1793,8 @@ func printInspect(out *agentpb.InspectMemoryResponse) error {
 			return err
 		}
 		if err := section(func() error {
-			v := taggedIf(edges, (*agentpb.GraphEdge).GetMetadata, edgeView, edgePlainView)
+			v := validIf(edges, (*agentpb.GraphEdge).GetValidAt, (*agentpb.GraphEdge).GetInvalidAt,
+				taggedIf(edges, (*agentpb.GraphEdge).GetMetadata, edgeView, edgePlainView))
 			return printListing(v, edges, out, listNotes{empty: "No graph edges."})
 		}); err != nil {
 			return err

@@ -70,3 +70,62 @@ func TestWhoamiShowsTheCallingKey(t *testing.T) {
 		t.Error("a user login shows no key")
 	}
 }
+
+func TestProviderLabel(t *testing.T) {
+	for _, tc := range []struct {
+		provider authpb.Provider
+		want     string
+	}{
+		{authpb.Provider_PROVIDER_GOOGLE, "google"},
+		{authpb.Provider_PROVIDER_GITHUB, "github"},
+		{authpb.Provider_PROVIDER_MICROSOFT, "microsoft"},
+		{authpb.Provider_PROVIDER_OIDC, "oidc"},
+		{authpb.Provider_PROVIDER_RIPPLE, "ripple"},
+		{authpb.Provider(99), "99"},
+	} {
+		if got := providerLabel(tc.provider); got != tc.want {
+			t.Errorf("providerLabel(%v) = %q, want %q", tc.provider, got, tc.want)
+		}
+	}
+}
+
+func TestWhoamiGatewayStopsAt(t *testing.T) {
+	stop := time.Date(2027, 1, 15, 12, 0, 0, 0, time.UTC)
+	resetPresentation(t)
+	pres = presentation{format: FormatTable}
+
+	withStop := &authpb.WhoAmIResponse{
+		Identity:    &authpb.Identity{UserId: "u-1", Provider: authpb.Provider_PROVIDER_RIPPLE},
+		Entitlement: &authpb.Entitlement{Tier: "free", GatewayStopsAt: timestamppb.New(stop)},
+	}
+	out := captureStdout(t, func() {
+		if err := printRecord(whoamiView(nil), withStop, withStop); err != nil {
+			t.Fatalf("printRecord: %v", err)
+		}
+	})
+	if !strings.Contains(out, "GATEWAY STOPS") || !strings.Contains(out, formatTimestamp(timestamppb.New(stop))) {
+		t.Errorf("output missing GATEWAY STOPS deadline:\n%s", out)
+	}
+	if !strings.Contains(out, "ripple") {
+		t.Errorf("output missing ripple provider label:\n%s", out)
+	}
+
+	for _, tc := range []struct {
+		name string
+		resp *authpb.WhoAmIResponse
+	}{
+		{"unset deadline", &authpb.WhoAmIResponse{Entitlement: &authpb.Entitlement{Tier: "pro"}}},
+		{"nil entitlement", &authpb.WhoAmIResponse{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			out := captureStdout(t, func() {
+				if err := printRecord(whoamiView(nil), tc.resp, tc.resp); err != nil {
+					t.Fatalf("printRecord: %v", err)
+				}
+			})
+			if strings.Contains(out, "GATEWAY STOPS") {
+				t.Errorf("output unexpectedly showed GATEWAY STOPS:\n%s", out)
+			}
+		})
+	}
+}

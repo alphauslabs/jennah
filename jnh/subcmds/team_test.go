@@ -348,3 +348,22 @@ func TestInvitationListingCarriesNoToken(t *testing.T) {
 		}
 	}
 }
+
+func TestTeamHelpReflectsCLIRoleManagement(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		long string
+	}{
+		{"team", TeamCmd().Long},
+		{"team set-role", teamSetRoleCmd().Long},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if !strings.Contains(tc.long, "jnh team roles create|update|delete") {
+				t.Errorf("%s help missing CLI role management reference:\n%s", tc.name, tc.long)
+			}
+			if strings.Contains(strings.ToLower(tc.long), "defined in the console") {
+				t.Errorf("%s help still claims roles are defined in the console:\n%s", tc.name, tc.long)
+			}
+		})
+	}
+}

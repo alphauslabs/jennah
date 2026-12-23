@@ -33,11 +33,8 @@ func TeamCmd() *cobra.Command {
 		Short: "Members, invitations, and the roles you can assign",
 		Long: `Read and manage who belongs to your active enterprise.
 
-Roles are ASSIGNED here and DEFINED in the console. A role's selectors are the
-agents and datasets its holders reach, and a mistyped selector widens or narrows
-access without failing, so editing one belongs to an interface that can show you
-the permission catalog and the current reach beside the field you are changing.
-This command lists roles read-only and assigns them by name.`,
+List custom roles with ` + "`jnh team roles`" + `, define and edit them with
+` + "`jnh team roles create|update|delete`" + `, and assign them with ` + "`jnh team set-role`" + `.`,
 	}
 	cmd.AddCommand(
 		teamListCmd(),
@@ -335,8 +332,8 @@ func teamSetRoleCmd() *cobra.Command {
 		Long: `Change one member's role.
 
 Pass EITHER --role, naming a built-in role, OR --custom-role, naming a custom role
-that already exists in this enterprise (see ` + "`jnh team roles`" + `). Roles are
-defined in the console; this assigns one that is already defined.
+that already exists in this enterprise (see ` + "`jnh team roles`" + `). Define and edit
+custom roles with ` + "`jnh team roles create|update|delete`" + `, and assign one here.
 
 ROLE_ROOT cannot be assigned. Exactly one root exists per enterprise and it moves
 by transfer, not by grant.

@@ -61,6 +61,9 @@ func whoamiView(names map[string]string) view[*authpb.WhoAmIResponse] {
 			{name: "trial", header: "TRIAL", omitEmpty: true, value: func(r *authpb.WhoAmIResponse) string {
 				return trialLabel(r.GetEntitlement(), time.Now())
 			}},
+			{name: "gatewayStopsAt", header: "GATEWAY STOPS", omitEmpty: true, value: func(r *authpb.WhoAmIResponse) string {
+				return formatTimestamp(r.GetEntitlement().GetGatewayStopsAt())
+			}},
 			// The API key the caller used, if any: run with a key, whoami is how
 			// the key's holder learns when it expires.
 			{name: "apiKey", header: "KEY", omitEmpty: true, value: func(r *authpb.WhoAmIResponse) string {
@@ -156,6 +159,8 @@ func providerLabel(p authpb.Provider) string {
 		return "microsoft"
 	case authpb.Provider_PROVIDER_OIDC:
 		return "oidc"
+	case authpb.Provider_PROVIDER_RIPPLE:
+		return "ripple"
 	default:
 		return p.String()
 	}
