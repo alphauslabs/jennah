@@ -117,7 +117,7 @@ func formResendHint(key string) string {
 
 func memoryFormCmd(fam memoryFamily) *cobra.Command {
 	var fromFile, formationKey, observedAt string
-	var noFormationKey bool
+	var noFormationKey, async bool
 	var timeout time.Duration
 	cmd := &cobra.Command{
 		Use:               "form <" + fam.arg + "> --from-file <file|->",
@@ -126,6 +126,10 @@ func memoryFormCmd(fam memoryFamily) *cobra.Command {
 		Args:              cobra.ExactArgs(1),
 		ValidArgsFunction: completeFrom(fam.complete),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if async && cmd.Flags().Changed("timeout") {
+				return refuse(ReasonConflictingFlags, "--timeout cannot be combined with --async: async submission returns immediately without waiting for completion").
+					withHint("drop --timeout, or poll with `%s formation <agent-id> <formation-id> --wait --wait-timeout ...`", fam.cmdline)
+			}
 			if fromFile == "" {
 				return errors.New("--from-file is required (a path, or - for standard input): a conversation is an ordered list of turns and has no flag form")
 			}
@@ -163,6 +167,30 @@ func memoryFormCmd(fam memoryFamily) *cobra.Command {
 					return err
 				}
 			}
+			if async {
+				ctx := cmd.Context()
+				cl, creds, err := session()
+				if err != nil {
+					return err
+				}
+				subIn := &agentpb.SubmitFormationRequest{
+					Turns:        in.GetTurns(),
+					FormationKey: in.GetFormationKey(),
+					ObservedAt:   in.GetObservedAt(),
+				}
+				var subOut agentpb.SubmitFormationResponse
+				err = withRefresh(ctx, cl, creds, func(tok string) (int, error) {
+					return cl.submitFormation(ctx, tok, fam.path, agent, subIn, &subOut)
+				})
+				if err != nil {
+					return formFailure(err, in.GetFormationKey())
+				}
+				if err := printRecord(formationView, subOut.GetFormation(), &subOut); err != nil {
+					return err
+				}
+				note(fmt.Sprintf("\nPoll status with: %s formation %s %s", fam.cmdline, agent, subOut.GetFormation().GetFormationId()))
+				return nil
+			}
 			if timeout <= 0 {
 				return errors.New("--timeout must be positive")
 			}
@@ -189,7 +217,145 @@ func memoryFormCmd(fam memoryFamily) *cobra.Command {
 	cmd.Flags().StringVar(&formationKey, "formation-key", "", "formation key to send (default: derived from the request's content, so a rerun replays)")
 	cmd.Flags().BoolVar(&noFormationKey, "no-formation-key", false, "send no formation key, to form the same conversation again on purpose")
 	cmd.Flags().StringVar(&observedAt, "observed-at", "", "instant the conversation took place (overrides the file's observedAt)")
+	cmd.Flags().BoolVar(&async, "async", false, "submit asynchronously and return immediately without waiting for model calls")
 	cmd.Flags().DurationVar(&timeout, "timeout", formationTimeout, "how long to wait for the formation before giving up")
+	return cmd
+}
+
+// formationStateLabel renders a FormationState enum without its prefix.
+func formationStateLabel(s agentpb.FormationState) string {
+	name := strings.TrimPrefix(s.String(), "FORMATION_STATE_")
+	if name == "" || name == "UNSPECIFIED" {
+		return "-"
+	}
+	return strings.ToLower(name)
+}
+
+func formationTerminal(f *agentpb.Formation) bool {
+	if f == nil {
+		return false
+	}
+	switch f.GetState() {
+	case agentpb.FormationState_FORMATION_STATE_FINISHED, agentpb.FormationState_FORMATION_STATE_FAILED:
+		return true
+	default:
+		return false
+	}
+}
+
+var formationView = view[*agentpb.Formation]{
+	id: "formationId",
+	cols: []column[*agentpb.Formation]{
+		{name: "formationId", header: "FORMATION", value: func(f *agentpb.Formation) string { return f.GetFormationId() }},
+		{name: "scopeId", header: "SCOPE", value: func(f *agentpb.Formation) string { return dashIfEmpty(f.GetScopeId()) }},
+		{name: "state", header: "STATE", value: func(f *agentpb.Formation) string { return formationStateLabel(f.GetState()) }},
+		{name: "acceptedAt", header: "ACCEPTED", value: func(f *agentpb.Formation) string { return formatTimestamp(f.GetAcceptedAt()) }},
+		{name: "finishedAt", header: "FINISHED", omitEmpty: true, value: func(f *agentpb.Formation) string { return formatTimestamp(f.GetFinishedAt()) }},
+		{name: "failureReason", header: "FAILURE REASON", omitEmpty: true, value: func(f *agentpb.Formation) string { return f.GetFailureReason() }},
+		{name: "failureMessage", header: "FAILURE MESSAGE", omitEmpty: true, value: func(f *agentpb.Formation) string { return f.GetFailureMessage() }},
+	},
+}
+
+func printFormation(out *agentpb.GetFormationResponse) error {
+	f := out.GetFormation()
+	if err := printRecord(formationView, f, out); err != nil {
+		return err
+	}
+	if pres.format == FormatTable && !pres.projecting() && f != nil &&
+		f.GetState() == agentpb.FormationState_FORMATION_STATE_FINISHED && f.GetReceipt() != nil {
+		sectionBreak()
+		printFormReceipt(f.GetReceipt(), "")
+	}
+	return nil
+}
+
+func memoryFormationCmd(fam memoryFamily) *cobra.Command {
+	var wait bool
+	var waitTimeout, interval time.Duration
+	cmd := &cobra.Command{
+		Use:   "formation <" + fam.arg + "> <formation-id>",
+		Short: "Read the status of an asynchronous memory formation",
+		Long: `Read a formation submitted with ` + "`" + fam.cmdline + " form --async`" + `.
+
+Without --wait, reading a formation exits 0 for any valid state, including
+failed. With --wait, the command polls until the formation finishes, fails, or
+--wait-timeout elapses, and exits non-zero on failure or timeout.`,
+		Args: cobra.ExactArgs(2),
+		ValidArgsFunction: func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
+			if len(args) == 0 {
+				return completeFrom(fam.complete)(cmd, args, toComplete)
+			}
+			return nil, cobra.ShellCompDirectiveNoFileComp
+		},
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if wait {
+				if waitTimeout <= 0 {
+					return errors.New("--wait-timeout must be positive")
+				}
+				if interval <= 0 {
+					return errors.New("--interval must be positive")
+				}
+			}
+			agent, formationID := args[0], args[1]
+			ctx := cmd.Context()
+			cl, creds, err := session()
+			if err != nil {
+				return err
+			}
+			var out agentpb.GetFormationResponse
+			if err := withRefresh(ctx, cl, creds, func(tok string) (int, error) {
+				return cl.getFormation(ctx, tok, fam.path, agent, formationID, &out)
+			}); err != nil {
+				return err
+			}
+			if wait && !formationTerminal(out.GetFormation()) {
+				waitCtx, cancel := context.WithTimeout(ctx, waitTimeout)
+				defer cancel()
+				ticker := time.NewTicker(interval)
+				defer ticker.Stop()
+				for {
+					select {
+					case <-waitCtx.Done():
+						if errors.Is(waitCtx.Err(), context.DeadlineExceeded) {
+							return refuse(ReasonTimedOut, "timed out after %s waiting for formation %q to finish", waitTimeout, formationID)
+						}
+						return waitCtx.Err()
+					case <-ticker.C:
+					}
+					if err := withRefresh(waitCtx, cl, creds, func(tok string) (int, error) {
+						return cl.getFormation(waitCtx, tok, fam.path, agent, formationID, &out)
+					}); err != nil {
+						if errors.Is(waitCtx.Err(), context.DeadlineExceeded) {
+							return refuse(ReasonTimedOut, "timed out after %s waiting for formation %q to finish", waitTimeout, formationID)
+						}
+						return err
+					}
+					if formationTerminal(out.GetFormation()) {
+						break
+					}
+				}
+			}
+			if err := printFormation(&out); err != nil {
+				return err
+			}
+			if wait && out.GetFormation().GetState() == agentpb.FormationState_FORMATION_STATE_FAILED {
+				f := out.GetFormation()
+				reason := f.GetFailureReason()
+				if reason == "" {
+					reason = "unknown"
+				}
+				msg := f.GetFailureMessage()
+				if msg == "" {
+					msg = "no failure message provided"
+				}
+				return fmt.Errorf("formation %q failed (%s): %s", formationID, reason, msg)
+			}
+			return nil
+		},
+	}
+	cmd.Flags().BoolVar(&wait, "wait", false, "poll until the formation reaches finished or failed")
+	cmd.Flags().DurationVar(&waitTimeout, "wait-timeout", 10*time.Minute, "how long --wait keeps waiting")
+	cmd.Flags().DurationVar(&interval, "interval", 2*time.Second, "poll interval when --wait is set")
 	return cmd
 }
 

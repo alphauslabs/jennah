@@ -518,6 +518,17 @@ func (c *apiClient) removeMember(ctx context.Context, accessToken, userID string
 	return c.authedProto(ctx, http.MethodDelete, path, accessToken, nil, out)
 }
 
+// updateEnterprise updates the active enterprise's display name (PATCH /v1/org).
+func (c *apiClient) updateEnterprise(ctx context.Context, accessToken string, in *authpb.UpdateEnterpriseRequest, out *authpb.UpdateEnterpriseResponse) (int, error) {
+	return c.authedProto(ctx, http.MethodPatch, "/v1/org", accessToken, in, out)
+}
+
+// transferRoot atomically transfers root ownership of the active enterprise to
+// another member (POST /v1/org:transferRoot).
+func (c *apiClient) transferRoot(ctx context.Context, accessToken string, in *authpb.TransferRootRequest, out *authpb.TransferRootResponse) (int, error) {
+	return c.authedProto(ctx, http.MethodPost, "/v1/org:transferRoot", accessToken, in, out)
+}
+
 // memoryVocabularyPath addresses a memory vocabulary at one level.
 //
 // All three vocabulary operations reach ONE route, and the level is the scope id
@@ -689,6 +700,20 @@ func (c *apiClient) formMemory(ctx context.Context, accessToken string, rp route
 	// The formation client, not the general one: see formationTimeout. Both the
 	// `form` command and `jnh mcp` reach formation here.
 	return c.authedProtoVia(ctx, c.formationClient(), http.MethodPost, rp(id, "/memory:form"), accessToken, in, out)
+}
+
+// submitFormation enqueues an asynchronous memory formation
+// (POST /v1/{scopes|agents}/{id}/formations) and returns immediately with the
+// accepted Formation record. Uses the general HTTP client rather than the
+// formation client because submission does not wait for model calls.
+func (c *apiClient) submitFormation(ctx context.Context, accessToken string, rp routePath, id string, in *agentpb.SubmitFormationRequest, out *agentpb.SubmitFormationResponse) (int, error) {
+	return c.authedProto(ctx, http.MethodPost, rp(id, "/formations"), accessToken, in, out)
+}
+
+// getFormation reads the current state of a submitted memory formation
+// (GET /v1/{scopes|agents}/{id}/formations/{formation_id}).
+func (c *apiClient) getFormation(ctx context.Context, accessToken string, rp routePath, id, formationID string, out *agentpb.GetFormationResponse) (int, error) {
+	return c.authedProto(ctx, http.MethodGet, rp(id, "/formations/"+url.PathEscape(formationID)), accessToken, nil, out)
 }
 
 // commitMemory writes one transactional batch across a scope's memory sections

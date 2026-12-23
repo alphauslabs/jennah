@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"text/tabwriter"
 
 	authpb "github.com/alphauslabs/jennah-sdk-go/jennah/auth/v1"
 	"github.com/alphauslabs/jennah/jnh/params"
@@ -45,6 +46,7 @@ List custom roles with ` + "`jnh team roles`" + `, define and edit them with
 		teamAcceptCmd(),
 		teamSetRoleCmd(),
 		teamRemoveCmd(),
+		teamTransferRootCmd(),
 	)
 	return cmd
 }
@@ -444,6 +446,87 @@ func confirmRemoval(target, self string) error {
 	fmt.Fprintf(stderr, "About to remove member %s from this enterprise.\n", target)
 	fmt.Fprintln(stderr, "This ends their access within seconds, and is undone only by inviting them again.")
 	return confirmRevoke(fmt.Sprintf("remove member %q", target))
+}
+
+// teamTransferRootCmd transfers enterprise root ownership atomically to another
+// live member. There is deliberately no -y shorthand: an irreversible ownership
+// swap should always be spelled out explicitly.
+func teamTransferRootCmd() *cobra.Command {
+	var yes bool
+	cmd := &cobra.Command{
+		Use:   "transfer-root <user-id>",
+		Short: "Transfer enterprise root ownership to another member",
+		Long: `Atomically transfer root ownership of your active enterprise to another
+live member.
+
+You will immediately become an admin, and only the new owner can reverse the
+transfer. Root transfer is a management-class operation and is unavailable with
+an API key.`,
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			target := strings.TrimSpace(args[0])
+			if target == "" {
+				return errors.New("target user id cannot be blank")
+			}
+			ctx := cmd.Context()
+			cl, creds, err := session()
+			if err != nil {
+				return err
+			}
+			if err := refuseManagementByKey(creds, "transfer root ownership"); err != nil {
+				return err
+			}
+			if !yes && !params.DryRun {
+				if err := confirmRootTransfer(ctx, cl, creds, target); err != nil {
+					return err
+				}
+			}
+			in := &authpb.TransferRootRequest{NewRootUserId: target}
+			var out authpb.TransferRootResponse
+			if err := withRefresh(ctx, cl, creds, func(tok string) (int, error) {
+				return cl.transferRoot(ctx, tok, in, &out)
+			}); err != nil {
+				return err
+			}
+			return printReceipt(&out, func() {
+				nr := out.GetNewRoot()
+				pr := out.GetPreviousRoot()
+				fmt.Fprintf(stdout, "New owner: %s (%s), role %s.\n",
+					dashIfEmpty(nr.GetEmail()), nr.GetUserId(), assignedRoleLabel(nr.GetRole(), nr.GetCustomRoleId(), nil))
+				fmt.Fprintf(stdout, "Previous owner: %s (%s), role %s.\n",
+					dashIfEmpty(pr.GetEmail()), pr.GetUserId(), assignedRoleLabel(pr.GetRole(), pr.GetCustomRoleId(), nil))
+			})
+		},
+	}
+	cmd.Flags().BoolVar(&yes, "yes", false, "assert the intent without being asked (required when stdin cannot answer)")
+	return cmd
+}
+
+func confirmRootTransfer(ctx context.Context, cl *apiClient, creds *Credentials, target string) error {
+	members, _, err := walkMembers(ctx, cl, creds, teamListPageSize, 0)
+	if err != nil {
+		return fmt.Errorf("could not list members to confirm who %q is: %w (verify the user id out-of-band, then pass --yes to transfer without the check)", target, err)
+	}
+	var found *authpb.Member
+	for _, m := range members {
+		if m.GetUserId() == target {
+			found = m
+			break
+		}
+	}
+	if found == nil {
+		return fmt.Errorf("no member with user id %q in this enterprise (run: jnh team list)", target)
+	}
+	names, _ := resolveRoleNames(ctx, cl, creds, []*authpb.Member{found})
+	fmt.Fprintln(stderr, "About to transfer enterprise root ownership to:")
+	w := tabwriter.NewWriter(stderr, 0, 2, 2, ' ', 0)
+	fmt.Fprintf(w, "  USER ID\t%s\n", found.GetUserId())
+	fmt.Fprintf(w, "  EMAIL\t%s\n", dashIfEmpty(found.GetEmail()))
+	fmt.Fprintf(w, "  ROLE\t%s\n", assignedRoleLabel(found.GetRole(), found.GetCustomRoleId(), names))
+	w.Flush()
+	fmt.Fprintln(stderr, "They will become the enterprise owner, and you will immediately become an admin.")
+	fmt.Fprintln(stderr, "Only the new owner can reverse this transfer.")
+	return confirmRevoke(fmt.Sprintf("transfer root ownership to %q", target))
 }
 
 // buildChangeRoleRequest resolves the two role flags into a request, refusing

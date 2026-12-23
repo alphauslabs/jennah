@@ -129,7 +129,7 @@ func memoryCmd(fam memoryFamily) *cobra.Command {
 		memorySupersedeEdgeCmd(fam),
 	)
 	if fam.formable {
-		cmd.AddCommand(memoryFormCmd(fam))
+		cmd.AddCommand(memoryFormCmd(fam), memoryFormationCmd(fam))
 	}
 	return cmd
 }
@@ -151,8 +151,9 @@ func memoryCmd(fam memoryFamily) *cobra.Command {
 // bound on how many, or about which of them the caller may reach, is checked
 // here; see the flag's help for why.
 func memoryQueryCmd(fam memoryFamily) *cobra.Command {
-	var fromFile, text, graphJSON, asOfValid, asOfTx, since string
+	var fromFile, text, graphJSON, asOfValid, asOfTx, since, retrievalMode string
 	var limit, logLimit int
+	var rerank bool
 	var extra, filter []string
 	cmd := &cobra.Command{
 		Use:               "query <" + fam.arg + ">",
@@ -165,7 +166,7 @@ func memoryQueryCmd(fam memoryFamily) *cobra.Command {
 			var tb timeBounds
 			var err error
 			if fromFile != "" {
-				for _, flag := range []string{"text", "limit", "log-limit", "graph-json", "scope", "filter", "as-of-valid", "as-of-tx", "since"} {
+				for _, flag := range []string{"text", "limit", "log-limit", "graph-json", "scope", "filter", "as-of-valid", "as-of-tx", "since", "retrieval-mode", "rerank"} {
 					if cmd.Flags().Changed(flag) {
 						return refuse(ReasonConflictingFlags,
 							"--from-file cannot be combined with --%s: supply the whole QueryMemoryRequest in the file, or use flags without --from-file", flag)
@@ -205,7 +206,7 @@ func memoryQueryCmd(fam memoryFamily) *cobra.Command {
 						return refuseGraphProjection()
 					}
 				}
-				in, err = buildQueryMemoryRequest(text, limit, logLimit, graph, extra, filter, tb)
+				in, err = buildQueryMemoryRequestWithRetrieval(text, limit, logLimit, graph, extra, filter, tb, retrievalMode, rerank)
 				if err != nil {
 					return err
 				}
@@ -221,14 +222,20 @@ func memoryQueryCmd(fam memoryFamily) *cobra.Command {
 			}); err != nil {
 				return err
 			}
+			ret := retrievalOptions{
+				mode:   in.GetSemantic().GetRetrievalMode(),
+				rerank: in.GetSemantic().GetRerank(),
+			}
 			// One scope means one possible origin, so the provenance column is
 			// dropped: a column carrying the same value on every row is noise, and
 			// adding one would change every existing single-scope rendering.
-			return printMemoryQuery(&out, len(in.GetAdditionalScopes()) > 0, tb)
+			return printMemoryQueryWithRetrieval(&out, len(in.GetAdditionalScopes()) > 0, tb, ret)
 		},
 	}
 	cmd.Flags().StringVar(&fromFile, "from-file", "", "path to a QueryMemoryRequest as JSON or YAML, or - for standard input")
 	cmd.Flags().StringVar(&text, "text", "", "semantic query text (embedded server-side)")
+	cmd.Flags().StringVar(&retrievalMode, "retrieval-mode", "", "semantic retrieval channels: vector or hybrid (requires --text; default: server default)")
+	cmd.Flags().BoolVar(&rerank, "rerank", false, "reorder semantic candidates with the platform reranker (requires --text)")
 	cmd.Flags().IntVar(&limit, "limit", 10, "max semantic matches to return")
 	cmd.Flags().IntVar(&logLimit, "log-limit", 0, "if >0, also return this many recent execution-log steps")
 	cmd.Flags().StringVar(&graphJSON, "graph-json", "", "also run this graph traversal: a file holding one GraphQuery as JSON, or - for standard input")
@@ -290,6 +297,34 @@ func parseQueryInstant(flag, s string, now time.Time, bare dayResolution) (*time
 	return timestamppb.New(t), nil
 }
 
+// retrievalOptions carries the requested semantic retrieval mode and rerank flag.
+type retrievalOptions struct {
+	mode   agentpb.RetrievalMode
+	rerank bool
+}
+
+// parseRetrievalOptions validates --retrieval-mode and --rerank locally against
+// whether a semantic query text was provided.
+func parseRetrievalOptions(modeStr string, rerank bool, hasText bool) (retrievalOptions, error) {
+	var mode agentpb.RetrievalMode
+	switch strings.ToLower(strings.TrimSpace(modeStr)) {
+	case "":
+		mode = agentpb.RetrievalMode_RETRIEVAL_MODE_UNSPECIFIED
+	case "vector":
+		mode = agentpb.RetrievalMode_RETRIEVAL_MODE_VECTOR_ONLY
+	case "hybrid":
+		mode = agentpb.RetrievalMode_RETRIEVAL_MODE_HYBRID
+	default:
+		return retrievalOptions{}, refuse(ReasonConflictingFlags,
+			"--retrieval-mode %q is not recognized: use vector or hybrid", modeStr)
+	}
+	if (mode != agentpb.RetrievalMode_RETRIEVAL_MODE_UNSPECIFIED || rerank) && !hasText {
+		return retrievalOptions{}, refuse(ReasonConflictingFlags,
+			"--retrieval-mode and --rerank apply only to a semantic query: pass --text")
+	}
+	return retrievalOptions{mode: mode, rerank: rerank}, nil
+}
+
 // buildQueryMemoryRequest resolves the query flags into a request, or refuses.
 // Every refusal here is local and precedes any credential work, so a caller
 // learns the shape is wrong without a login and without a round trip.
@@ -298,6 +333,14 @@ func parseQueryInstant(flag, s string, now time.Time, bare dayResolution) (*time
 // request carries only the requested sections and any further scopes to recall
 // from.
 func buildQueryMemoryRequest(text string, limit, logLimit int, graph *agentpb.GraphQuery, extra, filter []string, tb timeBounds) (*agentpb.QueryMemoryRequest, error) {
+	return buildQueryMemoryRequestWithRetrieval(text, limit, logLimit, graph, extra, filter, tb, "", false)
+}
+
+func buildQueryMemoryRequestWithRetrieval(text string, limit, logLimit int, graph *agentpb.GraphQuery, extra, filter []string, tb timeBounds, retrievalMode string, rerank bool) (*agentpb.QueryMemoryRequest, error) {
+	ret, err := parseRetrievalOptions(retrievalMode, rerank, text != "")
+	if err != nil {
+		return nil, err
+	}
 	if text == "" && logLimit <= 0 && graph == nil {
 		// A filter is a predicate ON a section, so a filter with no section is not
 		// an empty query but an unanswerable one. It gets its own message:
@@ -367,8 +410,15 @@ func buildQueryMemoryRequest(text string, limit, logLimit int, graph *agentpb.Gr
 	// its narrowing is in the document, and --filter beside it is refused.
 	in := &agentpb.QueryMemoryRequest{AdditionalScopes: extra, Graph: graph}
 	if text != "" {
-		in.Semantic = &agentpb.SemanticQuery{QueryText: text, Limit: int32(limit), Filters: filters,
-			AsOfValid: tb.asOfValid, AsOfTx: tb.asOfTx}
+		in.Semantic = &agentpb.SemanticQuery{
+			QueryText:     text,
+			Limit:         int32(limit),
+			Filters:       filters,
+			AsOfValid:     tb.asOfValid,
+			AsOfTx:        tb.asOfTx,
+			RetrievalMode: ret.mode,
+			Rerank:        ret.rerank,
+		}
 	}
 	// The same instant on both sections reconstructs one past belief: the passages
 	// and the relationships held at that instant, consistent with one another. A
@@ -1447,6 +1497,10 @@ func renderMetadata(tags map[string]string) string {
 // instants read at; like multi, that is decided by the request, so a query
 // without one renders exactly as it did before time bounds existed.
 func printMemoryQuery(out *agentpb.QueryMemoryResponse, multi bool, tb timeBounds) error {
+	return printMemoryQueryWithRetrieval(out, multi, tb, retrievalOptions{})
+}
+
+func printMemoryQueryWithRetrieval(out *agentpb.QueryMemoryResponse, multi bool, tb timeBounds, ret retrievalOptions) error {
 	matches := out.GetSemantic().GetMatches()
 	steps := out.GetLog().GetSteps()
 	paths := out.GetGraph().GetRows()
@@ -1500,6 +1554,11 @@ func printMemoryQuery(out *agentpb.QueryMemoryResponse, multi bool, tb timeBound
 	tagged, plain := matchView, matchPlainView
 	if multi {
 		tagged, plain = matchScopeView, matchScopePlainView
+	}
+	hybrid := ret.mode == agentpb.RetrievalMode_RETRIEVAL_MODE_HYBRID
+	if hybrid || ret.rerank {
+		tagged = withRetrieval(tagged, hybrid, ret.rerank, matches)
+		plain = withRetrieval(plain, hybrid, ret.rerank, matches)
 	}
 	// The validity window follows the request too: shown for a time-travel read,
 	// where a match may have been retired since the instant read at, and never
@@ -1600,6 +1659,74 @@ func withValidity(v view[*agentpb.SemanticMatch]) view[*agentpb.SemanticMatch] {
 	}
 	if !added {
 		out.cols = append(out.cols, window...)
+	}
+	return out
+}
+
+// formatRetrievalChannels joins RetrievalChannel enum names lowercased with
+// the RETRIEVAL_CHANNEL_ prefix stripped.
+func formatRetrievalChannels(channels []agentpb.RetrievalChannel) string {
+	if len(channels) == 0 {
+		return "-"
+	}
+	parts := make([]string, 0, len(channels))
+	for _, ch := range channels {
+		name := strings.ToLower(strings.TrimPrefix(ch.String(), "RETRIEVAL_CHANNEL_"))
+		if name != "" {
+			parts = append(parts, name)
+		}
+	}
+	return dashIfEmpty(strings.Join(parts, ","))
+}
+
+// withRetrieval adds conditional hybrid retrieval and reranking columns right
+// after distance so default vector-only unreranked output remains unchanged.
+// RERANK TRUNCATED is included only when at least one match is truncated (or
+// when projecting fields), because column.omitEmpty applies only to printRecord.
+func withRetrieval(v view[*agentpb.SemanticMatch], hybrid, rerank bool, matches []*agentpb.SemanticMatch) view[*agentpb.SemanticMatch] {
+	var extra []column[*agentpb.SemanticMatch]
+	if hybrid {
+		extra = append(extra,
+			column[*agentpb.SemanticMatch]{name: "channels", header: "CHANNELS", value: func(m *agentpb.SemanticMatch) string {
+				return formatRetrievalChannels(m.GetChannels())
+			}},
+			column[*agentpb.SemanticMatch]{name: "rrfScore", header: "RRF", value: func(m *agentpb.SemanticMatch) string {
+				return strconv.FormatFloat(m.GetRrfScore(), 'f', 4, 64)
+			}},
+		)
+	}
+	if rerank {
+		extra = append(extra,
+			column[*agentpb.SemanticMatch]{name: "rerankScore", header: "RERANK", value: func(m *agentpb.SemanticMatch) string {
+				return strconv.FormatFloat(m.GetRerankScore(), 'f', 4, 64)
+			}},
+		)
+		anyTruncated := false
+		for _, m := range matches {
+			if m.GetRerankTruncated() {
+				anyTruncated = true
+				break
+			}
+		}
+		if anyTruncated || pres.projecting() {
+			extra = append(extra,
+				column[*agentpb.SemanticMatch]{name: "rerankTruncated", header: "RERANK TRUNCATED", omitEmpty: true, value: func(m *agentpb.SemanticMatch) string {
+					return yesNo(m.GetRerankTruncated())
+				}},
+			)
+		}
+	}
+	out := view[*agentpb.SemanticMatch]{id: v.id}
+	added := false
+	for _, c := range v.cols {
+		out.cols = append(out.cols, c)
+		if c.name == "distance" {
+			out.cols = append(out.cols, extra...)
+			added = true
+		}
+	}
+	if !added {
+		out.cols = append(extra, out.cols...)
 	}
 	return out
 }

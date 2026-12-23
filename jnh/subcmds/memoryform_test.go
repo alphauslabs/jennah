@@ -144,21 +144,23 @@ func TestFormRefusesAFileNamingAnotherScope(t *testing.T) {
 	}
 }
 
-// Formation exists only on the agent route, so only the agent family has it.
+// Formation exists only on the agent route, so only the agent family has form and formation.
 func TestFormIsAgentOnly(t *testing.T) {
-	has := func(fam memoryFamily) bool {
+	has := func(fam memoryFamily, name string) bool {
 		for _, c := range memoryCmd(fam).Commands() {
-			if c.Name() == "form" {
+			if c.Name() == name {
 				return true
 			}
 		}
 		return false
 	}
-	if !has(agentMemoryFamily()) {
-		t.Error("jnh agents memory has no form command")
-	}
-	if has(scopeMemoryFamily()) {
-		t.Error("jnh scopes memory has a form command, but the platform has no scope formation route")
+	for _, name := range []string{"form", "formation"} {
+		if !has(agentMemoryFamily(), name) {
+			t.Errorf("jnh agents memory has no %s command", name)
+		}
+		if has(scopeMemoryFamily(), name) {
+			t.Errorf("jnh scopes memory has a %s command, but the platform has no scope formation route", name)
+		}
 	}
 }
 
@@ -301,4 +303,327 @@ func setEndpoint(t *testing.T, url string) func() {
 	saved := params.Endpoint
 	params.Endpoint = url
 	return func() { params.Endpoint = saved }
+}
+
+func runFormation(t *testing.T, srvURL string, args ...string) (string, error) {
+	t.Helper()
+	resetPresentation(t)
+	t.Setenv("JENNAH_API_KEY", "jennah_sk_l_test")
+	restore := setEndpoint(t, srvURL)
+	defer restore()
+	var err error
+	out := captureStdout(t, func() {
+		cmd := memoryFormationCmd(agentMemoryFamily())
+		cmd.SetArgs(args)
+		cmd.SetOut(io.Discard)
+		cmd.SetErr(io.Discard)
+		cmd.SilenceUsage, cmd.SilenceErrors = true, true
+		err = cmd.Execute()
+	})
+	return out, err
+}
+
+func TestFormAsync(t *testing.T) {
+	accepted := timestamppb.New(time.Date(2026, 12, 20, 1, 2, 3, 0, time.UTC))
+	var mu sync.Mutex
+	var gotMethod, gotPath string
+	var gotReq agentpb.SubmitFormationRequest
+	var calls int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		mu.Lock()
+		calls++
+		gotMethod, gotPath = r.Method, r.URL.Path
+		_ = protojsonUnmarshal.Unmarshal(b, &gotReq)
+		mu.Unlock()
+		writeProto(w, &agentpb.SubmitFormationResponse{
+			Formation: &agentpb.Formation{
+				FormationId: "fmt-123",
+				ScopeId:     "bot-1",
+				State:       agentpb.FormationState_FORMATION_STATE_ACCEPTED,
+				AcceptedAt:  accepted,
+			},
+		})
+	}))
+	t.Cleanup(srv.Close)
+
+	file := writeFile(t, "turns.json", twoTurns)
+
+	t.Run("submit async table output and polling hint", func(t *testing.T) {
+		resetPresentation(t)
+		t.Setenv("JENNAH_API_KEY", "jennah_sk_l_test")
+		restore := setEndpoint(t, srv.URL)
+		defer restore()
+		var err error
+		out := captureStdout(t, func() {
+			cmd := memoryFormCmd(agentMemoryFamily())
+			cmd.SetArgs([]string{"bot-1", "--from-file", file, "--async", "--observed-at", "2026-12-19T12:00:00Z", "--formation-key", "k-async"})
+			cmd.SetOut(io.Discard)
+			cmd.SetErr(io.Discard)
+			cmd.SilenceUsage, cmd.SilenceErrors = true, true
+			err = cmd.Execute()
+		})
+		if err != nil {
+			t.Fatalf("async submit: %v", err)
+		}
+		if gotMethod != http.MethodPost || gotPath != "/v1/agents/bot-1/formations" {
+			t.Fatalf("got %s %s, want POST /v1/agents/bot-1/formations", gotMethod, gotPath)
+		}
+		if gotReq.GetFormationKey() != "k-async" || len(gotReq.GetTurns()) != 2 || gotReq.GetObservedAt() == nil {
+			t.Errorf("request = %+v", &gotReq)
+		}
+		for _, want := range []string{"FORMATION", "fmt-123", "SCOPE", "bot-1", "STATE", "accepted", "ACCEPTED", "2026-12-20T01:02:03Z", "jnh agents memory formation bot-1 fmt-123"} {
+			if !strings.Contains(out, want) {
+				t.Errorf("output missing %q:\n%s", want, out)
+			}
+		}
+	})
+
+	t.Run("submit async json verbatim", func(t *testing.T) {
+		resetPresentation(t)
+		pres = presentation{format: FormatJSON}
+		t.Setenv("JENNAH_API_KEY", "jennah_sk_l_test")
+		restore := setEndpoint(t, srv.URL)
+		defer restore()
+		var err error
+		out := captureStdout(t, func() {
+			cmd := memoryFormCmd(agentMemoryFamily())
+			cmd.SetArgs([]string{"bot-1", "--from-file", file, "--async", "--no-formation-key"})
+			cmd.SetOut(io.Discard)
+			cmd.SetErr(io.Discard)
+			cmd.SilenceUsage, cmd.SilenceErrors = true, true
+			err = cmd.Execute()
+		})
+		if err != nil {
+			t.Fatalf("async json: %v", err)
+		}
+		for _, want := range []string{`"formation"`, `"formationId": "fmt-123"`, `"FORMATION_STATE_ACCEPTED"`} {
+			if !strings.Contains(out, want) {
+				t.Errorf("json output missing %q:\n%s", want, out)
+			}
+		}
+		if gotReq.GetFormationKey() != "" {
+			t.Errorf("--no-formation-key sent %q", gotReq.GetFormationKey())
+		}
+	})
+
+	t.Run("async rejects explicit timeout", func(t *testing.T) {
+		before := calls
+		resetPresentation(t)
+		t.Setenv("JENNAH_API_KEY", "jennah_sk_l_test")
+		restore := setEndpoint(t, srv.URL)
+		defer restore()
+		cmd := memoryFormCmd(agentMemoryFamily())
+		cmd.SetArgs([]string{"bot-1", "--from-file", file, "--async", "--timeout", "5m"})
+		cmd.SetOut(io.Discard)
+		cmd.SetErr(io.Discard)
+		cmd.SilenceUsage, cmd.SilenceErrors = true, true
+		err := cmd.Execute()
+		var ce *cliError
+		if !errors.As(err, &ce) || ce.Reason() != ReasonConflictingFlags {
+			t.Fatalf("err = %v, want %s", err, ReasonConflictingFlags)
+		}
+		if calls != before {
+			t.Fatal("refused async call sent an HTTP request")
+		}
+	})
+
+	t.Run("async dry-run prints POST without sending", func(t *testing.T) {
+		before := calls
+		resetPresentation(t)
+		savedDry := params.DryRun
+		params.DryRun = true
+		t.Cleanup(func() { params.DryRun = savedDry })
+		t.Setenv("JENNAH_API_KEY", "jennah_sk_l_test")
+		restore := setEndpoint(t, srv.URL)
+		defer restore()
+		var err error
+		out := captureStdout(t, func() {
+			cmd := memoryFormCmd(agentMemoryFamily())
+			cmd.SetArgs([]string{"bot-1", "--from-file", file, "--async"})
+			cmd.SetOut(io.Discard)
+			cmd.SetErr(io.Discard)
+			cmd.SilenceUsage, cmd.SilenceErrors = true, true
+			err = cmd.Execute()
+		})
+		if !errors.Is(err, ErrDryRun) {
+			t.Fatalf("err = %v, want ErrDryRun", err)
+		}
+		if calls != before {
+			t.Fatal("dry-run sent an HTTP request")
+		}
+		if !strings.Contains(out, "POST /v1/agents/bot-1/formations") {
+			t.Errorf("dry-run output = %q, want POST /v1/agents/bot-1/formations", out)
+		}
+	})
+}
+
+func TestFormationGetAndWait(t *testing.T) {
+	accepted := timestamppb.New(time.Date(2026, 12, 20, 1, 0, 0, 0, time.UTC))
+	finished := timestamppb.New(time.Date(2026, 12, 20, 1, 2, 3, 0, time.UTC))
+
+	t.Run("read finished formation renders receipt", func(t *testing.T) {
+		var gotPath string
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			gotPath = r.URL.Path
+			writeProto(w, &agentpb.GetFormationResponse{
+				Formation: &agentpb.Formation{
+					FormationId: "fmt-123",
+					ScopeId:     "bot-1",
+					State:       agentpb.FormationState_FORMATION_STATE_FINISHED,
+					AcceptedAt:  accepted,
+					FinishedAt:  finished,
+					Receipt: &agentpb.FormMemoryResponse{
+						CommitTimestamp: finished,
+						ScopeId:         "bot-1",
+						VectorRows:      2,
+					},
+				},
+			})
+		}))
+		defer srv.Close()
+
+		out, err := runFormation(t, srv.URL, "bot-1", "fmt-123")
+		if err != nil {
+			t.Fatalf("get finished: %v", err)
+		}
+		if gotPath != "/v1/agents/bot-1/formations/fmt-123" {
+			t.Errorf("path = %q", gotPath)
+		}
+		for _, want := range []string{"fmt-123", "finished", "Formed and committed at", "vectors"} {
+			if !strings.Contains(out, want) {
+				t.Errorf("output missing %q:\n%s", want, out)
+			}
+		}
+	})
+
+	t.Run("read failed without wait exits 0", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			writeProto(w, &agentpb.GetFormationResponse{
+				Formation: &agentpb.Formation{
+					FormationId:    "fmt-456",
+					ScopeId:        "bot-1",
+					State:          agentpb.FormationState_FORMATION_STATE_FAILED,
+					AcceptedAt:     accepted,
+					FinishedAt:     finished,
+					FailureReason:  "MODEL_UNAVAILABLE",
+					FailureMessage: "upstream timed out",
+				},
+			})
+		}))
+		defer srv.Close()
+
+		out, err := runFormation(t, srv.URL, "bot-1", "fmt-456")
+		if err != nil {
+			t.Fatalf("expected exit 0 without --wait, got %v", err)
+		}
+		for _, want := range []string{"failed", "MODEL_UNAVAILABLE", "upstream timed out"} {
+			if !strings.Contains(out, want) {
+				t.Errorf("output missing %q:\n%s", want, out)
+			}
+		}
+	})
+
+	t.Run("wait polls until finished", func(t *testing.T) {
+		var mu sync.Mutex
+		n := 0
+		states := []agentpb.FormationState{
+			agentpb.FormationState_FORMATION_STATE_ACCEPTED,
+			agentpb.FormationState_FORMATION_STATE_RUNNING,
+			agentpb.FormationState_FORMATION_STATE_FINISHED,
+		}
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			mu.Lock()
+			st := states[n]
+			if n < len(states)-1 {
+				n++
+			}
+			mu.Unlock()
+			f := &agentpb.Formation{FormationId: "fmt-789", ScopeId: "bot-1", State: st, AcceptedAt: accepted}
+			if st == agentpb.FormationState_FORMATION_STATE_FINISHED {
+				f.FinishedAt = finished
+				f.Receipt = &agentpb.FormMemoryResponse{CommitTimestamp: finished, ScopeId: "bot-1", VectorRows: 1}
+			}
+			writeProto(w, &agentpb.GetFormationResponse{Formation: f})
+		}))
+		defer srv.Close()
+
+		out, err := runFormation(t, srv.URL, "bot-1", "fmt-789", "--wait", "--interval", "5ms", "--wait-timeout", "2s")
+		if err != nil {
+			t.Fatalf("wait finished: %v", err)
+		}
+		if !strings.Contains(out, "finished") || !strings.Contains(out, "Formed and committed at") {
+			t.Errorf("output = %s", out)
+		}
+	})
+
+	t.Run("wait fails non-zero when formation fails", func(t *testing.T) {
+		var mu sync.Mutex
+		n := 0
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			mu.Lock()
+			n++
+			cur := n
+			mu.Unlock()
+			f := &agentpb.Formation{FormationId: "fmt-456", ScopeId: "bot-1", AcceptedAt: accepted}
+			if cur == 1 {
+				f.State = agentpb.FormationState_FORMATION_STATE_RUNNING
+			} else {
+				f.State = agentpb.FormationState_FORMATION_STATE_FAILED
+				f.FinishedAt = finished
+				f.FailureReason = "AUTH_REVOKED"
+				f.FailureMessage = "key revoked"
+			}
+			writeProto(w, &agentpb.GetFormationResponse{Formation: f})
+		}))
+		defer srv.Close()
+
+		out, err := runFormation(t, srv.URL, "bot-1", "fmt-456", "--wait", "--interval", "5ms", "--wait-timeout", "2s")
+		if err == nil {
+			t.Fatal("expected non-zero error on FAILED with --wait")
+		}
+		for _, want := range []string{"AUTH_REVOKED", "key revoked"} {
+			if !strings.Contains(out, want) || !strings.Contains(err.Error(), want) {
+				t.Errorf("missing %q in out=%q or err=%q", want, out, err.Error())
+			}
+		}
+	})
+
+	t.Run("wait times out", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			writeProto(w, &agentpb.GetFormationResponse{
+				Formation: &agentpb.Formation{
+					FormationId: "fmt-slow",
+					ScopeId:     "bot-1",
+					State:       agentpb.FormationState_FORMATION_STATE_RUNNING,
+					AcceptedAt:  accepted,
+				},
+			})
+		}))
+		defer srv.Close()
+
+		_, err := runFormation(t, srv.URL, "bot-1", "fmt-slow", "--wait", "--interval", "5ms", "--wait-timeout", "35ms")
+		var ce *cliError
+		if !errors.As(err, &ce) || ce.Reason() != ReasonTimedOut {
+			t.Fatalf("err = %v, want %s", err, ReasonTimedOut)
+		}
+	})
+
+	t.Run("wait returns 404 immediately", func(t *testing.T) {
+		var calls int
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			calls++
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = io.WriteString(w, `{"code":5,"message":"formation not found"}`)
+		}))
+		defer srv.Close()
+
+		_, err := runFormation(t, srv.URL, "bot-1", "missing", "--wait", "--interval", "5ms", "--wait-timeout", "1s")
+		if err == nil {
+			t.Fatal("expected error on 404")
+		}
+		if calls != 1 {
+			t.Errorf("calls = %d, want 1 (404 should not loop)", calls)
+		}
+	})
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -191,6 +192,7 @@ func TestTeamAPIKeyRefusalFollowsPermissionClass(t *testing.T) {
 		"invite":        true,
 		"revoke-invite": true,
 		"set-role":      true,
+		"transfer-root": true,
 		"list":          false,
 		"roles":         false,
 		"remove":        false,
@@ -200,6 +202,7 @@ func TestTeamAPIKeyRefusalFollowsPermissionClass(t *testing.T) {
 		"invite":        {"a@b.com"},
 		"revoke-invite": {"inv-1"},
 		"set-role":      {"u-1", "--role", "member"},
+		"transfer-root": {"u-2", "--yes"},
 		"remove":        {"u-1", "--yes"},
 		"accept":        {"tok"},
 	}
@@ -258,6 +261,9 @@ func TestTeamRoutes(t *testing.T) {
 	if _, err := cl.removeMember(ctx, "at", "u 1", &authpb.RemoveMemberResponse{}); err != nil {
 		t.Fatalf("removeMember: %v", err)
 	}
+	if _, err := cl.transferRoot(ctx, "at", &authpb.TransferRootRequest{NewRootUserId: "u-2"}, &authpb.TransferRootResponse{}); err != nil {
+		t.Fatalf("transferRoot: %v", err)
+	}
 
 	want := []call{
 		{http.MethodGet, "/v1/members"},
@@ -268,6 +274,7 @@ func TestTeamRoutes(t *testing.T) {
 		{http.MethodPost, "/v1/invitations:accept"},
 		{http.MethodPost, "/v1/members/u 1:setRole"},
 		{http.MethodDelete, "/v1/members/u 1"},
+		{http.MethodPost, "/v1/org:transferRoot"},
 	}
 	for i, w := range want {
 		if seen[i] != w {
@@ -366,4 +373,172 @@ func TestTeamHelpReflectsCLIRoleManagement(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestTeamTransferRoot(t *testing.T) {
+	t.Run("no -y shorthand exists", func(t *testing.T) {
+		if f := teamTransferRootCmd().Flags().ShorthandLookup("y"); f != nil {
+			t.Fatalf("transfer-root unexpectedly exposes -y shorthand (%s)", f.Name)
+		}
+	})
+
+	t.Run("scripted transfer with --yes renders both sides", func(t *testing.T) {
+		var gotMethod, gotPath string
+		var gotReq authpb.TransferRootRequest
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			gotMethod, gotPath = r.Method, r.URL.Path
+			b, _ := io.ReadAll(r.Body)
+			_ = protojsonUnmarshal.Unmarshal(b, &gotReq)
+			writeProto(w, &authpb.TransferRootResponse{
+				NewRoot:      &authpb.Member{UserId: "u-2", Email: "new@example.com", Role: authpb.Role_ROLE_ROOT},
+				PreviousRoot: &authpb.Member{UserId: "u-1", Email: "old@example.com", Role: authpb.Role_ROLE_ADMIN},
+			})
+		}))
+		defer srv.Close()
+
+		resetPresentation(t)
+		saveTestSession(t, srv.URL)
+		var err error
+		out := captureStdout(t, func() {
+			cmd := TeamCmd()
+			cmd.SetArgs([]string{"transfer-root", "u-2", "--yes"})
+			cmd.SilenceUsage, cmd.SilenceErrors = true, true
+			err = cmd.Execute()
+		})
+		if err != nil {
+			t.Fatalf("transfer-root: %v", err)
+		}
+		if gotMethod != http.MethodPost || gotPath != "/v1/org:transferRoot" {
+			t.Fatalf("got %s %s, want POST /v1/org:transferRoot", gotMethod, gotPath)
+		}
+		if gotReq.GetNewRootUserId() != "u-2" {
+			t.Errorf("newRootUserId = %q, want u-2", gotReq.GetNewRootUserId())
+		}
+		for _, want := range []string{"new@example.com", "u-2", "owner", "old@example.com", "u-1", "admin"} {
+			if !strings.Contains(out, want) {
+				t.Errorf("output missing %q:\n%s", want, out)
+			}
+		}
+
+		resetPresentation(t)
+		pres = presentation{format: FormatJSON}
+		saveTestSession(t, srv.URL)
+		out = captureStdout(t, func() {
+			cmd := TeamCmd()
+			cmd.SetArgs([]string{"transfer-root", "u-2", "--yes"})
+			cmd.SilenceUsage, cmd.SilenceErrors = true, true
+			err = cmd.Execute()
+		})
+		if err != nil {
+			t.Fatalf("transfer-root json: %v", err)
+		}
+		for _, want := range []string{`"newRoot"`, `"previousRoot"`, `"ROLE_ROOT"`, `"ROLE_ADMIN"`} {
+			if !strings.Contains(out, want) {
+				t.Errorf("json missing %q:\n%s", want, out)
+			}
+		}
+	})
+
+	t.Run("non-terminal without --yes looks up member, warns, and refuses", func(t *testing.T) {
+		var transfers int
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/v1/members" {
+				writeProto(w, &authpb.ListMembersResponse{
+					Members: []*authpb.Member{
+						{UserId: "u-2", Email: "alice@example.com", Role: authpb.Role_ROLE_ADMIN},
+					},
+				})
+				return
+			}
+			transfers++
+			writeProto(w, &authpb.TransferRootResponse{})
+		}))
+		defer srv.Close()
+
+		resetPresentation(t)
+		saveTestSession(t, srv.URL)
+		var err error
+		errOut := captureStderr(t, func() {
+			cmd := TeamCmd()
+			cmd.SetArgs([]string{"transfer-root", "u-2"})
+			cmd.SilenceUsage, cmd.SilenceErrors = true, true
+			err = cmd.Execute()
+		})
+		var ce *cliError
+		if !errors.As(err, &ce) || ce.Reason() != ReasonConfirmationRequired {
+			t.Fatalf("err = %v, want %s", err, ReasonConfirmationRequired)
+		}
+		if transfers != 0 {
+			t.Fatal("transfer was sent without confirmation")
+		}
+		for _, want := range []string{"alice@example.com", "admin", "become an admin", "Only the new owner can reverse"} {
+			if !strings.Contains(errOut, want) {
+				t.Errorf("stderr missing %q:\n%s", want, errOut)
+			}
+		}
+	})
+
+	t.Run("missing member and lookup failure fail closed", func(t *testing.T) {
+		srvMissing := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			writeProto(w, &authpb.ListMembersResponse{
+				Members: []*authpb.Member{{UserId: "u-9", Email: "other@example.com", Role: authpb.Role_ROLE_MEMBER}},
+			})
+		}))
+		defer srvMissing.Close()
+
+		resetPresentation(t)
+		saveTestSession(t, srvMissing.URL)
+		cmd := TeamCmd()
+		cmd.SetArgs([]string{"transfer-root", "u-2"})
+		cmd.SilenceUsage, cmd.SilenceErrors = true, true
+		if err := cmd.Execute(); err == nil || !strings.Contains(err.Error(), "no member with user id") {
+			t.Fatalf("missing member err = %v, want not-found refusal", err)
+		}
+
+		srvDenied := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = io.WriteString(w, `{"message":"caller lacks iam.members:read"}`)
+		}))
+		defer srvDenied.Close()
+
+		resetPresentation(t)
+		saveTestSession(t, srvDenied.URL)
+		cmd = TeamCmd()
+		cmd.SetArgs([]string{"transfer-root", "u-2"})
+		cmd.SilenceUsage, cmd.SilenceErrors = true, true
+		if err := cmd.Execute(); err == nil || !strings.Contains(err.Error(), "pass --yes") {
+			t.Fatalf("denied lookup err = %v, want fail-closed error mentioning --yes", err)
+		}
+	})
+
+	t.Run("dry-run skips lookup and prints POST without sending", func(t *testing.T) {
+		var calls int
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			calls++
+			writeProto(w, &authpb.TransferRootResponse{})
+		}))
+		defer srv.Close()
+
+		resetPresentation(t)
+		savedDry := params.DryRun
+		params.DryRun = true
+		t.Cleanup(func() { params.DryRun = savedDry })
+		saveTestSession(t, srv.URL)
+		var err error
+		out := captureStdout(t, func() {
+			cmd := TeamCmd()
+			cmd.SetArgs([]string{"transfer-root", "u-2"})
+			cmd.SilenceUsage, cmd.SilenceErrors = true, true
+			err = cmd.Execute()
+		})
+		if !errors.Is(err, ErrDryRun) {
+			t.Fatalf("err = %v, want ErrDryRun", err)
+		}
+		if calls != 0 {
+			t.Fatalf("calls = %d, want 0 under dry-run", calls)
+		}
+		if !strings.Contains(out, "POST /v1/org:transferRoot") {
+			t.Errorf("dry-run output = %q", out)
+		}
+	})
 }

@@ -1400,3 +1400,204 @@ func TestInspectValidityColumns(t *testing.T) {
 		}
 	})
 }
+
+func TestQueryRetrievalFlags(t *testing.T) {
+	t.Run("default omits retrieval_mode and rerank", func(t *testing.T) {
+		in, err := buildQueryMemoryRequestWithRetrieval("hello", 10, 0, nil, nil, nil, timeBounds{}, "", false)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if in.GetSemantic().GetRetrievalMode() != agentpb.RetrievalMode_RETRIEVAL_MODE_UNSPECIFIED {
+			t.Errorf("mode = %v, want UNSPECIFIED", in.GetSemantic().GetRetrievalMode())
+		}
+		if in.GetSemantic().GetRerank() {
+			t.Error("rerank = true, want false")
+		}
+	})
+
+	t.Run("vector and hybrid modes and rerank flag", func(t *testing.T) {
+		in, err := buildQueryMemoryRequestWithRetrieval("hello", 10, 0, nil, nil, nil, timeBounds{}, "vector", false)
+		if err != nil {
+			t.Fatalf("vector: %v", err)
+		}
+		if in.GetSemantic().GetRetrievalMode() != agentpb.RetrievalMode_RETRIEVAL_MODE_VECTOR_ONLY {
+			t.Errorf("mode = %v, want VECTOR_ONLY", in.GetSemantic().GetRetrievalMode())
+		}
+
+		in, err = buildQueryMemoryRequestWithRetrieval("hello", 10, 0, nil, nil, nil, timeBounds{}, "HYBRID", true)
+		if err != nil {
+			t.Fatalf("hybrid+rerank: %v", err)
+		}
+		if in.GetSemantic().GetRetrievalMode() != agentpb.RetrievalMode_RETRIEVAL_MODE_HYBRID || !in.GetSemantic().GetRerank() {
+			t.Errorf("semantic = %+v, want HYBRID and rerank=true", in.GetSemantic())
+		}
+	})
+
+	t.Run("unknown mode refused locally", func(t *testing.T) {
+		_, err := buildQueryMemoryRequestWithRetrieval("hello", 10, 0, nil, nil, nil, timeBounds{}, "lexical", false)
+		var ce *cliError
+		if !errors.As(err, &ce) || ce.Reason() != ReasonConflictingFlags {
+			t.Fatalf("err = %v, want %s", err, ReasonConflictingFlags)
+		}
+		if !strings.Contains(ce.msg, "vector") || !strings.Contains(ce.msg, "hybrid") {
+			t.Errorf("msg = %q, want it to name vector and hybrid", ce.msg)
+		}
+	})
+
+	t.Run("retrieval-mode and rerank require text", func(t *testing.T) {
+		cases := []struct {
+			name     string
+			logLimit int
+			mode     string
+			rerank   bool
+		}{
+			{"mode alone", 0, "hybrid", false},
+			{"mode with log-limit", 10, "hybrid", false},
+			{"rerank alone", 0, "", true},
+			{"rerank with log-limit", 10, "", true},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				_, err := buildQueryMemoryRequestWithRetrieval("", 10, tc.logLimit, nil, nil, nil, timeBounds{}, tc.mode, tc.rerank)
+				var ce *cliError
+				if !errors.As(err, &ce) || ce.Reason() != ReasonConflictingFlags {
+					t.Fatalf("err = %v, want %s", err, ReasonConflictingFlags)
+				}
+			})
+		}
+	})
+
+	t.Run("from-file conflicts with retrieval-mode and rerank", func(t *testing.T) {
+		resetPresentation(t)
+		t.Setenv("HOME", t.TempDir())
+		t.Setenv("JENNAH_API_KEY", "")
+		path := filepath.Join(t.TempDir(), "query.yaml")
+		if err := os.WriteFile(path, []byte("semantic: {query_text: hi}\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		for _, flagArgs := range [][]string{{"--retrieval-mode", "hybrid"}, {"--rerank"}} {
+			cmd := memoryQueryCmd(agentMemoryFamily())
+			cmd.SetArgs(append([]string{"agent-a", "--from-file", path}, flagArgs...))
+			cmd.SilenceUsage, cmd.SilenceErrors = true, true
+			err := cmd.Execute()
+			var ce *cliError
+			if !errors.As(err, &ce) || ce.Reason() != ReasonConflictingFlags {
+				t.Errorf("%v: err = %v, want %s", flagArgs, err, ReasonConflictingFlags)
+			}
+		}
+	})
+}
+
+func TestQueryRetrievalRendering(t *testing.T) {
+	baseResp := func(truncated bool) *agentpb.QueryMemoryResponse {
+		return &agentpb.QueryMemoryResponse{
+			Semantic: &agentpb.SemanticResult{
+				Matches: []*agentpb.SemanticMatch{
+					{
+						ChunkId:         "c-1",
+						RawContent:      "error code E42",
+						Distance:        0.1234,
+						Channels:        []agentpb.RetrievalChannel{agentpb.RetrievalChannel_RETRIEVAL_CHANNEL_VECTOR, agentpb.RetrievalChannel_RETRIEVAL_CHANNEL_LEXICAL},
+						RrfScore:        0.0328,
+						RerankScore:     0.9123,
+						RerankTruncated: truncated,
+					},
+					{
+						ChunkId:         "c-2",
+						RawContent:      "other",
+						Distance:        0.5678,
+						Channels:        []agentpb.RetrievalChannel{agentpb.RetrievalChannel_RETRIEVAL_CHANNEL_VECTOR},
+						RrfScore:        0.0164,
+						RerankScore:     0.4567,
+						RerankTruncated: false,
+					},
+				},
+			},
+		}
+	}
+
+	t.Run("default vector-only unreranked table unchanged", func(t *testing.T) {
+		resetPresentation(t)
+		pres = presentation{format: FormatTable}
+		got := captureStdout(t, func() {
+			if err := printMemoryQueryWithRetrieval(baseResp(false), false, timeBounds{}, retrievalOptions{}); err != nil {
+				t.Fatalf("printMemoryQueryWithRetrieval: %v", err)
+			}
+		})
+		for _, forbidden := range []string{"CHANNELS", "RRF", "RERANK", "RERANK TRUNCATED"} {
+			if strings.Contains(got, forbidden) {
+				t.Errorf("default output unexpectedly contains %q:\n%s", forbidden, got)
+			}
+		}
+	})
+
+	t.Run("hybrid table includes CHANNELS and RRF", func(t *testing.T) {
+		resetPresentation(t)
+		pres = presentation{format: FormatTable}
+		ret := retrievalOptions{mode: agentpb.RetrievalMode_RETRIEVAL_MODE_HYBRID}
+		got := captureStdout(t, func() {
+			if err := printMemoryQueryWithRetrieval(baseResp(false), false, timeBounds{}, ret); err != nil {
+				t.Fatalf("printMemoryQueryWithRetrieval: %v", err)
+			}
+		})
+		for _, want := range []string{"CHANNELS", "RRF", "vector,lexical", "0.0328", "0.0164"} {
+			if !strings.Contains(got, want) {
+				t.Errorf("hybrid output missing %q:\n%s", want, got)
+			}
+		}
+		if strings.Contains(got, "RERANK") {
+			t.Errorf("hybrid-only output unexpectedly contains RERANK:\n%s", got)
+		}
+	})
+
+	t.Run("rerank without truncation omits RERANK TRUNCATED", func(t *testing.T) {
+		resetPresentation(t)
+		pres = presentation{format: FormatTable}
+		ret := retrievalOptions{rerank: true}
+		got := captureStdout(t, func() {
+			if err := printMemoryQueryWithRetrieval(baseResp(false), false, timeBounds{}, ret); err != nil {
+				t.Fatalf("printMemoryQueryWithRetrieval: %v", err)
+			}
+		})
+		for _, want := range []string{"RERANK", "0.9123", "0.4567"} {
+			if !strings.Contains(got, want) {
+				t.Errorf("rerank output missing %q:\n%s", want, got)
+			}
+		}
+		if strings.Contains(got, "RERANK TRUNCATED") {
+			t.Errorf("untruncated rerank output unexpectedly contains RERANK TRUNCATED:\n%s", got)
+		}
+	})
+
+	t.Run("hybrid and rerank with truncation shows all columns", func(t *testing.T) {
+		resetPresentation(t)
+		pres = presentation{format: FormatTable}
+		ret := retrievalOptions{mode: agentpb.RetrievalMode_RETRIEVAL_MODE_HYBRID, rerank: true}
+		got := captureStdout(t, func() {
+			if err := printMemoryQueryWithRetrieval(baseResp(true), false, timeBounds{}, ret); err != nil {
+				t.Fatalf("printMemoryQueryWithRetrieval: %v", err)
+			}
+		})
+		for _, want := range []string{"CHANNELS", "RRF", "RERANK", "RERANK TRUNCATED", "vector,lexical", "0.0328", "0.9123", "yes", "no"} {
+			if !strings.Contains(got, want) {
+				t.Errorf("output missing %q:\n%s", want, got)
+			}
+		}
+	})
+
+	t.Run("json preserves all returned fields verbatim", func(t *testing.T) {
+		resetPresentation(t)
+		pres = presentation{format: FormatJSON}
+		ret := retrievalOptions{mode: agentpb.RetrievalMode_RETRIEVAL_MODE_HYBRID, rerank: true}
+		got := captureStdout(t, func() {
+			if err := printMemoryQueryWithRetrieval(baseResp(true), false, timeBounds{}, ret); err != nil {
+				t.Fatalf("printMemoryQueryWithRetrieval: %v", err)
+			}
+		})
+		for _, want := range []string{`"RETRIEVAL_CHANNEL_VECTOR"`, `"RETRIEVAL_CHANNEL_LEXICAL"`, `"rrfScore": 0.0328`, `"rerankScore": 0.9123`, `"rerankTruncated": true`} {
+			if !strings.Contains(got, want) {
+				t.Errorf("json output missing %q:\n%s", want, got)
+			}
+		}
+	})
+}

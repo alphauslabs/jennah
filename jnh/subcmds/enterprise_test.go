@@ -2,13 +2,16 @@ package subcmds
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
 	authpb "github.com/alphauslabs/jennah-sdk-go/jennah/auth/v1"
+	"github.com/alphauslabs/jennah/jnh/params"
 )
 
 // TestActiveAndMemberships verifies the active enterprise and the membership
@@ -232,4 +235,139 @@ func TestWhoamiStreamCarriesTheResolvedRole(t *testing.T) {
 	if !strings.Contains(out, `"role":"Default"`) || strings.Contains(out, "ROLE_UNSPECIFIED") {
 		t.Errorf("ndjson = %q, want role Default", out)
 	}
+}
+
+func saveTestSession(t *testing.T, endpoint string) {
+	t.Helper()
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("JENNAH_API_KEY", "")
+	savedKey := params.APIKey
+	params.APIKey = ""
+	t.Cleanup(func() { params.APIKey = savedKey })
+	if err := saveCredentials(testSession(endpoint)); err != nil {
+		t.Fatalf("saveCredentials: %v", err)
+	}
+}
+
+func TestEnterpriseRename(t *testing.T) {
+	var calls int
+	var gotMethod, gotPath string
+	var gotReq authpb.UpdateEnterpriseRequest
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		gotMethod, gotPath = r.Method, r.URL.Path
+		b, _ := io.ReadAll(r.Body)
+		_ = protojsonUnmarshal.Unmarshal(b, &gotReq)
+		writeProto(w, &authpb.UpdateEnterpriseResponse{
+			Enterprise: &authpb.Enterprise{
+				EnterpriseId: "ent-1",
+				Name:         gotReq.GetName(),
+			},
+		})
+	}))
+	defer srv.Close()
+
+	t.Run("trims name and renders updated record", func(t *testing.T) {
+		resetPresentation(t)
+		saveTestSession(t, srv.URL)
+		var err error
+		out := captureStdout(t, func() {
+			cmd := EnterpriseCmd()
+			cmd.SetArgs([]string{"rename", "  Acme Corp  "})
+			cmd.SilenceUsage, cmd.SilenceErrors = true, true
+			err = cmd.Execute()
+		})
+		if err != nil {
+			t.Fatalf("rename: %v", err)
+		}
+		if gotMethod != http.MethodPatch || gotPath != "/v1/org" {
+			t.Fatalf("got %s %s, want PATCH /v1/org", gotMethod, gotPath)
+		}
+		if gotReq.GetName() != "Acme Corp" {
+			t.Errorf("sent name = %q, want Acme Corp", gotReq.GetName())
+		}
+		if !strings.Contains(out, "ent-1") || !strings.Contains(out, "Acme Corp") {
+			t.Errorf("output = %q, want ent-1 and Acme Corp", out)
+		}
+	})
+
+	t.Run("json output prints verbatim UpdateEnterpriseResponse", func(t *testing.T) {
+		resetPresentation(t)
+		pres = presentation{format: FormatJSON}
+		saveTestSession(t, srv.URL)
+		var err error
+		out := captureStdout(t, func() {
+			cmd := EnterpriseCmd()
+			cmd.SetArgs([]string{"rename", "Acme Inc"})
+			cmd.SilenceUsage, cmd.SilenceErrors = true, true
+			err = cmd.Execute()
+		})
+		if err != nil {
+			t.Fatalf("rename json: %v", err)
+		}
+		if !strings.Contains(out, `"enterprise"`) || !strings.Contains(out, `"enterpriseId": "ent-1"`) || !strings.Contains(out, `"name": "Acme Inc"`) {
+			t.Errorf("json = %q", out)
+		}
+	})
+
+	t.Run("blank name refused locally", func(t *testing.T) {
+		before := calls
+		resetPresentation(t)
+		t.Setenv("HOME", t.TempDir())
+		t.Setenv("JENNAH_API_KEY", "")
+		cmd := EnterpriseCmd()
+		cmd.SetArgs([]string{"rename", "   "})
+		cmd.SilenceUsage, cmd.SilenceErrors = true, true
+		if err := cmd.Execute(); err == nil {
+			t.Fatal("expected error for blank name")
+		}
+		if calls != before {
+			t.Fatal("blank rename sent a request")
+		}
+	})
+
+	t.Run("api key refused locally", func(t *testing.T) {
+		before := calls
+		resetPresentation(t)
+		params.APIKey = "jennah_sk_test"
+		params.Endpoint = srv.URL
+		t.Cleanup(func() { params.APIKey, params.Endpoint = "", "" })
+		cmd := EnterpriseCmd()
+		cmd.SetArgs([]string{"rename", "Acme Corp"})
+		cmd.SilenceUsage, cmd.SilenceErrors = true, true
+		err := cmd.Execute()
+		var ce *cliError
+		if !errors.As(err, &ce) || ce.Reason() != ReasonManagementByKey {
+			t.Fatalf("err = %v, want %s", err, ReasonManagementByKey)
+		}
+		if calls != before {
+			t.Fatal("api key rename sent a request")
+		}
+	})
+
+	t.Run("dry-run prints PATCH without sending", func(t *testing.T) {
+		before := calls
+		resetPresentation(t)
+		savedDry := params.DryRun
+		params.DryRun = true
+		t.Cleanup(func() { params.DryRun = savedDry })
+		saveTestSession(t, srv.URL)
+		var err error
+		out := captureStdout(t, func() {
+			cmd := EnterpriseCmd()
+			cmd.SetArgs([]string{"rename", "Acme Dry"})
+			cmd.SilenceUsage, cmd.SilenceErrors = true, true
+			err = cmd.Execute()
+		})
+		if !errors.Is(err, ErrDryRun) {
+			t.Fatalf("err = %v, want ErrDryRun", err)
+		}
+		if calls != before {
+			t.Fatal("dry-run sent a request")
+		}
+		if !strings.Contains(out, "PATCH /v1/org") {
+			t.Errorf("dry-run output = %q", out)
+		}
+	})
 }

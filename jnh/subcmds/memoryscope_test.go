@@ -37,9 +37,9 @@ func TestMemorySpellingsOfferTheSameCommandsAndFlags(t *testing.T) {
 
 	// agentOnly are the commands the agent spelling has and the scope spelling
 	// deliberately lacks, because the platform publishes the route for agents
-	// alone. Formation is the one: there is no /v1/scopes/{id}/memory:form
-	// (add-formation-cli). Anything else missing from either tree still fails.
-	agentOnly := map[string]bool{"form": true}
+	// alone. Formation is the one: there is no /v1/scopes/{id}/memory:form or
+	// /v1/scopes/{id}/formations. Anything else missing from either tree still fails.
+	agentOnly := map[string]bool{"form": true, "formation": true}
 	var shared []string
 	for _, name := range commandNames(agentTree) {
 		if !agentOnly[name] {

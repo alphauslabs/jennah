@@ -23,11 +23,11 @@ func EnterpriseCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "enterprise",
 		Aliases: []string{"ent"},
-		Short:   "List and switch the active enterprise",
-		Long: `List the enterprises you belong to and switch the active one for
-this session.`,
+		Short:   "List, switch, and rename the active enterprise",
+		Long: `List the enterprises you belong to, switch the active one for
+this session, and rename the active enterprise.`,
 	}
-	cmd.AddCommand(enterpriseListCmd(), enterpriseSwitchCmd())
+	cmd.AddCommand(enterpriseListCmd(), enterpriseSwitchCmd(), enterpriseRenameCmd())
 	return cmd
 }
 
@@ -106,6 +106,48 @@ that enterprise.`,
 			}
 			fmt.Fprintf(stdout, "Active enterprise is now %s.\n", target)
 			return nil
+		},
+	}
+}
+
+var enterpriseView = view[*authpb.Enterprise]{
+	id: "enterpriseId",
+	cols: []column[*authpb.Enterprise]{
+		{name: "enterpriseId", header: "ENTERPRISE", value: func(e *authpb.Enterprise) string { return e.GetEnterpriseId() }},
+		{name: "name", header: "NAME", value: func(e *authpb.Enterprise) string { return dashIfEmpty(e.GetName()) }},
+	},
+}
+
+func enterpriseRenameCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "rename <name>",
+		Short: "Rename the active enterprise",
+		Long: `Update the display name of your active enterprise.
+
+Surrounding whitespace is trimmed and blank names are refused locally. Renaming
+is a management-class operation and is unavailable with an API key.`,
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			name := strings.TrimSpace(args[0])
+			if name == "" {
+				return errors.New("enterprise name cannot be blank")
+			}
+			ctx := cmd.Context()
+			cl, creds, err := session()
+			if err != nil {
+				return err
+			}
+			if err := refuseManagementByKey(creds, "rename the enterprise"); err != nil {
+				return err
+			}
+			in := &authpb.UpdateEnterpriseRequest{Name: name}
+			var out authpb.UpdateEnterpriseResponse
+			if err := withRefresh(ctx, cl, creds, func(tok string) (int, error) {
+				return cl.updateEnterprise(ctx, tok, in, &out)
+			}); err != nil {
+				return err
+			}
+			return printRecord(enterpriseView, out.GetEnterprise(), &out)
 		},
 	}
 }
