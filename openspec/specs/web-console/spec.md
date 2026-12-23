@@ -7,11 +7,15 @@ Defines the Next.js Web Console views and permission-gated operator experiences,
 ## Requirements
 
 ### Requirement: The `/` LLM proxy page renders live gateway governance when enabled
-When `GetGatewayStatus` reports `enabled = true`, the console's `/` (**Agent gateway**) page SHALL display gateway status, `24h`/`7d`/`30d` request, token, and USD summaries, a filterable and paginated traffic log (allowed and denied calls), ordered enterprise policies (with operator-enforced static rules shown read-only), and enterprise/API-key budgets. Policy and budget edit controls SHALL render only for members holding `gateway.policies:manage` or `gateway.budgets:manage`.
+When `GetGatewayStatus` reports `enabled = true`, `/` (**Agent gateway**) SHALL show gateway status, `24h`/`7d`/`30d`/`90d`/`All` KPI summaries, a filterable traffic log, ordered policies, and budgets. Selecting `All` SHALL query `/api/gateway/usage?allTime=true` with full KPI and `Top models (all time)` parity. Edit controls SHALL require manage permissions.
 
 #### Scenario: Admin views live traffic, spend, and policies on a gateway-enabled deployment
 - **WHEN** an enterprise admin opens `/` on a deployment with `gateway.enabled = true`
-- **THEN** the page displays the 24h/7d/30d request, token, and USD KPIs, recent governed events with "Load more" pagination, editable enterprise policies, and budget progress cards
+- **THEN** the page displays the `24h`/`7d`/`30d`/`90d`/`All` request, token, and USD KPIs, recent governed events with "Load more" pagination, editable enterprise policies, and budget progress cards
+
+#### Scenario: Admin switches overview totals to All
+- **WHEN** an enterprise admin clicks `All` in the overview window selector on `/`
+- **THEN** the console fetches `/api/gateway/usage?allTime=true`, updates all four KPI cards (`Total requests`, `Blocked requests`, `Total tokens`, and `Estimated USD spend`), and titles the model breakdown `Top models (all time)`
 
 #### Scenario: Member without manage permissions sees read-only views
 - **WHEN** a member holding `gateway.policies:read` and `gateway.events:read` (but not `gateway.policies:manage` or `gateway.budgets:manage`) opens `/`
