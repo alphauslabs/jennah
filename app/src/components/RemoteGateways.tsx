@@ -9,6 +9,7 @@ import {
   gatewayModuleURL,
   remoteGatewayHost,
   showRemoteGatewayGuide,
+  visibleGatewayTokens,
   type GatewayToken,
 } from "@/lib/gateway";
 
@@ -37,8 +38,14 @@ export default function RemoteGateways({
   const [error, setError] = useState("");
   const [created, setCreated] = useState<{ name: string; rawToken: string } | null>(null);
   const [confirming, setConfirming] = useState("");
+  // Revoked tokens are hidden by default: revocation is a soft state retained
+  // for auditability, so hiding them keeps active gateways clear while keeping
+  // revoked rows one click away.
+  const [showRevoked, setShowRevoked] = useState(false);
   // Counted from the list, so it follows creates and revokes on this page.
   const active = tokens.filter((t) => !t.revokedAt).length;
+  const revokedCount = tokens.length - active;
+  const visibleTokens = visibleGatewayTokens(tokens, showRevoked);
   const atLimit = maxTokens > 0 && active >= maxTokens;
   const { host, tls } = remoteGatewayHost(controlPlaneEndpoint);
 
@@ -151,62 +158,82 @@ export default function RemoteGateways({
       ) : tokens.length === 0 ? (
         <p className="muted">No gateway tokens yet.</p>
       ) : (
-        <div className="gw-table-wrap" style={{ marginBottom: 16 }}>
-          <table className="gw-table">
-            <thead>
-              <tr>
-                <th>Name</th>
-                <th>Token</th>
-                <th>Status</th>
-                <th>Created</th>
-                <th>Last used</th>
-                {canRevoke && <th>Actions</th>}
-              </tr>
-            </thead>
-            <tbody>
-              {tokens.map((t) => (
-                <tr key={t.tokenId}>
-                  <td>{t.name}</td>
-                  <td><code>jennah_gw_...{t.last4}</code></td>
-                  <td>
-                    <span className={`gw-pill ${t.revokedAt ? "gw-pill-muted" : "gw-pill-allow"}`}>
-                      {t.revokedAt ? "revoked" : "active"}
-                    </span>
-                  </td>
-                  <td style={{ whiteSpace: "nowrap" }}><LocalTime iso={t.createdAt} /></td>
-                  <td style={{ whiteSpace: "nowrap" }}>{t.lastUsedAt ? <LocalTime iso={t.lastUsedAt} /> : "never"}</td>
-                  {canRevoke && (
-                    <td>
-                      {t.revokedAt ? null : confirming === t.tokenId ? (
-                        <>
-                          <div style={{ fontSize: 12.5, marginBottom: 6 }}>
-                            This gateway stops being accepted. This cannot be undone.
-                          </div>
-                          <button type="button" className="btn small danger" disabled={busy} onClick={() => revoke(t)}>
-                            {busy ? "Revoking..." : `Revoke ${t.name}`}
-                          </button>{" "}
-                          <button type="button" className="btn small" disabled={busy} onClick={() => setConfirming("")}>
-                            Cancel
-                          </button>
-                        </>
-                      ) : (
-                        <button
-                          type="button"
-                          className="btn small danger"
-                          disabled={busy}
-                          aria-label={`Revoke ${t.name}`}
-                          onClick={() => setConfirming(t.tokenId)}
-                        >
-                          Revoke
-                        </button>
+        <>
+          {revokedCount > 0 && (
+            <div className="gw-list-bar">
+              <button
+                type="button"
+                className={`btn small${showRevoked ? " is-on" : ""}`}
+                aria-pressed={showRevoked}
+                onClick={() => setShowRevoked((s) => !s)}
+              >
+                {showRevoked ? "Hide" : "Show"} revoked ({revokedCount})
+              </button>
+            </div>
+          )}
+          {visibleTokens.length === 0 ? (
+            <p className="muted">
+              No active remote gateways. Show revoked to review previously revoked tokens.
+            </p>
+          ) : (
+            <div className="gw-table-wrap" style={{ marginBottom: 16 }}>
+              <table className="gw-table">
+                <thead>
+                  <tr>
+                    <th>Name</th>
+                    <th>Token</th>
+                    <th>Status</th>
+                    <th>Created</th>
+                    <th>Last used</th>
+                    {canRevoke && <th>Actions</th>}
+                  </tr>
+                </thead>
+                <tbody>
+                  {visibleTokens.map((t) => (
+                    <tr key={t.tokenId}>
+                      <td>{t.name}</td>
+                      <td><code>jennah_gw_...{t.last4}</code></td>
+                      <td>
+                        <span className={`gw-pill ${t.revokedAt ? "gw-pill-muted" : "gw-pill-allow"}`}>
+                          {t.revokedAt ? "revoked" : "active"}
+                        </span>
+                      </td>
+                      <td style={{ whiteSpace: "nowrap" }}><LocalTime iso={t.createdAt} /></td>
+                      <td style={{ whiteSpace: "nowrap" }}>{t.lastUsedAt ? <LocalTime iso={t.lastUsedAt} /> : "never"}</td>
+                      {canRevoke && (
+                        <td>
+                          {t.revokedAt ? null : confirming === t.tokenId ? (
+                            <>
+                              <div style={{ fontSize: 12.5, marginBottom: 6 }}>
+                                This gateway stops being accepted. This cannot be undone.
+                              </div>
+                              <button type="button" className="btn small danger" disabled={busy} onClick={() => revoke(t)}>
+                                {busy ? "Revoking..." : `Revoke ${t.name}`}
+                              </button>{" "}
+                              <button type="button" className="btn small" disabled={busy} onClick={() => setConfirming("")}>
+                                Cancel
+                              </button>
+                            </>
+                          ) : (
+                            <button
+                              type="button"
+                              className="btn small danger"
+                              disabled={busy}
+                              aria-label={`Revoke ${t.name}`}
+                              onClick={() => setConfirming(t.tokenId)}
+                            >
+                              Revoke
+                            </button>
+                          )}
+                        </td>
                       )}
-                    </td>
-                  )}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </>
       )}
 
       {maxTokens > 0 && !loadFailed && (

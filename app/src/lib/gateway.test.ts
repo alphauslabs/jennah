@@ -42,6 +42,7 @@ import {
   gatewayStop,
   showGetStarted,
   showRemoteGatewayGuide,
+  visibleGatewayTokens,
   gatewayUsageQueryString,
   gatewayWindowHeadingLabel,
   gatewayWindowLabel,
@@ -414,4 +415,17 @@ test("gateway window helpers support the All lifetime range", () => {
 test("jennah-sdk-ts GetGatewayUsageRequest preserves allTime field", () => {
   const req = fromJson(GetGatewayUsageRequestSchema, { allTime: true }, { ignoreUnknownFields: true });
   assert.equal(req.allTime, true);
+});
+
+test("visibleGatewayTokens hides revoked tokens by default and includes all when toggled on", () => {
+  const activeA = { tokenId: "a", revokedAt: "" };
+  const revokedB = { tokenId: "b", revokedAt: "2026-12-19T00:00:00Z" };
+  const activeC = { tokenId: "c", revokedAt: "" };
+  const mixed = [activeA, revokedB, activeC];
+
+  assert.deepEqual(visibleGatewayTokens(mixed, false), [activeA, activeC]);
+  assert.deepEqual(visibleGatewayTokens(mixed, true), [activeA, revokedB, activeC]);
+  assert.deepEqual(visibleGatewayTokens([revokedB], false), []);
+  assert.deepEqual(visibleGatewayTokens([], false), []);
+  assert.deepEqual(visibleGatewayTokens([], true), []);
 });

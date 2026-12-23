@@ -2946,6 +2946,12 @@ a.catalog-card:hover {
   background: #eef0f3;
   color: var(--muted);
 }
+.gw-list-bar {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  margin-bottom: 10px;
+}
 .gw-filters {
   display: flex;
   flex-wrap: wrap;

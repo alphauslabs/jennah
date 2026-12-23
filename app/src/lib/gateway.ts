@@ -678,6 +678,16 @@ export function showRemoteGatewayGuide(
   return !loadFailed && tokens.every((t) => Boolean(t.revokedAt));
 }
 
+// visibleGatewayTokens filters remote gateway tokens for the Remote gateways
+// listing: active tokens only by default, or all tokens (including revoked)
+// when showRevoked is true.
+export function visibleGatewayTokens<T extends Pick<GatewayToken, "revokedAt">>(
+  tokens: readonly T[],
+  showRevoked: boolean,
+): T[] {
+  return showRevoked ? [...tokens] : tokens.filter((t) => !t.revokedAt);
+}
+
 export function formatUsdMicros(micros: number): string {
   if (micros === 0) return "$0.00";
   const usd = micros / 1_000_000;

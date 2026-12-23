@@ -1,0 +1,30 @@
+// Structural guards for RemoteGateways.tsx, read from source because the node
+// type-stripping test runner does not resolve React .tsx components.
+
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+const SRC = readFileSync(new URL("./RemoteGateways.tsx", import.meta.url), "utf8");
+const CODE = SRC.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+const CSS = readFileSync(new URL("../app/globals.css", import.meta.url), "utf8");
+
+test("RemoteGateways hides revoked tokens by default with a toggle to show them", () => {
+  assert.match(CODE, /const\s+\[showRevoked,\s*setShowRevoked\]\s*=\s*useState\(false\);/);
+  assert.match(CODE, /const\s+revokedCount\s*=\s*tokens\.length\s*-\s*active;/);
+  assert.match(CODE, /const\s+visibleTokens\s*=\s*visibleGatewayTokens\(tokens,\s*showRevoked\);/);
+  assert.match(CODE, /visibleTokens\.map\(/);
+  assert.doesNotMatch(CODE, /tokens\.map\(\(t\)\s*=>/);
+});
+
+test("RemoteGateways renders the revoked toggle bar, empty-active message, and CSS rule", () => {
+  assert.match(CODE, /revokedCount\s*>\s*0\s*&&\s*\(\s*<div\s+className="gw-list-bar">/);
+  assert.match(CODE, /aria-pressed=\{showRevoked\}/);
+  assert.match(CODE, /onClick=\{\(\)\s*=>\s*setShowRevoked\(\(s\)\s*=>\s*!s\)\}/);
+  assert.match(CODE, /\{showRevoked\s*\?\s*"Hide"\s*:\s*"Show"\}\s+revoked\s+\(\{revokedCount\}\)/);
+  assert.match(CODE, /visibleTokens\.length\s*===\s*0\s*\?\s*\(\s*<p\s+className="muted">/);
+  assert.match(
+    CSS,
+    /\.gw-list-bar\s*\{[^}]*display:\s*flex;[^}]*justify-content:\s*flex-end;[^}]*align-items:\s*center;[^}]*margin-bottom:\s*10px;/,
+  );
+});
