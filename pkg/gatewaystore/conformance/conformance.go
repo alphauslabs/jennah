@@ -693,9 +693,12 @@ func testUsageAllTimeAndReconcile(t *testing.T, env Env) {
 	ctx := context.Background()
 	st := env.Store
 
-	dayOld := time.Date(2026, 8, 1, 10, 0, 0, 0, time.UTC)
-	day1 := time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
-	day2 := time.Date(2026, 12, 15, 8, 0, 0, 0, time.UTC)
+	// Use dates distinct from 2026-12-15 (used by testRecordBudgetUsage) so
+	// cross-enterprise ReconcileUsageDays only sees this test's rows when a
+	// backend shares one database across subtests (as TestSpannerConformance does).
+	dayOld := time.Date(2026, 7, 1, 10, 0, 0, 0, time.UTC)
+	day1 := time.Date(2026, 11, 10, 12, 0, 0, 0, time.UTC)
+	day2 := time.Date(2026, 11, 11, 8, 0, 0, 0, time.UTC)
 
 	// Empty enterprise returns zero totals and zero Since.
 	empty, err := st.GetUsageAllTime(ctx, "ent-empty")
