@@ -43,6 +43,11 @@ var ControlPlaneInventory = schemachk.Inventory{
 			"CreatedAt", "CreatedBy", "EnterpriseId", "Last4", "LastUsedAt",
 			"Name", "RevokedAt", "TokenHash", "TokenId",
 		}},
+		{Name: "GatewayUsageDaily", Columns: []string{
+			"AllowedRequests", "CachedTokens", "Day", "DeniedRequests", "EnterpriseId",
+			"ErrorRequests", "InputTokens", "KeyId", "Model", "OutputTokens",
+			"TotalRequests", "TotalTokens", "UnpricedRequests", "UpdatedAt", "UsdMicros",
+		}},
 	},
 	Indexes: []string{
 		"GatewayBudgetsByTarget",

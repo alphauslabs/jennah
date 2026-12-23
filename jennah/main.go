@@ -46,6 +46,7 @@ func init() {
 		subcmds.RunCmd(),
 		subcmds.MigrateCmd(),
 		subcmds.BootstrapCmd(),
+		subcmds.GatewayCmd(),
 		subcmds.KeygenCmd(),
 		subcmds.TestGrpcCmd(),
 		// BEIR-format retrieval benchmark, comparing vector-only against hybrid over

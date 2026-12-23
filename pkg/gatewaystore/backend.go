@@ -256,6 +256,77 @@ type UsageSummary struct {
 	ByKey            []KeyUsage
 }
 
+// ReconcileUsageOptions configures an idempotent per-UTC-day rebuild of the
+// persistent daily usage rollup table from retained GatewayEvents rows.
+type ReconcileUsageOptions struct {
+	// EnterpriseID restricts reconciliation to one enterprise when non-empty.
+	// When empty, every enterprise with rows in GatewayEvents or
+	// GatewayUsageDaily inside [SinceDay, UntilDay] is reconciled.
+	EnterpriseID string
+	// SinceDay and UntilDay are inclusive UTC calendar days.
+	SinceDay time.Time
+	UntilDay time.Time
+	// DryRun computes and reports diffs without modifying the rollup table.
+	DryRun bool
+}
+
+// ReconcileUsageDayDiff summarizes the delta between stored daily rollup rows
+// and the recomputed aggregate from GatewayEvents for one (enterprise, day).
+type ReconcileUsageDayDiff struct {
+	EnterpriseID       string
+	Day                time.Time
+	RowsDeleted        int
+	RowsUpserted       int
+	DeltaTotalRequests int64
+	DeltaAllowed       int64
+	DeltaDenied        int64
+	DeltaError         int64
+	DeltaUnpriced      int64
+	DeltaInputTokens   int64
+	DeltaOutputTokens  int64
+	DeltaCachedTokens  int64
+	DeltaTotalTokens   int64
+	DeltaUSDMicros     int64
+}
+
+// ReconcileUsageResult reports the outcome of ReconcileUsageDays.
+type ReconcileUsageResult struct {
+	SinceDay     time.Time
+	UntilDay     time.Time
+	DryRun       bool
+	Enterprises  int
+	DaysChecked  int
+	DaysChanged  int
+	RowsDeleted  int
+	RowsUpserted int
+	Diffs        []ReconcileUsageDayDiff
+}
+
+// IsAdmissionOnlyAllow reports whether ev is an ext_authz approval admission
+// marker row that must be excluded from usage summaries and daily rollups.
+func IsAdmissionOnlyAllow(ev Event) bool {
+	return ev.Outcome == OutcomeAllow && strings.HasPrefix(ev.Reason, AdmissionReasonPrefix)
+}
+
+func isAdmissionOnlyAllow(ev Event) bool {
+	return IsAdmissionOnlyAllow(ev)
+}
+
+// NormalizeReconcileDays clamps since and until to UTC midnight and verifies
+// both are set with since <= until.
+func NormalizeReconcileDays(since, until time.Time) (time.Time, time.Time, error) {
+	if since.IsZero() || until.IsZero() {
+		return time.Time{}, time.Time{}, fmt.Errorf("%w: since and until days are required", ErrInvalidRule)
+	}
+	s := WindowStart(since, PeriodDaily)
+	u := WindowStart(until, PeriodDaily)
+	if s.After(u) {
+		return time.Time{}, time.Time{}, fmt.Errorf("%w: since day %s is after until day %s",
+			ErrInvalidRule, s.Format("2006-01-02"), u.Format("2006-01-02"))
+	}
+	return s, u, nil
+}
+
 // Backend is the storage contract implemented by Cloud Spanner (this package)
 // and PostgreSQL (pkg/gatewaystore/postgres).
 type Backend interface {
@@ -294,6 +365,13 @@ type Backend interface {
 
 	ListEvents(ctx context.Context, enterpriseID string, filter EventFilter) (EventPage, error)
 	GetUsage(ctx context.Context, enterpriseID string, since, until time.Time) (UsageSummary, error)
+	// GetUsageAllTime aggregates every row for enterpriseID from the persistent
+	// daily usage rollup table using strong reads.
+	GetUsageAllTime(ctx context.Context, enterpriseID string) (UsageSummary, error)
+	// ReconcileUsageDays idempotently recomputes [SinceDay, UntilDay] UTC days
+	// from retained GatewayEvents rows and replaces mismatched daily rollup rows.
+	// Days outside the target range are never modified.
+	ReconcileUsageDays(ctx context.Context, opts ReconcileUsageOptions) (ReconcileUsageResult, error)
 	SweepExpiredEvents(ctx context.Context, now time.Time) (int64, error)
 
 	CreateToken(ctx context.Context, tok GatewayToken) (GatewayToken, error)

@@ -247,3 +247,24 @@ jennah migrate --config /etc/jennah/config.yaml
 ```
 
 If the server starts before `jennah migrate` adds the column, sign-in and refresh continue to work without errors, using the previous behavior (a rotated refresh token is deleted immediately instead of staying valid for 30 seconds). Once `jennah migrate` adds the column, the server detects it automatically within 5 minutes without a restart.
+
+### Gateway all-time usage rollup and reconciliation
+
+`GatewayUsageDaily` (Cloud Spanner) and `gateway_usage_daily` (PostgreSQL) store persistent daily-bucketed gateway usage totals with no row deletion policy or TTL, backing `jnh gateway usage --all` and the Web Console `All` window. Run `jennah migrate` before rolling out the updated server so the table exists additively while older nodes keep running.
+
+After old nodes finish draining, backfill retained UTC days (including the cutover day) and check for drift using `jennah gateway reconcile-usage`:
+
+```sh
+# Preview per-day diffs across all enterprises without writing
+jennah gateway reconcile-usage --config /etc/jennah/config.yaml \
+  --since 2026-09-25 --until 2026-12-24 --dry-run
+
+# Apply the idempotent per-day rebuild
+jennah gateway reconcile-usage --config /etc/jennah/config.yaml \
+  --since 2026-09-25 --until 2026-12-24
+```
+
+Pass `--enterprise <id>` to restrict reconciliation to one enterprise.
+
+- Always run `--dry-run` first. Traffic recorded while `auditStoragePaused` was active updates `GatewayUsageDaily` via `RecordBudgetUsage` without inserting `GatewayEvents` rows, so reconciling a day that hit monthly event limits overwrites those paused-period totals with only the stored events.
+- Raw `GatewayEvents` rows that already expired past `eventRetentionDays` before backfill cannot be reconstructed from `GatewayEvents`. Days outside `[--since, --until]` are never modified.

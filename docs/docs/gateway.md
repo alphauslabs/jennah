@@ -689,4 +689,9 @@ jnh gateway budgets list
 # Inspect attributed traffic and spend
 jnh gateway events --limit 20
 jnh gateway usage --since 24h
+
+# Inspect lifetime totals retained past eventRetentionDays
+jnh gateway usage --all
 ```
+
+In the Web Console (**Agent gateway** on `/`), the overview window selector includes `24h`, `7d`, `30d`, `90d`, and `All`. Selecting `All` queries the persistent daily usage rollup table (`GatewayUsageDaily` / `gateway_usage_daily`) for lifetime KPIs and titles the breakdown **Top models (all time)** and **Top callers (all time)**. On the CLI, `--all` cannot be combined with `--since` or `--until`.

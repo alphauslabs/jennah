@@ -136,4 +136,24 @@ var ControlPlaneDDL = []string{
 	`CREATE UNIQUE INDEX IF NOT EXISTS GatewayTokensByHash
 		ON GatewayTokens (TokenHash)
 		STORING (Name, Last4, CreatedBy, CreatedAt, LastUsedAt, RevokedAt)`,
+
+	// Persistent daily-bucketed usage rollup with no row deletion policy or TTL,
+	// providing lifetime totals past GatewayEvents retention.
+	`CREATE TABLE IF NOT EXISTS GatewayUsageDaily (
+		EnterpriseId     STRING(64)  NOT NULL,
+		Day              TIMESTAMP   NOT NULL,
+		Model            STRING(256) NOT NULL,
+		KeyId            STRING(128) NOT NULL,
+		TotalRequests    INT64       NOT NULL,
+		AllowedRequests  INT64       NOT NULL,
+		DeniedRequests   INT64       NOT NULL,
+		ErrorRequests    INT64       NOT NULL,
+		UnpricedRequests INT64       NOT NULL,
+		InputTokens      INT64       NOT NULL,
+		OutputTokens     INT64       NOT NULL,
+		CachedTokens     INT64       NOT NULL,
+		TotalTokens      INT64       NOT NULL,
+		UsdMicros        INT64       NOT NULL,
+		UpdatedAt        TIMESTAMP   NOT NULL,
+	) PRIMARY KEY (EnterpriseId, Day, Model, KeyId)`,
 }

@@ -2,6 +2,7 @@ package subcmds
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -257,5 +258,64 @@ func TestGatewayPolicyApprovers(t *testing.T) {
 	out, _, _, err = gatewayCall(t, "", "", answers, "policies", "list")
 	if err != nil || !strings.Contains(out, "APPROVAL") || !strings.Contains(out, "required, no approvers") {
 		t.Errorf("list = %q, %v", out, err)
+	}
+}
+
+func TestGatewayUsageAllTime(t *testing.T) {
+	var gotQuery string
+	var calls int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		gotQuery = r.URL.RawQuery
+		fmt.Fprint(w, `{"totalRequests":"7","allowedRequests":"6","deniedRequests":"1","totalTokens":"900","usdMicros":"12345"}`)
+	}))
+	defer srv.Close()
+
+	run := func(args ...string) (string, error) {
+		resetPresentation(t)
+		t.Setenv("JENNAH_API_KEY", "jennah_sk_l_test")
+		saved := params.Endpoint
+		params.Endpoint = srv.URL
+		t.Cleanup(func() { params.Endpoint = saved })
+		var err error
+		out := captureStdout(t, func() {
+			cmd := GatewayCmd()
+			cmd.SetArgs(append([]string{"usage"}, args...))
+			cmd.SetOut(io.Discard)
+			cmd.SetErr(io.Discard)
+			cmd.SilenceUsage, cmd.SilenceErrors = true, true
+			err = cmd.Execute()
+		})
+		return out, err
+	}
+
+	out, err := run("--all")
+	if err != nil {
+		t.Fatalf("usage --all: %v", err)
+	}
+	if gotQuery != "allTime=true" {
+		t.Fatalf("query = %q, want allTime=true", gotQuery)
+	}
+	if !strings.Contains(out, "7") || !strings.Contains(out, "$0.0123") {
+		t.Errorf("output = %q", out)
+	}
+
+	before := calls
+	for _, bad := range [][]string{{"--all", "--since", "7d"}, {"--all", "--until", "2026-12-01T00:00:00Z"}} {
+		_, err := run(bad...)
+		var ce *cliError
+		if !errors.As(err, &ce) || ce.Reason() != ReasonConflictingFlags {
+			t.Errorf("%v err = %v, want %s", bad, err, ReasonConflictingFlags)
+		}
+	}
+	if calls != before {
+		t.Fatal("conflicting --all request hit the server")
+	}
+
+	if _, err := run(); err != nil {
+		t.Fatalf("default usage: %v", err)
+	}
+	if strings.Contains(gotQuery, "allTime") || !strings.Contains(gotQuery, "since=") {
+		t.Errorf("default query = %q, want since= without allTime", gotQuery)
 	}
 }

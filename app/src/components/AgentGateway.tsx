@@ -13,9 +13,11 @@ import {
   formatTokenCount,
   formatUsdMicros,
   gatewayName,
+  gatewayUsageQueryString,
+  gatewayWindowHeadingLabel,
+  gatewayWindowLabel,
   needsApprovers,
   parseCommaPatterns,
-  windowSinceIso,
   type GatewayApiKeyRef,
   type GatewayApprovalQuorum,
   type GatewayBudget,
@@ -128,9 +130,8 @@ export default function AgentGateway(props: Props) {
   const refreshLive = useCallback(async () => {
     const tasks: Promise<void>[] = [];
     if (tab === "overview" && props.canReadEvents) {
-      const since = windowSinceIso(range);
       tasks.push(
-        fetch(`/api/gateway/usage?since=${encodeURIComponent(since)}`)
+        fetch(`/api/gateway/usage?${gatewayUsageQueryString(range)}`)
           .then(async (res) => {
             if (res.ok) setUsage((await res.json()) as GatewayUsage);
           })
@@ -197,8 +198,7 @@ export default function AgentGateway(props: Props) {
     if (!props.canReadEvents) return;
     setUsageLoading(true);
     try {
-      const since = windowSinceIso(nextRange);
-      const res = await fetch(`/api/gateway/usage?since=${encodeURIComponent(since)}`);
+      const res = await fetch(`/api/gateway/usage?${gatewayUsageQueryString(nextRange)}`);
       if (res.ok) {
         setUsage((await res.json()) as GatewayUsage);
       }
@@ -617,7 +617,7 @@ const client = new Anthropic({
               >
                 Refresh
               </button>
-              {(["24h", "7d", "30d", "90d"] as const).map((r) => (
+              {(["24h", "7d", "30d", "90d", "all"] as const).map((r) => (
                 <button
                   key={r}
                   type="button"
@@ -625,7 +625,7 @@ const client = new Anthropic({
                   disabled={usageLoading}
                   onClick={() => loadRange(r)}
                 >
-                  {r}
+                  {gatewayWindowLabel(r)}
                 </button>
               ))}
             </div>
@@ -665,7 +665,7 @@ const client = new Anthropic({
 
           {usage && usage.byKey.length > 0 && (
             <section className="card">
-              <h2>Top callers ({range})</h2>
+              <h2>Top callers ({gatewayWindowHeadingLabel(range)})</h2>
               <div className="gw-table-wrap">
                 <table className="gw-table gw-table-breakdown">
                   <thead>
@@ -712,7 +712,7 @@ const client = new Anthropic({
 
           {usage && usage.byModel.length > 0 && (
             <section className="card">
-              <h2>Top models ({range})</h2>
+              <h2>Top models ({gatewayWindowHeadingLabel(range)})</h2>
               <div className="gw-table-wrap">
                 <table className="gw-table gw-table-breakdown">
                   <thead>

@@ -40,6 +40,9 @@ import {
   gatewayStop,
   showGetStarted,
   showRemoteGatewayGuide,
+  gatewayUsageQueryString,
+  gatewayWindowHeadingLabel,
+  gatewayWindowLabel,
   windowSinceIso,
 } from "./gateway";
 
@@ -390,4 +393,18 @@ test("the setup steps show until the first request, and never for an empty filte
   assert.equal(showGetStarted([], false), true);
   assert.equal(showGetStarted([{}], false), false);
   assert.equal(showGetStarted([], true), false);
+});
+
+test("gateway window helpers support the All lifetime range", () => {
+  const now = new Date("2026-12-24T00:00:00Z");
+  assert.equal(gatewayWindowLabel("all"), "All");
+  assert.equal(gatewayWindowLabel("90d"), "90d");
+  assert.equal(gatewayWindowHeadingLabel("all"), "all time");
+  assert.equal(gatewayWindowHeadingLabel("30d"), "30d");
+  assert.equal(gatewayUsageQueryString("all", now), "allTime=true");
+  assert.equal(
+    gatewayUsageQueryString("24h", now),
+    `since=${encodeURIComponent("2026-12-23T00:00:00.000Z")}`,
+  );
+  assert.equal(windowSinceIso("90d", now), "2026-09-25T00:00:00.000Z");
 });

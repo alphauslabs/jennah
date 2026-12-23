@@ -436,14 +436,22 @@ func (s *gatewayService) GetGatewayUsage(ctx context.Context, in *gatewaypb.GetG
 	if err != nil {
 		return nil, err
 	}
-	var since, until time.Time
-	if in.GetSince() != nil {
-		since = in.GetSince().AsTime().UTC()
+	var sum gatewaystore.UsageSummary
+	if in.GetAllTime() {
+		if in.GetSince() != nil || in.GetUntil() != nil {
+			return nil, status.Error(codes.InvalidArgument, "all_time cannot be combined with since or until")
+		}
+		sum, err = st.GetUsageAllTime(ctx, id.EnterpriseID)
+	} else {
+		var since, until time.Time
+		if in.GetSince() != nil {
+			since = in.GetSince().AsTime().UTC()
+		}
+		if in.GetUntil() != nil {
+			until = in.GetUntil().AsTime().UTC()
+		}
+		sum, err = st.GetUsage(ctx, id.EnterpriseID, since, until)
 	}
-	if in.GetUntil() != nil {
-		until = in.GetUntil().AsTime().UTC()
-	}
-	sum, err := st.GetUsage(ctx, id.EnterpriseID, since, until)
 	if err != nil {
 		return nil, mapGatewayStoreErr(err)
 	}
@@ -472,9 +480,7 @@ func (s *gatewayService) GetGatewayUsage(ctx context.Context, in *gatewaypb.GetG
 			HasUnpriced:  k.HasUnpriced,
 		})
 	}
-	return &gatewaypb.GetGatewayUsageResponse{
-		Since:            timestamppb.New(sum.Since),
-		Until:            timestamppb.New(sum.Until),
+	resp := &gatewaypb.GetGatewayUsageResponse{
 		TotalRequests:    sum.TotalRequests,
 		AllowedRequests:  sum.AllowedRequests,
 		DeniedRequests:   sum.DeniedRequests,
@@ -487,7 +493,14 @@ func (s *gatewayService) GetGatewayUsage(ctx context.Context, in *gatewaypb.GetG
 		UnpricedRequests: sum.UnpricedRequests,
 		ByModel:          byModel,
 		ByKey:            byKey,
-	}, nil
+	}
+	if !sum.Since.IsZero() {
+		resp.Since = timestamppb.New(sum.Since)
+	}
+	if !sum.Until.IsZero() {
+		resp.Until = timestamppb.New(sum.Until)
+	}
+	return resp, nil
 }
 
 // CreateGatewayToken mints a token for one remote agentgateway. The raw token is

@@ -20,6 +20,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 type fakeGatewayStore struct {
@@ -29,6 +30,7 @@ type fakeGatewayStore struct {
 	tokens       []gatewaystore.GatewayToken
 	prices       map[string]map[string]gatewaystore.Price
 	priceChanges []gatewaystore.PriceChange
+	usageAllTime map[string]gatewaystore.UsageSummary
 }
 
 func newFakeGatewayStore() *fakeGatewayStore {
@@ -228,6 +230,21 @@ func (f *fakeGatewayStore) GetUsage(_ context.Context, entID string, since, unti
 		sum.ByKey = append(sum.ByKey, *ku)
 	}
 	return sum, nil
+}
+
+func (f *fakeGatewayStore) GetUsageAllTime(_ context.Context, entID string) (gatewaystore.UsageSummary, error) {
+	if sum, ok := f.usageAllTime[entID]; ok {
+		return sum, nil
+	}
+	return f.GetUsage(context.Background(), entID, time.Time{}, time.Now().UTC())
+}
+
+func (f *fakeGatewayStore) ReconcileUsageDays(_ context.Context, opts gatewaystore.ReconcileUsageOptions) (gatewaystore.ReconcileUsageResult, error) {
+	return gatewaystore.ReconcileUsageResult{
+		SinceDay: opts.SinceDay,
+		UntilDay: opts.UntilDay,
+		DryRun:   opts.DryRun,
+	}, nil
 }
 
 func (f *fakeGatewayStore) SweepExpiredEvents(_ context.Context, _ time.Time) (int64, error) {
@@ -794,5 +811,85 @@ func TestGatewayMutationsPublishInvalidations(t *testing.T) {
 	}
 	if !slices.Equal(calls, want) {
 		t.Fatalf("published invalidations = %v, want %v", calls, want)
+	}
+}
+
+func TestGatewayGetUsageAllTime(t *testing.T) {
+	st := newFakeGatewayStore()
+	until := time.Date(2026, 12, 24, 0, 0, 0, 0, time.UTC)
+	st.usageAllTime = map[string]gatewaystore.UsageSummary{
+		"ent-1": {
+			Since:            time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
+			Until:            until,
+			TotalRequests:    42,
+			AllowedRequests:  38,
+			DeniedRequests:   3,
+			ErrorRequests:    1,
+			UnpricedRequests: 2,
+			InputTokens:      10000,
+			OutputTokens:     5000,
+			CachedTokens:     1200,
+			TotalTokens:      15000,
+			USDMicros:        250000,
+			ByModel:          []gatewaystore.ModelUsage{{Model: "claude-sonnet", RequestCount: 42, USDMicros: 250000, HasUnpriced: true}},
+			ByKey:            []gatewaystore.KeyUsage{{KeyID: "k-1", RequestCount: 42, InputTokens: 10000, OutputTokens: 5000, CachedTokens: 1200, TotalTokens: 15000, USDMicros: 250000, HasUnpriced: true}},
+		},
+		"ent-empty": {
+			Until: until,
+		},
+	}
+	svc := NewGateway(context.Background(), &app.Data{
+		Config:       app.Config{Gateway: &app.GatewayConfig{Enabled: true}},
+		GatewayStore: st,
+	})
+	ctx := authctx.With(context.Background(), &authctx.Identity{UserID: "u-1", EnterpriseID: "ent-1"})
+
+	// all_time=true delegates to GetUsageAllTime with full parity.
+	resp, err := svc.GetGatewayUsage(ctx, &gatewaypb.GetGatewayUsageRequest{AllTime: true})
+	if err != nil {
+		t.Fatalf("GetGatewayUsage all_time: %v", err)
+	}
+	if resp.GetTotalRequests() != 42 || resp.GetAllowedRequests() != 38 || resp.GetDeniedRequests() != 3 ||
+		resp.GetErrorRequests() != 1 || resp.GetUnpricedRequests() != 2 || resp.GetUsdMicros() != 250000 {
+		t.Fatalf("unexpected totals: %+v", resp)
+	}
+	if len(resp.GetByModel()) != 1 || !resp.GetByModel()[0].GetHasUnpriced() ||
+		len(resp.GetByKey()) != 1 || !resp.GetByKey()[0].GetHasUnpriced() {
+		t.Fatalf("unexpected breakdowns: model=%+v key=%+v", resp.GetByModel(), resp.GetByKey())
+	}
+	if resp.GetSince() == nil || resp.GetSince().AsTime().Year() != 2026 {
+		t.Fatalf("unexpected since: %v", resp.GetSince())
+	}
+
+	// Empty all-time omits Since rather than returning year 0001.
+	emptyCtx := authctx.With(context.Background(), &authctx.Identity{UserID: "u-2", EnterpriseID: "ent-empty"})
+	emptyResp, err := svc.GetGatewayUsage(emptyCtx, &gatewaypb.GetGatewayUsageRequest{AllTime: true})
+	if err != nil {
+		t.Fatalf("GetGatewayUsage empty all_time: %v", err)
+	}
+	if emptyResp.GetSince() != nil {
+		t.Fatalf("expected nil Since for empty all_time, got %v", emptyResp.GetSince())
+	}
+
+	// Combining all_time=true with since or until returns InvalidArgument.
+	ts := timestamppb.New(until.Add(-24 * time.Hour))
+	if _, err := svc.GetGatewayUsage(ctx, &gatewaypb.GetGatewayUsageRequest{AllTime: true, Since: ts}); status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("all_time+since code = %v, want InvalidArgument", status.Code(err))
+	}
+	if _, err := svc.GetGatewayUsage(ctx, &gatewaypb.GetGatewayUsageRequest{AllTime: true, Until: ts}); status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("all_time+until code = %v, want InvalidArgument", status.Code(err))
+	}
+
+	// Omitted all_time continues using GetUsage over events.
+	st.events = append(st.events, gatewaystore.Event{
+		EnterpriseID: "ent-1", EventID: "e1", OccurredAt: until.Add(-time.Hour),
+		KeyID: "k-1", InputTokens: 100, OutputTokens: 50, USDMicros: 500,
+	})
+	rolling, err := svc.GetGatewayUsage(ctx, &gatewaypb.GetGatewayUsageRequest{})
+	if err != nil {
+		t.Fatalf("GetGatewayUsage rolling: %v", err)
+	}
+	if rolling.GetTotalRequests() != 1 || rolling.GetUsdMicros() != 500 {
+		t.Fatalf("rolling = %+v, want 1 req / 500 usd", rolling)
 	}
 }

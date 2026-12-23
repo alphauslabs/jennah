@@ -729,26 +729,34 @@ func gatewayEventsCmd() *cobra.Command {
 
 func gatewayUsageCmd() *cobra.Command {
 	var since, until string
+	var allTime bool
 	cmd := &cobra.Command{
 		Use:   "usage",
 		Short: "Show aggregated gateway request, token, and USD spend totals",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			q := url.Values{}
-			now := time.Now().UTC()
-			if since != "" {
-				t, err := parseGatewayTimeFlag("--since", since, now)
-				if err != nil {
-					return err
+			if allTime {
+				if cmd.Flags().Changed("since") || cmd.Flags().Changed("until") {
+					return refuse(ReasonConflictingFlags, "--all cannot be combined with --since or --until")
 				}
-				q.Set("since", t.Format(time.RFC3339Nano))
-			}
-			if until != "" {
-				t, err := parseGatewayTimeFlag("--until", until, now)
-				if err != nil {
-					return err
+				q.Set("allTime", "true")
+			} else {
+				now := time.Now().UTC()
+				if since != "" {
+					t, err := parseGatewayTimeFlag("--since", since, now)
+					if err != nil {
+						return err
+					}
+					q.Set("since", t.Format(time.RFC3339Nano))
 				}
-				q.Set("until", t.Format(time.RFC3339Nano))
+				if until != "" {
+					t, err := parseGatewayTimeFlag("--until", until, now)
+					if err != nil {
+						return err
+					}
+					q.Set("until", t.Format(time.RFC3339Nano))
+				}
 			}
 			ctx := cmd.Context()
 			cl, creds, err := session()
@@ -765,6 +773,7 @@ func gatewayUsageCmd() *cobra.Command {
 		},
 	}
 	f := cmd.Flags()
+	f.BoolVar(&allTime, "all", false, "show lifetime totals across all recorded UTC days (mutually exclusive with --since and --until)")
 	f.StringVar(&since, "since", "24h", "inclusive start time (duration like 24h, 7d, 30d, or RFC3339)")
 	f.StringVar(&until, "until", "", "exclusive end time (default now)")
 	return cmd

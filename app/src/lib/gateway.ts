@@ -6,7 +6,7 @@ export type GatewayBudgetScope = "enterprise" | "api_key";
 export type GatewayBudgetPeriod = "daily" | "monthly";
 export type GatewayOutcome = "allow" | "deny" | "error";
 export type GatewayPricingStatus = "priced" | "unpriced" | "na";
-export type GatewayWindowRange = "24h" | "7d" | "30d" | "90d";
+export type GatewayWindowRange = "24h" | "7d" | "30d" | "90d" | "all";
 
 // any: one approver decides. all: every approver must approve.
 export type GatewayApprovalQuorum = "any" | "all";
@@ -788,9 +788,22 @@ export function parseCommaPatterns(raw: string): string[] {
     .filter((s) => s.length > 0);
 }
 
-export function windowSinceIso(range: GatewayWindowRange, now: Date = new Date()): string {
+export function windowSinceIso(range: Exclude<GatewayWindowRange, "all">, now: Date = new Date()): string {
   const hours = range === "90d" ? 90 * 24 : range === "30d" ? 30 * 24 : range === "7d" ? 7 * 24 : 24;
   return new Date(now.getTime() - hours * 3600 * 1000).toISOString();
+}
+
+export function gatewayWindowLabel(range: GatewayWindowRange): string {
+  return range === "all" ? "All" : range;
+}
+
+export function gatewayWindowHeadingLabel(range: GatewayWindowRange): string {
+  return range === "all" ? "all time" : range;
+}
+
+export function gatewayUsageQueryString(range: GatewayWindowRange, now: Date = new Date()): string {
+  if (range === "all") return "allTime=true";
+  return `since=${encodeURIComponent(windowSinceIso(range, now))}`;
 }
 
 // showGetStarted decides whether the gateway overview opens with its setup

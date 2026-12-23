@@ -3121,11 +3121,15 @@ export async function listGatewayEvents(
 
 export async function getGatewayUsage(
   accessToken: string,
-  opts: { since?: string; until?: string } = {},
+  opts: { since?: string; until?: string; allTime?: boolean } = {},
 ): Promise<GatewayUsage> {
   const body: Record<string, unknown> = {};
-  if (opts.since) body.since = opts.since;
-  if (opts.until) body.until = opts.until;
+  if (opts.allTime) {
+    body.allTime = true;
+  } else {
+    if (opts.since) body.since = opts.since;
+    if (opts.until) body.until = opts.until;
+  }
   return normalizeUsage(
     await rpc(accessToken, "gateway", "getGatewayUsage", body, "get gateway usage failed", "reason"),
   );

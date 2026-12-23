@@ -11,11 +11,15 @@ export async function GET(req: NextRequest) {
   }
 
   const sp = req.nextUrl.searchParams;
+  const allTimeParam = sp.get("allTime")?.trim().toLowerCase();
+  const allTime = allTimeParam === "true" || allTimeParam === "1";
+  const since = sp.get("since")?.trim() || undefined;
+  const until = sp.get("until")?.trim() || undefined;
+  if (allTime && (since || until)) {
+    return NextResponse.json({ error: "invalid_window" }, { status: 400 });
+  }
   try {
-    const usage = await backend.getGatewayUsage(token, {
-      since: sp.get("since")?.trim() || undefined,
-      until: sp.get("until")?.trim() || undefined,
-    });
+    const usage = await backend.getGatewayUsage(token, allTime ? { allTime: true } : { since, until });
     return NextResponse.json(usage);
   } catch (e) {
     if (e instanceof backend.BackendError && e.status === 403) {

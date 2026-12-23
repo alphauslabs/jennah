@@ -31,6 +31,9 @@ func TestEveryPostgresStatementClampsEnterprise(t *testing.T) {
 		"GetTokenByHash": true,
 		// Takes an advisory lock named after the enterprise, and reads no table.
 		"beginPriceWrite": true,
+		// Operator reconciliation discovers enterprises with retained events or
+		// daily rollups inside [sinceDay, untilDay] when --enterprise is omitted.
+		"listUsageEnterprises": true,
 	}
 
 	files, err := filepath.Glob("*.go")

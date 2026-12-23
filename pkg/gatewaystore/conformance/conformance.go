@@ -26,6 +26,7 @@ func Run(t *testing.T, newEnv func(t *testing.T) Env) {
 	t.Run("PolicyApprovalTerms", func(t *testing.T) { testPolicyApproval(t, newEnv(t)) })
 	t.Run("ListEventsPaginationAndFilters", func(t *testing.T) { testListEvents(t, newEnv(t)) })
 	t.Run("GetUsageAggregation", func(t *testing.T) { testGetUsage(t, newEnv(t)) })
+	t.Run("UsageAllTimeAndReconcile", func(t *testing.T) { testUsageAllTimeAndReconcile(t, newEnv(t)) })
 	t.Run("PricesCRUDAndHistory", func(t *testing.T) { testPrices(t, newEnv(t)) })
 	t.Run("PricesConcurrentWrites", func(t *testing.T) { testPricesConcurrent(t, newEnv(t)) })
 	t.Run("TokensCRUDIsolationAndLookup", func(t *testing.T) { testTokens(t, newEnv(t)) })
@@ -685,5 +686,194 @@ func testTokens(t *testing.T, env Env) {
 	// Validation rejects missing fields.
 	if _, err := st.CreateToken(ctx, gatewaystore.GatewayToken{EnterpriseID: "ent-a"}); !errors.Is(err, gatewaystore.ErrInvalidRule) {
 		t.Fatalf("invalid CreateToken err = %v, want ErrInvalidRule", err)
+	}
+}
+
+func testUsageAllTimeAndReconcile(t *testing.T, env Env) {
+	ctx := context.Background()
+	st := env.Store
+
+	dayOld := time.Date(2026, 8, 1, 10, 0, 0, 0, time.UTC)
+	day1 := time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
+	day2 := time.Date(2026, 12, 15, 8, 0, 0, 0, time.UTC)
+
+	// Empty enterprise returns zero totals and zero Since.
+	empty, err := st.GetUsageAllTime(ctx, "ent-empty")
+	if err != nil {
+		t.Fatalf("GetUsageAllTime empty: %v", err)
+	}
+	if empty.TotalRequests != 0 || !empty.Since.IsZero() || len(empty.ByModel) != 0 || len(empty.ByKey) != 0 {
+		t.Fatalf("empty GetUsageAllTime = %+v", empty)
+	}
+
+	// Seed events across three UTC days (including one already expired).
+	seed := []gatewaystore.Event{
+		{
+			EnterpriseID: "ent-all", EventID: "old-1", OccurredAt: dayOld,
+			ExpiresAt: dayOld.Add(time.Hour), KeyID: "k1", Model: "claude-sonnet",
+			Outcome: gatewaystore.OutcomeAllow, InputTokens: 500, OutputTokens: 200,
+			CachedTokens: 50, USDMicros: 3000, PricingStatus: gatewaystore.PricingPriced,
+		},
+		{
+			EnterpriseID: "ent-all", EventID: "d1-allow", OccurredAt: day1,
+			TraceID: "tr-1", SpanID: "sp-1", KeyID: "k1", Model: "claude-sonnet",
+			Outcome: gatewaystore.OutcomeAllow, InputTokens: 1000, OutputTokens: 500,
+			CachedTokens: 200, USDMicros: 10500, PricingStatus: gatewaystore.PricingPriced,
+		},
+		{
+			EnterpriseID: "ent-all", EventID: "d1-unpriced", OccurredAt: day1.Add(time.Minute),
+			KeyID: "k2", Model: "custom-llm", Outcome: gatewaystore.OutcomeAllow,
+			InputTokens: 400, OutputTokens: 100, USDMicros: 0, PricingStatus: gatewaystore.PricingUnpriced,
+		},
+		{
+			EnterpriseID: "ent-all", EventID: "d1-deny", OccurredAt: day1.Add(2 * time.Minute),
+			KeyID: "k2", Model: "claude-sonnet", Outcome: gatewaystore.OutcomeDeny,
+			Reason: "policy_denied", PricingStatus: gatewaystore.PricingNotApplicable,
+		},
+		{
+			EnterpriseID: "ent-all", EventID: "d1-err", OccurredAt: day1.Add(3 * time.Minute),
+			KeyID: "k1", Model: "claude-sonnet", Outcome: gatewaystore.OutcomeError,
+			HTTPStatus: 502, PricingStatus: gatewaystore.PricingNotApplicable,
+		},
+		// Admission-only allow row must be excluded from rollups.
+		{
+			EnterpriseID: "ent-all", EventID: "d1-admit", OccurredAt: day1.Add(4 * time.Minute),
+			KeyID: "k-admit", Model: "claude-sonnet", Outcome: gatewaystore.OutcomeAllow,
+			Reason: gatewaystore.AdmissionReasonPrefix + "appr-9", PricingStatus: gatewaystore.PricingNotApplicable,
+		},
+		// Second enterprise on day2 for cross-enterprise reconcile check.
+		{
+			EnterpriseID: "ent-other", EventID: "o1", OccurredAt: day2,
+			KeyID: "k-o", Model: "gpt-4o", Outcome: gatewaystore.OutcomeAllow,
+			InputTokens: 100, OutputTokens: 50, USDMicros: 250, PricingStatus: gatewaystore.PricingPriced,
+		},
+	}
+	for _, ev := range seed {
+		if ins, err := st.RecordEvent(ctx, ev, false); err != nil || !ins {
+			t.Fatalf("seed %s: (%v, %v)", ev.EventID, ins, err)
+		}
+	}
+
+	// Trace/span retry must not double-count rollups.
+	if ins, err := st.RecordEvent(ctx, gatewaystore.Event{
+		EnterpriseID: "ent-all", EventID: "d1-allow-retry", OccurredAt: day1.Add(10 * time.Second),
+		TraceID: "tr-1", SpanID: "sp-1", KeyID: "k1", Model: "claude-sonnet",
+		Outcome: gatewaystore.OutcomeAllow, InputTokens: 1000, OutputTokens: 500,
+		CachedTokens: 200, USDMicros: 10500, PricingStatus: gatewaystore.PricingPriced,
+	}, false); err != nil || ins {
+		t.Fatalf("duplicate trace/span RecordEvent = (%v, %v), want (false, nil)", ins, err)
+	}
+
+	// Paused audit storage: RecordBudgetUsage increments rollup counters without inserting an event.
+	if err := st.RecordBudgetUsage(ctx, gatewaystore.Event{
+		EnterpriseID: "ent-all", OccurredAt: day2, KeyID: "k1", Model: "custom-llm",
+		InputTokens: 200, OutputTokens: 100, CachedTokens: 20, USDMicros: 0,
+		PricingStatus: gatewaystore.PricingUnpriced,
+	}); err != nil {
+		t.Fatalf("RecordBudgetUsage paused: %v", err)
+	}
+
+	// Sweep expired events (only meaningful on PostgreSQL; Spanner returns 0).
+	if _, err := st.SweepExpiredEvents(ctx, day2.Add(time.Hour)); err != nil {
+		t.Fatalf("SweepExpiredEvents: %v", err)
+	}
+
+	all, err := st.GetUsageAllTime(ctx, "ent-all")
+	if err != nil {
+		t.Fatalf("GetUsageAllTime: %v", err)
+	}
+	wantSince := gatewaystore.WindowStart(dayOld, gatewaystore.PeriodDaily)
+	if !all.Since.Equal(wantSince) {
+		t.Fatalf("Since = %v, want %v", all.Since, wantSince)
+	}
+	if all.TotalRequests != 6 || all.AllowedRequests != 4 || all.DeniedRequests != 1 || all.ErrorRequests != 1 || all.UnpricedRequests != 2 {
+		t.Fatalf("counts = %+v", all)
+	}
+	if all.InputTokens != 2100 || all.OutputTokens != 900 || all.CachedTokens != 270 || all.TotalTokens != 3000 || all.USDMicros != 13500 {
+		t.Fatalf("totals = %+v", all)
+	}
+	if len(all.ByModel) != 2 || all.ByModel[0].Model != "claude-sonnet" || all.ByModel[0].HasUnpriced ||
+		all.ByModel[1].Model != "custom-llm" || !all.ByModel[1].HasUnpriced {
+		t.Fatalf("ByModel = %+v", all.ByModel)
+	}
+	if len(all.ByKey) != 2 || all.ByKey[0].KeyID != "k1" || !all.ByKey[0].HasUnpriced ||
+		all.ByKey[1].KeyID != "k2" || !all.ByKey[1].HasUnpriced {
+		t.Fatalf("ByKey = %+v", all.ByKey)
+	}
+
+	// Dry-run reconcile on day2 (which has paused-storage rollup with no raw event)
+	// reports drift without deleting the row.
+	dryRes, err := st.ReconcileUsageDays(ctx, gatewaystore.ReconcileUsageOptions{
+		EnterpriseID: "ent-all",
+		SinceDay:     day2,
+		UntilDay:     day2,
+		DryRun:       true,
+	})
+	if err != nil {
+		t.Fatalf("ReconcileUsageDays dry-run: %v", err)
+	}
+	if dryRes.DaysChecked != 1 || dryRes.DaysChanged != 1 || dryRes.RowsDeleted != 1 {
+		t.Fatalf("dryRes = %+v, want 1 checked / 1 changed / 1 row deleted", dryRes)
+	}
+	afterDry, err := st.GetUsageAllTime(ctx, "ent-all")
+	if err != nil || afterDry.TotalRequests != 6 {
+		t.Fatalf("dry-run mutated rollup: %+v, err=%v", afterDry, err)
+	}
+
+	// Live reconcile on day1 (matches events) reports 0 changes.
+	d1Res, err := st.ReconcileUsageDays(ctx, gatewaystore.ReconcileUsageOptions{
+		EnterpriseID: "ent-all",
+		SinceDay:     day1,
+		UntilDay:     day1,
+	})
+	if err != nil {
+		t.Fatalf("ReconcileUsageDays day1: %v", err)
+	}
+	if d1Res.DaysChanged != 0 {
+		t.Fatalf("day1 unexpectedly changed: %+v", d1Res)
+	}
+
+	// Live reconcile on day2 replaces paused-storage row with raw events (empty for ent-all),
+	// leaving dayOld and day1 untouched.
+	d2Res, err := st.ReconcileUsageDays(ctx, gatewaystore.ReconcileUsageOptions{
+		EnterpriseID: "ent-all",
+		SinceDay:     day2,
+		UntilDay:     day2,
+	})
+	if err != nil {
+		t.Fatalf("ReconcileUsageDays day2: %v", err)
+	}
+	if d2Res.DaysChanged != 1 || d2Res.RowsDeleted != 1 {
+		t.Fatalf("d2Res = %+v", d2Res)
+	}
+	afterD2, err := st.GetUsageAllTime(ctx, "ent-all")
+	if err != nil {
+		t.Fatalf("GetUsageAllTime after day2 reconcile: %v", err)
+	}
+	if afterD2.TotalRequests != 5 || !afterD2.Since.Equal(wantSince) {
+		t.Fatalf("after day2 reconcile = %+v, want 5 requests preserving dayOld", afterD2)
+	}
+
+	// Re-running day2 reconcile is idempotent.
+	d2Again, err := st.ReconcileUsageDays(ctx, gatewaystore.ReconcileUsageOptions{
+		EnterpriseID: "ent-all",
+		SinceDay:     day2,
+		UntilDay:     day2,
+	})
+	if err != nil || d2Again.DaysChanged != 0 {
+		t.Fatalf("second day2 reconcile = (%+v, %v), want 0 changes", d2Again, err)
+	}
+
+	// Cross-enterprise reconcile discovers ent-all and ent-other when EnterpriseID is empty.
+	multiRes, err := st.ReconcileUsageDays(ctx, gatewaystore.ReconcileUsageOptions{
+		SinceDay: day1,
+		UntilDay: day2,
+		DryRun:   true,
+	})
+	if err != nil {
+		t.Fatalf("cross-enterprise reconcile: %v", err)
+	}
+	if multiRes.Enterprises < 2 || multiRes.DaysChanged != 0 {
+		t.Fatalf("multiRes = %+v, want >=2 enterprises and 0 changes", multiRes)
 	}
 }

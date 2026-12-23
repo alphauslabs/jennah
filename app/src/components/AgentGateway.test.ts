@@ -11,9 +11,9 @@ const CSS = readFileSync(new URL("../app/globals.css", import.meta.url), "utf8")
 
 test("Top callers renders directly above Top models using usage.byKey", () => {
   const callersGate = CODE.indexOf("usage && usage.byKey.length > 0");
-  const callersHeading = CODE.indexOf("<h2>Top callers ({range})</h2>");
+  const callersHeading = CODE.indexOf("<h2>Top callers ({gatewayWindowHeadingLabel(range)})</h2>");
   const modelsGate = CODE.indexOf("usage && usage.byModel.length > 0");
-  const modelsHeading = CODE.indexOf("<h2>Top models ({range})</h2>");
+  const modelsHeading = CODE.indexOf("<h2>Top models ({gatewayWindowHeadingLabel(range)})</h2>");
 
   assert.ok(callersGate > 0, "Top callers must be gated on usage && usage.byKey.length > 0");
   assert.ok(callersHeading > callersGate, "Top callers heading must be inside its gate");

@@ -152,4 +152,25 @@ var ControlPlaneDDL = []string{
 
 	`CREATE UNIQUE INDEX IF NOT EXISTS idx_gateway_tokens_hash
 		ON gateway_tokens (token_hash)`,
+
+	// Persistent daily-bucketed usage rollup with no TTL sweep, providing
+	// lifetime totals past gateway_events retention.
+	`CREATE TABLE IF NOT EXISTS gateway_usage_daily (
+		enterprise_id     TEXT        NOT NULL,
+		day               DATE        NOT NULL,
+		model             TEXT        NOT NULL DEFAULT '',
+		key_id            TEXT        NOT NULL DEFAULT '',
+		total_requests    BIGINT      NOT NULL DEFAULT 0,
+		allowed_requests  BIGINT      NOT NULL DEFAULT 0,
+		denied_requests   BIGINT      NOT NULL DEFAULT 0,
+		error_requests    BIGINT      NOT NULL DEFAULT 0,
+		unpriced_requests BIGINT      NOT NULL DEFAULT 0,
+		input_tokens      BIGINT      NOT NULL DEFAULT 0,
+		output_tokens     BIGINT      NOT NULL DEFAULT 0,
+		cached_tokens     BIGINT      NOT NULL DEFAULT 0,
+		total_tokens      BIGINT      NOT NULL DEFAULT 0,
+		usd_micros        BIGINT      NOT NULL DEFAULT 0,
+		updated_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
+		PRIMARY KEY (enterprise_id, day, model, key_id)
+	)`,
 }
