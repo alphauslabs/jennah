@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"os"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -45,7 +44,7 @@ func TestSpannerRotationFallbackWithoutColumn(t *testing.T) {
 	const addRotatedAt = "ALTER TABLE Sessions ADD COLUMN IF NOT EXISTS RotatedAt TIMESTAMP"
 	var stmts []string
 	for _, stmt := range authstore.DDL {
-		if strings.Contains(stmt, "RotatedAt") {
+		if stmt == addRotatedAt {
 			continue
 		}
 		stmts = append(stmts, stmt)

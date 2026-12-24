@@ -500,7 +500,7 @@ func (s *Store) ConsumeOAuthCode(ctx context.Context, codeHash, clientID, redire
 		outReq, outGr, invalid = nil, nil, false
 		stmt := spanner.Statement{
 			SQL: `SELECT ` + joinCols(oauthAuthRequestColumns) + `
-				FROM OAuthAuthRequests@{FORCE_INDEX=OAuthAuthRequestsByCodeHash}
+				FROM OAuthAuthRequests@{FORCE_INDEX=OAuthAuthRequestsByCodeHash,spanner_emulator.disable_query_null_filtered_index_check=true}
 				WHERE CodeHash = @codeHash`,
 			Params: map[string]any{"codeHash": codeHash},
 		}
