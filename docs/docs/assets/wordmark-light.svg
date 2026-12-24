@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 392 118" width="392" height="118" role="img" aria-label="Jennah">
+  <style>
+    .trunk { fill: #16304f; }
+    .wordmark {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif;
+      font-size: 68px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      fill: #16304f;
+    }
+  </style>
+  <g transform="translate(0, -8)">
+    <g fill="none" stroke="#cba43d" stroke-width="2.6" stroke-linecap="round">
+      <path d="M 17.6 55.0 A 51.5 51.5 0 0 1 22.8 46.2"/>
+      <path d="M 39.2 31.6 A 51.5 51.5 0 0 1 52.8 25.0"/>
+      <path d="M 75.2 25.0 A 51.5 51.5 0 0 1 88.8 31.6"/>
+      <path d="M 105.2 46.2 A 51.5 51.5 0 0 1 110.4 55.0"/>
+    </g>
+    <path class="trunk" d="M 54.8 120 C 58.6 108, 60.4 95, 60.4 79 C 58.5 64.5, 49.4 53.0, 37.8 45.4 L 40.4 41.4 C 51.4 48.6, 58.8 57.4, 61.6 68.5 L 61.6 33.6 L 66.4 33.6 L 66.4 68.5 C 69.2 57.4, 76.6 48.6, 87.6 41.4 L 90.2 45.4 C 78.6 53.0, 69.5 64.5, 67.6 79 C 67.6 95, 69.4 108, 73.2 120 Z"/>
+    <path class="trunk" d="M 57.6 94.5 C 57.2 82.8, 51.4 73.6, 39.8 69.8 C 34.8 68.2, 30.2 67.8, 25.4 67.8 L 25.4 63.2 C 30.8 63.2, 36.2 63.8, 41.2 65.2 C 35.8 59.5, 32.4 53.6, 30.4 48.2 L 34.8 47.0 C 37.2 54.2, 42.4 61.2, 50.2 66.6 C 55.6 70.4, 58.5 76.4, 58.3 84.8 C 58.2 88.6, 58.0 91.8, 57.6 94.5 Z"/>
+    <path class="trunk" d="M 70.4 94.5 C 70.8 82.8, 76.6 73.6, 88.2 69.8 C 93.2 68.2, 97.8 67.8, 102.6 67.8 L 102.6 63.2 C 97.2 63.2, 91.8 63.8, 86.8 65.2 C 92.2 59.5, 95.6 53.6, 97.6 48.2 L 93.2 47.0 C 90.8 54.2, 85.6 61.2, 77.8 66.6 C 72.4 70.4, 69.5 76.4, 69.7 84.8 C 69.8 88.6, 70.0 91.8, 70.4 94.5 Z"/>
+    <g fill="none" stroke="#cba43d" stroke-width="4.6">
+      <circle cx="64" cy="22.5" r="6.0"/>
+      <circle cx="30.2" cy="37.2" r="6.0"/>
+      <circle cx="97.8" cy="37.2" r="6.0"/>
+      <circle cx="14.5" cy="66.0" r="6.0"/>
+      <circle cx="113.5" cy="66.0" r="6.0"/>
+    </g>
+  </g>
+  <text x="142" y="83" class="wordmark">Jennah</text>
+</svg>

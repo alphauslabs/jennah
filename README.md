@@ -1,10 +1,20 @@
-[![default](https://github.com/alphauslabs/jennah/actions/workflows/default.yml/badge.svg)](https://github.com/alphauslabs/jennah/actions/workflows/default.yml)
-[![release-jnh](https://github.com/alphauslabs/jennah/actions/workflows/release-jnh.yml/badge.svg)](https://github.com/alphauslabs/jennah/actions/workflows/release-jnh.yml)
-[![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
+<div align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/docs/assets/wordmark-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="docs/docs/assets/wordmark-light.svg">
+    <img alt="Jennah" src="docs/docs/assets/wordmark-light.svg" width="280">
+  </picture>
+  <div>
+    <a href="https://github.com/alphauslabs/jennah/actions/workflows/default.yml"><img src="https://github.com/alphauslabs/jennah/actions/workflows/default.yml/badge.svg" alt="default"></a>
+    <a href="https://github.com/alphauslabs/jennah/actions/workflows/release-jnh.yml"><img src="https://github.com/alphauslabs/jennah/actions/workflows/release-jnh.yml/badge.svg" alt="release-jnh"></a>
+    <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache_2.0-blue.svg" alt="License"></a>
+  </div>
+  <div>
+    <strong>The Apache 2.0 governance control plane for AI agents, paired with <a href="https://github.com/agentgateway/agentgateway"><code>agentgateway</code></a> as the data plane.</strong>
+  </div>
+</div>
 
-## Jennah
-
-**The Apache 2.0 governance control plane for AI agents, paired with [`agentgateway`](https://github.com/agentgateway/agentgateway) as the data plane.**
+---
 
 Jennah sits behind `agentgateway` over Envoy v3 `ext_authz` and OTLP to enforce fail-closed LLM and MCP policies, gateway-enforced MCP human approvals (SHA-256 canonical action binding and atomic single-use enforcement), hard USD and token budgets (including `403 model_unpriced` and `429 budget_exceeded`), and in-VPC prompt residency on one transactional **PostgreSQL 16+** database, with **Google Cloud Spanner**, and **YugabyteDB** (v2025.2+ YSQL) supported by the same conformance suite.
 
