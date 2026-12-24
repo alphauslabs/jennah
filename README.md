@@ -163,6 +163,7 @@ Multi-node cluster orchestration (`pkg/cluster`) supports [hedge](https://github
 
 - **Security disclosures:** See [SECURITY.md](SECURITY.md).
 - **Contributions:** See [CONTRIBUTING.md](CONTRIBUTING.md).
+- **Community:** [GitHub Discussions](https://github.com/alphauslabs/jennah/discussions) and [r/ossjennah](https://www.reddit.com/r/ossjennah/).
 
 ## License
 
