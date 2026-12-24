@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 312 84" width="312" height="84" role="img" aria-label="Jennah">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 292 84" width="292" height="84" role="img" aria-label="jennah">
   <style>
     .trunk { fill: #eef2f9; }
     .wordmark {
@@ -27,5 +27,5 @@
       <circle cx="113.5" cy="66.0" r="6.0"/>
     </g>
   </g>
-  <text x="96" y="66" class="wordmark">Jennah</text>
+  <text x="96" y="62" class="wordmark">jennah</text>
 </svg>
