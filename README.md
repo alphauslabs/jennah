@@ -7,6 +7,7 @@
   <div>
     <a href="https://github.com/alphauslabs/jennah/actions/workflows/default.yml"><img src="https://github.com/alphauslabs/jennah/actions/workflows/default.yml/badge.svg" alt="default"></a>
     <a href="https://github.com/alphauslabs/jennah/actions/workflows/release-jnh.yml"><img src="https://github.com/alphauslabs/jennah/actions/workflows/release-jnh.yml/badge.svg" alt="release-jnh"></a>
+    <a href="https://getjennah.alphaus.cloud/docs/"><img src="https://img.shields.io/badge/Docs-getjennah.alphaus.cloud-16304f" alt="Docs"></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache_2.0-blue.svg" alt="License"></a>
   </div>
   <div>
