@@ -3136,9 +3136,6 @@ export async function getGatewayUsage(
 }
 
 // --- MCP OAuth 2.1 consent and connected apps (add-mcp-oauth) ----------------
-//
-// These call jennah-proxy's /v1/oauth/* REST gateway routes directly so the
-// console works before a matching jennah-sdk-ts release is published.
 
 export interface OAuthRequestDetails {
   requestId: string;
@@ -3200,35 +3197,18 @@ function normalizeOAuthGrant(raw: unknown): OAuthGrantRecord {
   };
 }
 
-async function oauthBackendError(res: Response, fallback: string): Promise<BackendError> {
-  let msg = "";
-  let reason = "";
-  try {
-    const j = (await res.json()) as Record<string, unknown>;
-    if (typeof j.message === "string") msg = j.message;
-    const details = Array.isArray(j.details) ? (j.details as Array<Record<string, unknown>>) : [];
-    for (const d of details) {
-      if (String(d?.["@type"] ?? "").endsWith("google.rpc.ErrorInfo")) {
-        reason = String(d?.reason ?? "");
-        break;
-      }
-    }
-  } catch {
-    // non-JSON response
-  }
-  return new BackendError(res.status, `${fallback} (${res.status})`, reason, msg);
-}
-
 export async function describeOAuthRequest(
   accessToken: string,
   requestId: string,
 ): Promise<OAuthRequestDetails> {
-  const res = await getMaybeAuthed(
-    `/v1/oauth/requests/${encodeURIComponent(requestId)}`,
+  const j = await rpc(
     accessToken,
+    "oauth",
+    "describeOAuthRequest",
+    { requestId },
+    "describe oauth request failed",
+    "message",
   );
-  if (!res.ok) throw await oauthBackendError(res, "describe oauth request failed");
-  const j = (await res.json()) as Record<string, unknown>;
   return {
     requestId: String(j.requestId ?? j.request_id ?? ""),
     clientId: String(j.clientId ?? j.client_id ?? ""),
@@ -3258,23 +3238,25 @@ export async function approveOAuthRequest(
     approvalTtlSeconds: number;
   },
 ): Promise<{ redirectUrl: string; grant: OAuthGrantRecord }> {
-  const res = await postJSON(
-    `/v1/oauth/requests/${encodeURIComponent(requestId)}:approve`,
+  const j = await rpc(
+    accessToken,
+    "oauth",
+    "approveOAuthRequest",
     {
-      enterprise_id: payload.enterpriseId,
+      requestId,
+      enterpriseId: payload.enterpriseId,
       scopes: payload.scopes,
-      agent_selectors: payload.agentSelectors,
-      dataset_selectors: payload.datasetSelectors,
-      subject_selectors: payload.subjectSelectors,
-      memory_scope: payload.memoryScope,
+      agentSelectors: payload.agentSelectors,
+      datasetSelectors: payload.datasetSelectors,
+      subjectSelectors: payload.subjectSelectors,
+      memoryScope: payload.memoryScope,
       approvers: payload.approvers,
       quorum: payload.quorum,
-      approval_ttl_seconds: payload.approvalTtlSeconds,
+      approvalTtlSeconds: String(payload.approvalTtlSeconds),
     },
-    accessToken,
+    "approve oauth request failed",
+    "message",
   );
-  if (!res.ok) throw await oauthBackendError(res, "approve oauth request failed");
-  const j = (await res.json()) as Record<string, unknown>;
   return {
     redirectUrl: String(j.redirectUrl ?? j.redirect_url ?? ""),
     grant: normalizeOAuthGrant(j.grant),
@@ -3285,13 +3267,14 @@ export async function denyOAuthRequest(
   accessToken: string,
   requestId: string,
 ): Promise<{ redirectUrl: string }> {
-  const res = await postJSON(
-    `/v1/oauth/requests/${encodeURIComponent(requestId)}:deny`,
-    {},
+  const j = await rpc(
     accessToken,
+    "oauth",
+    "denyOAuthRequest",
+    { requestId },
+    "deny oauth request failed",
+    "message",
   );
-  if (!res.ok) throw await oauthBackendError(res, "deny oauth request failed");
-  const j = (await res.json()) as Record<string, unknown>;
   return { redirectUrl: String(j.redirectUrl ?? j.redirect_url ?? "") };
 }
 
@@ -3299,10 +3282,14 @@ export async function listOAuthGrants(
   accessToken: string,
   includeEnterprise = false,
 ): Promise<OAuthGrantRecord[]> {
-  const qs = includeEnterprise ? "?include_enterprise=true" : "";
-  const res = await getMaybeAuthed(`/v1/oauth/grants${qs}`, accessToken);
-  if (!res.ok) throw await oauthBackendError(res, "list oauth grants failed");
-  const j = (await res.json()) as Record<string, unknown>;
+  const j = await rpc(
+    accessToken,
+    "oauth",
+    "listOAuthGrants",
+    { includeEnterprise },
+    "list oauth grants failed",
+    "message",
+  );
   return Array.isArray(j.grants) ? j.grants.map(normalizeOAuthGrant) : [];
 }
 
@@ -3310,12 +3297,13 @@ export async function revokeOAuthGrant(
   accessToken: string,
   grantId: string,
 ): Promise<{ revokedAt: string }> {
-  const res = await postJSON(
-    `/v1/oauth/grants/${encodeURIComponent(grantId)}:revoke`,
-    {},
+  const j = await rpc(
     accessToken,
+    "oauth",
+    "revokeOAuthGrant",
+    { grantId },
+    "revoke oauth grant failed",
+    "message",
   );
-  if (!res.ok) throw await oauthBackendError(res, "revoke oauth grant failed");
-  const j = (await res.json()) as Record<string, unknown>;
   return { revokedAt: String(j.revokedAt ?? j.revoked_at ?? "") };
 }
