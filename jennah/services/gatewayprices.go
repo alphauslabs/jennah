@@ -65,8 +65,8 @@ func (s *gatewayService) SetGatewayPrice(ctx context.Context, in *gatewaypb.SetG
 	if err != nil {
 		return nil, err
 	}
-	if id.ViaAPIKey {
-		return nil, status.Error(codes.PermissionDenied, "API keys cannot modify gateway prices.")
+	if id.IsDelegated() {
+		return nil, status.Error(codes.PermissionDenied, "Delegated credentials cannot modify gateway prices.")
 	}
 	st, err := s.requireStore()
 	if err != nil {
@@ -96,8 +96,8 @@ func (s *gatewayService) DeleteGatewayPrice(ctx context.Context, in *gatewaypb.D
 	if err != nil {
 		return nil, err
 	}
-	if id.ViaAPIKey {
-		return nil, status.Error(codes.PermissionDenied, "API keys cannot delete gateway prices.")
+	if id.IsDelegated() {
+		return nil, status.Error(codes.PermissionDenied, "Delegated credentials cannot delete gateway prices.")
 	}
 	st, err := s.requireStore()
 	if err != nil {

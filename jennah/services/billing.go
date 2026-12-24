@@ -59,9 +59,9 @@ func (s *billingService) BindMarketplaceRegistration(ctx context.Context, in *bi
 	if err != nil {
 		return nil, err
 	}
-	if id.ViaAPIKey {
+	if id.IsDelegated() {
 		return nil, status.Error(codes.PermissionDenied,
-			"API keys cannot bind a marketplace subscription. An administrator must complete this from the console.")
+			"Delegated credentials cannot bind a marketplace subscription. An administrator must complete this from the console.")
 	}
 	return h.BindMarketplaceRegistration(ctx, in)
 }
@@ -75,9 +75,9 @@ func (s *billingService) SetFormationOverageCap(ctx context.Context, in *billing
 	if err != nil {
 		return nil, err
 	}
-	if id.ViaAPIKey {
+	if id.IsDelegated() {
 		return nil, status.Error(codes.PermissionDenied,
-			"API keys cannot change the overage limit. A root or administrator must change it while signed in.")
+			"Delegated credentials cannot change the overage limit. A root or administrator must change it while signed in.")
 	}
 	return h.SetFormationOverageCap(ctx, in)
 }

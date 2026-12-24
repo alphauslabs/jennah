@@ -691,3 +691,67 @@ func TestUnaryInterceptor_RecordsEnterpriseActivity(t *testing.T) {
 	case <-time.After(100 * time.Millisecond):
 	}
 }
+
+type oauthFakeResolver struct {
+	fakeResolver
+	byOAuth map[string]*authstore.ResolvedOAuthAccessToken
+	touched chan string
+}
+
+func (o *oauthFakeResolver) ResolveOAuthAccessToken(_ context.Context, hash string, _ time.Time) (*authstore.ResolvedOAuthAccessToken, error) {
+	if r, ok := o.byOAuth[hash]; ok {
+		return r, nil
+	}
+	return nil, authstore.ErrOAuthTokenInvalid
+}
+
+func (o *oauthFakeResolver) TouchOAuthGrant(_ context.Context, grantID string) {
+	select {
+	case o.touched <- grantID:
+	default:
+	}
+}
+
+func TestUnaryInterceptor_OAuthAccessToken(t *testing.T) {
+	raw := token.OAuthAccessPrefix + "secret-token-value"
+	res := &oauthFakeResolver{
+		fakeResolver: fakeResolver{invalidBefore: map[string]time.Time{}},
+		byOAuth: map[string]*authstore.ResolvedOAuthAccessToken{
+			token.HashOAuthAccessToken(raw): {
+				Grant: &authstore.OAuthGrant{
+					GrantID:        "grant-1",
+					UserID:         "user-9",
+					EnterpriseID:   "ent-9",
+					Scopes:         []string{"agent.agents:read", "agent.memory:read"},
+					AgentSelectors: []string{"support.bot-01"},
+				},
+				Tier: entitlements.TierPro,
+			},
+		},
+		touched: make(chan string, 1),
+	}
+	iv := &invoker{interceptor: authmw.UnaryInterceptor(testSigner(t), res)}
+	if err := iv.run(bearerIncoming(raw), authpb.AuthService_WhoAmI_FullMethodName); err != nil {
+		t.Fatalf("valid oauth token failed: %v", err)
+	}
+	if iv.gotID == nil || !iv.gotID.ViaOAuth || !iv.gotID.IsDelegated() || iv.gotID.ViaAPIKey {
+		t.Fatalf("unexpected oauth identity: %+v", iv.gotID)
+	}
+	if iv.gotID.OAuthGrantID != "grant-1" || iv.gotID.UserID != "user-9" || iv.gotID.EnterpriseID != "ent-9" || iv.gotID.Tier != "pro" {
+		t.Fatalf("oauth identity fields mismatch: %+v", iv.gotID)
+	}
+	select {
+	case gid := <-res.touched:
+		if gid != "grant-1" {
+			t.Fatalf("touched grant = %q, want grant-1", gid)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("expected TouchOAuthGrant call")
+	}
+
+	// Unknown OAuth token returns Unauthenticated.
+	err := iv.run(bearerIncoming(token.OAuthAccessPrefix+"missing"), authpb.AuthService_WhoAmI_FullMethodName)
+	if status.Code(err) != codes.Unauthenticated {
+		t.Fatalf("unknown oauth token err = %v, want Unauthenticated", err)
+	}
+}

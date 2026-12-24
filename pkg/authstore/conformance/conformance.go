@@ -676,6 +676,7 @@ func Run(t *testing.T, newBackend func(t *testing.T) authstore.Backend) {
 	})
 
 	t.Run("GatewayGraceStart", func(t *testing.T) { gatewayGraceStart(t, newBackend(t)) })
+	t.Run("OAuthLifecycle", func(t *testing.T) { oauthLifecycle(t, newBackend(t)) })
 
 	t.Run("TierLexicalVocabularyFormationModelsAndBundleGrants", func(t *testing.T) {
 		b := newBackend(t)
@@ -947,5 +948,192 @@ func gatewayGraceStart(t *testing.T, b authstore.Backend) {
 
 	if got := start("missing-" + uuid.NewString()); !got.IsZero() {
 		t.Fatalf("grace start of a missing enterprise = %v, want zero", got)
+	}
+}
+
+func oauthLifecycle(t *testing.T, b authstore.Backend) {
+	ctx := context.Background()
+	now := time.Now().UTC().Truncate(time.Microsecond)
+
+	acc, err := b.UpsertAccount(ctx, authstore.UpsertInput{
+		Provider:       "google",
+		ProviderUID:    "oauth-g-" + uuid.NewString(),
+		Email:          "oauth-" + uuid.NewString() + "@example.com",
+		EmailVerified:  true,
+		DisplayName:    "OAuth User",
+		EnterpriseName: "OAuth Org",
+	})
+	if err != nil {
+		t.Fatalf("UpsertAccount: %v", err)
+	}
+
+	clientID := "cli-" + uuid.NewString()
+	client := &authstore.OAuthClient{
+		ClientID:        clientID,
+		ClientName:      "Claude",
+		ClientURI:       "https://claude.ai",
+		RedirectURIs:    []string{"https://claude.ai/api/mcp/auth_callback"},
+		TokenAuthMethod: "none",
+		IsCIMD:          false,
+		LastUsedAt:      now,
+	}
+	if err := b.UpsertOAuthClient(ctx, client); err != nil {
+		t.Fatalf("UpsertOAuthClient: %v", err)
+	}
+	gotClient, err := b.GetOAuthClient(ctx, clientID)
+	if err != nil || gotClient.ClientName != "Claude" || len(gotClient.RedirectURIs) != 1 {
+		t.Fatalf("GetOAuthClient = (%+v, %v)", gotClient, err)
+	}
+
+	// Unused DCR client pruning removes ungranted old client while keeping granted ones.
+	staleID := "stale-" + uuid.NewString()
+	if err := b.UpsertOAuthClient(ctx, &authstore.OAuthClient{
+		ClientID:        staleID,
+		ClientName:      "Stale",
+		RedirectURIs:    []string{"https://stale.example/cb"},
+		TokenAuthMethod: "none",
+		LastUsedAt:      now.Add(-48 * time.Hour),
+	}); err != nil {
+		t.Fatalf("UpsertOAuthClient stale: %v", err)
+	}
+	pruned, err := b.PruneUnusedOAuthClients(ctx, now.Add(-24*time.Hour), 50)
+	if err != nil {
+		t.Fatalf("PruneUnusedOAuthClients: %v", err)
+	}
+	if pruned < 1 {
+		t.Fatalf("PruneUnusedOAuthClients deleted %d, want >= 1", pruned)
+	}
+
+	// Authorization request approval and single-use code consumption.
+	reqID := "req-" + uuid.NewString()
+	req := &authstore.OAuthAuthRequest{
+		RequestID:           reqID,
+		ClientID:            clientID,
+		RedirectURI:         client.RedirectURIs[0],
+		CodeChallenge:       "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
+		CodeChallengeMethod: "S256",
+		State:               "state-1",
+		Resource:            "https://jennah.example/mcp",
+		ExpiresAt:           now.Add(10 * time.Minute),
+	}
+	if err := b.CreateOAuthAuthRequest(ctx, req); err != nil {
+		t.Fatalf("CreateOAuthAuthRequest: %v", err)
+	}
+	grantID := "grant-" + uuid.NewString()
+	grant := &authstore.OAuthGrant{
+		GrantID:            grantID,
+		UserID:             acc.UserID,
+		EnterpriseID:       acc.ActiveEnterpriseID,
+		ClientID:           clientID,
+		ClientName:         "Claude",
+		Scopes:             []string{"agent.agents:read", "agent.memory:read", "agent.memory:write"},
+		AgentSelectors:     []string{"support.bot-01"},
+		MemoryScope:        "support.bot-01",
+		Approvers:          []string{"lead@example.com"},
+		Quorum:             "any",
+		ApprovalTTLSeconds: 3600,
+		Resource:           "https://jennah.example/mcp",
+	}
+	codeHash := "ch-" + uuid.NewString()
+	if err := b.ApproveOAuthAuthRequest(ctx, reqID, grant, codeHash, now.Add(5*time.Minute), now); err != nil {
+		t.Fatalf("ApproveOAuthAuthRequest: %v", err)
+	}
+	consumedReq, consumedGrant, err := b.ConsumeOAuthCode(ctx, codeHash, clientID, client.RedirectURIs[0], now)
+	if err != nil || consumedReq.RequestID != reqID || consumedGrant.GrantID != grantID {
+		t.Fatalf("ConsumeOAuthCode = (%+v, %+v, %v)", consumedReq, consumedGrant, err)
+	}
+
+	familyID := "fam-" + uuid.NewString()
+	acc1 := &authstore.OAuthToken{TokenHash: "a1-" + uuid.NewString(), GrantID: grantID, Kind: authstore.OAuthTokenKindAccess, FamilyID: familyID, ExpiresAt: now.Add(time.Hour)}
+	ref1 := &authstore.OAuthToken{TokenHash: "r1-" + uuid.NewString(), GrantID: grantID, Kind: authstore.OAuthTokenKindRefresh, FamilyID: familyID, ExpiresAt: now.Add(24 * time.Hour)}
+	if err := b.IssueOAuthTokens(ctx, acc1, ref1); err != nil {
+		t.Fatalf("IssueOAuthTokens: %v", err)
+	}
+	resolved, err := b.ResolveOAuthAccessToken(ctx, acc1.TokenHash, now)
+	if err != nil || resolved.Grant.GrantID != grantID || resolved.Grant.MemoryScope != "support.bot-01" {
+		t.Fatalf("ResolveOAuthAccessToken = (%+v, %v)", resolved, err)
+	}
+
+	// Refresh rotation succeeds once; replaying ref1 revokes the entire grant family.
+	acc2 := &authstore.OAuthToken{TokenHash: "a2-" + uuid.NewString(), Kind: authstore.OAuthTokenKindAccess, ExpiresAt: now.Add(time.Hour)}
+	ref2 := &authstore.OAuthToken{TokenHash: "r2-" + uuid.NewString(), Kind: authstore.OAuthTokenKindRefresh, ExpiresAt: now.Add(24 * time.Hour)}
+	rotGrant, err := b.RotateOAuthRefreshToken(ctx, ref1.TokenHash, clientID, acc2, ref2, now)
+	if err != nil || rotGrant.GrantID != grantID {
+		t.Fatalf("RotateOAuthRefreshToken = (%+v, %v)", rotGrant, err)
+	}
+	if _, err := b.ResolveOAuthAccessToken(ctx, acc2.TokenHash, now); err != nil {
+		t.Fatalf("ResolveOAuthAccessToken acc2: %v", err)
+	}
+	acc3 := &authstore.OAuthToken{TokenHash: "a3-" + uuid.NewString(), Kind: authstore.OAuthTokenKindAccess, ExpiresAt: now.Add(time.Hour)}
+	ref3 := &authstore.OAuthToken{TokenHash: "r3-" + uuid.NewString(), Kind: authstore.OAuthTokenKindRefresh, ExpiresAt: now.Add(24 * time.Hour)}
+	if _, err := b.RotateOAuthRefreshToken(ctx, ref1.TokenHash, clientID, acc3, ref3, now); !errors.Is(err, authstore.ErrOAuthTokenReused) {
+		t.Fatalf("replayed RotateOAuthRefreshToken err = %v, want ErrOAuthTokenReused", err)
+	}
+	if _, err := b.ResolveOAuthAccessToken(ctx, acc2.TokenHash, now); !errors.Is(err, authstore.ErrOAuthTokenInvalid) {
+		t.Fatalf("acc2 after reuse err = %v, want ErrOAuthTokenInvalid", err)
+	}
+
+	// Code replay also revokes a newly minted grant.
+	req2ID := "req2-" + uuid.NewString()
+	if err := b.CreateOAuthAuthRequest(ctx, &authstore.OAuthAuthRequest{
+		RequestID:           req2ID,
+		ClientID:            clientID,
+		RedirectURI:         client.RedirectURIs[0],
+		CodeChallenge:       "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
+		CodeChallengeMethod: "S256",
+		ExpiresAt:           now.Add(10 * time.Minute),
+	}); err != nil {
+		t.Fatalf("CreateOAuthAuthRequest 2: %v", err)
+	}
+	grant2ID := "grant2-" + uuid.NewString()
+	code2Hash := "ch2-" + uuid.NewString()
+	if err := b.ApproveOAuthAuthRequest(ctx, req2ID, &authstore.OAuthGrant{
+		GrantID:      grant2ID,
+		UserID:       acc.UserID,
+		EnterpriseID: acc.ActiveEnterpriseID,
+		ClientID:     clientID,
+		Scopes:       []string{"agent.agents:read"},
+	}, code2Hash, now.Add(5*time.Minute), now); err != nil {
+		t.Fatalf("ApproveOAuthAuthRequest 2: %v", err)
+	}
+	if _, _, err := b.ConsumeOAuthCode(ctx, code2Hash, clientID, client.RedirectURIs[0], now); err != nil {
+		t.Fatalf("ConsumeOAuthCode 2: %v", err)
+	}
+	if _, _, err := b.ConsumeOAuthCode(ctx, code2Hash, clientID, client.RedirectURIs[0], now); !errors.Is(err, authstore.ErrOAuthCodeInvalid) {
+		t.Fatalf("replayed ConsumeOAuthCode 2 err = %v, want ErrOAuthCodeInvalid", err)
+	}
+	g2, err := b.GetOAuthGrant(ctx, grant2ID)
+	if err != nil || g2.RevokedAt.IsZero() {
+		t.Fatalf("expected grant2 revoked on code replay, got (%+v, %v)", g2, err)
+	}
+
+	// List and explicit revoke, plus idempotent unknown-token revocation.
+	list, err := b.ListOAuthGrants(ctx, acc.UserID, acc.ActiveEnterpriseID, false)
+	if err != nil || len(list) < 2 {
+		t.Fatalf("ListOAuthGrants = (%d, %v), want >= 2", len(list), err)
+	}
+	if err := b.RevokeOAuthToken(ctx, "unknown-hash", now); err != nil {
+		t.Fatalf("RevokeOAuthToken unknown: %v", err)
+	}
+
+	// Deny flow.
+	denyID := "deny-" + uuid.NewString()
+	if err := b.CreateOAuthAuthRequest(ctx, &authstore.OAuthAuthRequest{
+		RequestID:           denyID,
+		ClientID:            clientID,
+		RedirectURI:         client.RedirectURIs[0],
+		CodeChallenge:       "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
+		CodeChallengeMethod: "S256",
+		State:               "s-deny",
+		ExpiresAt:           now.Add(10 * time.Minute),
+	}); err != nil {
+		t.Fatalf("CreateOAuthAuthRequest deny: %v", err)
+	}
+	denied, err := b.DenyOAuthAuthRequest(ctx, denyID, now)
+	if err != nil || denied.State != "s-deny" {
+		t.Fatalf("DenyOAuthAuthRequest = (%+v, %v)", denied, err)
+	}
+	if _, err := b.DenyOAuthAuthRequest(ctx, denyID, now); !errors.Is(err, authstore.ErrOAuthRequestConsumed) {
+		t.Fatalf("second DenyOAuthAuthRequest err = %v, want ErrOAuthRequestConsumed", err)
 	}
 }

@@ -209,3 +209,63 @@ func mustExpand(t *testing.T, role string) authz.PermissionSet {
 	}
 	return s
 }
+
+func TestOAuthIntersectionAndManagementStripping(t *testing.T) {
+	live := fakeResolver{
+		perms: authz.NewSet(authz.AgentAgentsRead, authz.AgentMemoryRead, authz.IAMApiKeysCreate, authz.IAMMembersManage),
+		sels:  authz.NewSelectorSet(authz.Selector("support.*")),
+	}
+	id := &authctx.Identity{
+		UserID:         "u",
+		EnterpriseID:   "e",
+		ViaOAuth:       true,
+		OAuthGrantID:   "g1",
+		Scopes:         []string{string(authz.AgentAgentsRead), string(authz.AgentMemoryWrite), string(authz.IAMApiKeysCreate)},
+		AgentSelectors: []string{"support.bot-01", "sales.bot-02"},
+	}
+
+	var gotPerms authz.PermissionSet
+	var gotSels authz.SelectorGrants
+	ic := UnaryInterceptor(live)
+	ctx := authctx.With(context.Background(), id)
+	_, err := ic(ctx, nil, &grpc.UnaryServerInfo{FullMethod: agentpb.AgentService_ListAgents_FullMethodName}, func(ctx context.Context, _ any) (any, error) {
+		gotPerms, _ = authz.FromContext(ctx)
+		gotSels, _ = authz.SelectorsFromContext(ctx)
+		return nil, nil
+	})
+	if err != nil {
+		t.Fatalf("expected ListAgents allowed, got %v", err)
+	}
+	// Management-class iam.apikeys:create stripped, unheld agent.memory:write dropped, unconsented agent.memory:read excluded.
+	if gotPerms.Has(authz.IAMApiKeysCreate) || gotPerms.Has(authz.AgentMemoryWrite) || gotPerms.Has(authz.AgentMemoryRead) {
+		t.Fatalf("unexpected intersected perms: %v", gotPerms.Slice())
+	}
+	if !gotPerms.Has(authz.AgentAgentsRead) {
+		t.Fatalf("expected agent.agents:read in perms: %v", gotPerms.Slice())
+	}
+	if s := gotSels.For(authz.NamespaceAgent).Strings(); len(s) != 1 || s[0] != "support.bot-01" {
+		t.Fatalf("intersected agent selectors = %v, want [support.bot-01]", s)
+	}
+
+	// Management RPC denied even when both live user and grant carry iam.apikeys:create.
+	if ran, err := invoke(t, live, id, authpb.AuthService_CreateApiKey_FullMethodName); ran || code(err) != codes.PermissionDenied {
+		t.Fatalf("oauth CreateApiKey: ran=%v err=%v, want PermissionDenied", ran, err)
+	}
+
+	// Removed user denied immediately.
+	removed := fakeResolver{err: authstore.ErrNotMember}
+	if ran, err := invoke(t, removed, id, agentpb.AgentService_ListAgents_FullMethodName); ran || code(err) != codes.PermissionDenied {
+		t.Fatalf("removed user oauth call: ran=%v err=%v, want PermissionDenied", ran, err)
+	}
+
+	// Nil resolver fails closed for OAuth principal.
+	if ran, err := invoke(t, nil, id, agentpb.AgentService_ListAgents_FullMethodName); ran || code(err) != codes.PermissionDenied {
+		t.Fatalf("nil resolver oauth call: ran=%v err=%v, want PermissionDenied", ran, err)
+	}
+
+	// Empty scopes grant no permissions (unlike unscoped API keys).
+	empty := &authctx.Identity{UserID: "u", EnterpriseID: "e", ViaOAuth: true, OAuthGrantID: "g2"}
+	if ran, err := invoke(t, live, empty, agentpb.AgentService_ListAgents_FullMethodName); ran || code(err) != codes.PermissionDenied {
+		t.Fatalf("empty-scope oauth call: ran=%v err=%v, want PermissionDenied", ran, err)
+	}
+}

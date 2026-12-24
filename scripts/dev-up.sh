@@ -103,6 +103,7 @@ Jennah local dev stack is ready.
 Web Console:   http://localhost:${CONSOLE_PORT}
   Local SSO:   Click "Continue with Local SSO (Dex)" -> dev@localhost / dev
 HTTP / MCP:    http://127.0.0.1:${PROXY_PORT} (MCP: http://127.0.0.1:${PROXY_PORT}/mcp)
+OAuth meta:    http://127.0.0.1:${PROXY_PORT}/.well-known/oauth-authorization-server
 gRPC (h2c):    localhost:${GRPC_PORT} (plaintext; reflection enabled)
 agentgateway:  http://127.0.0.1:${GATEWAY_PORT}
 ${DB_LABEL}  postgres://jennah:jennah@127.0.0.1:${POSTGRES_PORT}/jennah?sslmode=disable

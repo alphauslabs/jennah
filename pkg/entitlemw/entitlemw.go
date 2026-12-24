@@ -44,7 +44,9 @@ var exemptWhenInactive = map[string]bool{
 	// self-identity call the console uses to detect the state (and the tier/trial
 	// fields on its response) so it can render an upgrade prompt. Blocking it would
 	// leave an inactive user unable to even learn why they are blocked.
-	authpb.AuthService_WhoAmI_FullMethodName: true,
+	authpb.AuthService_WhoAmI_FullMethodName:            true,
+	authpb.OAuthService_ListOAuthGrants_FullMethodName:  true,
+	authpb.OAuthService_RevokeOAuthGrant_FullMethodName: true,
 
 	// Billing recovery. Reading the billing state tells a blocked caller which plan
 	// they are on and who owns it; binding attaches the purchase that restores
@@ -173,16 +175,25 @@ var capabilityByMethod = map[string]Capability{
 var ungatedMethods = map[string]bool{
 	// Authentication and session lifecycle: available on every tier, and mostly
 	// pre-authentication anyway (authmw's own allowlist).
-	authpb.AuthService_WhoAmI_FullMethodName:                 true,
-	authpb.AuthService_StartLogin_FullMethodName:             true,
-	authpb.AuthService_CompleteLogin_FullMethodName:          true,
-	authpb.AuthService_ExchangeCode_FullMethodName:           true,
-	authpb.AuthService_StartDeviceLogin_FullMethodName:       true,
-	authpb.AuthService_PollDeviceLogin_FullMethodName:        true,
-	authpb.AuthService_RefreshToken_FullMethodName:           true,
-	authpb.AuthService_Logout_FullMethodName:                 true,
-	authpb.AuthService_RipplePasswordLogin_FullMethodName:    true,
-	authpb.AuthService_RequestRippleEmailCode_FullMethodName: true,
+	authpb.AuthService_WhoAmI_FullMethodName:                   true,
+	authpb.AuthService_StartLogin_FullMethodName:               true,
+	authpb.AuthService_CompleteLogin_FullMethodName:            true,
+	authpb.AuthService_ExchangeCode_FullMethodName:             true,
+	authpb.AuthService_StartDeviceLogin_FullMethodName:         true,
+	authpb.AuthService_PollDeviceLogin_FullMethodName:          true,
+	authpb.AuthService_RefreshToken_FullMethodName:             true,
+	authpb.AuthService_Logout_FullMethodName:                   true,
+	authpb.AuthService_RipplePasswordLogin_FullMethodName:      true,
+	authpb.AuthService_RequestRippleEmailCode_FullMethodName:   true,
+	authpb.OAuthService_RegisterOAuthClient_FullMethodName:     true,
+	authpb.OAuthService_StartOAuthAuthorization_FullMethodName: true,
+	authpb.OAuthService_DescribeOAuthRequest_FullMethodName:    true,
+	authpb.OAuthService_ApproveOAuthRequest_FullMethodName:     true,
+	authpb.OAuthService_DenyOAuthRequest_FullMethodName:        true,
+	authpb.OAuthService_ExchangeOAuthToken_FullMethodName:      true,
+	authpb.OAuthService_RevokeOAuthToken_FullMethodName:        true,
+	authpb.OAuthService_ListOAuthGrants_FullMethodName:         true,
+	authpb.OAuthService_RevokeOAuthGrant_FullMethodName:        true,
 
 	// API keys: the credential every tier needs to use the platform
 	// non-interactively. How MANY keys an enterprise may hold is a counted ceiling

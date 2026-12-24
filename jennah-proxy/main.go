@@ -38,7 +38,8 @@ var (
 	listenAddr          = goflag.String("listen", ":8090", "Address for the HTTP/JSON gateway to listen on")
 	grpcEndpoint        = goflag.String("grpc-endpoint", "127.0.0.1:8080", "Target jennah gRPC server")
 	corsOrigins         = goflag.String("cors-origins", "", "Comma-separated exact origins allowed to call the API from a browser (e.g. https://app.example.com). Loopback origins are always allowed for local dev.")
-	publicBaseURL       = goflag.String("public-base-url", "", "Public origin of the proxy (e.g. https://jennah.example.com), used to build absolute device-login redirect URIs. Falls back to https://<request-host> (or http:// for plain-HTTP loopback) when empty.")
+	publicBaseURL       = goflag.String("public-base-url", "", "Public origin of the proxy (e.g. https://jennah.example.com), used to build absolute device-login redirect URIs and OAuth metadata URLs. Falls back to https://<request-host> (or http:// for plain-HTTP loopback) when empty.")
+	consoleBaseURL      = goflag.String("console-base-url", "", "Public origin of the Web Console (e.g. https://app.example.com). When set, enables MCP OAuth 2.1 discovery and /oauth/* endpoints on jennah-proxy.")
 	enableManagedAgents = goflag.Bool("enable-managed-agents", defaultEnableManagedAgents == "true", "Publish Enterprise managed-agents MCP tools (list_managed_agents and describe_managed_agent) on /mcp")
 )
 
@@ -78,6 +79,9 @@ func run() error {
 	// Translate incoming HTTP/JSON requests into gRPC calls against the backend.
 	gwMux := runtime.NewServeMux()
 	if err := authpb.RegisterAuthServiceHandler(ctx, gwMux, conn); err != nil {
+		return err
+	}
+	if err := authpb.RegisterOAuthServiceHandler(ctx, gwMux, conn); err != nil {
 		return err
 	}
 	// Agent-workspace REST routes (/v1/agents*): pure gateway routes, so they
@@ -151,9 +155,15 @@ func run() error {
 	// pattern falls through to the grpc-gateway.
 	authh := &authHandlers{client: authpb.NewAuthServiceClient(conn), publicBaseURL: *publicBaseURL}
 	billingh := newBillingHandlers(billingpb.NewBillingServiceClient(conn))
+	var oauthh *oauthHandlers
+	if *consoleBaseURL != "" {
+		oauthh = newOAuthHandlers(authpb.NewOAuthServiceClient(conn), *publicBaseURL, *consoleBaseURL)
+	}
 	mcph := newMCPHandler(conn, proxyVersion)
 	mcph.enableManagedAgents = *enableManagedAgents
-	mux := newMux(authh, billingh, mcph, gwMux)
+	mcph.oauthEnabled = oauthh != nil
+	mcph.publicBaseURL = *publicBaseURL
+	mux := newMuxWithOAuth(authh, billingh, oauthh, mcph, gwMux)
 
 	srv := &http.Server{Addr: *listenAddr, Handler: withCORS(mux, *corsOrigins)}
 
@@ -202,6 +212,10 @@ func handleHealthz(w http.ResponseWriter, r *http.Request) {
 // (501, "billing is not configured") instead of illegibly (404, indistinguishable
 // from a typo or a missing load-balancer rule).
 func newMux(authh *authHandlers, billingh *billingHandlers, mcph http.Handler, gwMux http.Handler) *http.ServeMux {
+	return newMuxWithOAuth(authh, billingh, nil, mcph, gwMux)
+}
+
+func newMuxWithOAuth(authh *authHandlers, billingh *billingHandlers, oauthh *oauthHandlers, mcph http.Handler, gwMux http.Handler) *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", handleHealthz)
 	mux.HandleFunc("/auth/google/login", authh.googleLogin)
@@ -250,6 +264,15 @@ func newMux(authh *authHandlers, billingh *billingHandlers, mcph http.Handler, g
 	// it refuses browser requests outright rather than negotiating with them. The
 	// old per-workspace form under /mcp/ reaches the same handler, which answers
 	// with a pointer to /mcp.
+	if oauthh != nil {
+		mux.HandleFunc(oauthProtectedResourcePath, oauthh.protectedResourceMetadata)
+		mux.HandleFunc(oauthProtectedResourceMCPPath, oauthh.protectedResourceMetadata)
+		mux.HandleFunc(oauthAuthServerMetaPath, oauthh.authServerMetadata)
+		mux.HandleFunc(oauthRegisterPath, oauthh.register)
+		mux.HandleFunc(oauthAuthorizePath, oauthh.authorize)
+		mux.HandleFunc(oauthTokenPath, oauthh.token)
+		mux.HandleFunc(oauthRevokePath, oauthh.revoke)
+	}
 	mux.Handle(mcpPath, mcph)
 	mux.Handle(mcpPathPrefix, mcph)
 	mux.Handle("/", gwMux)

@@ -52,9 +52,20 @@ func (s *surface) describeReach(ctx context.Context, _ *mcp.CallToolRequest, _ s
 		out.ManagedAgents = []string{}
 	}
 	key := who.GetApiKey()
+	grant := who.GetOauthGrant()
 	switch {
 	case key != nil:
 		out.Caller = fmt.Sprintf("API key %q (ending %s)", key.GetLabel(), key.GetLast4())
+	case grant != nil:
+		appName := grant.GetClientName()
+		if appName == "" {
+			appName = grant.GetClientId()
+		}
+		if email := who.GetIdentity().GetEmail(); email != "" {
+			out.Caller = fmt.Sprintf("OAuth app %q (%s)", appName, email)
+		} else {
+			out.Caller = fmt.Sprintf("OAuth app %q", appName)
+		}
 	case who.GetIdentity().GetEmail() != "":
 		out.Caller = who.GetIdentity().GetEmail()
 	default:
@@ -93,12 +104,18 @@ func (s *surface) describeReach(ctx context.Context, _ *mcp.CallToolRequest, _ s
 	if key != nil {
 		readsAll = readsAll && slices.Contains(key.GetScopes(), approvalReadPermission)
 	}
+	if grant != nil {
+		readsAll = readsAll && slices.Contains(grant.GetScopes(), approvalReadPermission)
+	}
 	switch {
 	case readsAll:
 		out.Approvals = "every approval request in the enterprise"
 	case key != nil:
 		out.Approvals = "none: this API key lacks " + approvalReadPermission
 		out.Notes = append(out.Notes, "Reading approvals needs an API key with "+approvalReadPermission+".")
+	case grant != nil:
+		out.Approvals = "none: this OAuth grant lacks " + approvalReadPermission
+		out.Notes = append(out.Notes, "Reading approvals needs an OAuth grant with "+approvalReadPermission+".")
 	default:
 		out.Approvals = "only requests addressed to you as an approver"
 	}

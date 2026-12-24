@@ -260,4 +260,88 @@ var ControlPlaneDDL = []string{
 		created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
 		PRIMARY KEY (enterprise_id, grant_id)
 	)`,
+
+	// --- MCP OAuth 2.1 authorization server (add-mcp-oauth) ---
+
+	`CREATE TABLE IF NOT EXISTS oauth_clients (
+		client_id          TEXT        NOT NULL,
+		client_secret_hash TEXT,
+		client_name        TEXT,
+		client_uri         TEXT,
+		redirect_uris      TEXT[],
+		token_auth_method  TEXT        NOT NULL,
+		is_cimd            BOOLEAN     NOT NULL DEFAULT FALSE,
+		created_at         TIMESTAMPTZ NOT NULL DEFAULT now(),
+		last_used_at       TIMESTAMPTZ,
+		PRIMARY KEY (client_id)
+	)`,
+
+	`CREATE TABLE IF NOT EXISTS oauth_auth_requests (
+		request_id            TEXT        NOT NULL,
+		client_id             TEXT        NOT NULL,
+		redirect_uri          TEXT        NOT NULL,
+		code_challenge        TEXT        NOT NULL,
+		code_challenge_method TEXT        NOT NULL,
+		state                 TEXT,
+		resource              TEXT,
+		scope                 TEXT,
+		code_hash             TEXT,
+		grant_id              TEXT,
+		expires_at            TIMESTAMPTZ NOT NULL,
+		consumed_at           TIMESTAMPTZ,
+		created_at            TIMESTAMPTZ NOT NULL DEFAULT now(),
+		PRIMARY KEY (request_id)
+	)`,
+
+	`CREATE UNIQUE INDEX IF NOT EXISTS idx_oauth_auth_requests_by_code_hash
+		ON oauth_auth_requests (code_hash)
+		WHERE code_hash IS NOT NULL`,
+
+	`CREATE TABLE IF NOT EXISTS oauth_grants (
+		grant_id             TEXT        NOT NULL,
+		user_id              TEXT        NOT NULL,
+		enterprise_id        TEXT        NOT NULL,
+		client_id            TEXT        NOT NULL,
+		client_name          TEXT,
+		scopes               TEXT[],
+		agent_selectors      TEXT[],
+		dataset_selectors    TEXT[],
+		subject_selectors    TEXT[],
+		memory_scope         TEXT,
+		approvers            TEXT[],
+		quorum               TEXT,
+		approval_ttl_seconds BIGINT,
+		resource             TEXT,
+		created_at           TIMESTAMPTZ NOT NULL DEFAULT now(),
+		last_used_at         TIMESTAMPTZ,
+		revoked_at           TIMESTAMPTZ,
+		PRIMARY KEY (grant_id)
+	)`,
+
+	`CREATE INDEX IF NOT EXISTS idx_oauth_grants_by_user_enterprise
+		ON oauth_grants (user_id, enterprise_id)`,
+
+	`CREATE INDEX IF NOT EXISTS idx_oauth_grants_by_enterprise
+		ON oauth_grants (enterprise_id)`,
+
+	`CREATE INDEX IF NOT EXISTS idx_oauth_grants_by_client
+		ON oauth_grants (client_id)`,
+
+	`CREATE TABLE IF NOT EXISTS oauth_tokens (
+		token_hash TEXT        NOT NULL,
+		grant_id   TEXT        NOT NULL,
+		kind       TEXT        NOT NULL,
+		family_id  TEXT        NOT NULL,
+		expires_at TIMESTAMPTZ NOT NULL,
+		rotated_at TIMESTAMPTZ,
+		revoked_at TIMESTAMPTZ,
+		created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+		PRIMARY KEY (token_hash)
+	)`,
+
+	`CREATE INDEX IF NOT EXISTS idx_oauth_tokens_by_grant
+		ON oauth_tokens (grant_id)`,
+
+	`CREATE INDEX IF NOT EXISTS idx_oauth_tokens_by_family
+		ON oauth_tokens (family_id)`,
 }

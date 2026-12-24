@@ -339,6 +339,18 @@ func (s PermissionSet) IsSubsetOf(other PermissionSet) bool {
 	return true
 }
 
+// Intersect returns a new PermissionSet containing only permissions present in
+// both s and other.
+func (s PermissionSet) Intersect(other PermissionSet) PermissionSet {
+	out := make(PermissionSet)
+	for p := range s {
+		if other.Has(p) {
+			out.Add(p)
+		}
+	}
+	return out
+}
+
 // Except returns the permissions in s that are NOT in other, sorted. It names
 // exactly what an anti-escalation check rejected (for the error message).
 func (s PermissionSet) Except(other PermissionSet) []Permission {

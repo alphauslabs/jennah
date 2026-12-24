@@ -252,6 +252,20 @@ func (s Selector) Contains(other Selector) bool {
 	return !other.IsPrefix() && other == s
 }
 
+// Intersect returns the narrower selector when s and other overlap, or false
+// when they are disjoint. Because selectors are tree-structured (blanket,
+// segment-anchored subtree, or exact id), two overlapping selectors always have
+// a containment relationship.
+func (s Selector) Intersect(other Selector) (Selector, bool) {
+	if s.Contains(other) {
+		return other, true
+	}
+	if other.Contains(s) {
+		return s, true
+	}
+	return "", false
+}
+
 // KeyRange is a half-open [Lo, Hi) range over AgentInstanceId, used to translate
 // a subtree selector into a bounded scan of AgentDirectory's
 // (EnterpriseId, AgentInstanceId) primary key order.
@@ -365,7 +379,23 @@ func (s SelectorSet) Contains(other SelectorSet) bool {
 	return true
 }
 
-// Except returns the selectors in s that are NOT contained by other, sorted. It
+// Intersect returns a SelectorSet matching only resources reachable by both s
+// and other.
+func (s SelectorSet) Intersect(other SelectorSet) SelectorSet {
+	if s.IsEmpty() || other.IsEmpty() {
+		return SelectorSet{}
+	}
+	var out []Selector
+	for _, a := range s.sels {
+		for _, b := range other.sels {
+			if sel, ok := a.Intersect(b); ok {
+				out = append(out, sel)
+			}
+		}
+	}
+	return NewSelectorSet(out...)
+}
+
 // names exactly what an anti-escalation check rejected, for the error message.
 func (s SelectorSet) Except(other SelectorSet) []Selector {
 	var out []Selector
@@ -570,7 +600,18 @@ func (g SelectorGrants) Contains(other SelectorGrants) bool {
 	return true
 }
 
-// Strings returns g's selectors per namespace, for storage or a response
+// Intersect returns a SelectorGrants containing the intersection of g and other
+// independently within each namespace.
+func (g SelectorGrants) Intersect(other SelectorGrants) SelectorGrants {
+	m := make(map[Namespace]SelectorSet, len(Namespaces()))
+	for _, ns := range Namespaces() {
+		if inter := g.For(ns).Intersect(other.For(ns)); !inter.IsEmpty() {
+			m[ns] = inter
+		}
+	}
+	return NewSelectorGrants(m)
+}
+
 // message. Namespaces with no reach are omitted.
 func (g SelectorGrants) Strings() map[Namespace][]string {
 	if len(g.byNS) == 0 {

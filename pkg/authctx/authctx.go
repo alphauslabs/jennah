@@ -36,6 +36,16 @@ type Identity struct {
 	// of a membership role.
 	ViaAPIKey bool
 
+	// ViaOAuth is true when the caller authenticated with an opaque jennah_oat_
+	// OAuth 2.1 access token. Effective permissions and selectors are the
+	// intersection of the grant bounds below and the user's live enterprise
+	// membership, with all management-class permissions stripped.
+	ViaOAuth bool
+
+	// OAuthGrantID is the authenticating OAuth grant's id, set only on the
+	// OAuth access-token path.
+	OAuthGrantID string
+
 	// APIKeyID is the authenticating API key's own id, set only on the API-key
 	// path and empty for a user token. On that path UserID is the key's CREATOR,
 	// so this is the only field that names the key itself, for recording who
@@ -75,6 +85,13 @@ type Identity struct {
 	// carries: the column is deliberately not backfilled, so no live credential
 	// gains reach over a person's memory at deploy.
 	SubjectSelectors []string
+}
+
+// IsDelegated reports whether the identity authenticated with a delegated
+// credential (an API key or an OAuth access token) rather than directly as a
+// signed-in human user.
+func (id *Identity) IsDelegated() bool {
+	return id != nil && (id.ViaAPIKey || id.ViaOAuth)
 }
 
 // ctxKey is unexported so no other package can collide with or forge the value.

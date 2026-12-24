@@ -85,7 +85,7 @@ export function loginLanding(args: {
 // Marketplace return binds a subscription to the enterprise being set up.
 // Interposing a chooser there asks the user to pick a context the flow is about
 // to replace, and reads as a dead end.
-const NO_PROMPT_PATHS = ["/invite", "/billing/aws/complete"];
+const NO_PROMPT_PATHS = ["/invite", "/billing/aws/complete", "/oauth/consent"];
 
 // promptSuppressed reports whether a pending post-login destination is one of
 // those flows. Matched on path boundaries so "/invitees" is not "/invite".

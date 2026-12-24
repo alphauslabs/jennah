@@ -220,14 +220,24 @@ var noPermissionMethods = map[string]bool{
 	authpb.AuthService_ListPermissions_FullMethodName:  true, // catalog is non-sensitive; any member may read it
 
 	// authmw-exempt (no identity injected; pass through). Listed for coverage.
-	authpb.AuthService_StartLogin_FullMethodName:              true,
-	authpb.AuthService_CompleteLogin_FullMethodName:           true,
-	authpb.AuthService_ExchangeCode_FullMethodName:            true,
-	authpb.AuthService_StartDeviceLogin_FullMethodName:        true,
-	authpb.AuthService_PollDeviceLogin_FullMethodName:         true,
-	authpb.AuthService_RefreshToken_FullMethodName:            true,
-	authpb.AuthService_RipplePasswordLogin_FullMethodName:     true,
-	authpb.AuthService_RequestRippleEmailCode_FullMethodName:  true,
+	authpb.AuthService_StartLogin_FullMethodName:               true,
+	authpb.AuthService_CompleteLogin_FullMethodName:            true,
+	authpb.AuthService_ExchangeCode_FullMethodName:             true,
+	authpb.AuthService_StartDeviceLogin_FullMethodName:         true,
+	authpb.AuthService_PollDeviceLogin_FullMethodName:          true,
+	authpb.AuthService_RefreshToken_FullMethodName:             true,
+	authpb.AuthService_RipplePasswordLogin_FullMethodName:      true,
+	authpb.AuthService_RequestRippleEmailCode_FullMethodName:   true,
+	authpb.OAuthService_RegisterOAuthClient_FullMethodName:     true,
+	authpb.OAuthService_StartOAuthAuthorization_FullMethodName: true,
+	authpb.OAuthService_ExchangeOAuthToken_FullMethodName:      true,
+	authpb.OAuthService_RevokeOAuthToken_FullMethodName:        true,
+	// Human-only OAuth consent and grant management; handlers refuse delegated callers.
+	authpb.OAuthService_DescribeOAuthRequest_FullMethodName:   true,
+	authpb.OAuthService_ApproveOAuthRequest_FullMethodName:    true,
+	authpb.OAuthService_DenyOAuthRequest_FullMethodName:       true,
+	authpb.OAuthService_ListOAuthGrants_FullMethodName:        true,
+	authpb.OAuthService_RevokeOAuthGrant_FullMethodName:       true,
 	platformpb.PlatformService_ListLocations_FullMethodName:   true,
 	platformpb.PlatformService_GetCapabilities_FullMethodName: true,
 

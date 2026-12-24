@@ -197,3 +197,30 @@ func TestAnApprovalOnASubjectScopeNamesNoAgent(t *testing.T) {
 		t.Fatalf("an approval was raised against subject scope %q as an agent", b.created[0].GetAgentId())
 	}
 }
+
+func TestDescribeReachOAuthCaller(t *testing.T) {
+	b := newFake()
+	b.who = &authpb.WhoAmIResponse{
+		Identity:    &authpb.Identity{Email: "alice@example.com"},
+		Permissions: []string{"agent.agents:read", "approval.requests:read"},
+		OauthGrant: &authpb.OAuthGrant{
+			GrantId:    "og-1",
+			ClientName: "Claude",
+			Scopes:     []string{"agent.agents:read"},
+		},
+	}
+	var out ReachOutput
+	call(t, connect(t, Config{}, b), ToolDescribeReach, map[string]any{}, &out)
+	if out.Caller != `OAuth app "Claude" (alice@example.com)` {
+		t.Fatalf("Caller = %q, want OAuth app \"Claude\" (alice@example.com)", out.Caller)
+	}
+	if !strings.Contains(out.Approvals, "this OAuth grant lacks approval.requests:read") {
+		t.Fatalf("Approvals = %q, want missing-scope OAuth note", out.Approvals)
+	}
+
+	b.who.OauthGrant.Scopes = []string{"agent.agents:read", "approval.requests:read"}
+	call(t, connect(t, Config{}, b), ToolDescribeReach, map[string]any{}, &out)
+	if out.Approvals != "every approval request in the enterprise" {
+		t.Fatalf("Approvals with scope = %q, want every approval request in the enterprise", out.Approvals)
+	}
+}

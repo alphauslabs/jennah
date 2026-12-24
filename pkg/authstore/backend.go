@@ -112,6 +112,24 @@ type Backend interface {
 	BundleGrantsInEffect(ctx context.Context, enterpriseID string, t time.Time) ([]BundleGrant, error)
 	BundleGrantsEndingBy(ctx context.Context, horizon time.Time) ([]BundleGrant, error)
 	MarkBundleGrantAlerted(ctx context.Context, enterpriseID, grantID, step string) error
+
+	// MCP OAuth 2.1 authorization server storage.
+	UpsertOAuthClient(ctx context.Context, c *OAuthClient) error
+	GetOAuthClient(ctx context.Context, clientID string) (*OAuthClient, error)
+	PruneUnusedOAuthClients(ctx context.Context, olderThan time.Time, limit int) (int64, error)
+	CreateOAuthAuthRequest(ctx context.Context, r *OAuthAuthRequest) error
+	GetOAuthAuthRequest(ctx context.Context, requestID string) (*OAuthAuthRequest, error)
+	ApproveOAuthAuthRequest(ctx context.Context, requestID string, g *OAuthGrant, codeHash string, codeExpiresAt, now time.Time) error
+	DenyOAuthAuthRequest(ctx context.Context, requestID string, now time.Time) (*OAuthAuthRequest, error)
+	ConsumeOAuthCode(ctx context.Context, codeHash, clientID, redirectURI string, now time.Time) (*OAuthAuthRequest, *OAuthGrant, error)
+	IssueOAuthTokens(ctx context.Context, access, refresh *OAuthToken) error
+	ResolveOAuthAccessToken(ctx context.Context, tokenHash string, now time.Time) (*ResolvedOAuthAccessToken, error)
+	TouchOAuthGrant(ctx context.Context, grantID string)
+	RotateOAuthRefreshToken(ctx context.Context, oldHash, clientID string, newAccess, newRefresh *OAuthToken, now time.Time) (*OAuthGrant, error)
+	RevokeOAuthToken(ctx context.Context, tokenHash string, now time.Time) error
+	GetOAuthGrant(ctx context.Context, grantID string) (*OAuthGrant, error)
+	ListOAuthGrants(ctx context.Context, userID, enterpriseID string, includeEnterprise bool) ([]*OAuthGrant, error)
+	RevokeOAuthGrant(ctx context.Context, enterpriseID, grantID string, now time.Time) (time.Time, error)
 }
 
 var _ Backend = (*Store)(nil)

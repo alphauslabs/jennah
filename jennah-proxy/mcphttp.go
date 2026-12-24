@@ -27,11 +27,15 @@ import (
 	"time"
 
 	approvalpb "github.com/alphauslabs/jennah-sdk-go/jennah/approval/v1"
+	authpb "github.com/alphauslabs/jennah-sdk-go/jennah/auth/v1"
 	"github.com/alphauslabs/jennah/pkg/authz"
 	"github.com/alphauslabs/jennah/pkg/mcpsurface"
+	"github.com/alphauslabs/jennah/pkg/token"
 	"github.com/golang/glog"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 const (
@@ -54,8 +58,18 @@ type mcpHandler struct {
 	conn                grpc.ClientConnInterface
 	version             string
 	enableManagedAgents bool
+	oauthEnabled        bool
+	publicBaseURL       string
 	// logf receives one line per request. A field so a test can capture it.
 	logf func(format string, args ...any)
+}
+
+func (h *mcpHandler) wwwAuthenticate(r *http.Request) string {
+	if !h.oauthEnabled {
+		return `Bearer realm="jennah"`
+	}
+	metaURL := resolvePublicBaseURL(h.publicBaseURL, r) + oauthProtectedResourceMCPPath
+	return fmt.Sprintf(`Bearer realm="jennah", resource_metadata=%q`, metaURL)
 }
 
 func newMCPHandler(conn grpc.ClientConnInterface, version string) *mcpHandler {
@@ -92,15 +106,43 @@ func (h *mcpHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	bearer, ok := bearerOf(r)
 	if !ok {
-		rec.Header().Set("WWW-Authenticate", `Bearer realm="jennah"`)
+		rec.Header().Set("WWW-Authenticate", h.wwwAuthenticate(r))
 		mcpRefuse(rec, http.StatusUnauthorized,
-			"A bearer credential is required: send Authorization: Bearer <API key>. Configure the host with an API key (jennah_sk_...).")
+			"A bearer credential is required: send Authorization: Bearer <API key or OAuth token>.")
 		return
 	}
-	cfg, err := mcpConfigOf(r.URL.Query())
-	if err != nil {
-		mcpRefuse(rec, http.StatusBadRequest, err.Error())
-		return
+	backend := newMCPBackend(h.conn, bearer)
+	var cfg mcpsurface.Config
+	var err error
+	if strings.HasPrefix(bearer, token.OAuthAccessPrefix) {
+		who, werr := backend.WhoAmI(r.Context())
+		if werr != nil {
+			if status.Code(werr) == codes.Unauthenticated {
+				rec.Header().Set("WWW-Authenticate", h.wwwAuthenticate(r))
+				mcpRefuse(rec, http.StatusUnauthorized, "The OAuth access token is invalid, expired, or revoked.")
+				return
+			}
+			mcpRefuse(rec, http.StatusServiceUnavailable, "Could not verify the OAuth grant.")
+			return
+		}
+		grant := who.GetOauthGrant()
+		if grant == nil {
+			rec.Header().Set("WWW-Authenticate", h.wwwAuthenticate(r))
+			mcpRefuse(rec, http.StatusUnauthorized, "The OAuth grant could not be resolved.")
+			return
+		}
+		cfg = oauthGrantMCPConfig(grant)
+		if conflictErr := checkOAuthQueryConflict(r.URL.Query(), cfg); conflictErr != nil {
+			mcpRefuse(rec, http.StatusForbidden, conflictErr.Error())
+			return
+		}
+		memory = cfg.Memory
+	} else {
+		cfg, err = mcpConfigOf(r.URL.Query())
+		if err != nil {
+			mcpRefuse(rec, http.StatusBadRequest, err.Error())
+			return
+		}
 	}
 	cfg.IncludeManagedAgents = h.enableManagedAgents
 
@@ -121,7 +163,6 @@ func (h *mcpHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		r.Body = io.NopCloser(bytes.NewReader(body))
 	}
 
-	backend := newMCPBackend(h.conn, bearer)
 	opts := mcpsurface.Options{
 		Version:    h.version,
 		CheckReach: true,
@@ -186,6 +227,81 @@ func mcpConfigOf(q url.Values) (mcpsurface.Config, error) {
 		return cfg, errors.New("quorum and approval_ttl configure approvals, which need at least one approver.")
 	}
 	return cfg, cfg.Validate()
+}
+
+func oauthGrantMCPConfig(g *authpb.OAuthGrant) mcpsurface.Config {
+	cfg := mcpsurface.Config{
+		Memory:    strings.TrimSpace(g.GetMemoryScope()),
+		Approvers: append([]string(nil), g.GetApprovers()...),
+	}
+	switch strings.ToLower(g.GetQuorum()) {
+	case "all":
+		cfg.Quorum = approvalpb.Quorum_QUORUM_ALL
+	default:
+		cfg.Quorum = approvalpb.Quorum_QUORUM_ANY_ONE
+	}
+	if secs := g.GetApprovalTtlSeconds(); secs > 0 {
+		cfg.ApprovalTTL = time.Duration(secs) * time.Second
+	}
+	return cfg
+}
+
+// checkOAuthQueryConflict refuses query parameters that conflict with the write
+// targets pinned on an OAuth grant.
+func checkOAuthQueryConflict(q url.Values, pinned mcpsurface.Config) error {
+	if len(q) == 0 {
+		return nil
+	}
+	for k := range q {
+		switch k {
+		case "memory", "approver", "quorum", "approval_ttl":
+		default:
+			return fmt.Errorf("Unknown query parameter %q.", k)
+		}
+	}
+	if q.Has("memory") {
+		if strings.TrimSpace(q.Get("memory")) != pinned.Memory {
+			return errors.New("Query parameter memory conflicts with the OAuth grant's pinned memory scope.")
+		}
+	}
+	if q.Has("approver") {
+		var reqApprovers []string
+		for _, a := range q["approver"] {
+			for _, one := range strings.Split(a, ",") {
+				if one = strings.ToLower(strings.TrimSpace(one)); one != "" {
+					reqApprovers = append(reqApprovers, one)
+				}
+			}
+		}
+		if len(reqApprovers) != len(pinned.Approvers) {
+			return errors.New("Query parameter approver conflicts with the OAuth grant's pinned approvers.")
+		}
+		pinnedSet := make(map[string]bool, len(pinned.Approvers))
+		for _, a := range pinned.Approvers {
+			pinnedSet[strings.ToLower(strings.TrimSpace(a))] = true
+		}
+		for _, a := range reqApprovers {
+			if !pinnedSet[a] {
+				return errors.New("Query parameter approver conflicts with the OAuth grant's pinned approvers.")
+			}
+		}
+	}
+	if q.Has("quorum") {
+		want := "any"
+		if pinned.Quorum == approvalpb.Quorum_QUORUM_ALL {
+			want = "all"
+		}
+		if len(pinned.Approvers) == 0 || strings.ToLower(strings.TrimSpace(q.Get("quorum"))) != want {
+			return errors.New("Query parameter quorum conflicts with the OAuth grant's pinned quorum.")
+		}
+	}
+	if q.Has("approval_ttl") {
+		d, err := time.ParseDuration(q.Get("approval_ttl"))
+		if err != nil || len(pinned.Approvers) == 0 || d != pinned.ApprovalTTL {
+			return errors.New("Query parameter approval_ttl conflicts with the OAuth grant's pinned approval_ttl.")
+		}
+	}
+	return nil
 }
 
 // rpcNames reads a JSON-RPC message's method, and the tool name when it is a tool

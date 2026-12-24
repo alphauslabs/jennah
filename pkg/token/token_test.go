@@ -197,3 +197,76 @@ func TestGenerateGatewayToken(t *testing.T) {
 		t.Fatal("expected distinct random gateway tokens")
 	}
 }
+
+func TestOAuthTokensAndHashes(t *testing.T) {
+	accessRaw, accessHash, err := NewOAuthAccessToken()
+	if err != nil {
+		t.Fatalf("NewOAuthAccessToken: %v", err)
+	}
+	if len(accessRaw) <= len(OAuthAccessPrefix)+16 || accessRaw[:len(OAuthAccessPrefix)] != OAuthAccessPrefix {
+		t.Fatalf("unexpected access token: %q", accessRaw)
+	}
+	if HashOAuthAccessToken(accessRaw) != accessHash || len(accessHash) != 64 {
+		t.Fatalf("unexpected access token hash: %q", accessHash)
+	}
+
+	refreshRaw, refreshHash, err := NewOAuthRefreshToken()
+	if err != nil {
+		t.Fatalf("NewOAuthRefreshToken: %v", err)
+	}
+	if len(refreshRaw) <= len(OAuthRefreshPrefix)+16 || refreshRaw[:len(OAuthRefreshPrefix)] != OAuthRefreshPrefix {
+		t.Fatalf("unexpected refresh token: %q", refreshRaw)
+	}
+	if HashOAuthRefreshToken(refreshRaw) != refreshHash || len(refreshHash) != 64 {
+		t.Fatalf("unexpected refresh token hash: %q", refreshHash)
+	}
+
+	codeRaw, codeHash, err := NewOAuthCode()
+	if err != nil {
+		t.Fatalf("NewOAuthCode: %v", err)
+	}
+	if HashOAuthCode(codeRaw) != codeHash || len(codeHash) != 64 {
+		t.Fatalf("unexpected code hash: %q", codeHash)
+	}
+
+	secretRaw, secretHash, err := NewOAuthClientSecret()
+	if err != nil {
+		t.Fatalf("NewOAuthClientSecret: %v", err)
+	}
+	if len(secretRaw) <= len(OAuthClientSecretPrefix)+16 || secretRaw[:len(OAuthClientSecretPrefix)] != OAuthClientSecretPrefix {
+		t.Fatalf("unexpected client secret: %q", secretRaw)
+	}
+	if HashOAuthClientSecret(secretRaw) != secretHash || len(secretHash) != 64 {
+		t.Fatalf("unexpected client secret hash: %q", secretHash)
+	}
+}
+
+func TestVerifyPKCES256(t *testing.T) {
+	// RFC 7636 Appendix B test vector.
+	const (
+		verifier  = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"
+		challenge = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
+	)
+	if !VerifyPKCES256(verifier, challenge) {
+		t.Fatal("RFC 7636 Appendix B vector failed verification")
+	}
+	if VerifyPKCES256(verifier+"a", challenge) {
+		t.Fatal("expected modified verifier to fail")
+	}
+	if VerifyPKCES256("short", challenge) {
+		t.Fatal("expected short verifier to fail")
+	}
+	tooLong := ""
+	for range 129 {
+		tooLong += "a"
+	}
+	if VerifyPKCES256(tooLong, challenge) {
+		t.Fatal("expected >128 char verifier to fail")
+	}
+	if VerifyPKCES256("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOE!Xk", challenge) {
+		t.Fatal("expected invalid charset verifier to fail")
+	}
+	if VerifyPKCES256(verifier, "") {
+		t.Fatal("expected empty challenge to fail")
+	}
+}

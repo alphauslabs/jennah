@@ -453,3 +453,121 @@ func TestMCPEndpointManagedAgentsFlag(t *testing.T) {
 		t.Fatalf("proxy with enableManagedAgents=true published %v; want managed-agents tools included", names)
 	}
 }
+
+type oauthWhoAmIPlatform struct {
+	fakePlatform
+	whoResp *authpb.WhoAmIResponse
+	whoErr  error
+}
+
+func (p *oauthWhoAmIPlatform) WhoAmI(ctx context.Context, _ *authpb.WhoAmIRequest) (*authpb.WhoAmIResponse, error) {
+	p.saw(ctx)
+	if p.whoErr != nil {
+		return nil, p.whoErr
+	}
+	return p.whoResp, nil
+}
+
+func TestMCPEndpointOAuthPinnedWriteTargetsAndChallenge(t *testing.T) {
+	p := &oauthWhoAmIPlatform{
+		fakePlatform: fakePlatform{reachable: map[string]bool{"support.bot-01": true}},
+		whoResp: &authpb.WhoAmIResponse{
+			Identity:    &authpb.Identity{Email: "alice@example.com"},
+			Permissions: []string{"agent.agents:read", "agent.memory:read", "agent.memory:write"},
+			OauthGrant: &authpb.OAuthGrant{
+				GrantId:     "og-1",
+				ClientName:  "Claude",
+				Scopes:      []string{"agent.agents:read", "agent.memory:read", "agent.memory:write"},
+				MemoryScope: "support.bot-01",
+			},
+		},
+	}
+	lis, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	gs := grpc.NewServer()
+	authpb.RegisterAuthServiceServer(gs, p)
+	agentpb.RegisterScopeServiceServer(gs, p)
+	agentpb.RegisterMemoryServiceServer(gs, p)
+	approvalpb.RegisterApprovalServiceServer(gs, p)
+	go func() { _ = gs.Serve(lis) }()
+	t.Cleanup(gs.Stop)
+	conn, err := grpc.NewClient(lis.Addr().String(), grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+
+	h := newMCPHandler(conn, "test")
+	h.oauthEnabled = true
+	h.publicBaseURL = "https://api.example.com"
+	srv := httptest.NewServer(withCORS(newMux(&authHandlers{}, newBillingHandlers(nil), h, http.NotFoundHandler()), ""))
+	t.Cleanup(srv.Close)
+
+	// Unauthenticated 401 includes resource_metadata.
+	unauthReq, _ := http.NewRequest(http.MethodPost, srv.URL+"/mcp", nil)
+	unauthResp, err := http.DefaultClient.Do(unauthReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unauthResp.Body.Close()
+	if unauthResp.StatusCode != http.StatusUnauthorized || !strings.Contains(unauthResp.Header.Get("WWW-Authenticate"), `resource_metadata="https://api.example.com/.well-known/oauth-protected-resource/mcp"`) {
+		t.Fatalf("unauth /mcp = (%d, %q)", unauthResp.StatusCode, unauthResp.Header.Get("WWW-Authenticate"))
+	}
+
+	// Browser Origin still returns 403.
+	originReq, _ := http.NewRequest(http.MethodPost, srv.URL+"/mcp", nil)
+	originReq.Header.Set("Origin", "https://evil.example")
+	originResp, err := http.DefaultClient.Do(originReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	originResp.Body.Close()
+	if originResp.StatusCode != http.StatusForbidden {
+		t.Fatalf("Origin /mcp status = %d, want 403", originResp.StatusCode)
+	}
+
+	// Conflicting query param on OAuth token returns 403.
+	conflictReq, _ := http.NewRequest(http.MethodPost, srv.URL+"/mcp?memory=other.agent", nil)
+	conflictReq.Header.Set("Authorization", "Bearer jennah_oat_testtoken")
+	conflictResp, err := http.DefaultClient.Do(conflictReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	conflictResp.Body.Close()
+	if conflictResp.StatusCode != http.StatusForbidden {
+		t.Fatalf("conflicting query /mcp status = %d, want 403", conflictResp.StatusCode)
+	}
+
+	// Bare /mcp publishes write tools pinned to support.bot-01.
+	cs, err := dial(t, srv.URL+"/mcp", "jennah_oat_testtoken")
+	if err != nil {
+		t.Fatalf("dial bare /mcp with oauth token: %v", err)
+	}
+	defer cs.Close()
+	toolsRes, err := cs.ListTools(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, tool := range toolsRes.Tools {
+		names = append(names, tool.Name)
+	}
+	if !slices.Contains(names, mcpsurface.ToolWrite) || !slices.Contains(names, mcpsurface.ToolOutcome) {
+		t.Fatalf("expected pinned write tools on bare /mcp, got %v", names)
+	}
+
+	// Revoked/invalid OAuth token returns 401 with resource_metadata.
+	p.whoErr = status.Error(codes.Unauthenticated, "revoked")
+	revReq, _ := http.NewRequest(http.MethodPost, srv.URL+"/mcp", nil)
+	revReq.Header.Set("Authorization", "Bearer jennah_oat_revoked")
+	revResp, err := http.DefaultClient.Do(revReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	revResp.Body.Close()
+	if revResp.StatusCode != http.StatusUnauthorized || !strings.Contains(revResp.Header.Get("WWW-Authenticate"), "resource_metadata=") {
+		t.Fatalf("revoked oauth /mcp = (%d, %q)", revResp.StatusCode, revResp.Header.Get("WWW-Authenticate"))
+	}
+}

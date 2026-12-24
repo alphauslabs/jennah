@@ -207,8 +207,8 @@ func (s *gatewayService) UpsertGatewayPolicy(ctx context.Context, in *gatewaypb.
 	if err != nil {
 		return nil, err
 	}
-	if id.ViaAPIKey {
-		return nil, status.Error(codes.PermissionDenied, "API keys cannot modify gateway policies.")
+	if id.IsDelegated() {
+		return nil, status.Error(codes.PermissionDenied, "Delegated credentials cannot modify gateway policies.")
 	}
 	st, err := s.requireStore()
 	if err != nil {
@@ -289,8 +289,8 @@ func (s *gatewayService) DeleteGatewayPolicy(ctx context.Context, in *gatewaypb.
 	if err != nil {
 		return nil, err
 	}
-	if id.ViaAPIKey {
-		return nil, status.Error(codes.PermissionDenied, "API keys cannot delete gateway policies.")
+	if id.IsDelegated() {
+		return nil, status.Error(codes.PermissionDenied, "Delegated credentials cannot delete gateway policies.")
 	}
 	st, err := s.requireStore()
 	if err != nil {
@@ -333,8 +333,8 @@ func (s *gatewayService) UpsertGatewayBudget(ctx context.Context, in *gatewaypb.
 	if err != nil {
 		return nil, err
 	}
-	if id.ViaAPIKey {
-		return nil, status.Error(codes.PermissionDenied, "API keys cannot modify gateway budgets.")
+	if id.IsDelegated() {
+		return nil, status.Error(codes.PermissionDenied, "Delegated credentials cannot modify gateway budgets.")
 	}
 	st, err := s.requireStore()
 	if err != nil {
@@ -370,8 +370,8 @@ func (s *gatewayService) DeleteGatewayBudget(ctx context.Context, in *gatewaypb.
 	if err != nil {
 		return nil, err
 	}
-	if id.ViaAPIKey {
-		return nil, status.Error(codes.PermissionDenied, "API keys cannot delete gateway budgets.")
+	if id.IsDelegated() {
+		return nil, status.Error(codes.PermissionDenied, "Delegated credentials cannot delete gateway budgets.")
 	}
 	st, err := s.requireStore()
 	if err != nil {
@@ -510,8 +510,8 @@ func (s *gatewayService) CreateGatewayToken(ctx context.Context, in *gatewaypb.C
 	if err != nil {
 		return nil, err
 	}
-	if id.ViaAPIKey {
-		return nil, status.Error(codes.PermissionDenied, "API keys cannot create gateway tokens.")
+	if id.IsDelegated() {
+		return nil, status.Error(codes.PermissionDenied, "Delegated credentials cannot create gateway tokens.")
 	}
 	st, err := s.requireStore()
 	if err != nil {
@@ -572,8 +572,8 @@ func (s *gatewayService) RevokeGatewayToken(ctx context.Context, in *gatewaypb.R
 	if err != nil {
 		return nil, err
 	}
-	if id.ViaAPIKey {
-		return nil, status.Error(codes.PermissionDenied, "API keys cannot revoke gateway tokens.")
+	if id.IsDelegated() {
+		return nil, status.Error(codes.PermissionDenied, "Delegated credentials cannot revoke gateway tokens.")
 	}
 	st, err := s.requireStore()
 	if err != nil {

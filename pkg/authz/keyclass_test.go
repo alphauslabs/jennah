@@ -49,6 +49,11 @@ var keyRefusing = map[string]string{
 	"GetApproval":                 "without approval.requests:read only a listed approver reads, and a key is never one",
 	"ListApprovals":               "without approval.requests:read the listing is the caller's queue, which a key would borrow from its creator",
 	"WaitApproval":                "without approval.requests:read only a listed approver waits, and a key is never one",
+	"DescribeOAuthRequest":        "reading a pending OAuth consent request is a signed-in human action",
+	"ApproveOAuthRequest":         "approving an OAuth grant must be performed by a signed-in human, never a delegated credential",
+	"DenyOAuthRequest":            "denying an OAuth grant must be performed by a signed-in human, never a delegated credential",
+	"ListOAuthGrants":             "listing connected OAuth apps is restricted to signed-in human users",
+	"RevokeOAuthGrant":            "revoking connected OAuth apps is restricted to signed-in human users",
 }
 
 // keySafe: deliberately callable by a key, or unreachable by one. The pre-login
@@ -67,6 +72,10 @@ var keySafe = map[string]string{
 	"RefreshToken":                   "authmw-exempt",
 	"RipplePasswordLogin":            "authmw-exempt",
 	"RequestRippleEmailCode":         "authmw-exempt",
+	"RegisterOAuthClient":            "authmw-exempt: RFC 7591 dynamic client registration",
+	"StartOAuthAuthorization":        "authmw-exempt: initiates browser OAuth authorization",
+	"ExchangeOAuthToken":             "authmw-exempt: authenticates via code or refresh token",
+	"RevokeOAuthToken":               "authmw-exempt: RFC 7009 token revocation",
 	"ListLocations":                  "authmw-exempt; operator topology, identical for every tenant",
 	"GetCapabilities":                "authmw-exempt; storage backend capabilities, identical for every tenant",
 	"ResolveMarketplaceRegistration": "authmw-exempt: the caller is the marketplace provider, not a user",
@@ -107,7 +116,7 @@ func TestEveryPermissionFreeMethodIsClassifiedForAPIKeys(t *testing.T) {
 // got the check can demonstrate the line that was never written.
 func TestKeyRefusingHandlersActuallyRefuse(t *testing.T) {
 	var src strings.Builder
-	for _, f := range []string{"auth.go", "approval.go", "billing.go", "formationmodel.go"} {
+	for _, f := range []string{"auth.go", "approval.go", "billing.go", "formationmodel.go", "oauth.go"} {
 		b, err := os.ReadFile("../../jennah/services/" + f)
 		if err != nil {
 			t.Fatalf("read %s: %v", f, err)
@@ -123,8 +132,8 @@ func TestKeyRefusingHandlersActuallyRefuse(t *testing.T) {
 			t.Errorf("%s is classified key-refusing but no handler for it was found; was it renamed?", method)
 			continue
 		}
-		if !strings.Contains(body, "ViaAPIKey") {
-			t.Errorf("%s is classified key-refusing (%s) but its handler contains no ViaAPIKey check. "+
+		if !strings.Contains(body, "ViaAPIKey") && !strings.Contains(body, "IsDelegated") {
+			t.Errorf("%s is classified key-refusing (%s) but its handler contains no ViaAPIKey or IsDelegated check. "+
 				"It requires no catalog permission, so without that check an API key reaches it with "+
 				"whatever authority its CREATOR holds", method, why)
 		}

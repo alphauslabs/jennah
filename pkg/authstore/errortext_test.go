@@ -61,6 +61,14 @@ var exportedErrors = map[string]error{
 	"ErrTierStaleToken":            ErrTierStaleToken,
 	"ErrTierUnknown":               ErrTierUnknown,
 	"ErrVocabularyNotFound":        ErrVocabularyNotFound,
+	"ErrOAuthClientNotFound":       ErrOAuthClientNotFound,
+	"ErrOAuthRequestNotFound":      ErrOAuthRequestNotFound,
+	"ErrOAuthRequestExpired":       ErrOAuthRequestExpired,
+	"ErrOAuthRequestConsumed":      ErrOAuthRequestConsumed,
+	"ErrOAuthCodeInvalid":          ErrOAuthCodeInvalid,
+	"ErrOAuthTokenInvalid":         ErrOAuthTokenInvalid,
+	"ErrOAuthTokenReused":          ErrOAuthTokenReused,
+	"ErrOAuthGrantNotFound":        ErrOAuthGrantNotFound,
 }
 
 // internalTerms may not appear in a caller-facing message: the package name, and

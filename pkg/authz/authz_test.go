@@ -250,3 +250,15 @@ func TestRequireAdminParity(t *testing.T) {
 // three registered services must be either registry-gated or on the
 // no-permission allowlist, and every gated permission must be a real catalog
 // entry. A newly added RPC absent from both maps fails here.
+
+func TestPermissionSetIntersect(t *testing.T) {
+	a := NewSet(AgentAgentsRead, AgentMemoryRead, AgentMemoryWrite)
+	b := NewSet(AgentMemoryRead, DatastoreDataRead)
+	got := a.Intersect(b)
+	if len(got) != 1 || !got.Has(AgentMemoryRead) {
+		t.Fatalf("Intersect = %v, want [%s]", got.Slice(), AgentMemoryRead)
+	}
+	if len(a.Intersect(NewSet())) != 0 {
+		t.Fatal("Intersect with empty set must be empty")
+	}
+}

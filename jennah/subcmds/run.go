@@ -1077,6 +1077,7 @@ func runGrpc(ctx context.Context, appdata *app.Data, port string, done chan erro
 func ServiceDescs() []*grpc.ServiceDesc {
 	return []*grpc.ServiceDesc{
 		&authpb.AuthService_ServiceDesc,
+		&authpb.OAuthService_ServiceDesc,
 		&agentpb.AgentService_ServiceDesc,
 		// The general scope lifecycle surface (add-memory-scopes). AgentService is
 		// retained beside it as the agent-kind view, so both are served: one route
@@ -1170,6 +1171,7 @@ func infraMethods() map[string]bool {
 func registerServices(gs *grpc.Server, ctx context.Context, appdata *app.Data) {
 	impls := map[string]any{
 		authpb.AuthService_ServiceDesc.ServiceName:    services.NewAuth(ctx, appdata),
+		authpb.OAuthService_ServiceDesc.ServiceName:   services.NewOAuth(ctx, appdata),
 		agentpb.AgentService_ServiceDesc.ServiceName:  services.NewAgent(ctx, appdata),
 		agentpb.ScopeService_ServiceDesc.ServiceName:  services.NewScope(ctx, appdata),
 		agentpb.MemoryService_ServiceDesc.ServiceName: services.NewMemory(ctx, appdata),

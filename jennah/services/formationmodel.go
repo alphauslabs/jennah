@@ -105,7 +105,7 @@ func (s *memoryService) requireProvider(p string) error {
 // PrepareFormationModel issues the values the enterprise needs to grant access to
 // its model, for one provider. Idempotent.
 func (s *memoryService) PrepareFormationModel(ctx context.Context, in *agentpb.PrepareFormationModelRequest) (*agentpb.PrepareFormationModelResponse, error) {
-	if c, ok := authctx.From(ctx); ok && c.ViaAPIKey {
+	if c, ok := authctx.From(ctx); ok && c.IsDelegated() {
 		return nil, apiKeyRefusal("prepare")
 	}
 	id, err := s.formationModelAdmin(ctx)
@@ -161,7 +161,7 @@ func (s *memoryService) setupPB(entID string, setup authstore.FormationModelSetu
 
 // SetFormationModel probes the model and stores it only if the probe passes.
 func (s *memoryService) SetFormationModel(ctx context.Context, in *agentpb.SetFormationModelRequest) (*agentpb.SetFormationModelResponse, error) {
-	if c, ok := authctx.From(ctx); ok && c.ViaAPIKey {
+	if c, ok := authctx.From(ctx); ok && c.IsDelegated() {
 		return nil, apiKeyRefusal("set")
 	}
 	id, err := s.formationModelAdmin(ctx)
@@ -441,7 +441,7 @@ func modelStepHint(p cognition.Provider) string {
 
 // GetFormationModel reads the model and the setup values issued for each provider.
 func (s *memoryService) GetFormationModel(ctx context.Context, _ *agentpb.GetFormationModelRequest) (*agentpb.GetFormationModelResponse, error) {
-	if c, ok := authctx.From(ctx); ok && c.ViaAPIKey {
+	if c, ok := authctx.From(ctx); ok && c.IsDelegated() {
 		return nil, apiKeyRefusal("read")
 	}
 	id, err := s.formationModelAdmin(ctx)
@@ -479,7 +479,7 @@ func (s *memoryService) GetFormationModel(ctx context.Context, _ *agentpb.GetFor
 // RemoveFormationModel removes the model, so formation runs on the platform's
 // model again from the next request.
 func (s *memoryService) RemoveFormationModel(ctx context.Context, _ *agentpb.RemoveFormationModelRequest) (*agentpb.RemoveFormationModelResponse, error) {
-	if c, ok := authctx.From(ctx); ok && c.ViaAPIKey {
+	if c, ok := authctx.From(ctx); ok && c.IsDelegated() {
 		return nil, apiKeyRefusal("remove")
 	}
 	id, err := s.formationModelAdmin(ctx)
@@ -533,7 +533,7 @@ func formationModelPB(m authstore.FormationModel) *agentpb.FormationModel {
 // it drops the stale credentials (cognition.BedrockModel.OnAccessDenied), so a
 // check after the customer recreates a deleted role reports it working at once.
 func (s *memoryService) CheckFormationModel(ctx context.Context, _ *agentpb.CheckFormationModelRequest) (*agentpb.CheckFormationModelResponse, error) {
-	if c, ok := authctx.From(ctx); ok && c.ViaAPIKey {
+	if c, ok := authctx.From(ctx); ok && c.IsDelegated() {
 		return nil, apiKeyRefusal("check")
 	}
 	id, err := s.formationModelAdmin(ctx)

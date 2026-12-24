@@ -74,8 +74,27 @@ var ControlPlaneInventory = schemachk.Inventory{
 		{Name: "MemoryVocabularies", Columns: []string{
 			"CreatedAt", "EnterpriseId", "ScopeId", "UpdatedAt", "Vocabulary",
 		}},
+		{Name: "OAuthAuthRequests", Columns: []string{
+			"ClientId", "CodeChallenge", "CodeChallengeMethod", "CodeHash", "ConsumedAt",
+			"CreatedAt", "ExpiresAt", "GrantId", "RedirectUri", "RequestId",
+			"Resource", "Scope", "State",
+		}},
+		{Name: "OAuthClients", Columns: []string{
+			"ClientId", "ClientName", "ClientSecretHash", "ClientUri", "CreatedAt",
+			"IsCIMD", "LastUsedAt", "RedirectUris", "TokenAuthMethod",
+		}},
+		{Name: "OAuthGrants", Columns: []string{
+			"AgentSelectors", "ApprovalTTLSeconds", "Approvers", "ClientId", "ClientName",
+			"CreatedAt", "DatasetSelectors", "EnterpriseId", "GrantId", "LastUsedAt",
+			"MemoryScope", "Quorum", "Resource", "RevokedAt", "Scopes",
+			"SubjectSelectors", "UserId",
+		}},
 		{Name: "OAuthState", Columns: []string{
 			"CreatedAt", "ExpiresAt", "Payload", "StateId",
+		}},
+		{Name: "OAuthTokens", Columns: []string{
+			"CreatedAt", "ExpiresAt", "FamilyId", "GrantId", "Kind",
+			"RevokedAt", "RotatedAt", "TokenHash",
 		}},
 		{Name: "OverageCapChanges", Columns: []string{
 			"ChangedAt", "EnterpriseId", "NewHalves", "OldHalves", "UserId",
@@ -116,6 +135,12 @@ var ControlPlaneInventory = schemachk.Inventory{
 		"InvitationsByTokenHash",
 		"MembershipsByEnterprise",
 		"MembershipsSingleRoot",
+		"OAuthAuthRequestsByCodeHash",
+		"OAuthGrantsByClient",
+		"OAuthGrantsByEnterprise",
+		"OAuthGrantsByUserEnterprise",
+		"OAuthTokensByFamily",
+		"OAuthTokensByGrant",
 		"RolesByName",
 		"SessionsByUser",
 		"UserIdentitiesByUser",

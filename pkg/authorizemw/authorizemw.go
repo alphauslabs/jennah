@@ -62,6 +62,20 @@ func UnaryInterceptor(resolver Resolver) grpc.UnaryServerInterceptor {
 			grant = apiKeyGrant(id)
 			glog.Infof("authorizemw: %s: api-key principal (ent=%s, scoped=%t), effective perms=%v selectors=%v",
 				info.FullMethod, id.EnterpriseID, len(id.Scopes) > 0, grant.Permissions.Slice(), grant.Selectors.Strings())
+		} else if id.ViaOAuth {
+			if resolver == nil {
+				glog.Errorf("authorizemw: %s: nil resolver for oauth principal; denying (fail-closed)", info.FullMethod)
+				return nil, status.Error(codes.PermissionDenied, "not permitted")
+			}
+			live, err := resolver.ResolveForUser(ctx, id.UserID, id.EnterpriseID)
+			if err != nil {
+				glog.Infof("authorizemw: %s: oauth live resolve failed for user=%s ent=%s grant=%s: %v",
+					info.FullMethod, id.UserID, id.EnterpriseID, id.OAuthGrantID, err)
+				return nil, resolveErr(id, info.FullMethod, err)
+			}
+			grant = intersectOAuthGrant(id, live)
+			glog.Infof("authorizemw: %s: oauth principal (user=%s ent=%s grant=%s), effective perms=%v selectors=%v",
+				info.FullMethod, id.UserID, id.EnterpriseID, id.OAuthGrantID, grant.Permissions.Slice(), grant.Selectors.Strings())
 		} else {
 			if resolver == nil {
 				glog.Infof("authorizemw: %s: nil resolver, user-principal enforcement disabled, pass-through", info.FullMethod)
@@ -152,6 +166,30 @@ func apiKeyGrant(id *authctx.Identity) authz.Grant {
 			authz.NamespaceDataset: authz.SelectorSetFromStrings(id.DatasetSelectors),
 			authz.NamespaceSubject: authz.SelectorSetFromStrings(id.SubjectSelectors),
 		}),
+	}
+}
+
+// intersectOAuthGrant intersects the OAuth grant's consented permissions and
+// selectors with the user's live enterprise membership grant, and strips all
+// management-class permissions. Empty consented scopes confer no permissions.
+func intersectOAuthGrant(id *authctx.Identity, live authz.Grant) authz.Grant {
+	boundedPerms := authz.PermissionSetFromStrings(id.Scopes)
+	perms := live.Permissions.Intersect(boundedPerms)
+	for p := range perms {
+		if authz.IsManagement(p) {
+			glog.Errorf("authorizemw: oauth grant=%s for user=%s enterprise=%s carries management-class %q; dropping it",
+				id.OAuthGrantID, id.UserID, id.EnterpriseID, p)
+			delete(perms, p)
+		}
+	}
+	boundedSels := authz.NewSelectorGrants(map[authz.Namespace]authz.SelectorSet{
+		authz.NamespaceAgent:   authz.SelectorSetFromStrings(id.AgentSelectors),
+		authz.NamespaceDataset: authz.SelectorSetFromStrings(id.DatasetSelectors),
+		authz.NamespaceSubject: authz.SelectorSetFromStrings(id.SubjectSelectors),
+	})
+	return authz.Grant{
+		Permissions: perms,
+		Selectors:   live.Selectors.Intersect(boundedSels),
 	}
 }
 

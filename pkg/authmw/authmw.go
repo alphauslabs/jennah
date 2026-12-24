@@ -47,6 +47,15 @@ type APIKeyResolver interface {
 	AccessTokenSuperseded(enterpriseID string, issuedAt time.Time) bool
 }
 
+// OAuthTokenResolver validates opaque jennah_oat_ OAuth 2.1 access tokens and
+// records grant activity. *authstore.Store and postgres.Store satisfy it. It is
+// a separate optional interface so existing APIKeyResolver fakes continue to
+// compile unchanged.
+type OAuthTokenResolver interface {
+	ResolveOAuthAccessToken(ctx context.Context, tokenHash string, now time.Time) (*authstore.ResolvedOAuthAccessToken, error)
+	TouchOAuthGrant(ctx context.Context, grantID string)
+}
+
 // unauthenticatedMethods are full gRPC method names exempt from bearer-token
 // auth. Three kinds live here: the pre-login auth RPCs (a caller has no jennah
 // token until it logs in), non-sensitive discovery RPCs that expose only
@@ -65,6 +74,12 @@ var unauthenticatedMethods = map[string]bool{
 	// Ripple sign-in (add-ripple-login): the caller has no jennah token yet.
 	authpb.AuthService_RipplePasswordLogin_FullMethodName:    true,
 	authpb.AuthService_RequestRippleEmailCode_FullMethodName: true,
+
+	// MCP OAuth 2.1 pre-auth protocol endpoints (add-mcp-oauth).
+	authpb.OAuthService_RegisterOAuthClient_FullMethodName:     true,
+	authpb.OAuthService_StartOAuthAuthorization_FullMethodName: true,
+	authpb.OAuthService_ExchangeOAuthToken_FullMethodName:      true,
+	authpb.OAuthService_RevokeOAuthToken_FullMethodName:        true,
 
 	// Non-sensitive discovery: the region allowlist and storage capabilities are
 	// operator topology, identical for every enterprise, so they need not sit
@@ -212,6 +227,8 @@ func resolveIdentity(ctx context.Context, verifier *token.Signer, keys APIKeyRes
 	)
 	if strings.HasPrefix(raw, token.APIKeyPrefix) {
 		id, err = identityFromAPIKey(ctx, keys, raw)
+	} else if strings.HasPrefix(raw, token.OAuthAccessPrefix) {
+		id, err = identityFromOAuthAccessToken(ctx, keys, raw)
 	} else {
 		id, err = identityFromJWT(verifier, raw)
 		if err == nil {
@@ -320,6 +337,39 @@ func identityFromAPIKey(ctx context.Context, keys APIKeyResolver, raw string) (*
 	}(rk.KeyID)
 	glog.Infof("authmw: api key key=%s enterprise=%s", rk.KeyID, rk.EnterpriseID)
 	return identityFromResolvedKey(rk), nil
+}
+
+// identityFromOAuthAccessToken resolves an opaque jennah_oat_ OAuth 2.1 access
+// token to a delegated Identity carrying the grant's stored bounds and the
+// enterprise's live tier state.
+func identityFromOAuthAccessToken(ctx context.Context, keys APIKeyResolver, raw string) (*authctx.Identity, error) {
+	oauthKeys, ok := keys.(OAuthTokenResolver)
+	if !ok || keys == nil {
+		return nil, status.Error(codes.Unauthenticated, "OAuth token authentication is unavailable")
+	}
+	resolved, err := oauthKeys.ResolveOAuthAccessToken(ctx, token.HashOAuthAccessToken(raw), time.Now())
+	if err != nil {
+		return nil, status.Error(codes.Unauthenticated, "invalid OAuth access token")
+	}
+	g := resolved.Grant
+	go func(grantID string) {
+		tctx, cancel := context.WithTimeout(context.Background(), touchTimeout)
+		defer cancel()
+		oauthKeys.TouchOAuthGrant(tctx, grantID)
+	}(g.GrantID)
+	glog.Infof("authmw: oauth grant=%s user=%s enterprise=%s", g.GrantID, g.UserID, g.EnterpriseID)
+	return &authctx.Identity{
+		UserID:           g.UserID,
+		EnterpriseID:     g.EnterpriseID,
+		Tier:             string(resolved.Tier),
+		TrialEndsAt:      resolved.TrialEndsAt,
+		ViaOAuth:         true,
+		OAuthGrantID:     g.GrantID,
+		Scopes:           g.Scopes,
+		AgentSelectors:   g.AgentSelectors,
+		DatasetSelectors: g.DatasetSelectors,
+		SubjectSelectors: g.SubjectSelectors,
+	}, nil
 }
 
 // identityFromResolvedKey maps a resolved key to the identity a request carries.

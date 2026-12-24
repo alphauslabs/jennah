@@ -478,3 +478,38 @@ func TestAgentAccessPermissionsClassification(t *testing.T) {
 		t.Error("the default API-key scope must hold neither agent.access permission")
 	}
 }
+
+func TestSelectorAndGrantIntersect(t *testing.T) {
+	// Blanket intersected with subtree yields subtree.
+	if got, ok := BlanketSelector.Intersect(Selector("support.*")); !ok || got != Selector("support.*") {
+		t.Fatalf("blanket intersect subtree = (%q, %v)", got, ok)
+	}
+	// Subtree intersected with exact inside subtree yields exact.
+	if got, ok := Selector("support.*").Intersect(Selector("support.bot-01")); !ok || got != Selector("support.bot-01") {
+		t.Fatalf("subtree intersect exact = (%q, %v)", got, ok)
+	}
+	// Disjoint subtrees yield false.
+	if _, ok := Selector("support.*").Intersect(Selector("billing.*")); ok {
+		t.Fatal("expected disjoint subtrees not to intersect")
+	}
+
+	live := NewSelectorGrants(map[Namespace]SelectorSet{
+		NamespaceAgent:   NewSelectorSet(Selector("support.*")),
+		NamespaceDataset: NewSelectorSet(BlanketSelector),
+	})
+	bounded := NewSelectorGrants(map[Namespace]SelectorSet{
+		NamespaceAgent:   NewSelectorSet(Selector("support.bot-01"), Selector("sales.bot-02")),
+		NamespaceDataset: NewSelectorSet(Selector("fin.2026")),
+		NamespaceSubject: NewSelectorSet(Selector("user.alice")),
+	})
+	got := live.Intersect(bounded)
+	if s := got.For(NamespaceAgent).Strings(); len(s) != 1 || s[0] != "support.bot-01" {
+		t.Fatalf("agent intersect = %v, want [support.bot-01]", s)
+	}
+	if s := got.For(NamespaceDataset).Strings(); len(s) != 1 || s[0] != "fin.2026" {
+		t.Fatalf("dataset intersect = %v, want [fin.2026]", s)
+	}
+	if !got.For(NamespaceSubject).IsEmpty() {
+		t.Fatalf("subject intersect = %v, want empty", got.For(NamespaceSubject).Strings())
+	}
+}

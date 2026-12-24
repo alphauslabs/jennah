@@ -23,6 +23,13 @@ export const MCP_DATASET_SCOPES = ["datastore.datasets:read", "datastore.schema:
 // Added only when approvers are named: raising a request and reading requests.
 export const MCP_APPROVAL_SCOPES = ["approval.requests:create", "approval.requests:read"] as const;
 
+// Added when Agent Gateway read access is granted on OAuth consent.
+export const MCP_GATEWAY_READ_SCOPES = [
+  "gateway.policies:read",
+  "gateway.budgets:read",
+  "gateway.events:read",
+] as const;
+
 // The public origin hosts reach the endpoint at, when the deployment names none.
 export const DEFAULT_PUBLIC_API_BASE = "https://jennah.alphaus.cloud";
 

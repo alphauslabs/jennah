@@ -236,6 +236,32 @@ See [Agent gateway](gateway.md) for dynamic allow/deny policies, fail-closed tok
 
 For control-plane error handling during transient database or extension evaluator outages, `gateway.failureMode` in `config.yaml` defaults to `"deny"` (fail-closed) and can optionally be set to `"allow"` while keeping `agentgateway.yaml` at `failureMode: deny`. See [Keep `failureMode: deny`](gateway.md#keep-failuremode-deny) for details and trade-offs.
 
+## MCP OAuth 2.1
+
+To let OAuth-capable MCP hosts (such as claude.ai and ChatGPT) connect to your
+self-hosted `/mcp` endpoint without static API keys, pass `--console-base-url`
+(and `--public-base-url`) to `jennah-proxy`:
+
+```sh
+jennah-proxy \
+  -listen=:8090 \
+  -grpc-endpoint=jennah:8080 \
+  -public-base-url=https://api.example.com \
+  -console-base-url=https://app.example.com
+```
+
+Run `jennah migrate` before enabling OAuth so the additive `OAuthClients`,
+`OAuthAuthRequests`, `OAuthGrants`, and `OAuthTokens` tables exist (on
+PostgreSQL and YugabyteDB: `oauth_clients`, `oauth_auth_requests`,
+`oauth_grants`, and `oauth_tokens`). When `--console-base-url` is unset, all
+`/.well-known/oauth-*` and `/oauth/*` endpoints return `404` and `/mcp` omits
+`resource_metadata` from `401` challenges.
+
+The local Compose stack in `deploy/postgres/docker-compose.yml` configures
+`-console-base-url=http://localhost:${JENNAH_CONSOLE_PORT:-3001}` automatically.
+See [MCP server](mcp.md#oauth-21-connectors-claudeai-chatgpt-and-oauth-hosts)
+for connector setup details.
+
 ## Upgrading
 
 ### v0.9.0

@@ -339,9 +339,9 @@ func (s *approvalService) GetApproval(ctx context.Context, in *approvalpb.GetApp
 		return nil, status.Error(codes.Unauthenticated, "No caller identity was found.")
 	}
 	readAll := hasPermission(ctx, authz.ApprovalRequestsRead)
-	if !readAll && id.ViaAPIKey {
-		// A key is never an approver, and its identity carries its CREATOR's user
-		// id, so the approver path would lend it the creator's standing.
+	if !readAll && id.IsDelegated() {
+		// A delegated credential is never an approver, and its identity carries a
+		// human user id, so the approver path would lend it that user's standing.
 		return nil, errApprovalReadDenied
 	}
 	st, err := s.store()
@@ -400,16 +400,16 @@ func (s *approvalService) ListApprovals(ctx context.Context, in *approvalpb.List
 	}
 	switch {
 	case in.GetOnlyAwaitingMe():
-		if id.ViaAPIKey {
-			// A key can never be an approver, so "awaiting me" is empty by
-			// construction rather than an error.
+		if id.IsDelegated() {
+			// A delegated credential can never be an approver, so "awaiting me" is
+			// empty by construction rather than an error.
 			return &approvalpb.ListApprovalsResponse{}, nil
 		}
 		f.AwaitingUserID = id.UserID
 	case !hasPermission(ctx, authz.ApprovalRequestsRead):
-		if id.ViaAPIKey {
-			// Narrowing to "awaiting me" would key on the CREATOR's user id and
-			// list the creator's queue to the key. Refused instead.
+		if id.IsDelegated() {
+			// Narrowing to "awaiting me" would key on the user id and list their
+			// queue to the delegated credential. Refused instead.
 			return nil, errApprovalReadDenied
 		}
 		f.AwaitingUserID = id.UserID
@@ -484,7 +484,7 @@ func (s *approvalService) WaitApproval(ctx context.Context, in *approvalpb.WaitA
 	}
 	// Authorized exactly as GetApproval is: the permission, or a listed approver.
 	readAll := hasPermission(ctx, authz.ApprovalRequestsRead)
-	if !readAll && id.ViaAPIKey {
+	if !readAll && id.IsDelegated() {
 		return nil, errApprovalReadDenied
 	}
 	st, err := s.store()
@@ -745,8 +745,8 @@ func (s *approvalService) DescribeApprovalByToken(ctx context.Context, in *appro
 	// An API-key caller is refused before the token is even considered, mirroring
 	// the platform's refusal of invitation acceptance by a key: a service principal
 	// may not stand in for a human, and holding a valid token does not change that.
-	if id, ok := authctx.From(ctx); ok && id.ViaAPIKey {
-		return nil, status.Error(codes.PermissionDenied, "An API key cannot open a human approval request.")
+	if id, ok := authctx.From(ctx); ok && id.IsDelegated() {
+		return nil, status.Error(codes.PermissionDenied, "A delegated credential cannot open a human approval request.")
 	}
 	tok := strings.TrimSpace(in.GetToken())
 	if tok == "" {
@@ -796,9 +796,9 @@ func (s *approvalService) SubmitApprovalDecision(ctx context.Context, in *approv
 		return nil, err
 	}
 	id, authenticated := authctx.From(ctx)
-	if authenticated && id.ViaAPIKey {
+	if authenticated && id.IsDelegated() {
 		return nil, status.Error(codes.PermissionDenied,
-			"An API key cannot decide an approval. A decision must come from the emailed link or a signed-in approver.")
+			"A delegated credential cannot decide an approval. A decision must come from the emailed link or a signed-in approver.")
 	}
 
 	decision, err := decisionFromProto(in.GetDecision())
@@ -881,9 +881,9 @@ func (s *approvalService) AddApprover(ctx context.Context, in *approvalpb.AddApp
 	if !ok {
 		return nil, status.Error(codes.Unauthenticated, "No caller identity was found.")
 	}
-	if id.ViaAPIKey {
+	if id.IsDelegated() {
 		return nil, status.Error(codes.PermissionDenied,
-			"An API key cannot change the approver allowlist. Only a human administrator can widen who this enterprise may email.")
+			"A delegated credential cannot change the approver allowlist. Only a human administrator can widen who this enterprise may email.")
 	}
 	st, err := s.store()
 	if err != nil {
@@ -906,8 +906,8 @@ func (s *approvalService) RemoveApprover(ctx context.Context, in *approvalpb.Rem
 	if !ok {
 		return nil, status.Error(codes.Unauthenticated, "No caller identity was found.")
 	}
-	if id.ViaAPIKey {
-		return nil, status.Error(codes.PermissionDenied, "An API key cannot change the approver allowlist.")
+	if id.IsDelegated() {
+		return nil, status.Error(codes.PermissionDenied, "A delegated credential cannot change the approver allowlist.")
 	}
 	st, err := s.store()
 	if err != nil {

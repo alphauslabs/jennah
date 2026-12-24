@@ -118,6 +118,37 @@ claude mcp add --transport http jennah \
 }]
 ```
 
+### OAuth 2.1 connectors (claude.ai, ChatGPT, and OAuth hosts)
+
+When `jennah-proxy` runs with `--console-base-url` set, Jennah exposes an OAuth 2.1
+authorization server dedicated to `/mcp`:
+
+- Protected Resource Metadata: `/.well-known/oauth-protected-resource` and `/.well-known/oauth-protected-resource/mcp`
+- Authorization Server Metadata: `/.well-known/oauth-authorization-server`
+- Dynamic Client Registration (RFC 7591): `POST /oauth/register`
+- Client ID Metadata Documents (CIMD): `https://` URL `client_id` values fetched with SSRF protection
+- Authorization endpoint: `GET /oauth/authorize` (PKCE `S256` and RFC 8707 `resource` required)
+- Token endpoint: `POST /oauth/token` (issues 1-hour `jennah_oat_` access tokens and 30-day rotating `jennah_ort_` refresh tokens)
+- Revocation endpoint: `POST /oauth/revoke` (RFC 7009)
+
+In **claude.ai** and **ChatGPT**, add a custom remote MCP connector pointing at
+the bare `/mcp` URL (for example, `https://jennah.alphaus.cloud/mcp` or
+`https://<your-proxy-host>/mcp`). When the host redirects to `/oauth/authorize`,
+sign in with your existing identity provider and approve access on
+`/oauth/consent`:
+
+- Choose your enterprise, agent/subject/dataset read selectors, and optional
+  Agent Gateway read access.
+- Optionally pin a `memory` write target, approvers, quorum, and approval TTL.
+  Those write settings apply automatically on bare `/mcp`, and any conflicting
+  query parameter sent by an OAuth client is refused with HTTP `403`.
+- Effective permissions and selectors are intersected with your live enterprise
+  membership on every request, and all management-class permissions are stripped.
+
+Manage and revoke connected apps from the **Connected MCP apps** section on
+`/mcp` in the Web Console. Revoking an app (or triggering refresh-token reuse
+detection) immediately invalidates all tokens in that grant family.
+
 **Google ADK:** Configure an `MCPToolset` with streamable HTTP connection
 parameters, the endpoint URL, and the `Authorization` header.
 

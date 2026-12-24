@@ -854,4 +854,92 @@ var DDL = []string{
 	// refreshes with the replaced token can succeed for authstore.RotationGrace
 	// (30s) without deleting the row immediately.
 	`ALTER TABLE Sessions ADD COLUMN IF NOT EXISTS RotatedAt TIMESTAMP`,
+
+	// --- MCP OAuth 2.1 authorization server (add-mcp-oauth) ---
+
+	// OAuthClients stores RFC 7591 dynamically registered clients and cached
+	// Client ID Metadata Document (CIMD) clients. ClientId is STRING(512) to
+	// accommodate HTTPS metadata URLs.
+	`CREATE TABLE IF NOT EXISTS OAuthClients (
+		ClientId         STRING(512) NOT NULL,
+		ClientSecretHash STRING(64),
+		ClientName       STRING(256),
+		ClientUri        STRING(2048),
+		RedirectUris     ARRAY<STRING(2048)>,
+		TokenAuthMethod  STRING(64) NOT NULL,
+		IsCIMD           BOOL NOT NULL,
+		CreatedAt        TIMESTAMP NOT NULL OPTIONS (allow_commit_timestamp=true),
+		LastUsedAt       TIMESTAMP,
+	) PRIMARY KEY (ClientId)`,
+
+	// OAuthAuthRequests stores short-lived pending authorization requests and
+	// single-use authorization codes (hashed with SHA-256).
+	`CREATE TABLE IF NOT EXISTS OAuthAuthRequests (
+		RequestId           STRING(64) NOT NULL,
+		ClientId            STRING(512) NOT NULL,
+		RedirectUri         STRING(2048) NOT NULL,
+		CodeChallenge       STRING(256) NOT NULL,
+		CodeChallengeMethod STRING(16) NOT NULL,
+		State               STRING(2048),
+		Resource            STRING(2048),
+		Scope               STRING(2048),
+		CodeHash            STRING(64),
+		GrantId             STRING(64),
+		ExpiresAt           TIMESTAMP NOT NULL,
+		ConsumedAt          TIMESTAMP,
+		CreatedAt           TIMESTAMP NOT NULL OPTIONS (allow_commit_timestamp=true),
+	) PRIMARY KEY (RequestId)`,
+
+	`CREATE UNIQUE NULL_FILTERED INDEX IF NOT EXISTS OAuthAuthRequestsByCodeHash
+		ON OAuthAuthRequests (CodeHash)`,
+
+	// OAuthGrants stores user-consented delegated grants binding an MCP client
+	// to an enterprise, permission bounds, selector reach, and pinned write targets.
+	`CREATE TABLE IF NOT EXISTS OAuthGrants (
+		GrantId            STRING(64) NOT NULL,
+		UserId             STRING(64) NOT NULL,
+		EnterpriseId       STRING(64) NOT NULL,
+		ClientId           STRING(512) NOT NULL,
+		ClientName         STRING(256),
+		Scopes             ARRAY<STRING(64)>,
+		AgentSelectors     ARRAY<STRING(128)>,
+		DatasetSelectors   ARRAY<STRING(128)>,
+		SubjectSelectors   ARRAY<STRING(128)>,
+		MemoryScope        STRING(128),
+		Approvers          ARRAY<STRING(320)>,
+		Quorum             STRING(16),
+		ApprovalTTLSeconds INT64,
+		Resource           STRING(2048),
+		CreatedAt          TIMESTAMP NOT NULL OPTIONS (allow_commit_timestamp=true),
+		LastUsedAt         TIMESTAMP,
+		RevokedAt          TIMESTAMP,
+	) PRIMARY KEY (GrantId)`,
+
+	`CREATE INDEX IF NOT EXISTS OAuthGrantsByUserEnterprise
+		ON OAuthGrants (UserId, EnterpriseId)`,
+
+	`CREATE INDEX IF NOT EXISTS OAuthGrantsByEnterprise
+		ON OAuthGrants (EnterpriseId)`,
+
+	`CREATE INDEX IF NOT EXISTS OAuthGrantsByClient
+		ON OAuthGrants (ClientId)`,
+
+	// OAuthTokens stores SHA-256 hashes of opaque jennah_oat_ access tokens and
+	// jennah_ort_ rotating refresh tokens.
+	`CREATE TABLE IF NOT EXISTS OAuthTokens (
+		TokenHash STRING(64) NOT NULL,
+		GrantId   STRING(64) NOT NULL,
+		Kind      STRING(16) NOT NULL,
+		FamilyId  STRING(64) NOT NULL,
+		ExpiresAt TIMESTAMP NOT NULL,
+		RotatedAt TIMESTAMP,
+		RevokedAt TIMESTAMP,
+		CreatedAt TIMESTAMP NOT NULL OPTIONS (allow_commit_timestamp=true),
+	) PRIMARY KEY (TokenHash)`,
+
+	`CREATE INDEX IF NOT EXISTS OAuthTokensByGrant
+		ON OAuthTokens (GrantId)`,
+
+	`CREATE INDEX IF NOT EXISTS OAuthTokensByFamily
+		ON OAuthTokens (FamilyId)`,
 }

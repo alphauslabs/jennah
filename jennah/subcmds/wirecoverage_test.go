@@ -85,6 +85,15 @@ var wireExempt = map[string]string{
 	"/jennahapi.auth.v1.AuthService/Logout":                               reasonNoRoute,
 	"/jennahapi.auth.v1.AuthService/RipplePasswordLogin":                  reasonNoRoute,
 	"/jennahapi.auth.v1.AuthService/RequestRippleEmailCode":               reasonNoRoute,
+	"/jennahapi.auth.v1.OAuthService/RegisterOAuthClient":                 reasonNoRoute,
+	"/jennahapi.auth.v1.OAuthService/StartOAuthAuthorization":             reasonNoRoute,
+	"/jennahapi.auth.v1.OAuthService/ExchangeOAuthToken":                  reasonNoRoute,
+	"/jennahapi.auth.v1.OAuthService/RevokeOAuthToken":                    reasonNoRoute,
+	"/jennahapi.auth.v1.OAuthService/DescribeOAuthRequest":                "requires an interactive OAuth authorization request; covered by OAuthService and proxy unit tests",
+	"/jennahapi.auth.v1.OAuthService/ApproveOAuthRequest":                 "requires a human-only session and pending OAuth request; covered by OAuthService and proxy unit tests",
+	"/jennahapi.auth.v1.OAuthService/DenyOAuthRequest":                    "requires a human-only session and pending OAuth request; covered by OAuthService and proxy unit tests",
+	"/jennahapi.auth.v1.OAuthService/ListOAuthGrants":                     "requires a human-only session; covered by OAuthService unit tests",
+	"/jennahapi.auth.v1.OAuthService/RevokeOAuthGrant":                    "requires a human-only session; covered by OAuthService unit tests",
 	"/jennahapi.billing.v1.BillingService/ResolveMarketplaceRegistration": reasonNoRoute,
 
 	// -- Deliberately not driven by a wire case (8) --------------------------

@@ -623,6 +623,9 @@ func (s *service) CreateApiKey(ctx context.Context, in *authpb.CreateApiKeyReque
 	if err != nil {
 		return nil, err
 	}
+	if id.IsDelegated() {
+		return nil, status.Error(codes.PermissionDenied, "Delegated credentials cannot create API keys.")
+	}
 	var expiresAt *time.Time
 	if in.GetExpiresAt() != nil {
 		t := in.GetExpiresAt().AsTime()
@@ -676,6 +679,9 @@ func (s *service) RevokeApiKey(ctx context.Context, in *authpb.RevokeApiKeyReque
 	id, err := s.caller(ctx)
 	if err != nil {
 		return nil, err
+	}
+	if id.IsDelegated() {
+		return nil, status.Error(codes.PermissionDenied, "Delegated credentials cannot revoke API keys.")
 	}
 	if in.GetKeyId() == "" {
 		return nil, status.Error(codes.InvalidArgument, "The key_id field is missing.")
@@ -887,8 +893,8 @@ func (s *service) AcceptInvitation(ctx context.Context, in *authpb.AcceptInvitat
 	if !ok {
 		return nil, status.Error(codes.Unauthenticated, "No caller identity was found.")
 	}
-	if id.ViaAPIKey {
-		return nil, status.Error(codes.PermissionDenied, "API keys cannot accept invitations.")
+	if id.IsDelegated() {
+		return nil, status.Error(codes.PermissionDenied, "Delegated credentials cannot accept invitations.")
 	}
 	if in.GetToken() == "" {
 		return nil, status.Error(codes.InvalidArgument, "The token field is missing.")
@@ -1046,8 +1052,8 @@ func (s *service) RemoveMember(ctx context.Context, in *authpb.RemoveMemberReque
 		if !perms.Has(authz.IAMMembersManage) {
 			return nil, status.Error(codes.PermissionDenied, "Only an enterprise admin can manage enterprise members.")
 		}
-	} else if id.ViaAPIKey {
-		return nil, status.Error(codes.PermissionDenied, "API keys cannot leave an enterprise.")
+	} else if id.IsDelegated() {
+		return nil, status.Error(codes.PermissionDenied, "Delegated credentials cannot leave an enterprise.")
 	}
 	err := s.appdata.AuthStore.RemoveMember(ctx, id.EnterpriseID, in.GetUserId(), time.Now())
 	switch {
@@ -1090,8 +1096,8 @@ func (s *service) TransferRoot(ctx context.Context, in *authpb.TransferRootReque
 	// a key's UserId is its creator's, so a key made by the root would otherwise
 	// pass the membership lookup and let a long-lived credential give away the
 	// enterprise. Mirrors RemoveMember's refusal of a key "leaving".
-	if id.ViaAPIKey {
-		return nil, status.Error(codes.PermissionDenied, "API keys cannot transfer enterprise ownership.")
+	if id.IsDelegated() {
+		return nil, status.Error(codes.PermissionDenied, "Delegated credentials cannot transfer enterprise ownership.")
 	}
 
 	err := s.appdata.AuthStore.TransferRoot(ctx, id.EnterpriseID, id.UserID, in.GetNewRootUserId())
@@ -1329,6 +1335,7 @@ func (s *service) WhoAmI(ctx context.Context, in *authpb.WhoAmIRequest) (*authpb
 		Entitlement: ent,
 		Permissions: callerPermissions(ctx),
 		ApiKey:      s.callingAPIKey(ctx, id),
+		OauthGrant:  s.callingOAuthGrant(ctx, id),
 	}, nil
 }
 
@@ -1380,6 +1387,20 @@ func (s *service) callingAPIKey(ctx context.Context, id *authctx.Identity) *auth
 		authz.NamespaceDataset: true,
 		authz.NamespaceSubject: true,
 	})
+}
+
+// callingOAuthGrant describes the OAuth grant the caller authenticated with so
+// jennah-proxy can apply grant-pinned write targets on bare /mcp requests.
+func (s *service) callingOAuthGrant(ctx context.Context, id *authctx.Identity) *authpb.OAuthGrant {
+	if !id.ViaOAuth || id.OAuthGrantID == "" || s.appdata.AuthStore == nil {
+		return nil
+	}
+	g, err := s.appdata.AuthStore.GetOAuthGrant(ctx, id.OAuthGrantID)
+	if err != nil {
+		glog.Errorf("WhoAmI: read calling oauth grant %s: %v", id.OAuthGrantID, err)
+		return nil
+	}
+	return oauthGrantProto(g)
 }
 
 // callerPermissions returns the caller's effective permissions in the active

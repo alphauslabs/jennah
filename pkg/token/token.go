@@ -9,6 +9,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/subtle"
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/hex"
@@ -279,6 +280,89 @@ func NewApprovalToken() (raw, hash string, err error) {
 // HashApprovalToken returns the sha256 hex hash of an approval token, for lookup
 // against the stored TokenHash.
 func HashApprovalToken(raw string) string { return sha256Hex(raw) }
+
+// OAuth credential prefixes distinguish opaque OAuth 2.1 tokens from API keys
+// (jennah_sk_), gateway tokens (jennah_gw_), and EdDSA JWTs.
+const (
+	OAuthAccessPrefix       = "jennah_oat_"
+	OAuthRefreshPrefix      = "jennah_ort_"
+	OAuthClientSecretPrefix = "jennah_ocs_"
+)
+
+// NewOAuthAccessToken returns a new opaque OAuth 2.1 access token and its
+// sha256 hex hash. Only the hash is stored.
+func NewOAuthAccessToken() (raw, hash string, err error) {
+	r, err := randString(32)
+	if err != nil {
+		return "", "", err
+	}
+	raw = OAuthAccessPrefix + r
+	return raw, HashOAuthAccessToken(raw), nil
+}
+
+// HashOAuthAccessToken returns the sha256 hex hash of an OAuth access token.
+func HashOAuthAccessToken(raw string) string { return sha256Hex(raw) }
+
+// NewOAuthRefreshToken returns a new opaque OAuth 2.1 refresh token and its
+// sha256 hex hash. Only the hash is stored.
+func NewOAuthRefreshToken() (raw, hash string, err error) {
+	r, err := randString(32)
+	if err != nil {
+		return "", "", err
+	}
+	raw = OAuthRefreshPrefix + r
+	return raw, HashOAuthRefreshToken(raw), nil
+}
+
+// HashOAuthRefreshToken returns the sha256 hex hash of an OAuth refresh token.
+func HashOAuthRefreshToken(raw string) string { return sha256Hex(raw) }
+
+// NewOAuthCode returns a new single-use OAuth 2.1 authorization code and its
+// sha256 hex hash. Only the hash is stored.
+func NewOAuthCode() (raw, hash string, err error) {
+	raw, err = randString(32)
+	if err != nil {
+		return "", "", err
+	}
+	return raw, HashOAuthCode(raw), nil
+}
+
+// HashOAuthCode returns the sha256 hex hash of an OAuth authorization code.
+func HashOAuthCode(raw string) string { return sha256Hex(raw) }
+
+// NewOAuthClientSecret returns a new opaque secret for confidential OAuth
+// clients and its sha256 hex hash. Only the hash is stored.
+func NewOAuthClientSecret() (raw, hash string, err error) {
+	r, err := randString(32)
+	if err != nil {
+		return "", "", err
+	}
+	raw = OAuthClientSecretPrefix + r
+	return raw, HashOAuthClientSecret(raw), nil
+}
+
+// HashOAuthClientSecret returns the sha256 hex hash of an OAuth client secret.
+func HashOAuthClientSecret(raw string) string { return sha256Hex(raw) }
+
+// VerifyPKCES256 validates verifier against challenge using RFC 7636 S256.
+// Verifier length must be between 43 and 128 characters from the unreserved
+// URI character set [A-Za-z0-9-._~].
+func VerifyPKCES256(verifier, challenge string) bool {
+	if len(verifier) < 43 || len(verifier) > 128 || challenge == "" {
+		return false
+	}
+	for i := 0; i < len(verifier); i++ {
+		c := verifier[i]
+		isAlphaNum := (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')
+		isUnreserved := c == '-' || c == '.' || c == '_' || c == '~'
+		if !isAlphaNum && !isUnreserved {
+			return false
+		}
+	}
+	sum := sha256.Sum256([]byte(verifier))
+	got := base64.RawURLEncoding.EncodeToString(sum[:])
+	return subtle.ConstantTimeCompare([]byte(got), []byte(challenge)) == 1
+}
 
 // sha256Hex is the shared hash used for opaque credentials (refresh tokens and
 // API keys): sha256 of the raw secret, hex-encoded.
