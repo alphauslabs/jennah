@@ -297,6 +297,112 @@ Choose a provider config below for `agentgateway` v1.8.1. Every config keeps pro
       cr.agentgateway.dev/agentgateway:v1.8.1 -f /config.yaml
     ```
 
+=== "Azure OpenAI / AI Foundry"
+
+    Set `JENNAH_GATEWAY_TOKEN` and grant the gateway's managed identity (or service principal) access to your Azure OpenAI or Azure AI Foundry resource (`Cognitive Services User` for Foundry project endpoints, and `Cognitive Services OpenAI User` for OpenAI endpoints). On Azure Container Apps, the Terraform module sets `AZURE_CLIENT_ID` automatically so `backendAuth.azure.implicit: {}` uses its user-assigned managed identity. Replace `your-resource-name` with your Azure resource name, and set `resourceType` to `foundry` for Azure AI Foundry or `openAI` for Azure OpenAI Service.
+
+    ```yaml title="agentgateway.yaml"
+    frontendPolicies:
+      http:
+        # Longest request the gateway can check. A longer one
+        # is refused.
+        maxBufferSize: 4194304
+      tracing:
+        host: jennah-gw.example.com:443
+        policies:
+          backendTLS: {}
+          requestHeaderModifier:
+            set:
+              x-jennah-gateway-secret: "$JENNAH_GATEWAY_TOKEN"
+        protocol: grpc
+        randomSampling: true
+        attributes:
+          x-jennah-org-id: "extauthz.org_id"
+          x-jennah-actor-id: "extauthz.actor_id"
+          x-jennah-auth-type: "extauthz.auth_type"
+          x-jennah-key-id: "extauthz.key_id"
+          x-jennah-role: "extauthz.role"
+          x-jennah-policy-id: "extauthz.policy_id"
+          x-jennah-model: "extauthz.model"
+          x-jennah-mcp-tool: "extauthz.mcp_tool"
+          x-jennah-capture-dataset: "extauthz.capture_dataset"
+          x-jennah-capture-bodies: "extauthz.capture_bodies"
+
+    binds:
+    - port: 3000
+      listeners:
+      - routes:
+        - name: azure
+          matches:
+          - path:
+              pathPrefix: /v1/
+          policies:
+            # Give every route you add this extAuthz block.
+            extAuthz:
+              host: jennah-gw.example.com:443
+              policies:
+                backendTLS: {}
+                requestHeaderModifier:
+                  set:
+                    x-jennah-gateway-secret: "$JENNAH_GATEWAY_TOKEN"
+                # Holding a call for approval takes a few seconds.
+                # The default timeout is shorter, and a check that
+                # times out is refused.
+                http:
+                  requestTimeout: 10s
+              protocol:
+                grpc:
+                  context:
+                    jennah.request_source: metadata
+                  metadata:
+                    # Do not wrap this in default(...): it would
+                    # hide a body the gateway could not read, and
+                    # the request would go unchecked.
+                    jennah.request: |
+                      size(request.body) == 0
+                      ? {"body": "empty"}
+                      : type(json(request.body)) != map
+                      ? {"body": "other"}
+                      : {
+                        "body": "object",
+                        "model": has(json(request.body).model)
+                          ? json(request.body).model : "",
+                        "jsonrpc": has(json(request.body).jsonrpc)
+                          ? json(request.body).jsonrpc : "",
+                        "method": has(json(request.body).method)
+                          ? json(request.body).method : "",
+                        "tool": has(json(request.body).params)
+                          && has(json(request.body).params.name)
+                          ? json(request.body).params.name : ""
+                      }
+              failureMode: deny
+            ai:
+              routes:
+                "/v1/chat/completions": completions
+                "/v1/messages": messages
+                "/v1/messages/count_tokens": anthropicTokenCount
+            backendAuth:
+              azure:
+                implicit: {}
+          backends:
+          - ai:
+              name: azure
+              provider:
+                azure:
+                  resourceName: "your-resource-name"
+                  resourceType: foundry
+    ```
+
+    To try it locally with Docker using service principal environment credentials:
+
+    ```bash
+    docker run --rm -p 3000:3000 \
+      -e JENNAH_GATEWAY_TOKEN \
+      -e AZURE_TENANT_ID -e AZURE_CLIENT_ID -e AZURE_CLIENT_SECRET \
+      -v "$PWD/agentgateway.yaml:/config.yaml:ro" \
+      cr.agentgateway.dev/agentgateway:v1.8.1 -f /config.yaml
+    ```
+
 === "Gemini API"
 
     Set `JENNAH_GATEWAY_TOKEN` and `GEMINI_API_KEY` in the gateway's environment. Jennah reads the model from the `/v1beta/models/<model>:<action>` path.
@@ -401,7 +507,7 @@ Choose a provider config below for `agentgateway` v1.8.1. Every config keeps pro
 
 === "OpenAI"
 
-    Set `JENNAH_GATEWAY_TOKEN` and `OPENAI_API_KEY` in the gateway's environment. `deploy/agentgateway/agentgateway.yaml` uses this route as the Terraform modules' default so both modules run without extra cloud IAM permissions until you pass your own `config`.
+    Set `JENNAH_GATEWAY_TOKEN` and `OPENAI_API_KEY` in the gateway's environment. `deploy/agentgateway/agentgateway.yaml` uses this route as the Terraform modules' default so all three modules run without extra cloud IAM permissions until you pass your own `config`.
 
     ```yaml title="agentgateway.yaml"
     frontendPolicies:
@@ -598,10 +704,11 @@ In the traffic log (`jnh gateway events`, or **Agent gateway** in the console), 
 
 ### Run it in your cloud
 
-Terraform for two managed platforms, each running two or more copies behind an address that only your network can reach, with the token and provider keys read from your cloud's secret manager:
+Terraform for three managed platforms, each running two or more copies behind an address that only your network can reach, with the token and provider keys read from your cloud's secret manager:
 
 - **AWS:** [`deploy/agentgateway/aws-ecs`](https://github.com/alphauslabs/jennah/tree/main/deploy/agentgateway/aws-ecs), ECS on Fargate behind an internal Application Load Balancer.
 - **Google Cloud:** [`deploy/agentgateway/gcp-cloud-run`](https://github.com/alphauslabs/jennah/tree/main/deploy/agentgateway/gcp-cloud-run), Cloud Run with internal ingress.
+- **Azure:** [`deploy/agentgateway/azure-container-apps`](https://github.com/alphauslabs/jennah/tree/main/deploy/agentgateway/azure-container-apps), Container Apps with an internal load balancer.
 
 Both run `deploy/agentgateway/agentgateway.yaml` (the OpenAI route) by default so they need no extra cloud IAM permissions out of the box. Pass your own config for Bedrock, Vertex AI, Gemini, or MCP routes.
 

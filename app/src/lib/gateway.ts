@@ -629,7 +629,7 @@ export const AGENTGATEWAY_IMAGE = "cr.agentgateway.dev/agentgateway:v1.8.1";
 
 // The Jennah release whose Terraform modules the console points to. Keep it in
 // step with the ?ref= in the module READMEs.
-export const GATEWAY_MODULES_REF = "v0.7.5";
+export const GATEWAY_MODULES_REF = "v0.17.0";
 
 // The Terraform modules that run agentgateway in a customer's cloud.
 export const GATEWAY_MODULES = [
@@ -642,6 +642,11 @@ export const GATEWAY_MODULES = [
     cloud: "Google Cloud",
     path: "deploy/agentgateway/gcp-cloud-run",
     runs: "Cloud Run with internal ingress",
+  },
+  {
+    cloud: "Azure",
+    path: "deploy/agentgateway/azure-container-apps",
+    runs: "Container Apps with an internal load balancer",
   },
 ] as const;
 

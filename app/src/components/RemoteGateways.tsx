@@ -124,7 +124,7 @@ export default function RemoteGateways({
               <a href={GATEWAY_GUIDE_URL} target="_blank" rel="noreferrer">
                 gateway guide
               </a>{" "}
-              (Amazon Bedrock, GCP Vertex AI, Gemini, OpenAI, Anthropic, and MCP routes). Point <code>host</code> at{" "}
+              (Amazon Bedrock, GCP Vertex AI, Azure OpenAI / AI Foundry, Gemini, OpenAI, Anthropic, and MCP routes). Point <code>host</code> at{" "}
               <code>{host}</code> ({tls ? "gRPC over TLS" : "gRPC"}) and keep <code>failureMode: deny</code>.
             </li>
             <li>

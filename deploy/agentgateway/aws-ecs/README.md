@@ -49,7 +49,7 @@ It creates:
 
 ```hcl
 module "agentgateway" {
-  source = "github.com/alphauslabs/jennah//deploy/agentgateway/aws-ecs?ref=v0.7.5"
+  source = "github.com/alphauslabs/jennah//deploy/agentgateway/aws-ecs?ref=v0.17.0"
 
   vpc_id       = "vpc-0123456789abcdef0"
   subnet_ids   = ["subnet-aaa", "subnet-bbb"]

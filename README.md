@@ -48,7 +48,7 @@ make dev-up
 open http://localhost:3001
 ```
 
-Looking to run `agentgateway` inside your AWS or GCP VPC while keeping prompts and replies inside your network? See [examples/vpc-prompt-residency/](examples/vpc-prompt-residency/README.md) (links our tested ECS Fargate and Cloud Run Terraform modules under `deploy/agentgateway/`).
+Looking to run `agentgateway` inside your AWS, GCP, or Azure network while keeping prompts and replies inside your network? See [examples/vpc-prompt-residency/](examples/vpc-prompt-residency/README.md) (links our tested ECS Fargate, Cloud Run, and Azure Container Apps Terraform modules under `deploy/agentgateway/`).
 
 ### Optional local profiles, manual API key bootstrap, and production IdP notes
 
@@ -88,7 +88,7 @@ Jennah does not compete with LLM routers on provider adapter count; `agentgatewa
 ## Recipes
 
 - **[examples/mcp-approval-budget/](examples/mcp-approval-budget/README.md):** Put a daily USD cap and gateway-enforced MCP human approval gate in front of Claude Code or a local MCP client in under 3 minutes.
-- **[examples/vpc-prompt-residency/](examples/vpc-prompt-residency/README.md):** Run stateless `agentgateway` in your AWS or GCP VPC using our Terraform modules while keeping prompts and replies inside your network.
+- **[examples/vpc-prompt-residency/](examples/vpc-prompt-residency/README.md):** Run stateless `agentgateway` in your AWS, GCP, or Azure network using our Terraform modules while keeping prompts and replies inside your network.
 
 ## Architecture
 
@@ -117,7 +117,7 @@ Once your agents run behind the governance gateway, Jennah also provides shared 
 | `app/` | Next.js web console with thin extension slots (`app/src/extensions/`). |
 | `pkg/` | Exported server packages (stores, embedders, gateway `ext_authz`, cluster orchestration, cognition, RBAC, secrets, and mailers). |
 | `examples/` | Runnable governance recipes and VPC prompt-residency walkthroughs. |
-| `deploy/` | PostgreSQL + `agentgateway` Docker Compose stack, AWS ECS and GCP Cloud Run Terraform modules, and AWS BYO Bedrock IAM templates. |
+| `deploy/` | PostgreSQL + `agentgateway` Docker Compose stack, AWS ECS, GCP Cloud Run, and Azure Container Apps Terraform modules, and AWS BYO Bedrock IAM templates. |
 | `docs/` | MkDocs documentation source. |
 | `openspec/` | Living capability specifications (`openspec/specs/`) and change proposals managed with [OpenSpec](https://github.com/Fission-AI/OpenSpec). |
 | `benchmarks/` | LongMemEval benchmark results and evaluation harness inputs. |

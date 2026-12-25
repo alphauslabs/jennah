@@ -138,7 +138,7 @@ jobs:
       - name: Check the agentgateway Terraform modules
         run: |
           docker run --rm -v "$PWD/deploy/agentgateway:/m" -w /m hashicorp/terraform:1.10 fmt -recursive -check -diff
-          for d in aws-ecs gcp-cloud-run; do
+          for d in aws-ecs gcp-cloud-run azure-container-apps; do
             docker run --rm -v "$PWD/deploy/agentgateway:/m" -w "/m/$d" -e TF_DATA_DIR=/tmp/tf --entrypoint sh hashicorp/terraform:1.10 \
               -c 'terraform init -backend=false -input=false >/dev/null && terraform validate'
           done

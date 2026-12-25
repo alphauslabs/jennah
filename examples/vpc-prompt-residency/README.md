@@ -2,10 +2,11 @@
 
 Run stateless `agentgateway` inside your own cloud VPC and connect it to Jennah (self-hosted or Jennah Cloud) so that LLM prompts, model replies, and upstream provider API keys never leave your network.
 
-Jennah ships tested Terraform reference deployments for both AWS and Google Cloud rather than asking you to assemble VPC networking, IAM roles, and secret injection from scratch:
+Jennah ships tested Terraform reference deployments for AWS, Google Cloud, and Azure rather than asking you to assemble VPC/VNet networking, IAM roles, and secret injection from scratch:
 
 - **AWS (ECS on Fargate + internal ALB + Secrets Manager):** [`deploy/agentgateway/aws-ecs/`](../../deploy/agentgateway/aws-ecs/README.md)
 - **Google Cloud (Cloud Run internal ingress + Secret Manager):** [`deploy/agentgateway/gcp-cloud-run/`](../../deploy/agentgateway/gcp-cloud-run/README.md)
+- **Azure (Container Apps internal load balancer + Key Vault):** [`deploy/agentgateway/azure-container-apps/`](../../deploy/agentgateway/azure-container-apps/README.md)
 - **Shared default config:** [`deploy/agentgateway/agentgateway.yaml`](../../deploy/agentgateway/agentgateway.yaml)
 
 ## What stays inside your VPC vs. what reaches Jennah
@@ -28,7 +29,7 @@ Each logical VPC environment authenticates with its own `jennah_gw_` token (high
 jnh gateway tokens create aws-prod
 ```
 
-Store the returned token in AWS Secrets Manager or GCP Secret Manager. Never put it in Terraform variables or source control.
+Store the returned token in AWS Secrets Manager, GCP Secret Manager, or Azure Key Vault. Never put it in Terraform variables or source control.
 
 ### 2. Deploy `agentgateway` inside your private network
 
@@ -36,8 +37,9 @@ Follow the Terraform README for your cloud:
 
 - **AWS:** [`deploy/agentgateway/aws-ecs/README.md`](../../deploy/agentgateway/aws-ecs/README.md) creates an ECS Fargate service (2 to 10 tasks by default) behind an **internal** Application Load Balancer restricted to `client_cidrs`, with outbound HTTPS only and Secrets Manager integration.
 - **Google Cloud:** [`deploy/agentgateway/gcp-cloud-run/README.md`](../../deploy/agentgateway/gcp-cloud-run/README.md) creates a Cloud Run service with **internal** ingress, two minimum running instances with CPU allocated between requests for OTLP reporting, and Secret Manager integration.
+- **Azure:** [`deploy/agentgateway/azure-container-apps/README.md`](../../deploy/agentgateway/azure-container-apps/README.md) creates a Container Apps environment with an **internal** load balancer, 2 to 10 replicas scaling on concurrent HTTP requests, and Key Vault secret references via a user-assigned managed identity.
 
-Both modules pin `agentgateway` v1.8.1 and enforce `failureMode: deny`: if the gateway cannot reach Jennah, requests are refused instead of passing unchecked.
+All three modules pin `agentgateway` v1.8.1 and enforce `failureMode: deny`: if the gateway cannot reach Jennah, requests are refused instead of passing unchecked.
 
 ### 3. Point internal agents at the private gateway address
 

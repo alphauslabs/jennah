@@ -350,6 +350,8 @@ test("the console points to the Terraform modules at the version their READMEs p
   }
   const aws = fs.readFileSync(path.join(deploy, "aws-ecs", "variables.tf"), "utf8");
   assert.ok(aws.includes(`default     = "${AGENTGATEWAY_IMAGE}@sha256:`), "the AWS module runs another agentgateway image");
+  const azure = fs.readFileSync(path.join(deploy, "azure-container-apps", "variables.tf"), "utf8");
+  assert.ok(azure.includes(`default     = "${AGENTGATEWAY_IMAGE}@sha256:`), "the Azure module runs another agentgateway image");
 });
 
 test("the gateway guide has the section the console links to", (t) => {
