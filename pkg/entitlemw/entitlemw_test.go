@@ -513,8 +513,8 @@ func TestGatewayGovernanceCapability(t *testing.T) {
 			open = append(open, full)
 		}
 	}
-	if len(open) != 12 {
-		t.Fatalf("ungated gateway methods = %v, want 12: classify the new one here", open)
+	if len(open) != 13 {
+		t.Fatalf("ungated gateway methods = %v, want 13: classify the new one here", open)
 	}
 	for _, id := range []*authctx.Identity{
 		{Tier: string(entitlements.TierTrial), TrialEndsAt: time.Now().Add(-time.Hour)},

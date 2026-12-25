@@ -339,18 +339,19 @@ var ungatedMethods = map[string]bool{
 	// Gateway governance reads, deletes, and revocation: ungated on purpose, so a
 	// downgraded enterprise can still see its rules and remove them, and revoke a
 	// gateway token. RBAC (gateway.* permissions) still applies.
-	gatewaypb.GatewayService_GetGatewayStatus_FullMethodName:    true,
-	gatewaypb.GatewayService_ListGatewayPolicies_FullMethodName: true,
-	gatewaypb.GatewayService_DeleteGatewayPolicy_FullMethodName: true,
-	gatewaypb.GatewayService_ListGatewayBudgets_FullMethodName:  true,
-	gatewaypb.GatewayService_DeleteGatewayBudget_FullMethodName: true,
-	gatewaypb.GatewayService_ListGatewayPrices_FullMethodName:   true,
-	gatewaypb.GatewayService_ResolveGatewayPrice_FullMethodName: true,
-	gatewaypb.GatewayService_DeleteGatewayPrice_FullMethodName:  true,
-	gatewaypb.GatewayService_ListGatewayEvents_FullMethodName:   true,
-	gatewaypb.GatewayService_GetGatewayUsage_FullMethodName:     true,
-	gatewaypb.GatewayService_ListGatewayTokens_FullMethodName:   true,
-	gatewaypb.GatewayService_RevokeGatewayToken_FullMethodName:  true,
+	gatewaypb.GatewayService_GetGatewayStatus_FullMethodName:      true,
+	gatewaypb.GatewayService_ListGatewayPolicies_FullMethodName:   true,
+	gatewaypb.GatewayService_DeleteGatewayPolicy_FullMethodName:   true,
+	gatewaypb.GatewayService_ListGatewayBudgets_FullMethodName:    true,
+	gatewaypb.GatewayService_DeleteGatewayBudget_FullMethodName:   true,
+	gatewaypb.GatewayService_ListGatewayPrices_FullMethodName:     true,
+	gatewaypb.GatewayService_ResolveGatewayPrice_FullMethodName:   true,
+	gatewaypb.GatewayService_DeleteGatewayPrice_FullMethodName:    true,
+	gatewaypb.GatewayService_ListGatewayEvents_FullMethodName:     true,
+	gatewaypb.GatewayService_GetGatewayUsage_FullMethodName:       true,
+	gatewaypb.GatewayService_GetGatewayUsageSeries_FullMethodName: true,
+	gatewaypb.GatewayService_ListGatewayTokens_FullMethodName:     true,
+	gatewaypb.GatewayService_RevokeGatewayToken_FullMethodName:    true,
 }
 
 // Classification reports how a method is classified: the capability it requires
