@@ -47,6 +47,12 @@ import {
   gatewayWindowHeadingLabel,
   gatewayWindowLabel,
   windowSinceIso,
+  computeUsageChartLayout,
+  formatUsageAxisTick,
+  formatUsageBucketLabel,
+  formatUsageBucketTooltipHeading,
+  normalizeUsageSeries,
+  usageSeriesBucketValue,
 } from "./gateway";
 
 test("formatUsdMicros formats zero, sub-cent, and dollar amounts cleanly", () => {
@@ -428,4 +434,67 @@ test("visibleGatewayTokens hides revoked tokens by default and includes all when
   assert.deepEqual(visibleGatewayTokens([revokedB], false), []);
   assert.deepEqual(visibleGatewayTokens([], false), []);
   assert.deepEqual(visibleGatewayTokens([], true), []);
+});
+
+test("normalizeUsageSeries and chart layout handle daily, monthly, empty, and stacked requests", () => {
+  const empty = normalizeUsageSeries({ granularity: "GATEWAY_USAGE_GRANULARITY_DAILY", buckets: [] });
+  assert.equal(empty.granularity, "daily");
+  const emptyLayout = computeUsageChartLayout(empty, "usd");
+  assert.equal(emptyLayout.maxValue, 0);
+  assert.deepEqual(emptyLayout.ticks, [0]);
+  assert.deepEqual(emptyLayout.bars, []);
+
+  const series = normalizeUsageSeries({
+    granularity: "GATEWAY_USAGE_GRANULARITY_DAILY",
+    since: "2026-12-23T00:00:00Z",
+    until: "2026-12-26T00:00:00Z",
+    buckets: [
+      {
+        bucketStart: "2026-12-23T00:00:00Z",
+        totalRequests: "10",
+        allowedRequests: "7",
+        deniedRequests: "2",
+        errorRequests: "1",
+        unpricedRequests: "1",
+        inputTokens: "1000",
+        outputTokens: "500",
+        cachedTokens: "100",
+        totalTokens: "1500",
+        usdMicros: "1250000",
+      },
+      {
+        bucketStart: "2026-12-24T00:00:00Z",
+        totalRequests: 0,
+      },
+      {
+        bucketStart: "2026-12-25T00:00:00Z",
+        totalRequests: 5,
+        allowedRequests: 5,
+        totalTokens: 500,
+        usdMicros: 500000,
+      },
+    ],
+  });
+
+  const now = new Date("2026-12-25T12:00:00Z");
+  const usdLayout = computeUsageChartLayout(series, "usd", now);
+  assert.equal(usdLayout.maxValue, 2_000_000);
+  assert.deepEqual(usdLayout.ticks, [0, 1_000_000, 2_000_000]);
+  assert.equal(usdLayout.bars[0].heightRatio, 0.625);
+  assert.equal(usdLayout.bars[1].heightRatio, 0);
+  assert.equal(usdLayout.bars[2].isCurrent, true);
+  assert.equal(usdLayout.bars[0].isCurrent, false);
+  assert.equal(formatUsageAxisTick(0, "usd"), "$0");
+  assert.equal(formatUsageAxisTick(1_500_000, "usd"), "$1.50");
+  assert.equal(formatUsageBucketLabel("2026-12-23T00:00:00Z", "daily"), "Dec 23");
+  assert.equal(formatUsageBucketLabel("2026-12-01T00:00:00Z", "monthly"), "Dec '26");
+  assert.equal(formatUsageBucketTooltipHeading("2026-12-25T00:00:00Z", "daily", true), "2026-12-25 UTC (in progress)");
+  assert.equal(formatUsageBucketTooltipHeading("2026-12-01T00:00:00Z", "monthly", false), "2026-12 UTC");
+
+  const reqLayout = computeUsageChartLayout(series, "requests", now);
+  assert.equal(reqLayout.maxValue, 10);
+  assert.equal(usageSeriesBucketValue(series.buckets[0], "requests"), 10);
+  assert.equal(reqLayout.bars[0].allowedRatio, 0.7);
+  assert.equal(reqLayout.bars[0].deniedRatio, 0.2);
+  assert.equal(reqLayout.bars[0].errorRatio, 0.1);
 });

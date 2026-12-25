@@ -822,3 +822,167 @@ export function gatewayUsageQueryString(range: GatewayWindowRange, now: Date = n
 export function showGetStarted(events: readonly unknown[], filtered: boolean): boolean {
   return !filtered && events.length === 0;
 }
+
+// --- daily & monthly usage series (add-gateway-usage-series) -----------------
+
+export type GatewayUsageGranularity = "daily" | "monthly";
+export type GatewayUsageMetric = "usd" | "tokens" | "requests";
+
+export interface GatewayUsageBucket {
+  bucketStart: string;
+  totalRequests: number;
+  allowedRequests: number;
+  deniedRequests: number;
+  errorRequests: number;
+  unpricedRequests: number;
+  inputTokens: number;
+  outputTokens: number;
+  cachedTokens: number;
+  totalTokens: number;
+  usdMicros: number;
+}
+
+export interface GatewayUsageSeries {
+  granularity: GatewayUsageGranularity;
+  since: string;
+  until: string;
+  buckets: GatewayUsageBucket[];
+}
+
+export function normalizeUsageGranularity(v: unknown): GatewayUsageGranularity {
+  const s = asStr(v).toUpperCase();
+  if (s === "GATEWAY_USAGE_GRANULARITY_MONTHLY" || s === "MONTHLY") return "monthly";
+  return "daily";
+}
+
+export function normalizeUsageBucket(raw: unknown): GatewayUsageBucket {
+  const o = asObj(raw);
+  return {
+    bucketStart: asStr(o.bucketStart),
+    totalRequests: asNum(o.totalRequests),
+    allowedRequests: asNum(o.allowedRequests),
+    deniedRequests: asNum(o.deniedRequests),
+    errorRequests: asNum(o.errorRequests),
+    unpricedRequests: asNum(o.unpricedRequests),
+    inputTokens: asNum(o.inputTokens),
+    outputTokens: asNum(o.outputTokens),
+    cachedTokens: asNum(o.cachedTokens),
+    totalTokens: asNum(o.totalTokens),
+    usdMicros: asNum(o.usdMicros),
+  };
+}
+
+export function normalizeUsageSeries(raw: unknown): GatewayUsageSeries {
+  const o = asObj(raw);
+  const buckets = Array.isArray(o.buckets) ? o.buckets.map(normalizeUsageBucket) : [];
+  return {
+    granularity: normalizeUsageGranularity(o.granularity),
+    since: asStr(o.since),
+    until: asStr(o.until),
+    buckets,
+  };
+}
+
+export function usageSeriesBucketValue(b: GatewayUsageBucket, metric: GatewayUsageMetric): number {
+  if (metric === "usd") return b.usdMicros;
+  if (metric === "tokens") return b.totalTokens;
+  return b.allowedRequests + b.deniedRequests + b.errorRequests || b.totalRequests;
+}
+
+export function formatUsageAxisTick(value: number, metric: GatewayUsageMetric): string {
+  if (value <= 0) return metric === "usd" ? "$0" : "0";
+  if (metric === "usd") {
+    const dollars = value / 1_000_000;
+    if (dollars >= 100) return `$${Math.round(dollars)}`;
+    if (dollars >= 1) return `$${dollars.toFixed(dollars >= 10 ? 1 : 2)}`;
+    return `$${dollars.toFixed(dollars >= 0.01 ? 2 : 4)}`;
+  }
+  return formatTokenCount(Math.round(value));
+}
+
+const UTC_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+export function formatUsageBucketLabel(bucketStart: string, granularity: GatewayUsageGranularity): string {
+  const d = new Date(bucketStart);
+  if (Number.isNaN(d.getTime())) return bucketStart;
+  const mon = UTC_MONTHS[d.getUTCMonth()] ?? "";
+  if (granularity === "monthly") {
+    return `${mon} '${String(d.getUTCFullYear()).slice(-2)}`;
+  }
+  return `${mon} ${d.getUTCDate()}`;
+}
+
+export function formatUsageBucketTooltipHeading(
+  bucketStart: string,
+  granularity: GatewayUsageGranularity,
+  isCurrent: boolean,
+): string {
+  const d = new Date(bucketStart);
+  if (Number.isNaN(d.getTime())) return bucketStart;
+  const y = d.getUTCFullYear();
+  const m = String(d.getUTCMonth() + 1).padStart(2, "0");
+  const base = granularity === "monthly"
+    ? `${y}-${m} UTC`
+    : `${y}-${m}-${String(d.getUTCDate()).padStart(2, "0")} UTC`;
+  return isCurrent ? `${base} (in progress)` : base;
+}
+
+export interface UsageChartBarLayout {
+  bucket: GatewayUsageBucket;
+  label: string;
+  heading: string;
+  value: number;
+  heightRatio: number;
+  allowedRatio: number;
+  deniedRatio: number;
+  errorRatio: number;
+  isCurrent: boolean;
+}
+
+export interface UsageChartLayout {
+  maxValue: number;
+  ticks: number[];
+  bars: UsageChartBarLayout[];
+}
+
+function niceAxisMax(rawMax: number): number {
+  if (rawMax <= 0) return 0;
+  const exp = Math.pow(10, Math.floor(Math.log10(rawMax)));
+  const frac = rawMax / exp;
+  const nice = frac <= 1 ? 1 : frac <= 2 ? 2 : frac <= 5 ? 5 : 10;
+  return nice * exp;
+}
+
+export function computeUsageChartLayout(
+  series: GatewayUsageSeries,
+  metric: GatewayUsageMetric,
+  now: Date = new Date(),
+): UsageChartLayout {
+  const rawMax = series.buckets.reduce((m, b) => Math.max(m, usageSeriesBucketValue(b, metric)), 0);
+  const maxValue = niceAxisMax(rawMax);
+  const ticks = maxValue > 0 ? [0, maxValue / 2, maxValue] : [0];
+
+  const curDayStart = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+  const curMonthStart = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1);
+
+  const bars: UsageChartBarLayout[] = series.buckets.map((bucket) => {
+    const t = new Date(bucket.bucketStart).getTime();
+    const isCurrent = !Number.isNaN(t) && (
+      series.granularity === "monthly" ? t === curMonthStart : t === curDayStart
+    );
+    const value = usageSeriesBucketValue(bucket, metric);
+    const heightRatio = maxValue > 0 ? Math.max(0, Math.min(1, value / maxValue)) : 0;
+    return {
+      bucket,
+      label: formatUsageBucketLabel(bucket.bucketStart, series.granularity),
+      heading: formatUsageBucketTooltipHeading(bucket.bucketStart, series.granularity, isCurrent),
+      value,
+      heightRatio,
+      allowedRatio: maxValue > 0 ? bucket.allowedRequests / maxValue : 0,
+      deniedRatio: maxValue > 0 ? bucket.deniedRequests / maxValue : 0,
+      errorRatio: maxValue > 0 ? bucket.errorRequests / maxValue : 0,
+      isCurrent,
+    };
+  });
+  return { maxValue, ticks, bars };
+}

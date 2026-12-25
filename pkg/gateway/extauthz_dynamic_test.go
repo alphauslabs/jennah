@@ -200,6 +200,9 @@ func (m *memGatewayStore) GetUsage(_ context.Context, _ string, _, _ time.Time) 
 func (m *memGatewayStore) GetUsageAllTime(_ context.Context, _ string) (gatewaystore.UsageSummary, error) {
 	return gatewaystore.UsageSummary{}, nil
 }
+func (m *memGatewayStore) GetUsageSeries(_ context.Context, _ string, _ gatewaystore.UsageSeriesQuery) (gatewaystore.UsageSeries, error) {
+	return gatewaystore.UsageSeries{}, nil
+}
 func (m *memGatewayStore) ReconcileUsageDays(_ context.Context, _ gatewaystore.ReconcileUsageOptions) (gatewaystore.ReconcileUsageResult, error) {
 	return gatewaystore.ReconcileUsageResult{}, nil
 }

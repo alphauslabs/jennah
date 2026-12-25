@@ -2865,6 +2865,113 @@ a.catalog-card:hover {
   color: var(--muted);
   margin-top: 4px;
 }
+.gw-chart-card {
+  margin-bottom: 16px;
+}
+.gw-chart-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+.gw-chart-controls {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.gw-chart-toggle {
+  display: flex;
+  gap: 4px;
+}
+.gw-chart-body {
+  width: 100%;
+  overflow-x: auto;
+}
+.gw-chart-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  min-width: 420px;
+}
+.gw-chart-gridline {
+  stroke: var(--border);
+  stroke-width: 1;
+}
+.gw-chart-axis-text {
+  fill: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.gw-chart-hit {
+  fill: transparent;
+}
+.gw-chart-bar-group {
+  outline: none;
+  cursor: pointer;
+}
+.gw-chart-bar-group:hover .gw-chart-hit,
+.gw-chart-bar-group:focus .gw-chart-hit,
+.gw-chart-bar-group.is-active .gw-chart-hit {
+  fill: color-mix(in srgb, var(--accent, #2563eb) 8%, transparent);
+}
+.gw-chart-bar-usd {
+  fill: var(--accent, #2563eb);
+}
+.gw-chart-bar-tokens {
+  fill: #0d9488;
+}
+.gw-chart-bar-allow {
+  fill: #16a34a;
+}
+.gw-chart-bar-deny {
+  fill: #dc2626;
+}
+.gw-chart-bar-error {
+  fill: #d97706;
+}
+.gw-chart-bar-current {
+  opacity: 0.72;
+}
+.gw-chart-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+  font-size: 12.5px;
+  min-height: 22px;
+}
+.gw-chart-legend {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  color: var(--muted);
+  font-size: 12px;
+}
+.gw-chart-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.gw-chart-swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+}
+.gw-chart-swatch.gw-chart-bar-allow {
+  background: #16a34a;
+}
+.gw-chart-swatch.gw-chart-bar-deny {
+  background: #dc2626;
+}
+.gw-chart-swatch.gw-chart-bar-error {
+  background: #d97706;
+}
 .gw-table-wrap {
   overflow-x: auto;
 }

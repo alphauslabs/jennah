@@ -461,6 +461,8 @@ jnh gateway tokens revoke <token-id>
 # Inspect traffic events and spend attribution
 jnh gateway events --limit 20
 jnh gateway usage --since 24h
+jnh gateway usage --daily
+jnh gateway usage --monthly --model gpt-4o --key-id key_123
 ```
 
 Mutating gateway commands (`policies set`/`delete`, `budgets set`/`delete`, `prices set`/`delete`, and `tokens create`/`revoke`) require an interactive `jnh login` session holding the corresponding management-class permission (`gateway.policies:manage` or `gateway.budgets:manage`) and are rejected locally when an API key is in use. `policies set` replaces the whole policy, so pass every option again when changing one. See [Agent gateway](gateway.md) and [Gateway-enforced approvals](approvals.md#gateway-enforced-approvals).

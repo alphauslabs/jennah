@@ -256,6 +256,139 @@ type UsageSummary struct {
 	ByKey            []KeyUsage
 }
 
+// UsageGranularity selects UTC day or UTC month buckets for GetUsageSeries.
+type UsageGranularity string
+
+const (
+	GranularityDaily   UsageGranularity = "daily"
+	GranularityMonthly UsageGranularity = "monthly"
+)
+
+// Window defaults and upper bounds for GetUsageSeries queries.
+const (
+	DefaultUsageSeriesDays   = 30
+	MaxUsageSeriesDays       = 366
+	DefaultUsageSeriesMonths = 12
+	MaxUsageSeriesMonths     = 60
+)
+
+// UsageSeriesQuery configures GetUsageSeries over the persistent daily rollup table.
+type UsageSeriesQuery struct {
+	Granularity UsageGranularity
+	Since       time.Time
+	Until       time.Time
+	Model       string
+	KeyID       string
+}
+
+// UsageBucket holds aggregated request, token, and USD counters for one UTC
+// day or UTC month.
+type UsageBucket struct {
+	BucketStart      time.Time
+	TotalRequests    int64
+	AllowedRequests  int64
+	DeniedRequests   int64
+	ErrorRequests    int64
+	UnpricedRequests int64
+	InputTokens      int64
+	OutputTokens     int64
+	CachedTokens     int64
+	TotalTokens      int64
+	USDMicros        int64
+}
+
+// UsageSeries holds contiguous, zero-filled ascending UTC usage buckets.
+type UsageSeries struct {
+	Granularity UsageGranularity
+	Since       time.Time
+	Until       time.Time
+	Buckets     []UsageBucket
+}
+
+// NormalizeUsageSeriesQuery applies default UTC windows, truncates explicit
+// bounds to UTC day or month starts, validates spans, and trims optional filters.
+func NormalizeUsageSeriesQuery(q UsageSeriesQuery, now time.Time) (UsageSeriesQuery, error) {
+	g := q.Granularity
+	if g == "" {
+		g = GranularityDaily
+	}
+	if g != GranularityDaily && g != GranularityMonthly {
+		return UsageSeriesQuery{}, fmt.Errorf("%w: unsupported granularity %q", ErrInvalidRule, g)
+	}
+	nq := UsageSeriesQuery{
+		Granularity: g,
+		Model:       strings.TrimSpace(q.Model),
+		KeyID:       strings.TrimSpace(q.KeyID),
+	}
+	uNow := now.UTC()
+	if g == GranularityDaily {
+		today := WindowStart(uNow, PeriodDaily)
+		if q.Until.IsZero() {
+			nq.Until = today.AddDate(0, 0, 1)
+		} else {
+			nq.Until = WindowStart(q.Until.UTC(), PeriodDaily)
+		}
+		if q.Since.IsZero() {
+			nq.Since = nq.Until.AddDate(0, 0, -DefaultUsageSeriesDays)
+		} else {
+			nq.Since = WindowStart(q.Since.UTC(), PeriodDaily)
+		}
+		if !nq.Since.Before(nq.Until) {
+			return UsageSeriesQuery{}, fmt.Errorf("%w: since must be before until", ErrInvalidRule)
+		}
+		days := 0
+		for cur := nq.Since; cur.Before(nq.Until); cur = cur.AddDate(0, 0, 1) {
+			days++
+			if days > MaxUsageSeriesDays {
+				return UsageSeriesQuery{}, fmt.Errorf("%w: daily range cannot exceed %d days", ErrInvalidRule, MaxUsageSeriesDays)
+			}
+		}
+	} else {
+		curMonth := WindowStart(uNow, PeriodMonthly)
+		if q.Until.IsZero() {
+			nq.Until = curMonth.AddDate(0, 1, 0)
+		} else {
+			nq.Until = WindowStart(q.Until.UTC(), PeriodMonthly)
+		}
+		if q.Since.IsZero() {
+			nq.Since = nq.Until.AddDate(0, -DefaultUsageSeriesMonths, 0)
+		} else {
+			nq.Since = WindowStart(q.Since.UTC(), PeriodMonthly)
+		}
+		if !nq.Since.Before(nq.Until) {
+			return UsageSeriesQuery{}, fmt.Errorf("%w: since must be before until", ErrInvalidRule)
+		}
+		months := (nq.Until.Year()-nq.Since.Year())*12 + int(nq.Until.Month()-nq.Since.Month())
+		if months > MaxUsageSeriesMonths {
+			return UsageSeriesQuery{}, fmt.Errorf("%w: monthly range cannot exceed %d months", ErrInvalidRule, MaxUsageSeriesMonths)
+		}
+	}
+	return nq, nil
+}
+
+// BuildUsageSeries materializes ascending contiguous zero-filled UTC buckets
+// over [q.Since, q.Until), merging aggregated rows from byBucket.
+func BuildUsageSeries(q UsageSeriesQuery, byBucket map[time.Time]UsageBucket) UsageSeries {
+	out := UsageSeries{
+		Granularity: q.Granularity,
+		Since:       q.Since,
+		Until:       q.Until,
+		Buckets:     []UsageBucket{},
+	}
+	step := func(t time.Time) time.Time {
+		if q.Granularity == GranularityMonthly {
+			return t.AddDate(0, 1, 0)
+		}
+		return t.AddDate(0, 0, 1)
+	}
+	for cur := q.Since; cur.Before(q.Until); cur = step(cur) {
+		b := byBucket[cur]
+		b.BucketStart = cur
+		out.Buckets = append(out.Buckets, b)
+	}
+	return out
+}
+
 // ReconcileUsageOptions configures an idempotent per-UTC-day rebuild of the
 // persistent daily usage rollup table from retained GatewayEvents rows.
 type ReconcileUsageOptions struct {
@@ -368,6 +501,9 @@ type Backend interface {
 	// GetUsageAllTime aggregates every row for enterpriseID from the persistent
 	// daily usage rollup table using strong reads.
 	GetUsageAllTime(ctx context.Context, enterpriseID string) (UsageSummary, error)
+	// GetUsageSeries aggregates daily or monthly UTC buckets from the persistent
+	// daily usage rollup table with contiguous zero-filled buckets.
+	GetUsageSeries(ctx context.Context, enterpriseID string, q UsageSeriesQuery) (UsageSeries, error)
 	// ReconcileUsageDays idempotently recomputes [SinceDay, UntilDay] UTC days
 	// from retained GatewayEvents rows and replaces mismatched daily rollup rows.
 	// Days outside the target range are never modified.

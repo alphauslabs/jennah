@@ -27,6 +27,7 @@ func Run(t *testing.T, newEnv func(t *testing.T) Env) {
 	t.Run("ListEventsPaginationAndFilters", func(t *testing.T) { testListEvents(t, newEnv(t)) })
 	t.Run("GetUsageAggregation", func(t *testing.T) { testGetUsage(t, newEnv(t)) })
 	t.Run("UsageAllTimeAndReconcile", func(t *testing.T) { testUsageAllTimeAndReconcile(t, newEnv(t)) })
+	t.Run("UsageSeriesDailyAndMonthly", func(t *testing.T) { testUsageSeries(t, newEnv(t)) })
 	t.Run("PricesCRUDAndHistory", func(t *testing.T) { testPrices(t, newEnv(t)) })
 	t.Run("PricesConcurrentWrites", func(t *testing.T) { testPricesConcurrent(t, newEnv(t)) })
 	t.Run("TokensCRUDIsolationAndLookup", func(t *testing.T) { testTokens(t, newEnv(t)) })
@@ -878,5 +879,130 @@ func testUsageAllTimeAndReconcile(t *testing.T, env Env) {
 	}
 	if multiRes.Enterprises < 2 || multiRes.DaysChanged != 0 {
 		t.Fatalf("multiRes = %+v, want >=2 enterprises and 0 changes", multiRes)
+	}
+}
+
+func testUsageSeries(t *testing.T, env Env) {
+	ctx := context.Background()
+	st := env.Store
+
+	today := gatewaystore.WindowStart(time.Now().UTC(), gatewaystore.PeriodDaily)
+	d1 := today.AddDate(0, 0, -2).Add(10 * time.Hour)
+	d2 := today.Add(6 * time.Hour)
+	oldMonthDay := gatewaystore.WindowStart(time.Now().UTC(), gatewaystore.PeriodMonthly).AddDate(0, -6, 4).Add(9 * time.Hour)
+
+	events := []gatewaystore.Event{
+		{
+			EnterpriseID: "ent-series", EventID: "s-old", OccurredAt: oldMonthDay,
+			ExpiresAt: oldMonthDay.Add(time.Hour), KeyID: "k-old", Model: "claude-sonnet",
+			Outcome: gatewaystore.OutcomeAllow, InputTokens: 400, OutputTokens: 100,
+			CachedTokens: 50, USDMicros: 2000, PricingStatus: gatewaystore.PricingPriced,
+		},
+		{
+			EnterpriseID: "ent-series", EventID: "s-d1-a", OccurredAt: d1,
+			KeyID: "k-a", Model: "claude-sonnet", Outcome: gatewaystore.OutcomeAllow,
+			InputTokens: 1000, OutputTokens: 500, CachedTokens: 100,
+			USDMicros: 9000, PricingStatus: gatewaystore.PricingPriced,
+		},
+		{
+			EnterpriseID: "ent-series", EventID: "s-d1-deny", OccurredAt: d1,
+			KeyID: "k-b", Model: "gpt-4o", Outcome: gatewaystore.OutcomeDeny,
+			USDMicros: 0, PricingStatus: gatewaystore.PricingNotApplicable,
+		},
+		{
+			EnterpriseID: "ent-series", EventID: "s-d2-err", OccurredAt: d2,
+			KeyID: "k-a", Model: "gpt-4o", Outcome: gatewaystore.OutcomeError,
+			InputTokens: 200, OutputTokens: 0, USDMicros: 0, PricingStatus: gatewaystore.PricingUnpriced,
+		},
+	}
+	for _, ev := range events {
+		if ev.ExpiresAt.IsZero() {
+			ev.ExpiresAt = ev.OccurredAt.Add(30 * 24 * time.Hour)
+		}
+		if _, err := st.RecordEvent(ctx, ev, false); err != nil {
+			t.Fatalf("RecordEvent %s: %v", ev.EventID, err)
+		}
+	}
+	if _, err := st.SweepExpiredEvents(ctx, today.Add(24*time.Hour)); err != nil {
+		t.Fatalf("SweepExpiredEvents: %v", err)
+	}
+
+	// Default daily series returns 30 contiguous UTC days ending today.
+	daily, err := st.GetUsageSeries(ctx, "ent-series", gatewaystore.UsageSeriesQuery{
+		Granularity: gatewaystore.GranularityDaily,
+	})
+	if err != nil {
+		t.Fatalf("GetUsageSeries daily: %v", err)
+	}
+	if len(daily.Buckets) != gatewaystore.DefaultUsageSeriesDays {
+		t.Fatalf("daily buckets = %d, want %d", len(daily.Buckets), gatewaystore.DefaultUsageSeriesDays)
+	}
+	last := daily.Buckets[len(daily.Buckets)-1]
+	if !last.BucketStart.Equal(today) || last.TotalRequests != 1 || last.ErrorRequests != 1 || last.UnpricedRequests != 1 {
+		t.Fatalf("today bucket = %+v", last)
+	}
+	bD1 := daily.Buckets[len(daily.Buckets)-3]
+	if bD1.TotalRequests != 2 || bD1.AllowedRequests != 1 || bD1.DeniedRequests != 1 || bD1.USDMicros != 9000 {
+		t.Fatalf("d-2 bucket = %+v", bD1)
+	}
+	bQuiet := daily.Buckets[len(daily.Buckets)-2]
+	if bQuiet.TotalRequests != 0 || bQuiet.USDMicros != 0 {
+		t.Fatalf("quiet bucket should be zero-filled: %+v", bQuiet)
+	}
+
+	// Default monthly series returns 12 UTC months preserving expired month rollups.
+	monthly, err := st.GetUsageSeries(ctx, "ent-series", gatewaystore.UsageSeriesQuery{
+		Granularity: gatewaystore.GranularityMonthly,
+	})
+	if err != nil {
+		t.Fatalf("GetUsageSeries monthly: %v", err)
+	}
+	if len(monthly.Buckets) != gatewaystore.DefaultUsageSeriesMonths {
+		t.Fatalf("monthly buckets = %d, want %d", len(monthly.Buckets), gatewaystore.DefaultUsageSeriesMonths)
+	}
+	oldMonthStart := gatewaystore.WindowStart(oldMonthDay, gatewaystore.PeriodMonthly)
+	foundOld := false
+	for _, b := range monthly.Buckets {
+		if b.BucketStart.Equal(oldMonthStart) {
+			foundOld = true
+			if b.TotalRequests != 1 || b.USDMicros != 2000 || b.TotalTokens != 500 {
+				t.Fatalf("expired month bucket = %+v", b)
+			}
+		}
+	}
+	if !foundOld {
+		t.Fatalf("monthly series missing expired month %v", oldMonthStart)
+	}
+
+	// Optional model and key_id filters keep contiguous zero-filled buckets.
+	filtered, err := st.GetUsageSeries(ctx, "ent-series", gatewaystore.UsageSeriesQuery{
+		Granularity: gatewaystore.GranularityDaily,
+		Model:       "claude-sonnet",
+		KeyID:       "k-a",
+	})
+	if err != nil {
+		t.Fatalf("GetUsageSeries filtered: %v", err)
+	}
+	if len(filtered.Buckets) != gatewaystore.DefaultUsageSeriesDays {
+		t.Fatalf("filtered daily buckets = %d, want %d", len(filtered.Buckets), gatewaystore.DefaultUsageSeriesDays)
+	}
+	var sumReqs int64
+	for _, b := range filtered.Buckets {
+		sumReqs += b.TotalRequests
+	}
+	if sumReqs != 1 {
+		t.Fatalf("filtered total requests = %d, want 1", sumReqs)
+	}
+
+	// Invalid bounds and excessive spans return ErrInvalidRule.
+	for name, q := range map[string]gatewaystore.UsageSeriesQuery{
+		"since equals until": {Granularity: gatewaystore.GranularityDaily, Since: today, Until: today},
+		"since after until":  {Granularity: gatewaystore.GranularityDaily, Since: today.AddDate(0, 0, 2), Until: today},
+		"daily > 366 days":   {Granularity: gatewaystore.GranularityDaily, Since: today.AddDate(0, 0, -400), Until: today},
+		"monthly > 60 mo":    {Granularity: gatewaystore.GranularityMonthly, Since: today.AddDate(-6, 0, 0), Until: today},
+	} {
+		if _, err := st.GetUsageSeries(ctx, "ent-series", q); !errors.Is(err, gatewaystore.ErrInvalidRule) {
+			t.Errorf("%s: got err %v, want ErrInvalidRule", name, err)
+		}
 	}
 }

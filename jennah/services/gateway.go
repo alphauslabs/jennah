@@ -503,6 +503,69 @@ func (s *gatewayService) GetGatewayUsage(ctx context.Context, in *gatewaypb.GetG
 	return resp, nil
 }
 
+func (s *gatewayService) GetGatewayUsageSeries(ctx context.Context, in *gatewaypb.GetGatewayUsageSeriesRequest) (*gatewaypb.GetGatewayUsageSeriesResponse, error) {
+	id, err := callerIdentity(ctx)
+	if err != nil {
+		return nil, err
+	}
+	st, err := s.requireStore()
+	if err != nil {
+		return nil, err
+	}
+	var gran gatewaystore.UsageGranularity
+	var pbGran gatewaypb.GatewayUsageGranularity
+	switch in.GetGranularity() {
+	case gatewaypb.GatewayUsageGranularity_GATEWAY_USAGE_GRANULARITY_UNSPECIFIED,
+		gatewaypb.GatewayUsageGranularity_GATEWAY_USAGE_GRANULARITY_DAILY:
+		gran = gatewaystore.GranularityDaily
+		pbGran = gatewaypb.GatewayUsageGranularity_GATEWAY_USAGE_GRANULARITY_DAILY
+	case gatewaypb.GatewayUsageGranularity_GATEWAY_USAGE_GRANULARITY_MONTHLY:
+		gran = gatewaystore.GranularityMonthly
+		pbGran = gatewaypb.GatewayUsageGranularity_GATEWAY_USAGE_GRANULARITY_MONTHLY
+	default:
+		return nil, status.Errorf(codes.InvalidArgument, "unsupported granularity: %v", in.GetGranularity())
+	}
+	var since, until time.Time
+	if in.GetSince() != nil {
+		since = in.GetSince().AsTime().UTC()
+	}
+	if in.GetUntil() != nil {
+		until = in.GetUntil().AsTime().UTC()
+	}
+	series, err := st.GetUsageSeries(ctx, id.EnterpriseID, gatewaystore.UsageSeriesQuery{
+		Granularity: gran,
+		Since:       since,
+		Until:       until,
+		Model:       in.GetModel(),
+		KeyID:       in.GetKeyId(),
+	})
+	if err != nil {
+		return nil, mapGatewayStoreErr(err)
+	}
+	buckets := make([]*gatewaypb.GatewayUsageBucket, 0, len(series.Buckets))
+	for _, b := range series.Buckets {
+		buckets = append(buckets, &gatewaypb.GatewayUsageBucket{
+			BucketStart:      timestamppb.New(b.BucketStart),
+			TotalRequests:    b.TotalRequests,
+			AllowedRequests:  b.AllowedRequests,
+			DeniedRequests:   b.DeniedRequests,
+			ErrorRequests:    b.ErrorRequests,
+			UnpricedRequests: b.UnpricedRequests,
+			InputTokens:      b.InputTokens,
+			OutputTokens:     b.OutputTokens,
+			CachedTokens:     b.CachedTokens,
+			TotalTokens:      b.TotalTokens,
+			UsdMicros:        b.USDMicros,
+		})
+	}
+	return &gatewaypb.GetGatewayUsageSeriesResponse{
+		Granularity: pbGran,
+		Since:       timestamppb.New(series.Since),
+		Until:       timestamppb.New(series.Until),
+		Buckets:     buckets,
+	}, nil
+}
+
 // CreateGatewayToken mints a token for one remote agentgateway. The raw token is
 // returned here and never again: only its hash is stored.
 func (s *gatewayService) CreateGatewayToken(ctx context.Context, in *gatewaypb.CreateGatewayTokenRequest) (*gatewaypb.CreateGatewayTokenResponse, error) {

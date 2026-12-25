@@ -72,6 +72,10 @@ func (c *apiClient) getGatewayUsage(ctx context.Context, accessToken string, q u
 	return c.authedProto(ctx, http.MethodGet, withQuery("/v1/gateway/usage", q), accessToken, nil, out)
 }
 
+func (c *apiClient) getGatewayUsageSeries(ctx context.Context, accessToken string, q url.Values, out *gatewaypb.GetGatewayUsageSeriesResponse) (int, error) {
+	return c.authedProto(ctx, http.MethodGet, withQuery("/v1/gateway/usage/series", q), accessToken, nil, out)
+}
+
 func (c *apiClient) listGatewayTokens(ctx context.Context, accessToken string, includeRevoked bool, out *gatewaypb.ListGatewayTokensResponse) (int, error) {
 	q := url.Values{}
 	if includeRevoked {
@@ -728,13 +732,63 @@ func gatewayEventsCmd() *cobra.Command {
 }
 
 func gatewayUsageCmd() *cobra.Command {
-	var since, until string
-	var allTime bool
+	var since, until, model, keyID string
+	var allTime, daily, monthly bool
 	cmd := &cobra.Command{
 		Use:   "usage",
-		Short: "Show aggregated gateway request, token, and USD spend totals",
+		Short: "Show aggregated gateway request, token, and USD spend totals or time series",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if daily && monthly {
+				return refuse(ReasonConflictingFlags, "--daily and --monthly are mutually exclusive")
+			}
+			if (daily || monthly) && allTime {
+				return refuse(ReasonConflictingFlags, "--all cannot be combined with --daily or --monthly")
+			}
+			if !daily && !monthly && (strings.TrimSpace(model) != "" || strings.TrimSpace(keyID) != "") {
+				return refuse(ReasonConflictingFlags, "--model and --key-id apply only with --daily or --monthly")
+			}
+			if daily || monthly {
+				q := url.Values{}
+				gran := gatewaypb.GatewayUsageGranularity_GATEWAY_USAGE_GRANULARITY_DAILY
+				if monthly {
+					gran = gatewaypb.GatewayUsageGranularity_GATEWAY_USAGE_GRANULARITY_MONTHLY
+				}
+				q.Set("granularity", gran.String())
+				now := time.Now().UTC()
+				if cmd.Flags().Changed("since") && strings.TrimSpace(since) != "" {
+					t, err := parseGatewayTimeFlag("--since", since, now)
+					if err != nil {
+						return err
+					}
+					q.Set("since", t.Format(time.RFC3339Nano))
+				}
+				if cmd.Flags().Changed("until") && strings.TrimSpace(until) != "" {
+					t, err := parseGatewayTimeFlag("--until", until, now)
+					if err != nil {
+						return err
+					}
+					q.Set("until", t.Format(time.RFC3339Nano))
+				}
+				if v := strings.TrimSpace(model); v != "" {
+					q.Set("model", v)
+				}
+				if v := strings.TrimSpace(keyID); v != "" {
+					q.Set("keyId", v)
+				}
+				ctx := cmd.Context()
+				cl, creds, err := session()
+				if err != nil {
+					return err
+				}
+				var out gatewaypb.GetGatewayUsageSeriesResponse
+				if err := withRefresh(ctx, cl, creds, func(tok string) (int, error) {
+					return cl.getGatewayUsageSeries(ctx, tok, q, &out)
+				}); err != nil {
+					return err
+				}
+				return printListing(gatewayUsageBucketView(gran), out.GetBuckets(), &out, listNotes{})
+			}
 			q := url.Values{}
 			if allTime {
 				if cmd.Flags().Changed("since") || cmd.Flags().Changed("until") {
@@ -773,7 +827,11 @@ func gatewayUsageCmd() *cobra.Command {
 		},
 	}
 	f := cmd.Flags()
-	f.BoolVar(&allTime, "all", false, "show lifetime totals across all recorded UTC days (mutually exclusive with --since and --until)")
+	f.BoolVar(&allTime, "all", false, "show lifetime totals across all recorded UTC days (mutually exclusive with --since, --until, --daily, and --monthly)")
+	f.BoolVar(&daily, "daily", false, "show daily UTC usage series (default last 30 UTC days)")
+	f.BoolVar(&monthly, "monthly", false, "show monthly UTC usage series (default last 12 UTC months)")
+	f.StringVar(&model, "model", "", "filter --daily or --monthly series by exact model name")
+	f.StringVar(&keyID, "key-id", "", "filter --daily or --monthly series by exact API key ID")
 	f.StringVar(&since, "since", "24h", "inclusive start time (duration like 24h, 7d, 30d, or RFC3339)")
 	f.StringVar(&until, "until", "", "exclusive end time (default now)")
 	return cmd
@@ -1010,4 +1068,33 @@ var gatewayUsageView = view[*gatewaypb.GetGatewayUsageResponse]{
 			return strconv.FormatInt(r.GetUnpricedRequests(), 10)
 		}},
 	},
+}
+
+func gatewayUsageBucketView(gran gatewaypb.GatewayUsageGranularity) view[*gatewaypb.GatewayUsageBucket] {
+	header := "DAY"
+	layout := "2006-01-02"
+	if gran == gatewaypb.GatewayUsageGranularity_GATEWAY_USAGE_GRANULARITY_MONTHLY {
+		header = "MONTH"
+		layout = "2006-01"
+	}
+	return view[*gatewaypb.GatewayUsageBucket]{
+		cols: []column[*gatewaypb.GatewayUsageBucket]{
+			{name: "bucketStart", header: header, value: func(b *gatewaypb.GatewayUsageBucket) string {
+				if b.GetBucketStart() == nil {
+					return "-"
+				}
+				return b.GetBucketStart().AsTime().UTC().Format(layout)
+			}},
+			{name: "totalRequests", header: "REQUESTS", value: func(b *gatewaypb.GatewayUsageBucket) string { return strconv.FormatInt(b.GetTotalRequests(), 10) }},
+			{name: "allowedRequests", header: "ALLOWED", value: func(b *gatewaypb.GatewayUsageBucket) string { return strconv.FormatInt(b.GetAllowedRequests(), 10) }},
+			{name: "deniedRequests", header: "DENIED", value: func(b *gatewaypb.GatewayUsageBucket) string { return strconv.FormatInt(b.GetDeniedRequests(), 10) }},
+			{name: "errorRequests", header: "ERRORS", value: func(b *gatewaypb.GatewayUsageBucket) string { return strconv.FormatInt(b.GetErrorRequests(), 10) }},
+			{name: "totalTokens", header: "TOKENS", value: func(b *gatewaypb.GatewayUsageBucket) string { return strconv.FormatInt(b.GetTotalTokens(), 10) }},
+			{name: "usd", header: "USD", value: func(b *gatewaypb.GatewayUsageBucket) string { return formatUSDMicros(b.GetUsdMicros()) }},
+			{name: "inputTokens", header: "INPUT", value: func(b *gatewaypb.GatewayUsageBucket) string { return strconv.FormatInt(b.GetInputTokens(), 10) }},
+			{name: "outputTokens", header: "OUTPUT", value: func(b *gatewaypb.GatewayUsageBucket) string { return strconv.FormatInt(b.GetOutputTokens(), 10) }},
+			{name: "cachedTokens", header: "CACHED", value: func(b *gatewaypb.GatewayUsageBucket) string { return strconv.FormatInt(b.GetCachedTokens(), 10) }},
+			{name: "unpricedRequests", header: "UNPRICED", value: func(b *gatewaypb.GatewayUsageBucket) string { return strconv.FormatInt(b.GetUnpricedRequests(), 10) }},
+		},
+	}
 }

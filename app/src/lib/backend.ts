@@ -2828,11 +2828,14 @@ import {
   normalizeStatus,
   normalizeToken,
   normalizeUsage,
+  normalizeUsageSeries,
   outcomeToProtoEnum,
   periodToProtoEnum,
   scopeToProtoEnum,
   type GatewayApprovalQuorum,
   type GatewayBudget,
+  type GatewayUsageGranularity,
+  type GatewayUsageSeries,
   type GatewayBudgetPeriod,
   type GatewayBudgetScope,
   type GatewayEffect,
@@ -3132,6 +3135,25 @@ export async function getGatewayUsage(
   }
   return normalizeUsage(
     await rpc(accessToken, "gateway", "getGatewayUsage", body, "get gateway usage failed", "reason"),
+  );
+}
+
+export async function getGatewayUsageSeries(
+  accessToken: string,
+  opts: { granularity?: GatewayUsageGranularity; since?: string; until?: string; model?: string; keyId?: string } = {},
+): Promise<GatewayUsageSeries> {
+  const body: Record<string, unknown> = {
+    granularity:
+      opts.granularity === "monthly"
+        ? "GATEWAY_USAGE_GRANULARITY_MONTHLY"
+        : "GATEWAY_USAGE_GRANULARITY_DAILY",
+  };
+  if (opts.since) body.since = opts.since;
+  if (opts.until) body.until = opts.until;
+  if (opts.model) body.model = opts.model;
+  if (opts.keyId) body.keyId = opts.keyId;
+  return normalizeUsageSeries(
+    await rpc(accessToken, "gateway", "getGatewayUsageSeries", body, "get gateway usage series failed", "reason"),
   );
 }
 

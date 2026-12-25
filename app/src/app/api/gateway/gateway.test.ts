@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 
-const ROUTES = ["policies/route.ts", "budgets/route.ts", "events/route.ts", "usage/route.ts", "tokens/route.ts", "tokens/[tokenId]/route.ts", "prices/route.ts", "prices/resolve/route.ts"];
+const ROUTES = ["policies/route.ts", "budgets/route.ts", "events/route.ts", "usage/route.ts", "usage/series/route.ts", "tokens/route.ts", "tokens/[tokenId]/route.ts", "prices/route.ts", "prices/resolve/route.ts"];
 
 test("every gateway BFF route requires a fresh session token and maps 403", () => {
   for (const rel of ROUTES) {
@@ -31,4 +31,12 @@ test("gateway token routes list, create, and revoke, and the events route filter
   assert.match(tokens, /"Cache-Control": "no-store"/, "the raw token must not be cached");
   assert.match(read("tokens/[tokenId]/route.ts"), /export async function DELETE/);
   assert.match(read("events/route.ts"), /gatewayTokenId: sp\.get\("gatewayTokenId"\)/);
+});
+
+test("gateway usage series BFF route validates granularity and maps unimplemented to 501", () => {
+  const src = fs.readFileSync(path.join(import.meta.dirname, "usage/series/route.ts"), "utf8");
+  assert.match(src, /export async function GET/);
+  assert.match(src, /invalid_granularity/);
+  assert.match(src, /getGatewayUsageSeries/);
+  assert.match(src, /status:\s*501/);
 });

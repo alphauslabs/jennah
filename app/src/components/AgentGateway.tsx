@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import GatewayUsageChart from "@/components/GatewayUsageChart";
 import LocalTime from "@/components/LocalTime";
 import ModelPrices from "@/components/ModelPrices";
 import RemoteGateways from "@/components/RemoteGateways";
@@ -30,6 +31,8 @@ import {
   type GatewayStatus,
   type GatewayToken,
   type GatewayUsage,
+  type GatewayUsageGranularity,
+  type GatewayUsageSeries,
   type GatewayWindowRange,
   showGetStarted,
 } from "@/lib/gateway";
@@ -38,6 +41,7 @@ import { fmtTimeLocal } from "@/lib/format";
 interface Props {
   status: GatewayStatus;
   initialUsage: GatewayUsage | null;
+  initialUsageSeries: GatewayUsageSeries | null;
   initialPolicies: GatewayPolicy[];
   initialOperatorPolicies: GatewayPolicy[];
   initialBudgets: GatewayBudget[];
@@ -77,6 +81,10 @@ export default function AgentGateway(props: Props) {
   const [range, setRange] = useState<GatewayWindowRange>("24h");
   const [usage, setUsage] = useState<GatewayUsage | null>(props.initialUsage);
   const [usageLoading, setUsageLoading] = useState(false);
+  const [usageSeries, setUsageSeries] = useState<GatewayUsageSeries | null>(props.initialUsageSeries);
+  const [seriesUnsupported, setSeriesUnsupported] = useState(props.initialUsageSeries === null);
+  const [seriesGranularity, setSeriesGranularity] = useState<GatewayUsageGranularity>("daily");
+  const [seriesLoading, setSeriesLoading] = useState(false);
 
   const [events, setEvents] = useState<GatewayEvent[]>(props.initialEvents);
   const [nextPageToken, setNextPageToken] = useState(props.initialNextPageToken);
@@ -137,6 +145,20 @@ export default function AgentGateway(props: Props) {
           })
           .catch(() => {}),
       );
+      if (!seriesUnsupported) {
+        tasks.push(
+          fetch(`/api/gateway/usage/series?granularity=${seriesGranularity}`)
+            .then(async (res) => {
+              if (res.status === 501) {
+                setSeriesUnsupported(true);
+                setUsageSeries(null);
+              } else if (res.ok) {
+                setUsageSeries((await res.json()) as GatewayUsageSeries);
+              }
+            })
+            .catch(() => {}),
+        );
+      }
       if (!pagedEvents) {
         const qs = new URLSearchParams();
         qs.set("pageSize", "50");
@@ -172,7 +194,7 @@ export default function AgentGateway(props: Props) {
       await Promise.all(tasks);
       setLastRefreshed(fmtTimeLocal(new Date()));
     }
-  }, [tab, range, pagedEvents, filterOutcome, filterModel, filterKeyId, filterGateway, props.canReadEvents, props.canReadBudgets]);
+  }, [tab, range, seriesGranularity, seriesUnsupported, pagedEvents, filterOutcome, filterModel, filterKeyId, filterGateway, props.canReadEvents, props.canReadBudgets]);
 
   useEffect(() => {
     if (!autoRefresh) return;
@@ -204,6 +226,23 @@ export default function AgentGateway(props: Props) {
       }
     } finally {
       setUsageLoading(false);
+    }
+  }
+
+  async function loadSeriesGranularity(nextGranularity: GatewayUsageGranularity) {
+    setSeriesGranularity(nextGranularity);
+    if (!props.canReadEvents) return;
+    setSeriesLoading(true);
+    try {
+      const res = await fetch(`/api/gateway/usage/series?granularity=${nextGranularity}`);
+      if (res.status === 501) {
+        setSeriesUnsupported(true);
+        setUsageSeries(null);
+      } else if (res.ok) {
+        setUsageSeries((await res.json()) as GatewayUsageSeries);
+      }
+    } finally {
+      setSeriesLoading(false);
     }
   }
 
@@ -662,6 +701,15 @@ const client = new Anthropic({
               </div>
             </div>
           </div>
+
+          {usageSeries && (
+            <GatewayUsageChart
+              series={usageSeries}
+              granularity={seriesGranularity}
+              loading={seriesLoading}
+              onGranularityChange={(g) => void loadSeriesGranularity(g)}
+            />
+          )}
 
           {usage && usage.byKey.length > 0 && (
             <section className="card">

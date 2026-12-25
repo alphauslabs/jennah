@@ -239,6 +239,54 @@ func (f *fakeGatewayStore) GetUsageAllTime(_ context.Context, entID string) (gat
 	return f.GetUsage(context.Background(), entID, time.Time{}, time.Now().UTC())
 }
 
+func (f *fakeGatewayStore) GetUsageSeries(_ context.Context, entID string, q gatewaystore.UsageSeriesQuery) (gatewaystore.UsageSeries, error) {
+	nq, err := gatewaystore.NormalizeUsageSeriesQuery(q, time.Now().UTC())
+	if err != nil {
+		return gatewaystore.UsageSeries{}, err
+	}
+	period := gatewaystore.PeriodDaily
+	if nq.Granularity == gatewaystore.GranularityMonthly {
+		period = gatewaystore.PeriodMonthly
+	}
+	byBucket := map[time.Time]gatewaystore.UsageBucket{}
+	for _, ev := range f.events {
+		if ev.EnterpriseID != entID {
+			continue
+		}
+		if nq.Model != "" && ev.Model != nq.Model {
+			continue
+		}
+		if nq.KeyID != "" && ev.KeyID != nq.KeyID {
+			continue
+		}
+		day := gatewaystore.WindowStart(ev.OccurredAt, gatewaystore.PeriodDaily)
+		if day.Before(nq.Since) || !day.Before(nq.Until) {
+			continue
+		}
+		key := gatewaystore.WindowStart(day, period)
+		b := byBucket[key]
+		b.TotalRequests++
+		switch ev.Outcome {
+		case gatewaystore.OutcomeAllow:
+			b.AllowedRequests++
+		case gatewaystore.OutcomeDeny:
+			b.DeniedRequests++
+		case gatewaystore.OutcomeError:
+			b.ErrorRequests++
+		}
+		if ev.PricingStatus == gatewaystore.PricingUnpriced {
+			b.UnpricedRequests++
+		}
+		b.InputTokens += ev.InputTokens
+		b.OutputTokens += ev.OutputTokens
+		b.CachedTokens += ev.CachedTokens
+		b.TotalTokens += ev.InputTokens + ev.OutputTokens
+		b.USDMicros += ev.USDMicros
+		byBucket[key] = b
+	}
+	return gatewaystore.BuildUsageSeries(nq, byBucket), nil
+}
+
 func (f *fakeGatewayStore) ReconcileUsageDays(_ context.Context, opts gatewaystore.ReconcileUsageOptions) (gatewaystore.ReconcileUsageResult, error) {
 	return gatewaystore.ReconcileUsageResult{
 		SinceDay: opts.SinceDay,
@@ -891,5 +939,67 @@ func TestGatewayGetUsageAllTime(t *testing.T) {
 	}
 	if rolling.GetTotalRequests() != 1 || rolling.GetUsdMicros() != 500 {
 		t.Fatalf("rolling = %+v, want 1 req / 500 usd", rolling)
+	}
+}
+
+func TestGatewayUsageSeries(t *testing.T) {
+	st := newFakeGatewayStore()
+	now := time.Now().UTC()
+	today := gatewaystore.WindowStart(now, gatewaystore.PeriodDaily)
+	st.events = []gatewaystore.Event{
+		{
+			EnterpriseID: "ent-1", EventID: "e1", OccurredAt: today.Add(2 * time.Hour),
+			KeyID: "k-1", Model: "gpt-4o", Outcome: gatewaystore.OutcomeAllow,
+			InputTokens: 100, OutputTokens: 50, USDMicros: 500,
+		},
+		{
+			EnterpriseID: "ent-1", EventID: "e2", OccurredAt: today.AddDate(0, 0, -1).Add(3 * time.Hour),
+			KeyID: "k-2", Model: "claude-sonnet", Outcome: gatewaystore.OutcomeDeny,
+		},
+	}
+	svc := NewGateway(context.Background(), &app.Data{
+		Config:       app.Config{Gateway: &app.GatewayConfig{Enabled: true}},
+		GatewayStore: st,
+	})
+	ctx := authctx.With(context.Background(), &authctx.Identity{UserID: "u-1", EnterpriseID: "ent-1"})
+
+	daily, err := svc.GetGatewayUsageSeries(ctx, &gatewaypb.GetGatewayUsageSeriesRequest{})
+	if err != nil {
+		t.Fatalf("GetGatewayUsageSeries daily default: %v", err)
+	}
+	if daily.GetGranularity() != gatewaypb.GatewayUsageGranularity_GATEWAY_USAGE_GRANULARITY_DAILY || len(daily.GetBuckets()) != gatewaystore.DefaultUsageSeriesDays {
+		t.Fatalf("daily = (%v, %d buckets)", daily.GetGranularity(), len(daily.GetBuckets()))
+	}
+	last := daily.GetBuckets()[len(daily.GetBuckets())-1]
+	if last.GetTotalRequests() != 1 || last.GetUsdMicros() != 500 {
+		t.Fatalf("last daily bucket = %+v", last)
+	}
+
+	filtered, err := svc.GetGatewayUsageSeries(ctx, &gatewaypb.GetGatewayUsageSeriesRequest{
+		Granularity: gatewaypb.GatewayUsageGranularity_GATEWAY_USAGE_GRANULARITY_MONTHLY,
+		Model:       "gpt-4o",
+		KeyId:       "k-1",
+	})
+	if err != nil {
+		t.Fatalf("GetGatewayUsageSeries monthly filtered: %v", err)
+	}
+	if len(filtered.GetBuckets()) != gatewaystore.DefaultUsageSeriesMonths {
+		t.Fatalf("monthly buckets = %d, want %d", len(filtered.GetBuckets()), gatewaystore.DefaultUsageSeriesMonths)
+	}
+	if filtered.GetBuckets()[len(filtered.GetBuckets())-1].GetTotalRequests() != 1 {
+		t.Fatalf("filtered monthly last bucket = %+v", filtered.GetBuckets()[len(filtered.GetBuckets())-1])
+	}
+
+	// Bad bounds and excessive spans return InvalidArgument.
+	if _, err := svc.GetGatewayUsageSeries(ctx, &gatewaypb.GetGatewayUsageSeriesRequest{
+		Since: timestamppb.New(today),
+		Until: timestamppb.New(today),
+	}); status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("since==until code = %v, want InvalidArgument", status.Code(err))
+	}
+	if _, err := svc.GetGatewayUsageSeries(ctx, &gatewaypb.GetGatewayUsageSeriesRequest{
+		Granularity: gatewaypb.GatewayUsageGranularity(99),
+	}); status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("unknown granularity code = %v, want InvalidArgument", status.Code(err))
 	}
 }

@@ -566,6 +566,67 @@ func (s *Store) GetUsageAllTime(ctx context.Context, enterpriseID string) (gatew
 	return out, nil
 }
 
+// GetUsageSeries aggregates gateway_usage_daily rows into contiguous zero-filled
+// UTC daily or monthly buckets.
+func (s *Store) GetUsageSeries(ctx context.Context, enterpriseID string, q gatewaystore.UsageSeriesQuery) (gatewaystore.UsageSeries, error) {
+	nq, err := gatewaystore.NormalizeUsageSeriesQuery(q, s.now())
+	if err != nil {
+		return gatewaystore.UsageSeries{}, err
+	}
+	rows, err := s.pool.Query(ctx,
+		`SELECT day,
+		        total_requests, allowed_requests, denied_requests, error_requests, unpriced_requests,
+		        input_tokens, output_tokens, cached_tokens, total_tokens, usd_micros
+		 FROM gateway_usage_daily
+		 WHERE enterprise_id = $1
+		   AND day >= $2::date
+		   AND day < $3::date
+		   AND ($4 = '' OR model = $4)
+		   AND ($5 = '' OR key_id = $5)`,
+		enterpriseID, nq.Since, nq.Until, nq.Model, nq.KeyID,
+	)
+	if err != nil {
+		return gatewaystore.UsageSeries{}, fmt.Errorf("gatewaystore/postgres: get usage series: %w", err)
+	}
+	defer rows.Close()
+
+	period := gatewaystore.PeriodDaily
+	if nq.Granularity == gatewaystore.GranularityMonthly {
+		period = gatewaystore.PeriodMonthly
+	}
+	byBucket := map[time.Time]gatewaystore.UsageBucket{}
+	for rows.Next() {
+		var (
+			day time.Time
+			r   dailyUsageRow
+		)
+		if err := rows.Scan(
+			&day,
+			&r.total, &r.allowed, &r.denied, &r.errReq, &r.unpriced,
+			&r.inTok, &r.outTok, &r.cTok, &r.totalTok, &r.usd,
+		); err != nil {
+			return gatewaystore.UsageSeries{}, fmt.Errorf("gatewaystore/postgres: scan usage series row: %w", err)
+		}
+		key := gatewaystore.WindowStart(day, period)
+		b := byBucket[key]
+		b.TotalRequests += r.total
+		b.AllowedRequests += r.allowed
+		b.DeniedRequests += r.denied
+		b.ErrorRequests += r.errReq
+		b.UnpricedRequests += r.unpriced
+		b.InputTokens += r.inTok
+		b.OutputTokens += r.outTok
+		b.CachedTokens += r.cTok
+		b.TotalTokens += r.totalTok
+		b.USDMicros += r.usd
+		byBucket[key] = b
+	}
+	if err := rows.Err(); err != nil {
+		return gatewaystore.UsageSeries{}, fmt.Errorf("gatewaystore/postgres: get usage series rows: %w", err)
+	}
+	return gatewaystore.BuildUsageSeries(nq, byBucket), nil
+}
+
 // ReconcileUsageDays idempotently recomputes [SinceDay, UntilDay] UTC days from
 // gateway_events and replaces mismatched gateway_usage_daily rows.
 func (s *Store) ReconcileUsageDays(ctx context.Context, opts gatewaystore.ReconcileUsageOptions) (gatewaystore.ReconcileUsageResult, error) {

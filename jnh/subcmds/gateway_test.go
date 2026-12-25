@@ -12,6 +12,7 @@ import (
 
 	gatewaypb "github.com/alphauslabs/jennah-sdk-go/jennah/gateway/v1"
 	"github.com/alphauslabs/jennah/jnh/params"
+	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 func TestGatewayFlagParsers(t *testing.T) {
@@ -317,5 +318,99 @@ func TestGatewayUsageAllTime(t *testing.T) {
 	}
 	if strings.Contains(gotQuery, "allTime") || !strings.Contains(gotQuery, "since=") {
 		t.Errorf("default query = %q, want since= without allTime", gotQuery)
+	}
+}
+
+func TestGatewayUsageSeriesCLI(t *testing.T) {
+	isolateConfigDir(t)
+	var gotPath, gotQuery string
+	var calls int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		gotPath = r.URL.Path
+		gotQuery = r.URL.RawQuery
+		writeProto(w, &gatewaypb.GetGatewayUsageSeriesResponse{
+			Granularity: gatewaypb.GatewayUsageGranularity_GATEWAY_USAGE_GRANULARITY_DAILY,
+			Buckets: []*gatewaypb.GatewayUsageBucket{
+				{
+					BucketStart:      timestamppb.New(time.Date(2026, 12, 24, 0, 0, 0, 0, time.UTC)),
+					TotalRequests:    3,
+					AllowedRequests:  2,
+					DeniedRequests:   1,
+					ErrorRequests:    0,
+					UnpricedRequests: 1,
+					InputTokens:      100,
+					OutputTokens:     50,
+					CachedTokens:     20,
+					TotalTokens:      150,
+					UsdMicros:        12500,
+				},
+			},
+		})
+	}))
+	defer srv.Close()
+	t.Setenv("JENNAH_API_KEY", "jennah_sk_l_test")
+	restore := setEndpoint(t, srv.URL)
+	defer restore()
+
+	run := func(outFmt Format, args ...string) (string, error) {
+		resetPresentation(t)
+		pres.format = outFmt
+		var err error
+		out := captureStdout(t, func() {
+			cmd := gatewayUsageCmd()
+			cmd.SetArgs(args)
+			err = cmd.Execute()
+		})
+		return out, err
+	}
+
+	out, err := run(FormatTable, "--daily")
+	if err != nil {
+		t.Fatalf("usage --daily: %v", err)
+	}
+	if gotPath != "/v1/gateway/usage/series" || !strings.Contains(gotQuery, "granularity=GATEWAY_USAGE_GRANULARITY_DAILY") || strings.Contains(gotQuery, "since=") {
+		t.Fatalf("unexpected daily request: path=%q query=%q", gotPath, gotQuery)
+	}
+	if !strings.Contains(out, "DAY") || !strings.Contains(out, "2026-12-24") || !strings.Contains(out, "$0.0125") || !strings.Contains(out, "INPUT") || !strings.Contains(out, "UNPRICED") {
+		t.Errorf("daily table output = %q", out)
+	}
+
+	monthOut, err := run(FormatTable, "--monthly", "--model", "gpt-4o", "--key-id", "k-1", "--since", "2026-01-01T00:00:00Z")
+	if err != nil {
+		t.Fatalf("usage --monthly: %v", err)
+	}
+	if !strings.Contains(gotQuery, "granularity=GATEWAY_USAGE_GRANULARITY_MONTHLY") ||
+		!strings.Contains(gotQuery, "model=gpt-4o") || !strings.Contains(gotQuery, "keyId=k-1") || !strings.Contains(gotQuery, "since=") {
+		t.Fatalf("unexpected monthly query = %q", gotQuery)
+	}
+	if !strings.Contains(monthOut, "MONTH") || !strings.Contains(monthOut, "INPUT") || !strings.Contains(monthOut, "UNPRICED") {
+		t.Errorf("monthly output = %q", monthOut)
+	}
+
+	jsonOut, err := run(FormatJSON, "--daily")
+	if err != nil {
+		t.Fatalf("usage --daily json: %v", err)
+	}
+	if !strings.Contains(jsonOut, `"totalRequests": "3"`) && !strings.Contains(jsonOut, `"totalRequests": 3`) {
+		t.Errorf("json output = %q", jsonOut)
+	}
+
+	before := calls
+	for _, bad := range [][]string{
+		{"--daily", "--monthly"},
+		{"--daily", "--all"},
+		{"--monthly", "--all"},
+		{"--model", "gpt-4o"},
+		{"--key-id", "k-1"},
+	} {
+		_, err := run(FormatTable, bad...)
+		var ce *cliError
+		if !errors.As(err, &ce) || ce.Reason() != ReasonConflictingFlags {
+			t.Errorf("%v err = %v, want %s", bad, err, ReasonConflictingFlags)
+		}
+	}
+	if calls != before {
+		t.Fatal("conflicting series flags hit the server")
 	}
 }

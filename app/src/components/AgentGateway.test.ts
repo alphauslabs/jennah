@@ -48,3 +48,18 @@ test("Top callers and Top models share fixed breakdown column widths", () => {
     assert.match(CSS, new RegExp(`\\.gw-table-breakdown th:nth-child\\(${col}\\),\\s*\\.gw-table-breakdown td:nth-child\\(${col}\\)\\s*\\{[^}]*width:\\s*\\d+%;`));
   }
 });
+
+test("GatewayUsageChart renders between KPI grid and Top callers and degrades on 501", () => {
+  const kpiIdx = CODE.indexOf('className="gw-kpi-grid"');
+  const chartGate = CODE.indexOf("{usageSeries && (");
+  const chartIdx = CODE.indexOf("<GatewayUsageChart");
+  const callersGate = CODE.indexOf("usage && usage.byKey.length > 0");
+
+  assert.ok(kpiIdx > 0, "KPI grid must exist");
+  assert.ok(chartGate > kpiIdx, "usage chart gate must render after KPI grid");
+  assert.ok(chartIdx > chartGate, "GatewayUsageChart must render inside usageSeries gate");
+  assert.ok(callersGate > chartIdx, "usage chart must render before Top callers");
+  assert.match(CODE, /\/api\/gateway\/usage\/series\?granularity=/);
+  assert.match(CODE, /res\.status === 501/);
+  assert.match(CODE, /setUsageSeries\(null\)/);
+});

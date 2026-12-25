@@ -1079,6 +1079,79 @@ func (s *Store) GetUsageAllTime(ctx context.Context, enterpriseID string) (Usage
 	return out, nil
 }
 
+// GetUsageSeries aggregates GatewayUsageDaily rows into contiguous zero-filled
+// UTC daily or monthly buckets using strong reads.
+func (s *Store) GetUsageSeries(ctx context.Context, enterpriseID string, q UsageSeriesQuery) (UsageSeries, error) {
+	nq, err := NormalizeUsageSeriesQuery(q, s.now())
+	if err != nil {
+		return UsageSeries{}, err
+	}
+	var conds []string
+	params := map[string]any{
+		"ent":   enterpriseID,
+		"since": nq.Since,
+		"until": nq.Until,
+	}
+	conds = append(conds, "EnterpriseId = @ent", "Day >= @since", "Day < @until")
+	if nq.Model != "" {
+		conds = append(conds, "Model = @model")
+		params["model"] = nq.Model
+	}
+	if nq.KeyID != "" {
+		conds = append(conds, "KeyId = @keyID")
+		params["keyID"] = nq.KeyID
+	}
+	stmt := spanner.Statement{
+		SQL: `SELECT Day, TotalRequests, AllowedRequests, DeniedRequests, ErrorRequests,
+		             UnpricedRequests, InputTokens, OutputTokens, CachedTokens, TotalTokens, UsdMicros
+		      FROM GatewayUsageDaily
+		      WHERE ` + strings.Join(conds, " AND "),
+		Params: params,
+	}
+	iter := s.client.Single().Query(ctx, stmt)
+	defer iter.Stop()
+
+	period := PeriodDaily
+	if nq.Granularity == GranularityMonthly {
+		period = PeriodMonthly
+	}
+	byBucket := map[time.Time]UsageBucket{}
+	for {
+		row, err := iter.Next()
+		if err == iterator.Done {
+			break
+		}
+		if err != nil {
+			return UsageSeries{}, fmt.Errorf("gatewaystore: get usage series: %w", err)
+		}
+		var (
+			day time.Time
+			r   dailyUsageRow
+		)
+		if err := row.Columns(
+			&day,
+			&r.total, &r.allowed, &r.denied, &r.errReq, &r.unpriced,
+			&r.inTok, &r.outTok, &r.cTok, &r.totalTok, &r.usd,
+		); err != nil {
+			return UsageSeries{}, fmt.Errorf("gatewaystore: scan usage series row: %w", err)
+		}
+		key := WindowStart(day.UTC(), period)
+		b := byBucket[key]
+		b.TotalRequests += r.total
+		b.AllowedRequests += r.allowed
+		b.DeniedRequests += r.denied
+		b.ErrorRequests += r.errReq
+		b.UnpricedRequests += r.unpriced
+		b.InputTokens += r.inTok
+		b.OutputTokens += r.outTok
+		b.CachedTokens += r.cTok
+		b.TotalTokens += r.totalTok
+		b.USDMicros += r.usd
+		byBucket[key] = b
+	}
+	return BuildUsageSeries(nq, byBucket), nil
+}
+
 // ReconcileUsageDays idempotently recomputes [SinceDay, UntilDay] UTC days from
 // GatewayEvents and replaces mismatched GatewayUsageDaily rows.
 func (s *Store) ReconcileUsageDays(ctx context.Context, opts ReconcileUsageOptions) (ReconcileUsageResult, error) {

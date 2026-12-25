@@ -692,6 +692,10 @@ jnh gateway usage --since 24h
 
 # Inspect lifetime totals retained past eventRetentionDays
 jnh gateway usage --all
+
+# Inspect daily (default 30 UTC days) or monthly (default 12 UTC months) series
+jnh gateway usage --daily
+jnh gateway usage --monthly --model gpt-4o --key-id key_123
 ```
 
-In the Web Console (**Agent gateway** on `/`), the overview window selector includes `24h`, `7d`, `30d`, `90d`, and `All`. Selecting `All` queries the persistent daily usage rollup table (`GatewayUsageDaily` / `gateway_usage_daily`) for lifetime KPIs and titles the breakdown **Top models (all time)** and **Top callers (all time)**. On the CLI, `--all` cannot be combined with `--since` or `--until`.
+In the Web Console (**Agent gateway** on `/`), the overview window selector includes `24h`, `7d`, `30d`, `90d`, and `All`. Selecting `All` queries the persistent daily usage rollup table (`GatewayUsageDaily` / `gateway_usage_daily`) for lifetime KPIs and titles the breakdown **Top models (all time)** and **Top callers (all time)**. Below the KPI cards, **Usage over time** plots independent **Daily** (30 UTC days) and **Monthly** (12 UTC months) bar charts across **USD**, **Tokens**, and **Requests**. On the CLI, `--all`, `--daily`, and `--monthly` are mutually exclusive, and `--model` / `--key-id` apply to `--daily` or `--monthly`.
