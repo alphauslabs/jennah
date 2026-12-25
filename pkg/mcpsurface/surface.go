@@ -29,6 +29,7 @@ import (
 	approvalpb "github.com/alphauslabs/jennah-sdk-go/jennah/approval/v1"
 	authpb "github.com/alphauslabs/jennah-sdk-go/jennah/auth/v1"
 	datastorepb "github.com/alphauslabs/jennah-sdk-go/jennah/datastore/v1"
+	gatewaypb "github.com/alphauslabs/jennah-sdk-go/jennah/gateway/v1"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -57,6 +58,14 @@ type Backend interface {
 	CreateApproval(ctx context.Context, in *approvalpb.CreateApprovalRequest) (*approvalpb.Approval, error)
 	GetApproval(ctx context.Context, approvalID string) (*approvalpb.GetApprovalResponse, error)
 	ListApprovals(ctx context.Context, in *approvalpb.ListApprovalsRequest) (*approvalpb.ListApprovalsResponse, error)
+	GetGatewayStatus(ctx context.Context) (*gatewaypb.GetGatewayStatusResponse, error)
+	ListGatewayPolicies(ctx context.Context) (*gatewaypb.ListGatewayPoliciesResponse, error)
+	ListGatewayTokens(ctx context.Context, in *gatewaypb.ListGatewayTokensRequest) (*gatewaypb.ListGatewayTokensResponse, error)
+	ListGatewayBudgets(ctx context.Context) (*gatewaypb.ListGatewayBudgetsResponse, error)
+	ListGatewayPrices(ctx context.Context, in *gatewaypb.ListGatewayPricesRequest) (*gatewaypb.ListGatewayPricesResponse, error)
+	ResolveGatewayPrice(ctx context.Context, model string) (*gatewaypb.ResolveGatewayPriceResponse, error)
+	GetGatewayUsage(ctx context.Context, in *gatewaypb.GetGatewayUsageRequest) (*gatewaypb.GetGatewayUsageResponse, error)
+	ListGatewayEvents(ctx context.Context, in *gatewaypb.ListGatewayEventsRequest) (*gatewaypb.ListGatewayEventsResponse, error)
 }
 
 // Config is what a human wrote into the host's configuration. Nothing here is
@@ -147,6 +156,11 @@ func Published(cfg Config) []string {
 	if len(cfg.Approvers) > 0 {
 		tools = append(tools, ToolRequestApproval)
 	}
+	tools = append(tools,
+		ToolGetGatewayStatus, ToolListGatewayPolicies, ToolListGatewayTokens,
+		ToolListGatewayBudgets, ToolListGatewayPrices, ToolResolveGatewayPrice,
+		ToolGetGatewayUsage, ToolListGatewayEvents,
+	)
 	if cfg.IncludeManagedAgents {
 		tools = append(tools, ToolListManagedAgents, ToolDescribeManagedAgent)
 	}
@@ -181,6 +195,15 @@ func (s *surface) addTools(srv *mcp.Server) {
 	if len(s.cfg.Approvers) > 0 {
 		mcp.AddTool(srv, &mcp.Tool{Name: ToolRequestApproval, Title: "Request approval", Description: RequestApprovalDescription, Annotations: write}, s.requestApproval)
 	}
+
+	mcp.AddTool(srv, &mcp.Tool{Name: ToolGetGatewayStatus, Title: "Get Agent Gateway status", Description: GetGatewayStatusDescription, Annotations: ro}, s.getGatewayStatus)
+	mcp.AddTool(srv, &mcp.Tool{Name: ToolListGatewayPolicies, Title: "List Agent Gateway policies", Description: ListGatewayPoliciesDescription, Annotations: ro}, s.listGatewayPolicies)
+	mcp.AddTool(srv, &mcp.Tool{Name: ToolListGatewayTokens, Title: "List remote gateway tokens", Description: ListGatewayTokensDescription, Annotations: ro}, s.listGatewayTokens)
+	mcp.AddTool(srv, &mcp.Tool{Name: ToolListGatewayBudgets, Title: "List Agent Gateway budgets", Description: ListGatewayBudgetsDescription, Annotations: ro}, s.listGatewayBudgets)
+	mcp.AddTool(srv, &mcp.Tool{Name: ToolListGatewayPrices, Title: "List Agent Gateway model prices", Description: ListGatewayPricesDescription, Annotations: ro}, s.listGatewayPrices)
+	mcp.AddTool(srv, &mcp.Tool{Name: ToolResolveGatewayPrice, Title: "Resolve Agent Gateway model price", Description: ResolveGatewayPriceDescription, Annotations: ro}, s.resolveGatewayPrice)
+	mcp.AddTool(srv, &mcp.Tool{Name: ToolGetGatewayUsage, Title: "Get Agent Gateway usage", Description: GetGatewayUsageDescription, Annotations: ro}, s.getGatewayUsage)
+	mcp.AddTool(srv, &mcp.Tool{Name: ToolListGatewayEvents, Title: "List Agent Gateway audit events", Description: ListGatewayEventsDescription, Annotations: ro}, s.listGatewayEvents)
 
 	if s.cfg.IncludeManagedAgents {
 		mcp.AddTool(srv, &mcp.Tool{Name: ToolListManagedAgents, Title: "List managed agents", Description: ListManagedAgentsDescription, Annotations: ro}, s.listManagedAgents)

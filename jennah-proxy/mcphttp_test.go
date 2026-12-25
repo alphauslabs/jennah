@@ -15,6 +15,7 @@ import (
 	agentpb "github.com/alphauslabs/jennah-sdk-go/jennah/agent/v1"
 	approvalpb "github.com/alphauslabs/jennah-sdk-go/jennah/approval/v1"
 	authpb "github.com/alphauslabs/jennah-sdk-go/jennah/auth/v1"
+	gatewaypb "github.com/alphauslabs/jennah-sdk-go/jennah/gateway/v1"
 	"github.com/alphauslabs/jennah/pkg/mcpsurface"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/grpc"
@@ -32,11 +33,13 @@ type fakePlatform struct {
 	agentpb.UnimplementedMemoryServiceServer
 	approvalpb.UnimplementedApprovalServiceServer
 	authpb.UnimplementedAuthServiceServer
+	gatewaypb.UnimplementedGatewayServiceServer
 
 	reachable map[string]bool
 
-	mu    sync.Mutex
-	auths []string
+	mu           sync.Mutex
+	auths        []string
+	gatewayAuths []string
 }
 
 func (p *fakePlatform) saw(ctx context.Context) {
@@ -71,6 +74,31 @@ func (p *fakePlatform) InspectMemory(ctx context.Context, _ *agentpb.InspectMemo
 	return &agentpb.InspectMemoryResponse{}, nil
 }
 
+func (p *fakePlatform) GetGatewayStatus(ctx context.Context, _ *gatewaypb.GetGatewayStatusRequest) (*gatewaypb.GetGatewayStatusResponse, error) {
+	p.saw(ctx)
+	md, _ := metadata.FromIncomingContext(ctx)
+	auth := strings.Join(md.Get("authorization"), ",")
+	p.mu.Lock()
+	p.gatewayAuths = append(p.gatewayAuths, auth)
+	p.mu.Unlock()
+	return &gatewaypb.GetGatewayStatusResponse{
+		Enabled:              true,
+		ControlPlaneEndpoint: auth,
+	}, nil
+}
+
+func (p *fakePlatform) ListGatewayPolicies(ctx context.Context, _ *gatewaypb.ListGatewayPoliciesRequest) (*gatewaypb.ListGatewayPoliciesResponse, error) {
+	p.saw(ctx)
+	md, _ := metadata.FromIncomingContext(ctx)
+	auth := strings.Join(md.Get("authorization"), ",")
+	p.mu.Lock()
+	p.gatewayAuths = append(p.gatewayAuths, auth)
+	p.mu.Unlock()
+	return &gatewaypb.ListGatewayPoliciesResponse{
+		Policies: []*gatewaypb.GatewayPolicy{{PolicyId: auth}},
+	}, nil
+}
+
 func (p *fakePlatform) authorizations() []string {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -90,6 +118,7 @@ func endpoint(t *testing.T, p *fakePlatform) (string, *[]string) {
 	authpb.RegisterAuthServiceServer(gs, p)
 	agentpb.RegisterMemoryServiceServer(gs, p)
 	approvalpb.RegisterApprovalServiceServer(gs, p)
+	gatewaypb.RegisterGatewayServiceServer(gs, p)
 	go func() { _ = gs.Serve(lis) }()
 	t.Cleanup(gs.Stop)
 
@@ -569,5 +598,94 @@ func TestMCPEndpointOAuthPinnedWriteTargetsAndChallenge(t *testing.T) {
 	revResp.Body.Close()
 	if revResp.StatusCode != http.StatusUnauthorized || !strings.Contains(revResp.Header.Get("WWW-Authenticate"), "resource_metadata=") {
 		t.Fatalf("revoked oauth /mcp = (%d, %q)", revResp.StatusCode, revResp.Header.Get("WWW-Authenticate"))
+	}
+}
+
+func TestMCPEndpointGatewayToolsAndCredentialIsolation(t *testing.T) {
+	p := &fakePlatform{reachable: map[string]bool{}}
+	base, _ := endpoint(t, p)
+
+	cs, err := dial(t, base+"/mcp", "jennah_sk_alpha")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cs.Close()
+	tools, err := cs.ListTools(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, tool := range tools.Tools {
+		names = append(names, tool.Name)
+	}
+	for _, want := range []string{
+		mcpsurface.ToolGetGatewayStatus,
+		mcpsurface.ToolListGatewayPolicies,
+		mcpsurface.ToolListGatewayTokens,
+		mcpsurface.ToolListGatewayBudgets,
+		mcpsurface.ToolListGatewayPrices,
+		mcpsurface.ToolResolveGatewayPrice,
+		mcpsurface.ToolGetGatewayUsage,
+		mcpsurface.ToolListGatewayEvents,
+	} {
+		if !slices.Contains(names, want) {
+			t.Errorf("tools/list missing gateway tool %q: %v", want, names)
+		}
+	}
+
+	// Concurrent requests with distinct bearer tokens must never cross-contaminate.
+	tokens := []string{"jennah_sk_alpha", "jennah_sk_beta"}
+	var wg sync.WaitGroup
+	errs := make(chan error, len(tokens)*20)
+	for _, tok := range tokens {
+		wg.Add(1)
+		go func(token string) {
+			defer wg.Done()
+			session, err := dial(t, base+"/mcp", token)
+			if err != nil {
+				errs <- err
+				return
+			}
+			defer session.Close()
+			wantAuth := "Bearer " + token
+			for range 10 {
+				res, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: mcpsurface.ToolGetGatewayStatus})
+				if err != nil || res.IsError {
+					errs <- fmt.Errorf("status call failed: %v %v", err, res)
+					return
+				}
+				var st mcpsurface.GatewayStatusOutput
+				raw, _ := json.Marshal(res.StructuredContent)
+				if err := json.Unmarshal(raw, &st); err != nil {
+					errs <- err
+					return
+				}
+				if st.ControlPlaneEndpoint != wantAuth {
+					errs <- fmt.Errorf("get_gateway_status saw %q, want %q", st.ControlPlaneEndpoint, wantAuth)
+					return
+				}
+
+				pres, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: mcpsurface.ToolListGatewayPolicies})
+				if err != nil || pres.IsError {
+					errs <- fmt.Errorf("policies call failed: %v %v", err, pres)
+					return
+				}
+				var pol mcpsurface.ListGatewayPoliciesOutput
+				praw, _ := json.Marshal(pres.StructuredContent)
+				if err := json.Unmarshal(praw, &pol); err != nil {
+					errs <- err
+					return
+				}
+				if len(pol.Policies) != 1 || pol.Policies[0].PolicyID != wantAuth {
+					errs <- fmt.Errorf("list_gateway_policies saw %+v, want %q", pol.Policies, wantAuth)
+					return
+				}
+			}
+		}(tok)
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Error(err)
 	}
 }

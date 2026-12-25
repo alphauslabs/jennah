@@ -23,12 +23,14 @@ export const MCP_DATASET_SCOPES = ["datastore.datasets:read", "datastore.schema:
 // Added only when approvers are named: raising a request and reading requests.
 export const MCP_APPROVAL_SCOPES = ["approval.requests:create", "approval.requests:read"] as const;
 
-// Added when Agent Gateway read access is granted on OAuth consent.
+// Added when Agent Gateway read access is granted via Connect via MCP or OAuth consent.
 export const MCP_GATEWAY_READ_SCOPES = [
   "gateway.policies:read",
   "gateway.budgets:read",
   "gateway.events:read",
 ] as const;
+
+export const MCP_GATEWAY_SCOPES = MCP_GATEWAY_READ_SCOPES;
 
 // The public origin hosts reach the endpoint at, when the deployment names none.
 export const DEFAULT_PUBLIC_API_BASE = "https://jennah.alphaus.cloud";
@@ -46,6 +48,7 @@ export interface McpConnect {
   agents: string[];
   subjects: string[];
   datasets: string[];
+  gatewayRead?: boolean;
   memory: string;
   approvers: string[];
   quorum: McpQuorum;
@@ -83,24 +86,33 @@ export function parseMcpConnect(raw: unknown): { ok: true; value: McpConnect } |
     if (parsed.error) return { ok: false, error: parsed.error };
     sets[field] = parsed.selectors;
   }
+  const gatewayRead = Boolean(body.gatewayRead);
   const memory = String(body.memory ?? "").trim();
   if (memory && ![...sets.agents, ...sets.subjects].some((sel) => selectorMatches(sel, memory))) {
     return { ok: false, error: `The scope to remember into, ${memory}, must be among the agents or subjects the host reads.` };
   }
-  return { ok: true, value: { ...sets, memory, approvers, quorum: q } };
+  return { ok: true, value: { ...sets, gatewayRead, memory, approvers, quorum: q } };
 }
 
 // mcpKeyRequest is the key the action mints: reach over exactly the agents,
 // subjects, and datasets named and nothing else; memory read when any memory is
 // named, memory write only with a write target, dataset reads only when datasets
-// are named, and the approval permissions only when approvers are.
+// are named, approval permissions only when approvers are, and gateway read
+// permissions only when gatewayRead is enabled.
 export function mcpKeyRequest(c: McpConnect): { label: string; scopes: string[]; selectors: SelectorSets } {
   const scopes: string[] = [];
   if (c.agents.length > 0 || c.subjects.length > 0) scopes.push(...MCP_SCOPES);
   if (c.memory) scopes.push(...MCP_WRITE_SCOPES);
   if (c.datasets.length > 0) scopes.push(...MCP_DATASET_SCOPES);
   if (c.approvers.length > 0) scopes.push(...MCP_APPROVAL_SCOPES);
-  const named = [c.memory, ...c.agents.filter((a) => a !== c.memory), ...c.subjects, ...c.datasets].filter(Boolean);
+  if (c.gatewayRead) scopes.push(...MCP_GATEWAY_SCOPES);
+  const named = [
+    c.memory,
+    ...c.agents.filter((a) => a !== c.memory),
+    ...c.subjects,
+    ...c.datasets,
+    ...(c.gatewayRead ? ["Agent Gateway"] : []),
+  ].filter(Boolean);
   return {
     label: `MCP: ${named.slice(0, 3).join(", ")}${named.length > 3 ? ", ..." : ""}`,
     scopes,
@@ -123,8 +135,8 @@ export function mcpEndpointUrl(base: string, c: McpConnect): string {
 
 // mcpConnectable reports whether a request gives the host anything to read.
 export function mcpConnectable(c: McpConnect): string | null {
-  if (c.agents.length === 0 && c.subjects.length === 0 && c.datasets.length === 0) {
-    return "Choose at least one agent, subject, or dataset for the host to read.";
+  if (c.agents.length === 0 && c.subjects.length === 0 && c.datasets.length === 0 && !c.gatewayRead) {
+    return "Choose at least one agent, subject, dataset, or Agent Gateway access for the host to read.";
   }
   return null;
 }

@@ -54,10 +54,10 @@ test("approval permissions and policy come only with approvers", () => {
 });
 
 test("the body is parsed strictly, and the write target must be among what is read", () => {
-  assert.deepEqual(parseMcpConnect({}), { ok: true, value: { agents: [], subjects: [], datasets: [], memory: "", approvers: [], quorum: "any" } });
+  assert.deepEqual(parseMcpConnect({}), { ok: true, value: { agents: [], subjects: [], datasets: [], gatewayRead: false, memory: "", approvers: [], quorum: "any" } });
   assert.deepEqual(
     parseMcpConnect({ agents: ["support.*"], memory: "support.bot-01", approvers: [" Lead@Acme.example ", "lead@acme.example"], quorum: "ALL" }),
-    { ok: true, value: { agents: ["support.*"], subjects: [], datasets: [], memory: "support.bot-01", approvers: ["lead@acme.example"], quorum: "all" } },
+    { ok: true, value: { agents: ["support.*"], subjects: [], datasets: [], gatewayRead: false, memory: "support.bot-01", approvers: ["lead@acme.example"], quorum: "all" } },
   );
   for (const bad of [
     { approvers: ["not an address"] }, { approvers: ["a@b.c&quorum=any"] }, { quorum: "most" },
@@ -108,4 +108,54 @@ test("a refusal names what was refused, in the platform's words when it gave the
   assert.equal(connectRefusal(403, { message: "cannot grant agent reach over billing.bot" }), "cannot grant agent reach over billing.bot");
   assert.match(connectRefusal(403, null), /reach does not cover everything you chose/);
   assert.equal(connectRefusal(502, {}), "Could not create the key (502).");
+});
+
+test("gateway-only MCP key mints without memory or dataset selectors", () => {
+  const parsed = parseMcpConnect({ gatewayRead: true });
+  assert.equal(parsed.ok, true);
+  if (!parsed.ok) return;
+  assert.equal(parsed.value.gatewayRead, true);
+  assert.equal(mcpConnectable(parsed.value), null);
+  const req = mcpKeyRequest(parsed.value);
+  assert.equal(req.label, "MCP: Agent Gateway");
+  assert.deepEqual(req.scopes, ["gateway.policies:read", "gateway.budgets:read", "gateway.events:read"]);
+  assert.deepEqual(req.selectors, { agentSelectors: [], datasetSelectors: [], subjectSelectors: [] });
+  assert.equal(mcpEndpointUrl("https://jennah.alphaus.cloud", parsed.value), "https://jennah.alphaus.cloud/mcp");
+});
+
+test("combined memory, dataset, and gateway MCP key includes all requested scopes", () => {
+  const parsed = parseMcpConnect({
+    agents: ["support.bot-01"],
+    datasets: ["orders"],
+    memory: "support.bot-01",
+    gatewayRead: true,
+  });
+  assert.equal(parsed.ok, true);
+  if (!parsed.ok) return;
+  assert.equal(mcpConnectable(parsed.value), null);
+  const req = mcpKeyRequest(parsed.value);
+  assert.deepEqual(req.scopes, [
+    "agent.agents:read",
+    "agent.memory:read",
+    "agent.memory:write",
+    "datastore.datasets:read",
+    "datastore.schema:read",
+    "datastore.data:read",
+    "gateway.policies:read",
+    "gateway.budgets:read",
+    "gateway.events:read",
+  ]);
+});
+
+test("omitting gatewayRead or setting it false preserves existing behavior", () => {
+  for (const raw of [{}, { gatewayRead: false }]) {
+    const parsed = parseMcpConnect(raw);
+    assert.equal(parsed.ok, true);
+    if (!parsed.ok) return;
+    assert.equal(parsed.value.gatewayRead, false);
+    assert.notEqual(mcpConnectable(parsed.value), null);
+    assert.deepEqual(mcpKeyRequest(parsed.value).scopes, []);
+  }
+  const omitted = mcpKeyRequest(agentOnly);
+  assert.ok(!omitted.scopes.some((s) => s.startsWith("gateway.")));
 });

@@ -19,6 +19,7 @@ import (
 	approvalpb "github.com/alphauslabs/jennah-sdk-go/jennah/approval/v1"
 	authpb "github.com/alphauslabs/jennah-sdk-go/jennah/auth/v1"
 	datastorepb "github.com/alphauslabs/jennah-sdk-go/jennah/datastore/v1"
+	gatewaypb "github.com/alphauslabs/jennah-sdk-go/jennah/gateway/v1"
 	"github.com/alphauslabs/jennah/pkg/mcpsurface"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/grpc/codes"
@@ -74,6 +75,30 @@ func (surfaceBackend) CreateApproval(context.Context, *approvalpb.CreateApproval
 }
 func (surfaceBackend) GetApproval(context.Context, string) (*approvalpb.GetApprovalResponse, error) {
 	return nil, status.Error(codes.NotFound, "no such approval")
+}
+func (surfaceBackend) GetGatewayStatus(context.Context) (*gatewaypb.GetGatewayStatusResponse, error) {
+	return &gatewaypb.GetGatewayStatusResponse{}, nil
+}
+func (surfaceBackend) ListGatewayPolicies(context.Context) (*gatewaypb.ListGatewayPoliciesResponse, error) {
+	return &gatewaypb.ListGatewayPoliciesResponse{}, nil
+}
+func (surfaceBackend) ListGatewayTokens(context.Context, *gatewaypb.ListGatewayTokensRequest) (*gatewaypb.ListGatewayTokensResponse, error) {
+	return &gatewaypb.ListGatewayTokensResponse{}, nil
+}
+func (surfaceBackend) ListGatewayBudgets(context.Context) (*gatewaypb.ListGatewayBudgetsResponse, error) {
+	return &gatewaypb.ListGatewayBudgetsResponse{}, nil
+}
+func (surfaceBackend) ListGatewayPrices(context.Context, *gatewaypb.ListGatewayPricesRequest) (*gatewaypb.ListGatewayPricesResponse, error) {
+	return &gatewaypb.ListGatewayPricesResponse{}, nil
+}
+func (surfaceBackend) ResolveGatewayPrice(context.Context, string) (*gatewaypb.ResolveGatewayPriceResponse, error) {
+	return &gatewaypb.ResolveGatewayPriceResponse{}, nil
+}
+func (surfaceBackend) GetGatewayUsage(context.Context, *gatewaypb.GetGatewayUsageRequest) (*gatewaypb.GetGatewayUsageResponse, error) {
+	return &gatewaypb.GetGatewayUsageResponse{}, nil
+}
+func (surfaceBackend) ListGatewayEvents(context.Context, *gatewaypb.ListGatewayEventsRequest) (*gatewaypb.ListGatewayEventsResponse, error) {
+	return &gatewaypb.ListGatewayEventsResponse{}, nil
 }
 
 // bridgePlatform is the platform the bridge relays to.

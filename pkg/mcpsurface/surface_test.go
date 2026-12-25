@@ -15,6 +15,7 @@ import (
 	approvalpb "github.com/alphauslabs/jennah-sdk-go/jennah/approval/v1"
 	authpb "github.com/alphauslabs/jennah-sdk-go/jennah/auth/v1"
 	datastorepb "github.com/alphauslabs/jennah-sdk-go/jennah/datastore/v1"
+	gatewaypb "github.com/alphauslabs/jennah-sdk-go/jennah/gateway/v1"
 	"github.com/alphauslabs/jennah/pkg/docsurl"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/grpc/codes"
@@ -53,6 +54,21 @@ type fakeBackend struct {
 	approvals   map[string]*approvalpb.GetApprovalResponse
 	created     []*approvalpb.CreateApprovalRequest
 	approvalGet int
+
+	gatewayStatus    *gatewaypb.GetGatewayStatusResponse
+	gatewayPolicies  *gatewaypb.ListGatewayPoliciesResponse
+	gatewayTokens    *gatewaypb.ListGatewayTokensResponse
+	gatewayBudgets   *gatewaypb.ListGatewayBudgetsResponse
+	gatewayPrices    *gatewaypb.ListGatewayPricesResponse
+	gatewayResolved  *gatewaypb.ResolveGatewayPriceResponse
+	gatewayUsage     *gatewaypb.GetGatewayUsageResponse
+	gatewayEvents    *gatewaypb.ListGatewayEventsResponse
+	gatewayErr       error
+	gatewayTokenReqs []*gatewaypb.ListGatewayTokensRequest
+	gatewayPriceReqs []*gatewaypb.ListGatewayPricesRequest
+	gatewayResolveIn []string
+	gatewayUsageReqs []*gatewaypb.GetGatewayUsageRequest
+	gatewayEventReqs []*gatewaypb.ListGatewayEventsRequest
 }
 
 func newFake() *fakeBackend {
@@ -184,6 +200,101 @@ func (f *fakeBackend) GetApproval(_ context.Context, id string) (*approvalpb.Get
 		return nil, status.Error(codes.NotFound, "no such approval")
 	}
 	return r, nil
+}
+
+func (f *fakeBackend) GetGatewayStatus(context.Context) (*gatewaypb.GetGatewayStatusResponse, error) {
+	if f.gatewayErr != nil {
+		return nil, f.gatewayErr
+	}
+	if f.gatewayStatus != nil {
+		return f.gatewayStatus, nil
+	}
+	return &gatewaypb.GetGatewayStatusResponse{}, nil
+}
+
+func (f *fakeBackend) ListGatewayPolicies(context.Context) (*gatewaypb.ListGatewayPoliciesResponse, error) {
+	if f.gatewayErr != nil {
+		return nil, f.gatewayErr
+	}
+	if f.gatewayPolicies != nil {
+		return f.gatewayPolicies, nil
+	}
+	return &gatewaypb.ListGatewayPoliciesResponse{}, nil
+}
+
+func (f *fakeBackend) ListGatewayTokens(_ context.Context, in *gatewaypb.ListGatewayTokensRequest) (*gatewaypb.ListGatewayTokensResponse, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.gatewayTokenReqs = append(f.gatewayTokenReqs, in)
+	if f.gatewayErr != nil {
+		return nil, f.gatewayErr
+	}
+	if f.gatewayTokens != nil {
+		return f.gatewayTokens, nil
+	}
+	return &gatewaypb.ListGatewayTokensResponse{}, nil
+}
+
+func (f *fakeBackend) ListGatewayBudgets(context.Context) (*gatewaypb.ListGatewayBudgetsResponse, error) {
+	if f.gatewayErr != nil {
+		return nil, f.gatewayErr
+	}
+	if f.gatewayBudgets != nil {
+		return f.gatewayBudgets, nil
+	}
+	return &gatewaypb.ListGatewayBudgetsResponse{}, nil
+}
+
+func (f *fakeBackend) ListGatewayPrices(_ context.Context, in *gatewaypb.ListGatewayPricesRequest) (*gatewaypb.ListGatewayPricesResponse, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.gatewayPriceReqs = append(f.gatewayPriceReqs, in)
+	if f.gatewayErr != nil {
+		return nil, f.gatewayErr
+	}
+	if f.gatewayPrices != nil {
+		return f.gatewayPrices, nil
+	}
+	return &gatewaypb.ListGatewayPricesResponse{}, nil
+}
+
+func (f *fakeBackend) ResolveGatewayPrice(_ context.Context, model string) (*gatewaypb.ResolveGatewayPriceResponse, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.gatewayResolveIn = append(f.gatewayResolveIn, model)
+	if f.gatewayErr != nil {
+		return nil, f.gatewayErr
+	}
+	if f.gatewayResolved != nil {
+		return f.gatewayResolved, nil
+	}
+	return &gatewaypb.ResolveGatewayPriceResponse{}, nil
+}
+
+func (f *fakeBackend) GetGatewayUsage(_ context.Context, in *gatewaypb.GetGatewayUsageRequest) (*gatewaypb.GetGatewayUsageResponse, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.gatewayUsageReqs = append(f.gatewayUsageReqs, in)
+	if f.gatewayErr != nil {
+		return nil, f.gatewayErr
+	}
+	if f.gatewayUsage != nil {
+		return f.gatewayUsage, nil
+	}
+	return &gatewaypb.GetGatewayUsageResponse{}, nil
+}
+
+func (f *fakeBackend) ListGatewayEvents(_ context.Context, in *gatewaypb.ListGatewayEventsRequest) (*gatewaypb.ListGatewayEventsResponse, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.gatewayEventReqs = append(f.gatewayEventReqs, in)
+	if f.gatewayErr != nil {
+		return nil, f.gatewayErr
+	}
+	if f.gatewayEvents != nil {
+		return f.gatewayEvents, nil
+	}
+	return &gatewaypb.ListGatewayEventsResponse{}, nil
 }
 
 const ws = "support.bot-01"
@@ -333,18 +444,24 @@ func toolNames(t *testing.T, cs *mcp.ClientSession) []string {
 }
 
 func TestToolsArePublishedPerConfiguration(t *testing.T) {
+	gatewayTools := []string{
+		ToolGetGatewayStatus, ToolListGatewayPolicies, ToolListGatewayTokens,
+		ToolListGatewayBudgets, ToolListGatewayPrices, ToolResolveGatewayPrice,
+		ToolGetGatewayUsage, ToolListGatewayEvents,
+	}
 	for _, tc := range []struct {
 		name      string
 		cfg       Config
 		has, lack []string
 	}{
-		{"read only (OSS default)", Config{}, []string{ToolDescribeReach, ToolRecall, ToolQueryRows, ToolGetApproval}, []string{ToolWrite, ToolOutcome, ToolRequestApproval, ToolListManagedAgents, ToolDescribeManagedAgent}},
-		{"read only (managed agents)", Config{IncludeManagedAgents: true}, []string{ToolDescribeReach, ToolRecall, ToolQueryRows, ToolGetApproval, ToolListManagedAgents, ToolDescribeManagedAgent}, []string{ToolWrite, ToolOutcome, ToolRequestApproval}},
-		{"memory", Config{Memory: ws}, []string{ToolWrite, ToolOutcome}, []string{ToolRequestApproval, ToolListManagedAgents, ToolDescribeManagedAgent}},
-		{"approvers", withApprovers, []string{ToolWrite, ToolRequestApproval}, []string{ToolListManagedAgents, ToolDescribeManagedAgent}},
+		{"read only (OSS default)", Config{}, append([]string{ToolDescribeReach, ToolRecall, ToolQueryRows, ToolGetApproval}, gatewayTools...), []string{ToolWrite, ToolOutcome, ToolRequestApproval, ToolListManagedAgents, ToolDescribeManagedAgent}},
+		{"read only (managed agents)", Config{IncludeManagedAgents: true}, append([]string{ToolDescribeReach, ToolRecall, ToolQueryRows, ToolGetApproval, ToolListManagedAgents, ToolDescribeManagedAgent}, gatewayTools...), []string{ToolWrite, ToolOutcome, ToolRequestApproval}},
+		{"memory", Config{Memory: ws}, append([]string{ToolWrite, ToolOutcome}, gatewayTools...), []string{ToolRequestApproval, ToolListManagedAgents, ToolDescribeManagedAgent}},
+		{"approvers", withApprovers, append([]string{ToolWrite, ToolRequestApproval}, gatewayTools...), []string{ToolListManagedAgents, ToolDescribeManagedAgent}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got := toolNames(t, connect(t, tc.cfg, newFake()))
+			cs := connect(t, tc.cfg, newFake())
+			got := toolNames(t, cs)
 			want := slices.Clone(Published(tc.cfg))
 			slices.Sort(want)
 			if !slices.Equal(got, want) {
@@ -358,6 +475,17 @@ func TestToolsArePublishedPerConfiguration(t *testing.T) {
 			for _, n := range tc.lack {
 				if slices.Contains(got, n) {
 					t.Errorf("%s is published, and this configuration doesn't support it", n)
+				}
+			}
+			res, err := cs.ListTools(t.Context(), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, tool := range res.Tools {
+				if slices.Contains(gatewayTools, tool.Name) {
+					if tool.Annotations == nil || !tool.Annotations.ReadOnlyHint {
+						t.Errorf("gateway tool %q must declare ReadOnlyHint: true", tool.Name)
+					}
 				}
 			}
 		})
@@ -451,6 +579,43 @@ func TestToolDescriptionsStateWhenToCall(t *testing.T) {
 			"what is waiting on a person",
 			docsurl.Base + "mcp/#list_approvals",
 		}},
+		{ToolGetGatewayStatus, GetGatewayStatusDescription, []string{
+			"whether Agent Gateway is enabled",
+			docsurl.Base + "mcp/#get_gateway_status",
+		}},
+		{ToolListGatewayPolicies, ListGatewayPoliciesDescription, []string{
+			"why traffic is allowed, denied, or held for approval",
+			docsurl.Base + "mcp/#list_gateway_policies",
+		}},
+		{ToolListGatewayTokens, ListGatewayTokensDescription, []string{
+			"Raw tokens and token hashes are never returned",
+			"gatewayTokenId",
+			docsurl.Base + "mcp/#list_gateway_tokens",
+		}},
+		{ToolListGatewayBudgets, ListGatewayBudgetsDescription, []string{
+			"budget limits, remaining headroom",
+			"exact micro-USD integers and formatted USD strings",
+			docsurl.Base + "mcp/#list_gateway_budgets",
+		}},
+		{ToolListGatewayPrices, ListGatewayPricesDescription, []string{
+			"custom model pricing overrides",
+			"`" + ToolResolveGatewayPrice + "`",
+			docsurl.Base + "mcp/#list_gateway_prices",
+		}},
+		{ToolResolveGatewayPrice, ResolveGatewayPriceDescription, []string{
+			"failed closed as unpriced",
+			docsurl.Base + "mcp/#resolve_gateway_price",
+		}},
+		{ToolGetGatewayUsage, GetGatewayUsageDescription, []string{
+			"how much Agent Gateway traffic cost",
+			"exact micro-USD integers and formatted USD strings",
+			docsurl.Base + "mcp/#get_gateway_usage",
+		}},
+		{ToolListGatewayEvents, ListGatewayEventsDescription, []string{
+			"At most 100 events come back per call",
+			"nextPageToken",
+			docsurl.Base + "mcp/#list_gateway_events",
+		}},
 		{ToolListManagedAgents, ListManagedAgentsDescription, []string{
 			"AWS Spend Guardrail",
 			docsurl.Base + "mcp/#list_managed_agents",
@@ -470,6 +635,9 @@ func TestToolDescriptionsStateWhenToCall(t *testing.T) {
 			}
 		})
 	}
+	if !strings.Contains(Instructions(Config{}), ToolGetGatewayStatus) || !strings.Contains(Instructions(Config{}), "Agent Gateway") {
+		t.Errorf("server Instructions should guide models to Agent Gateway tools: %s", Instructions(Config{}))
+	}
 }
 
 // TestPublishedDescriptionsAreTheSpecifiedOnes closes the gap between the
@@ -487,6 +655,9 @@ func TestPublishedDescriptionsAreTheSpecifiedOnes(t *testing.T) {
 		ToolRecall:        RecallDescription, ToolInspect: InspectDescription, ToolWrite: WriteDescription, ToolOutcome: OutcomeDescription,
 		ToolListDatasets: ListDatasetsDescription, ToolDescribeDataset: DescribeDatasetDescription, ToolQueryRows: QueryRowsDescription,
 		ToolListApprovals: ListApprovalsDescription, ToolGetApproval: GetApprovalDescription, ToolRequestApproval: RequestApprovalDescription,
+		ToolGetGatewayStatus: GetGatewayStatusDescription, ToolListGatewayPolicies: ListGatewayPoliciesDescription, ToolListGatewayTokens: ListGatewayTokensDescription,
+		ToolListGatewayBudgets: ListGatewayBudgetsDescription, ToolListGatewayPrices: ListGatewayPricesDescription, ToolResolveGatewayPrice: ResolveGatewayPriceDescription,
+		ToolGetGatewayUsage: GetGatewayUsageDescription, ToolListGatewayEvents: ListGatewayEventsDescription,
 		ToolListManagedAgents: ListManagedAgentsDescription, ToolDescribeManagedAgent: DescribeManagedAgentDescription,
 	}
 	for _, tool := range res.Tools {

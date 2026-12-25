@@ -43,6 +43,15 @@ const (
 	ToolGetApproval     = "get_approval"
 	ToolRequestApproval = "request_approval"
 
+	ToolGetGatewayStatus    = "get_gateway_status"
+	ToolListGatewayPolicies = "list_gateway_policies"
+	ToolListGatewayTokens   = "list_gateway_tokens"
+	ToolListGatewayBudgets  = "list_gateway_budgets"
+	ToolListGatewayPrices   = "list_gateway_prices"
+	ToolResolveGatewayPrice = "resolve_gateway_price"
+	ToolGetGatewayUsage     = "get_gateway_usage"
+	ToolListGatewayEvents   = "list_gateway_events"
+
 	ToolListManagedAgents    = "list_managed_agents"
 	ToolDescribeManagedAgent = "describe_managed_agent"
 )
@@ -55,7 +64,7 @@ const docsLine = "\n\nReference for whoever configured this server: " + docsurl.
 func code(s string) string { return "`" + s + "`" }
 
 // DescribeReachDescription makes the surface discoverable from inside it.
-const DescribeReachDescription = `Report what this connection can read and write in Jennah: the memory scopes, datasets, and approvals this credential reaches, where remembering writes, who approvals are put to, and which tools are available as a result.
+const DescribeReachDescription = `Report what this connection can read and write in Jennah: the memory scopes, datasets, approvals, and Agent Gateway read groups this credential reaches, where remembering writes, who approvals are put to, and which tools are available as a result.
 
 Call this FIRST when you need to know what you can look at, or when a read is refused and you need to know why. It reads nothing but the credential's own reach.` + docsLine + "#describe_reach"
 
@@ -137,6 +146,38 @@ Who is asked, and how many must agree, is fixed for this connection. You cannot 
 
 This returns as soon as the request is sent, carrying an approval id and a pending status. It does not wait for anyone to decide. A pending approval is not permission: do not take the action until ` + "`" + ToolGetApproval + "`" + ` reports it approved. Asking again with the same title, summary and payload returns the same request rather than asking twice.` + docsLine + "#request_approval"
 
+const GetGatewayStatusDescription = `Report Agent Gateway health, configuration defaults, rate limits, retention, remote gateway token counts, and monthly audit event quota state.
+
+Call this when the user asks whether Agent Gateway is enabled, what its default effect or rate limit is, whether audit storage is paused, or how close the enterprise is to its token or event quota.` + docsLine + "#get_gateway_status"
+
+const ListGatewayPoliciesDescription = `List the enterprise's Agent Gateway governance policies alongside read-only operator-enforced guardrails, including matchers, approval rules, and body capture settings.
+
+Call this when the user asks why traffic is allowed, denied, or held for approval, or wants to review active LLM and MCP governance rules.` + docsLine + "#list_gateway_policies"
+
+const ListGatewayTokensDescription = `List metadata for remote Agent Gateway tokens (ID, name, last 4 characters, creator, and lifecycle timestamps). Raw tokens and token hashes are never returned.
+
+Call this when the user asks which remote gateways are connected, or to map a ` + "`gatewayTokenId`" + ` on an audit event to a human-readable token name.` + docsLine + "#list_gateway_tokens"
+
+const ListGatewayBudgetsDescription = `List the enterprise's token and USD Agent Gateway budgets with each budget's current UTC window consumption.
+
+Call this when the user asks about budget limits, remaining headroom, or current daily or monthly spend against a cap. Monetary amounts include both exact micro-USD integers and formatted USD strings.` + docsLine + "#list_gateway_budgets"
+
+const ListGatewayPricesDescription = `List the enterprise's own Agent Gateway model price overrides, and optionally recent price change history.
+
+Call this when the user wants to inspect custom model pricing overrides or audit recent price changes. To check the effective price a specific model receives across enterprise overrides, server prices, and built-in defaults, call ` + "`" + ToolResolveGatewayPrice + "`" + `.` + docsLine + "#list_gateway_prices"
+
+const ResolveGatewayPriceDescription = `Resolve the effective Agent Gateway price for a single model across enterprise overrides, server catalog prices, and built-in defaults.
+
+Call this to check what rate applies to a model, verify whether an enterprise override is active, or diagnose why a model failed closed as unpriced under a USD budget.` + docsLine + "#resolve_gateway_price"
+
+const GetGatewayUsageDescription = `Return aggregated Agent Gateway request, token, and USD spend totals across a time window (defaulting to the backend's 24-hour window, or all-time rollups), with breakdowns by API key and model.
+
+Call this when the user asks how much Agent Gateway traffic cost, how many requests were allowed, denied, errored, or unpriced, or which keys or models drove spend. Monetary amounts include both exact micro-USD integers and formatted USD strings.` + docsLine + "#get_gateway_usage"
+
+const ListGatewayEventsDescription = `List governed Agent Gateway audit events newest first, with optional filters for outcome, model, MCP tool, API key, remote gateway token, and RFC 3339 time bounds.
+
+Call this when the user wants to inspect specific allowed, denied, or errored requests, trace latency or token usage per call, or investigate a policy decision. At most 100 events come back per call; use ` + "`nextPageToken`" + ` for older pages.` + docsLine + "#list_gateway_events"
+
 const ListManagedAgentsDescription = `List the managed agents Jennah runs for this enterprise, such as the AWS Spend Guardrail, and the installations of each that this credential can read.
 
 Call this when the user asks about one of them, or what Jennah's agents are doing.` + docsLine + "#list_managed_agents"
@@ -160,9 +201,9 @@ Call this before answering a question about a managed agent's state or activity,
 func Instructions(cfg Config) string {
 	var b strings.Builder
 	if cfg.IncludeManagedAgents {
-		b.WriteString("This server is Jennah, the system of record for this enterprise's agents: what they remember, the records they work on, the approvals people gave or refused, and the managed agents Jennah runs. ")
+		b.WriteString("This server is Jennah, the system of record for this enterprise's agents: what they remember, the records they work on, the approvals people gave or refused, Agent Gateway governance and spend, and the managed agents Jennah runs. ")
 	} else {
-		b.WriteString("This server is Jennah, the system of record for this enterprise's agents: what they remember, the records they work on, and the approvals people gave or refused. ")
+		b.WriteString("This server is Jennah, the system of record for this enterprise's agents: what they remember, the records they work on, the approvals people gave or refused, and Agent Gateway governance and spend. ")
 	}
 	b.WriteString("Call " + code(ToolDescribeReach) + " to learn what this connection can read.\n\n")
 	b.WriteString("Call " + code(ToolRecall) + " before answering anything that could depend on earlier conversation, such as preferences, decisions, names, projects, or corrections, rather than only when asked what is remembered. ")
@@ -171,7 +212,11 @@ func Instructions(cfg Config) string {
 	} else {
 		b.WriteString("For questions about records or an agent's activity, find the dataset with " + code(ToolListDatasets) + " and read it with " + code(ToolQueryRows) + ". ")
 	}
-	b.WriteString("For what people approved or refused, use " + code(ToolListApprovals) + " and " + code(ToolGetApproval) + ".")
+	b.WriteString("For what people approved or refused, use " + code(ToolListApprovals) + " and " + code(ToolGetApproval) + ". ")
+	b.WriteString("To inspect Agent Gateway status, policies, remote tokens, budgets, model prices, usage, and audit events, use " +
+		code(ToolGetGatewayStatus) + ", " + code(ToolListGatewayPolicies) + ", " + code(ToolListGatewayTokens) + ", " +
+		code(ToolListGatewayBudgets) + ", " + code(ToolListGatewayPrices) + ", " + code(ToolResolveGatewayPrice) + ", " +
+		code(ToolGetGatewayUsage) + ", and " + code(ToolListGatewayEvents) + ".")
 	if cfg.Memory != "" {
 		b.WriteString("\n\nThis connection's own memory is the scope \"" + cfg.Memory + "\". Call " + code(ToolWrite) + " when a conversation establishes something durable about the user or their world, especially a correction; not for transient exchange. " +
 			code(ToolOutcome) + " reports what a submitted conversation's formation decided, when that changes what you will do.")

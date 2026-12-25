@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	agentpb "github.com/alphauslabs/jennah-sdk-go/jennah/agent/v1"
+	authpb "github.com/alphauslabs/jennah-sdk-go/jennah/auth/v1"
 	"github.com/alphauslabs/jennah/pkg/managedagents"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -20,6 +21,25 @@ const reachListMax = 100
 // approvalReadPermission widens approval reads from "addressed to me" to the
 // enterprise.
 const approvalReadPermission = "approval.requests:read"
+
+const (
+	gatewayPoliciesReadPermission = "gateway.policies:read"
+	gatewayBudgetsReadPermission  = "gateway.budgets:read"
+	gatewayEventsReadPermission   = "gateway.events:read"
+)
+
+func hasEffectivePermission(who *authpb.WhoAmIResponse, perm string) bool {
+	if !slices.Contains(who.GetPermissions(), perm) {
+		return false
+	}
+	if key := who.GetApiKey(); key != nil && !slices.Contains(key.GetScopes(), perm) {
+		return false
+	}
+	if grant := who.GetOauthGrant(); grant != nil && !slices.Contains(grant.GetScopes(), perm) {
+		return false
+	}
+	return true
+}
 
 type ScopeSummary struct {
 	ScopeID string `json:"scopeId"`
@@ -34,6 +54,7 @@ type ReachOutput struct {
 	Datasets       []string       `json:"datasets" jsonschema:"datasets this credential reads"`
 	MoreDatasets   bool           `json:"moreDatasets,omitempty" jsonschema:"true when more datasets are reachable than listed"`
 	Approvals      string         `json:"approvals" jsonschema:"which approvals this credential reads"`
+	Gateway        []string       `json:"gateway" jsonschema:"Agent Gateway read groups this credential holds: subset of policies, budgets, and events"`
 	RemembersTo    string         `json:"remembersTo,omitempty" jsonschema:"the memory scope remember_conversation writes to; absent when remembering is not available"`
 	ApprovalsPutTo []string       `json:"approvalsPutTo,omitempty" jsonschema:"who request_approval asks; absent when requesting approvals is not available"`
 	ManagedAgents  []string       `json:"managedAgents,omitempty" jsonschema:"managed agents with an installation this credential reads"`
@@ -47,7 +68,7 @@ func (s *surface) describeReach(ctx context.Context, _ *mcp.CallToolRequest, _ s
 	if err != nil {
 		return nil, ReachOutput{}, toolError("describe reach", err)
 	}
-	out := ReachOutput{MemoryScopes: []ScopeSummary{}, Datasets: []string{}, Tools: Published(s.cfg)}
+	out := ReachOutput{MemoryScopes: []ScopeSummary{}, Datasets: []string{}, Gateway: []string{}, Tools: Published(s.cfg)}
 	if s.cfg.IncludeManagedAgents {
 		out.ManagedAgents = []string{}
 	}
@@ -100,13 +121,7 @@ func (s *surface) describeReach(ctx context.Context, _ *mcp.CallToolRequest, _ s
 		}
 	}
 
-	readsAll := slices.Contains(who.GetPermissions(), approvalReadPermission)
-	if key != nil {
-		readsAll = readsAll && slices.Contains(key.GetScopes(), approvalReadPermission)
-	}
-	if grant != nil {
-		readsAll = readsAll && slices.Contains(grant.GetScopes(), approvalReadPermission)
-	}
+	readsAll := hasEffectivePermission(who, approvalReadPermission)
 	switch {
 	case readsAll:
 		out.Approvals = "every approval request in the enterprise"
@@ -120,6 +135,25 @@ func (s *surface) describeReach(ctx context.Context, _ *mcp.CallToolRequest, _ s
 		out.Approvals = "only requests addressed to you as an approver"
 	}
 
+	var missingGateway []string
+	for _, g := range []struct {
+		group string
+		perm  string
+	}{
+		{"policies", gatewayPoliciesReadPermission},
+		{"budgets", gatewayBudgetsReadPermission},
+		{"events", gatewayEventsReadPermission},
+	} {
+		if hasEffectivePermission(who, g.perm) {
+			out.Gateway = append(out.Gateway, g.group)
+		} else {
+			missingGateway = append(missingGateway, g.perm)
+		}
+	}
+	if len(missingGateway) > 0 {
+		out.Notes = append(out.Notes, "Reading all Agent Gateway data needs "+joinEnglish(missingGateway)+".")
+	}
+
 	if s.cfg.Memory != "" {
 		out.RemembersTo = s.cfg.Memory
 	} else {
@@ -131,6 +165,19 @@ func (s *surface) describeReach(ctx context.Context, _ *mcp.CallToolRequest, _ s
 		out.Notes = append(out.Notes, "Requesting approvals is not available: this connection names no approvers (the approver query parameter, or jnh mcp --approver).")
 	}
 	return nil, out, nil
+}
+
+func joinEnglish(items []string) string {
+	switch len(items) {
+	case 0:
+		return ""
+	case 1:
+		return items[0]
+	case 2:
+		return items[0] + " and " + items[1]
+	default:
+		return strings.Join(items[:len(items)-1], ", ") + ", and " + items[len(items)-1]
+	}
 }
 
 // --- managed agents -----------------------------------------------------------

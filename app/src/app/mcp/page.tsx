@@ -30,8 +30,9 @@ export default async function McpPage() {
         <h1>Connect via MCP</h1>
         <p className="muted">
           Jennah&apos;s MCP server lets a host read what your agents keep: memory, datasets,
-          approvals, and managed agents, within the reach of the key or OAuth grant it uses. An{" "}
-          <Link href="/memories">agent&apos;s page</Link> opens this form with that agent filled in.
+          approvals, Agent Gateway governance and spend, and managed agents, within the reach of
+          the key or OAuth grant it uses. An <Link href="/memories">agent&apos;s page</Link> opens
+          this form with that agent filled in.
         </p>
       </header>
       {caps.mintApiKeys ? (

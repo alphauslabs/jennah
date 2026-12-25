@@ -1,7 +1,7 @@
 # MCP server
 
-Jennah exposes agent memory, application datasets, and approval requests and
-decisions over the
+Jennah exposes agent memory, application datasets, approval requests and
+decisions, and Agent Gateway inspection data over the
 [Model Context Protocol](https://modelcontextprotocol.io) (MCP). Compatible MCP
 hosts, such as Claude Code, Cursor, hosted agent runtimes, or custom agent
 loops, can read these resources through standard MCP tool calls, write to a
@@ -45,11 +45,14 @@ server grants access to everything the credential permits.
 | Datasets | [`list_datasets`](#list_datasets), [`describe_dataset`](#describe_dataset), [`query_rows`](#query_rows) | Always (read-only) |
 | Approvals | [`list_approvals`](#list_approvals), [`get_approval`](#get_approval) | Always |
 | | [`request_approval`](#request_approval) | With [approvers configured](#approvals) |
+| Agent Gateway | [`get_gateway_status`](#get_gateway_status), [`list_gateway_policies`](#list_gateway_policies), [`list_gateway_tokens`](#list_gateway_tokens), [`list_gateway_budgets`](#list_gateway_budgets), [`list_gateway_prices`](#list_gateway_prices), [`resolve_gateway_price`](#resolve_gateway_price), [`get_gateway_usage`](#get_gateway_usage), [`list_gateway_events`](#list_gateway_events) | Always (read-only) |
 
 Every tool still needs the matching permission on the credential: memory tools
-need `agent.memory:read`, dataset tools `datastore.datasets:read`,
-`datastore.schema:read`, and `datastore.data:read`, and approval reads
-`approval.requests:read`.
+need `agent.memory:read`, dataset tools need `datastore.datasets:read`,
+`datastore.schema:read`, and `datastore.data:read`, approval reads need
+`approval.requests:read`, and Agent Gateway reads need `gateway.policies:read`,
+`gateway.budgets:read`, and `gateway.events:read`. No gateway mutation tool is
+published on MCP.
 
 ## Remote endpoint
 
@@ -79,9 +82,11 @@ console, or an agent's page) generates
 an API key scoped to your selection and displays the endpoint URL and
 authorization header. You can select which agent or subject memory scopes and
 datasets the host may read (by ID or selector, such as `support.*` or
-`guardrail.e2e.*`), an optional `memory` scope for writes, and approvers.
-Opening the form from an agent's page pre-fills that agent. To create a key
-manually, see [API keys](access-control.md).
+`guardrail.e2e.*`), opt in to **Read Agent Gateway** (`gateway.policies:read`,
+`gateway.budgets:read`, and `gateway.events:read`, including gateway-only keys
+without memory or dataset selectors), and optionally configure a `memory` scope
+for writes and approvers. Opening the form from an agent's page pre-fills that
+agent. To create a key manually, see [API keys](access-control.md).
 
 ### Host configuration
 
@@ -225,10 +230,12 @@ To ensure the host uses Jennah for memory:
 
 Reports what the connection can read and write: the memory scopes, datasets, and
 approvals accessible to the credential (up to 100 of each, with a truncation
-flag when more exist), the configured `memory` write scope, the configured
-approvers for `request_approval`, and the available tools. It also indicates
-which capabilities are not configured and how to enable them. The server's
-initialization instructions direct the model to call this tool first.
+flag when more exist), the Agent Gateway read groups (`gateway`: a subset of
+`policies`, `budgets`, and `events`), the configured `memory` write scope, the
+configured approvers for `request_approval`, and the available tools. It also
+lists notes for capabilities that are not configured or missing `gateway.*:read`
+permissions and explains how to enable them. The server's initialization
+instructions direct the model to call this tool first.
 
 ### `recall_memory`
 
@@ -345,6 +352,97 @@ Requests are deduplicated using a key derived from the title, summary, payload,
 memory scope, and approval policy, so repeating an identical request returns the
 existing approval without sending duplicate notifications. When the `memory`
 scope is an agent workspace, the request is raised for that agent.
+
+### `get_gateway_status`
+
+Requires `gateway.policies:read`. Takes no arguments and returns Agent Gateway
+enablement flags (`enabled`, `otlpEnabled`), `defaultEffect`,
+`maxRequestsPerMinute`, `operatorPolicyCount`, `eventRetentionDays`,
+`bodyRedactionActive`, `controlPlaneEndpoint`, remote gateway token counts
+(`activeGatewayTokens`, `maxGatewayTokens`), and monthly audit event quota state
+(`monthlyGatewayEventsUsed`, `monthlyGatewayEventsLimit`, `auditStoragePaused`).
+Succeeds with `enabled: false` when gateway storage is not configured.
+
+### `list_gateway_policies`
+
+Requires `gateway.policies:read`. Takes no arguments and returns
+`defaultEffect`, read-only `operatorPolicies` (`operatorEnforced: true`), and
+enterprise `policies`. Each policy includes its `policyId`, `priority`,
+`enabled`, `effect`, `description`, matchers (`roles`, `keyIds`, `models`,
+`mcpTools`, and `paths`), approval settings (`requireApproval`, `approvers`,
+`approvalQuorum`, and `approvalTtlSeconds`), and capture settings
+(`captureDataset` and `captureBodies`).
+
+### `list_gateway_tokens`
+
+Requires `gateway.policies:read`. Lists metadata for remote Agent Gateway tokens
+(`tokenId`, `name`, `last4`, `createdBy`, `createdAt`, `lastUsedAt`, and
+`revokedAt`). Raw tokens and token hashes are never returned.
+
+| Argument | Description |
+|----------|-------------|
+| `includeRevoked` | Include revoked tokens (boolean, default `false`) |
+
+### `list_gateway_budgets`
+
+Requires `gateway.budgets:read`. Takes no arguments and lists each token and USD
+budget (`budgetId`, `scopeKind`, `scopeId`, `period`, `maxTokens`,
+`maxUsdMicros`, formatted `maxUsd` when positive, and `enabled`) together with
+`currentUsage` (`inputTokens`, `outputTokens`, `cachedTokens`, `totalTokens`,
+`usdMicros`, formatted `usd`, `requestCount`, `windowStart`, and `updatedAt`).
+Formatted USD strings use `$%.4f`.
+
+### `list_gateway_prices`
+
+Requires `gateway.budgets:read`. Lists enterprise model price overrides
+(`pattern`, `terms`, `updatedBy`, `createdAt`, and `updatedAt`). Rate terms
+report both exact micro-USD per 1M tokens and formatted USD per 1M token
+strings, plus optional long-context tier thresholds and rates.
+
+| Argument | Description |
+|----------|-------------|
+| `includeHistory` | Include recent price change entries with `before` and `after` terms (boolean, default `false`) |
+
+### `resolve_gateway_price`
+
+Requires `gateway.budgets:read`. Resolves the effective price for a single model
+across enterprise overrides, server catalog prices, and built-in defaults.
+Returns `priced`, `source` (`enterprise`, `server`, or `built_in`), matched
+`pattern`, effective `terms`, optional `serverTerms` (when overridden by an
+enterprise price), and a `note` explaining that USD budgets fail closed when
+`priced` is `false`.
+
+| Argument | Description |
+|----------|-------------|
+| `model` | Model name to resolve (required; empty or whitespace-only values are refused locally) |
+
+### `get_gateway_usage`
+
+Requires `gateway.events:read`. Returns aggregated request, token, and USD spend
+totals with `byKey` and `byModel` breakdowns. Monetary fields include both exact
+`usdMicros` integers and formatted `usd` strings (`$%.4f`). Truncated breakdowns
+set `moreKeys` or `moreModels`.
+
+| Argument | Description |
+|----------|-------------|
+| `allTime` | Return all-time rollup totals instead of a bounded window (boolean; cannot be combined with `since` or `until`) |
+| `since`, `until` | Optional RFC 3339 window bounds; leave unset with `allTime: false` for the backend's 24-hour default |
+| `top` | Maximum entries returned in `byKey` and `byModel` (default `20`, max `100`) |
+
+### `list_gateway_events`
+
+Requires `gateway.events:read`. Lists governed Agent Gateway audit events newest
+first, returning `events` (including identity, path, model, MCP tool, policy ID,
+outcome, HTTP status, latency, tokens, `usdMicros`, formatted `usd`, pricing
+status, capture dataset, and `gatewayTokenId`), `more`, and `nextPageToken`.
+
+| Argument | Description |
+|----------|-------------|
+| `outcome` | Filter by outcome: `allow`, `deny`, or `error` |
+| `model`, `mcpTool`, `keyId`, `gatewayTokenId` | Optional exact or pattern filters forwarded to the backend |
+| `since`, `until` | Optional RFC 3339 timestamp bounds |
+| `limit` | Events per page (default `20`, max `100`) |
+| `pageToken` | The `nextPageToken` from an earlier call with the same filters |
 
 ## Approvals
 

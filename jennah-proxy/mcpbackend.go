@@ -7,6 +7,7 @@ import (
 	approvalpb "github.com/alphauslabs/jennah-sdk-go/jennah/approval/v1"
 	authpb "github.com/alphauslabs/jennah-sdk-go/jennah/auth/v1"
 	datastorepb "github.com/alphauslabs/jennah-sdk-go/jennah/datastore/v1"
+	gatewaypb "github.com/alphauslabs/jennah-sdk-go/jennah/gateway/v1"
 	"github.com/alphauslabs/jennah/pkg/mcpsurface"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/metadata"
@@ -27,6 +28,7 @@ type mcpBackend struct {
 	schema   datastorepb.SchemaServiceClient
 	data     datastorepb.DataServiceClient
 	approval approvalpb.ApprovalServiceClient
+	gateway  gatewaypb.GatewayServiceClient
 }
 
 var _ mcpsurface.Backend = (*mcpBackend)(nil)
@@ -41,6 +43,7 @@ func newMCPBackend(conn grpc.ClientConnInterface, bearer string) *mcpBackend {
 		schema:   datastorepb.NewSchemaServiceClient(conn),
 		data:     datastorepb.NewDataServiceClient(conn),
 		approval: approvalpb.NewApprovalServiceClient(conn),
+		gateway:  gatewaypb.NewGatewayServiceClient(conn),
 	}
 }
 
@@ -107,4 +110,36 @@ func (b *mcpBackend) CreateApproval(ctx context.Context, in *approvalpb.CreateAp
 
 func (b *mcpBackend) GetApproval(ctx context.Context, approvalID string) (*approvalpb.GetApprovalResponse, error) {
 	return b.approval.GetApproval(b.out(ctx), &approvalpb.GetApprovalRequest{ApprovalId: approvalID})
+}
+
+func (b *mcpBackend) GetGatewayStatus(ctx context.Context) (*gatewaypb.GetGatewayStatusResponse, error) {
+	return b.gateway.GetGatewayStatus(b.out(ctx), &gatewaypb.GetGatewayStatusRequest{})
+}
+
+func (b *mcpBackend) ListGatewayPolicies(ctx context.Context) (*gatewaypb.ListGatewayPoliciesResponse, error) {
+	return b.gateway.ListGatewayPolicies(b.out(ctx), &gatewaypb.ListGatewayPoliciesRequest{})
+}
+
+func (b *mcpBackend) ListGatewayTokens(ctx context.Context, in *gatewaypb.ListGatewayTokensRequest) (*gatewaypb.ListGatewayTokensResponse, error) {
+	return b.gateway.ListGatewayTokens(b.out(ctx), in)
+}
+
+func (b *mcpBackend) ListGatewayBudgets(ctx context.Context) (*gatewaypb.ListGatewayBudgetsResponse, error) {
+	return b.gateway.ListGatewayBudgets(b.out(ctx), &gatewaypb.ListGatewayBudgetsRequest{})
+}
+
+func (b *mcpBackend) ListGatewayPrices(ctx context.Context, in *gatewaypb.ListGatewayPricesRequest) (*gatewaypb.ListGatewayPricesResponse, error) {
+	return b.gateway.ListGatewayPrices(b.out(ctx), in)
+}
+
+func (b *mcpBackend) ResolveGatewayPrice(ctx context.Context, model string) (*gatewaypb.ResolveGatewayPriceResponse, error) {
+	return b.gateway.ResolveGatewayPrice(b.out(ctx), &gatewaypb.ResolveGatewayPriceRequest{Model: model})
+}
+
+func (b *mcpBackend) GetGatewayUsage(ctx context.Context, in *gatewaypb.GetGatewayUsageRequest) (*gatewaypb.GetGatewayUsageResponse, error) {
+	return b.gateway.GetGatewayUsage(b.out(ctx), in)
+}
+
+func (b *mcpBackend) ListGatewayEvents(ctx context.Context, in *gatewaypb.ListGatewayEventsRequest) (*gatewaypb.ListGatewayEventsResponse, error) {
+	return b.gateway.ListGatewayEvents(b.out(ctx), in)
 }

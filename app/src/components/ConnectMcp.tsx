@@ -18,6 +18,7 @@ export default function ConnectMcp({ agentId = "" }: { agentId?: string }) {
   const [agents, setAgents] = useState(agentId);
   const [subjects, setSubjects] = useState("");
   const [datasets, setDatasets] = useState("");
+  const [gatewayRead, setGatewayRead] = useState(false);
   const [memory, setMemory] = useState(agentId);
   const [approvers, setApprovers] = useState("");
   const [quorum, setQuorum] = useState<McpQuorum>("any");
@@ -39,6 +40,7 @@ export default function ConnectMcp({ agentId = "" }: { agentId?: string }) {
           agents: splitApprovers(agents),
           subjects: splitApprovers(subjects),
           datasets: splitApprovers(datasets),
+          gatewayRead,
           memory: memory.trim(),
           approvers: named,
           quorum,
@@ -68,9 +70,9 @@ export default function ConnectMcp({ agentId = "" }: { agentId?: string }) {
       <h2>Connect via MCP</h2>
       <p className="muted">
         Give an MCP host (Claude Code, Cursor, a hosted agent runtime) what Jennah keeps for
-        your agents: memory, datasets, approvals, and managed agents. This creates an API key
-        that reads only what you choose below, and shows the URL and header to configure the
-        host with.
+        your agents: memory, datasets, approvals, Agent Gateway governance and spend, and managed
+        agents. This creates an API key that reads only what you choose below, and shows the URL
+        and header to configure the host with.
       </p>
 
       {error && (
@@ -119,6 +121,21 @@ export default function ConnectMcp({ agentId = "" }: { agentId?: string }) {
             value={datasets}
             onChange={(e) => setDatasets(e.target.value)}
           />
+          <label className="mcp-connect-label" htmlFor="mcp-gateway-read" style={{ display: "flex", gap: 8, alignItems: "center" }}>
+            <input
+              id="mcp-gateway-read"
+              type="checkbox"
+              checked={gatewayRead}
+              onChange={(e) => setGatewayRead(e.target.checked)}
+            />
+            <span>
+              <strong>Read Agent Gateway</strong>{" "}
+              <span className="muted">
+                (read-only access to status, policies, remote gateway tokens, budgets, model prices,
+                usage analytics, and audit events)
+              </span>
+            </span>
+          </label>
           <label className="mcp-connect-label" htmlFor="mcp-memory">
             Memory it remembers into{" "}
             <span className="muted">(optional; one agent or subject id from above; leave empty for a host that only reads)</span>
