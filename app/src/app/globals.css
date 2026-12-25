@@ -2886,15 +2886,41 @@ a.catalog-card:hover {
   display: flex;
   gap: 4px;
 }
+.gw-chart-stage {
+  position: relative;
+}
 .gw-chart-body {
   width: 100%;
   overflow-x: auto;
 }
+.gw-chart-popover {
+  position: absolute;
+  z-index: 10;
+  pointer-events: none;
+  min-width: 176px;
+  max-width: 240px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--fg);
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.12);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.gw-chart-popover-title {
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+.gw-chart-popover-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 14px;
+  font-variant-numeric: tabular-nums;
+}
 .gw-chart-svg {
   display: block;
-  width: 100%;
-  height: auto;
-  min-width: 420px;
+  font-family: inherit;
 }
 .gw-chart-gridline {
   stroke: var(--border);
@@ -2902,7 +2928,7 @@ a.catalog-card:hover {
 }
 .gw-chart-axis-text {
   fill: var(--muted);
-  font-size: 11px;
+  font: 400 12px/1 system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
   font-variant-numeric: tabular-nums;
 }
 .gw-chart-hit {
@@ -2937,13 +2963,12 @@ a.catalog-card:hover {
 }
 .gw-chart-footer {
   display: flex;
-  justify-content: space-between;
+  justify-content: flex-end;
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
   margin-top: 8px;
   font-size: 12.5px;
-  min-height: 22px;
 }
 .gw-chart-legend {
   display: flex;

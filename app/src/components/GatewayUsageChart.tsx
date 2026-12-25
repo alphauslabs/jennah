@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import {
   computeUsageChartLayout,
   formatTokenCount,
@@ -18,13 +18,13 @@ interface Props {
   onGranularityChange: (g: GatewayUsageGranularity) => void;
 }
 
-const SVG_WIDTH = 720;
+const DEFAULT_SVG_WIDTH = 720;
+const MIN_SVG_WIDTH = 420;
 const SVG_HEIGHT = 220;
 const PAD_LEFT = 56;
 const PAD_RIGHT = 14;
 const PAD_TOP = 14;
 const PAD_BOTTOM = 30;
-const PLOT_W = SVG_WIDTH - PAD_LEFT - PAD_RIGHT;
 const PLOT_H = SVG_HEIGHT - PAD_TOP - PAD_BOTTOM;
 
 export default function GatewayUsageChart({
@@ -35,14 +35,39 @@ export default function GatewayUsageChart({
 }: Props) {
   const [metric, setMetric] = useState<GatewayUsageMetric>("usd");
   const [activeIdx, setActiveIdx] = useState<number | null>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const [svgWidth, setSvgWidth] = useState(DEFAULT_SVG_WIDTH);
+
+  useLayoutEffect(() => {
+    const el = bodyRef.current;
+    if (!el) return;
+    const obs = new ResizeObserver(([entry]) => {
+      const w = Math.max(MIN_SVG_WIDTH, Math.round(entry.contentRect.width));
+      setSvgWidth((prev) => (Math.abs(prev - w) > 1 ? w : prev));
+    });
+    obs.observe(el);
+    return () => obs.disconnect();
+  }, []);
 
   const layout = computeUsageChartLayout(series, metric);
   const count = layout.bars.length;
-  const slotW = count > 0 ? PLOT_W / count : PLOT_W;
+  const plotW = svgWidth - PAD_LEFT - PAD_RIGHT;
+  const slotW = count > 0 ? plotW / count : plotW;
   const barW = Math.max(3, Math.min(28, slotW * 0.72));
-  const labelEvery = count > 18 ? Math.ceil(count / 6) : count > 12 ? 2 : 1;
+  const labelEvery = count > 0 ? Math.max(1, Math.ceil(64 / Math.max(slotW, 1))) : 1;
 
   const activeBar = activeIdx !== null && activeIdx >= 0 && activeIdx < count ? layout.bars[activeIdx] : null;
+  let popoverStyle: { left?: number; right?: number; top: number } | null = null;
+  if (activeBar && activeIdx !== null) {
+    const containerW = bodyRef.current?.clientWidth || svgWidth;
+    const scrollLeft = bodyRef.current?.scrollLeft || 0;
+    const activeXCenter = PAD_LEFT + slotW * activeIdx + slotW / 2 - scrollLeft;
+    const offset = Math.max(barW / 2, 10) + 8;
+    popoverStyle =
+      activeXCenter <= containerW / 2
+        ? { left: Math.max(8, Math.round(activeXCenter + offset)), top: 8 }
+        : { right: Math.max(8, Math.round(containerW - activeXCenter + offset)), top: 8 };
+  }
   const summaryLabel = `${granularity === "monthly" ? "Monthly" : "Daily"} Agent Gateway ${
     metric === "usd" ? "USD spend" : metric === "tokens" ? "token usage" : "request counts"
   } in UTC`;
@@ -97,13 +122,17 @@ export default function GatewayUsageChart({
         </div>
       </div>
 
-      <div className="gw-chart-body">
-        <svg
-          className="gw-chart-svg"
-          viewBox={`0 0 ${SVG_WIDTH} ${SVG_HEIGHT}`}
-          role="img"
-          aria-label={summaryLabel}
-        >
+      <div className="gw-chart-stage">
+        <div className="gw-chart-body" ref={bodyRef}>
+          <svg
+            className="gw-chart-svg"
+            width={svgWidth}
+            height={SVG_HEIGHT}
+            viewBox={`0 0 ${svgWidth} ${SVG_HEIGHT}`}
+            role="img"
+            aria-label={summaryLabel}
+            onMouseLeave={() => setActiveIdx(null)}
+          >
           {layout.ticks.map((tick) => {
             const ratio = layout.maxValue > 0 ? tick / layout.maxValue : 0;
             const y = PAD_TOP + PLOT_H * (1 - ratio);
@@ -111,7 +140,7 @@ export default function GatewayUsageChart({
               <g key={tick}>
                 <line
                   x1={PAD_LEFT}
-                  x2={SVG_WIDTH - PAD_RIGHT}
+                  x2={svgWidth - PAD_RIGHT}
                   y1={y}
                   y2={y}
                   className="gw-chart-gridline"
@@ -219,37 +248,55 @@ export default function GatewayUsageChart({
             );
           })}
         </svg>
+        </div>
+
+        {activeBar && popoverStyle && (
+          <div
+            className="gw-chart-popover"
+            style={popoverStyle}
+            role="status"
+            aria-live="polite"
+          >
+            <div className="gw-chart-popover-title">{activeBar.heading}</div>
+            <div className="gw-chart-popover-row">
+              <span className="muted">Spend</span>
+              <span>{formatUsdMicros(activeBar.bucket.usdMicros)}</span>
+            </div>
+            <div className="gw-chart-popover-row">
+              <span className="muted">Tokens</span>
+              <span>{formatTokenCount(activeBar.bucket.totalTokens)}</span>
+            </div>
+            <div className="gw-chart-popover-row">
+              <span className="muted">Allowed</span>
+              <span>{activeBar.bucket.allowedRequests.toLocaleString("en-US")}</span>
+            </div>
+            <div className="gw-chart-popover-row">
+              <span className="muted">Denied</span>
+              <span>{activeBar.bucket.deniedRequests.toLocaleString("en-US")}</span>
+            </div>
+            <div className="gw-chart-popover-row">
+              <span className="muted">Errors</span>
+              <span>{activeBar.bucket.errorRequests.toLocaleString("en-US")}</span>
+            </div>
+            {activeBar.bucket.unpricedRequests > 0 && (
+              <div className="gw-chart-popover-row">
+                <span className="muted">Unpriced</span>
+                <span>{activeBar.bucket.unpricedRequests.toLocaleString("en-US")}</span>
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
-      <div className="gw-chart-footer">
-        <div className="gw-chart-tooltip" role="status" aria-live="polite">
-          {activeBar ? (
-            <>
-              <strong>{activeBar.heading}</strong>
-              <span> &middot; {formatUsdMicros(activeBar.bucket.usdMicros)}</span>
-              <span> &middot; {formatTokenCount(activeBar.bucket.totalTokens)} tokens</span>
-              <span>
-                {" "}
-                &middot; {activeBar.bucket.allowedRequests.toLocaleString("en-US")} allowed,{" "}
-                {activeBar.bucket.deniedRequests.toLocaleString("en-US")} denied,{" "}
-                {activeBar.bucket.errorRequests.toLocaleString("en-US")} errors
-                {activeBar.bucket.unpricedRequests > 0
-                  ? `, ${activeBar.bucket.unpricedRequests.toLocaleString("en-US")} unpriced`
-                  : ""}
-              </span>
-            </>
-          ) : (
-            <span className="muted">Hover or focus a bar to inspect exact UTC bucket metrics.</span>
-          )}
-        </div>
-        {metric === "requests" && (
+      {metric === "requests" && (
+        <div className="gw-chart-footer">
           <div className="gw-chart-legend" aria-label="Request outcome legend">
             <span><i className="gw-chart-swatch gw-chart-bar-allow" /> Allowed</span>
             <span><i className="gw-chart-swatch gw-chart-bar-deny" /> Denied</span>
             <span><i className="gw-chart-swatch gw-chart-bar-error" /> Errors</span>
           </div>
-        )}
-      </div>
+        </div>
+      )}
     </section>
   );
 }
