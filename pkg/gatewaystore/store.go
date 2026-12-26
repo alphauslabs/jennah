@@ -351,7 +351,7 @@ func (s *Store) listBudgetUsage(ctx context.Context, ro *spanner.ReadOnlyTransac
 
 	usageStmt := spanner.Statement{
 		SQL: `SELECT ScopeKind, ScopeId, Period, WindowStart,
-		             InputTokens, OutputTokens, CachedTokens, TotalTokens,
+		             InputTokens, OutputTokens, CachedTokens, CacheWriteTokens, TotalTokens,
 		             UsdMicros, RequestCount, UpdatedAt
 		      FROM GatewayBudgetUsage
 		      WHERE EnterpriseId = @ent
@@ -378,14 +378,16 @@ func (s *Store) listBudgetUsage(ctx context.Context, ro *spanner.ReadOnlyTransac
 		var (
 			u                 BudgetUsage
 			scopeKind, period string
+			cacheWrite        spanner.NullInt64
 		)
 		if err := row.Columns(
 			&scopeKind, &u.ScopeID, &period, &u.WindowStart,
-			&u.InputTokens, &u.OutputTokens, &u.CachedTokens, &u.TotalTokens,
+			&u.InputTokens, &u.OutputTokens, &u.CachedTokens, &cacheWrite, &u.TotalTokens,
 			&u.USDMicros, &u.RequestCount, &u.UpdatedAt,
 		); err != nil {
 			return nil, fmt.Errorf("gatewaystore: scan budget usage: %w", err)
 		}
+		u.CacheWriteTokens = cacheWrite.Int64
 		u.EnterpriseID = enterpriseID
 		u.ScopeKind = BudgetScope(scopeKind)
 		u.Period = BudgetPeriod(period)
@@ -559,33 +561,34 @@ func (s *Store) RecordEvent(ctx context.Context, ev Event, incrementBudgets bool
 
 		var muts []*spanner.Mutation
 		muts = append(muts, spanner.InsertMap("GatewayEvents", map[string]any{
-			"EnterpriseId":   ev.EnterpriseID,
-			"OccurredAt":     ev.OccurredAt,
-			"EventId":        ev.EventID,
-			"TraceId":        nullString(ev.TraceID),
-			"SpanId":         nullString(ev.SpanID),
-			"ActorId":        nullString(ev.ActorID),
-			"AuthType":       nullString(ev.AuthType),
-			"KeyId":          nullString(ev.KeyID),
-			"Role":           nullString(ev.Role),
-			"Method":         nullString(ev.Method),
-			"Path":           nullString(ev.Path),
-			"Model":          nullString(ev.Model),
-			"McpMethod":      nullString(ev.MCPMethod),
-			"McpTool":        nullString(ev.MCPTool),
-			"PolicyId":       nullString(ev.PolicyID),
-			"Outcome":        string(ev.Outcome),
-			"Reason":         nullString(ev.Reason),
-			"HttpStatus":     int64(ev.HTTPStatus),
-			"LatencyMs":      int64(ev.LatencyMS),
-			"InputTokens":    ev.InputTokens,
-			"OutputTokens":   ev.OutputTokens,
-			"CachedTokens":   ev.CachedTokens,
-			"UsdMicros":      ev.USDMicros,
-			"PricingStatus":  string(ev.PricingStatus),
-			"CaptureDataset": nullString(ev.CaptureDataset),
-			"GatewayTokenId": nullString(ev.GatewayTokenID),
-			"ExpiresAt":      ev.ExpiresAt,
+			"EnterpriseId":     ev.EnterpriseID,
+			"OccurredAt":       ev.OccurredAt,
+			"EventId":          ev.EventID,
+			"TraceId":          nullString(ev.TraceID),
+			"SpanId":           nullString(ev.SpanID),
+			"ActorId":          nullString(ev.ActorID),
+			"AuthType":         nullString(ev.AuthType),
+			"KeyId":            nullString(ev.KeyID),
+			"Role":             nullString(ev.Role),
+			"Method":           nullString(ev.Method),
+			"Path":             nullString(ev.Path),
+			"Model":            nullString(ev.Model),
+			"McpMethod":        nullString(ev.MCPMethod),
+			"McpTool":          nullString(ev.MCPTool),
+			"PolicyId":         nullString(ev.PolicyID),
+			"Outcome":          string(ev.Outcome),
+			"Reason":           nullString(ev.Reason),
+			"HttpStatus":       int64(ev.HTTPStatus),
+			"LatencyMs":        int64(ev.LatencyMS),
+			"InputTokens":      ev.InputTokens,
+			"OutputTokens":     ev.OutputTokens,
+			"CachedTokens":     ev.CachedTokens,
+			"CacheWriteTokens": ev.CacheWriteTokens,
+			"UsdMicros":        ev.USDMicros,
+			"PricingStatus":    string(ev.PricingStatus),
+			"CaptureDataset":   nullString(ev.CaptureDataset),
+			"GatewayTokenId":   nullString(ev.GatewayTokenID),
+			"ExpiresAt":        ev.ExpiresAt,
 		}))
 
 		if incrementBudgets {
@@ -664,30 +667,32 @@ func budgetUsageMutations(ctx context.Context, tx *spanner.ReadWriteTransaction,
 	muts := make([]*spanner.Mutation, 0, len(buckets))
 	for _, bk := range buckets {
 		var curIn, curOut, curCached, curTotal, curMicros, curReqs int64
+		var curCacheWrite spanner.NullInt64
 		row, err := tx.ReadRow(ctx, "GatewayBudgetUsage",
 			spanner.Key{ev.EnterpriseID, string(bk.scopeKind), bk.scopeID, string(bk.period), bk.window},
-			[]string{"InputTokens", "OutputTokens", "CachedTokens", "TotalTokens", "UsdMicros", "RequestCount"},
+			[]string{"InputTokens", "OutputTokens", "CachedTokens", "CacheWriteTokens", "TotalTokens", "UsdMicros", "RequestCount"},
 		)
 		if err == nil {
-			if scanErr := row.Columns(&curIn, &curOut, &curCached, &curTotal, &curMicros, &curReqs); scanErr != nil {
+			if scanErr := row.Columns(&curIn, &curOut, &curCached, &curCacheWrite, &curTotal, &curMicros, &curReqs); scanErr != nil {
 				return nil, scanErr
 			}
 		} else if spanner.ErrCode(err) != codes.NotFound {
 			return nil, err
 		}
 		muts = append(muts, spanner.InsertOrUpdateMap("GatewayBudgetUsage", map[string]any{
-			"EnterpriseId": ev.EnterpriseID,
-			"ScopeKind":    string(bk.scopeKind),
-			"ScopeId":      bk.scopeID,
-			"Period":       string(bk.period),
-			"WindowStart":  bk.window,
-			"InputTokens":  curIn + ev.InputTokens,
-			"OutputTokens": curOut + ev.OutputTokens,
-			"CachedTokens": curCached + ev.CachedTokens,
-			"TotalTokens":  curTotal + totalTok,
-			"UsdMicros":    curMicros + ev.USDMicros,
-			"RequestCount": curReqs + 1,
-			"UpdatedAt":    now,
+			"EnterpriseId":     ev.EnterpriseID,
+			"ScopeKind":        string(bk.scopeKind),
+			"ScopeId":          bk.scopeID,
+			"Period":           string(bk.period),
+			"WindowStart":      bk.window,
+			"InputTokens":      curIn + ev.InputTokens,
+			"OutputTokens":     curOut + ev.OutputTokens,
+			"CachedTokens":     curCached + ev.CachedTokens,
+			"CacheWriteTokens": curCacheWrite.Int64 + ev.CacheWriteTokens,
+			"TotalTokens":      curTotal + totalTok,
+			"UsdMicros":        curMicros + ev.USDMicros,
+			"RequestCount":     curReqs + 1,
+			"UpdatedAt":        now,
 		}))
 	}
 	return muts, nil
@@ -718,7 +723,7 @@ func (s *Store) ListEvents(ctx context.Context, enterpriseID string, filter Even
 	stmt := spanner.Statement{
 		SQL: `SELECT EventId, OccurredAt, TraceId, SpanId, ActorId, AuthType, KeyId, Role,
 		             Method, Path, Model, McpMethod, McpTool, PolicyId, Outcome, Reason,
-		             HttpStatus, LatencyMs, InputTokens, OutputTokens, CachedTokens,
+		             HttpStatus, LatencyMs, InputTokens, OutputTokens, CachedTokens, CacheWriteTokens,
 		             UsdMicros, PricingStatus, CaptureDataset, GatewayTokenId, ExpiresAt
 		      FROM GatewayEvents
 		      WHERE EnterpriseId = @ent
@@ -756,15 +761,17 @@ func (s *Store) ListEvents(ctx context.Context, enterpriseID string, filter Even
 			reason, captureDS, gwTokenID spanner.NullString
 			outcome, pricingStatus       string
 			httpStatus, latencyMS        int64
+			cacheWrite                   spanner.NullInt64
 		)
 		if err := row.Columns(
 			&ev.EventID, &ev.OccurredAt, &traceID, &spanID, &actorID, &authType, &keyID, &role,
 			&method, &path, &model, &mcpMethod, &mcpTool, &policyID, &outcome, &reason,
-			&httpStatus, &latencyMS, &ev.InputTokens, &ev.OutputTokens, &ev.CachedTokens,
+			&httpStatus, &latencyMS, &ev.InputTokens, &ev.OutputTokens, &ev.CachedTokens, &cacheWrite,
 			&ev.USDMicros, &pricingStatus, &captureDS, &gwTokenID, &ev.ExpiresAt,
 		); err != nil {
 			return EventPage{}, fmt.Errorf("gatewaystore: scan event: %w", err)
 		}
+		ev.CacheWriteTokens = cacheWrite.Int64
 		ev.EnterpriseID = enterpriseID
 		ev.TraceID = traceID.StringVal
 		ev.SpanID = spanID.StringVal
@@ -813,7 +820,7 @@ func (s *Store) GetUsage(ctx context.Context, enterpriseID string, since, until 
 	out := UsageSummary{Since: since, Until: until}
 
 	stmt := spanner.Statement{
-		SQL: `SELECT Outcome, Model, McpTool, KeyId, GatewayTokenId, InputTokens, OutputTokens, CachedTokens, UsdMicros, PricingStatus
+		SQL: `SELECT Outcome, Model, McpTool, KeyId, GatewayTokenId, InputTokens, OutputTokens, CachedTokens, CacheWriteTokens, UsdMicros, PricingStatus
 		      FROM GatewayEvents
 		      WHERE EnterpriseId = @ent
 		        AND OccurredAt >= @since
@@ -845,9 +852,10 @@ func (s *Store) GetUsage(ctx context.Context, enterpriseID string, since, until 
 			outcome, pricingStatus       string
 			model, mcpTool, keyID, gwTok spanner.NullString
 			inTok, outTok, cTok          int64
+			cwTok                        spanner.NullInt64
 			usdMicros                    int64
 		)
-		if err := row.Columns(&outcome, &model, &mcpTool, &keyID, &gwTok, &inTok, &outTok, &cTok, &usdMicros, &pricingStatus); err != nil {
+		if err := row.Columns(&outcome, &model, &mcpTool, &keyID, &gwTok, &inTok, &outTok, &cTok, &cwTok, &usdMicros, &pricingStatus); err != nil {
 			return UsageSummary{}, fmt.Errorf("gatewaystore: scan usage row: %w", err)
 		}
 		out.TotalRequests++
@@ -862,6 +870,7 @@ func (s *Store) GetUsage(ctx context.Context, enterpriseID string, since, until 
 		out.InputTokens += inTok
 		out.OutputTokens += outTok
 		out.CachedTokens += cTok
+		out.CacheWriteTokens += cwTok.Int64
 		out.TotalTokens += inTok + outTok
 		out.USDMicros += usdMicros
 		if PricingStatus(pricingStatus) == PricingUnpriced {
@@ -876,6 +885,7 @@ func (s *Store) GetUsage(ctx context.Context, enterpriseID string, since, until 
 			inTok,
 			outTok,
 			cTok,
+			cwTok.Int64,
 			usdMicros,
 			PricingStatus(pricingStatus),
 		)
@@ -890,6 +900,7 @@ func (s *Store) GetUsage(ctx context.Context, enterpriseID string, since, until 
 			mu.InputTokens += inTok
 			mu.OutputTokens += outTok
 			mu.CachedTokens += cTok
+			mu.CacheWriteTokens += cwTok.Int64
 			mu.USDMicros += usdMicros
 			if PricingStatus(pricingStatus) == PricingUnpriced {
 				mu.HasUnpriced = true
@@ -906,6 +917,7 @@ func (s *Store) GetUsage(ctx context.Context, enterpriseID string, since, until 
 			ku.InputTokens += inTok
 			ku.OutputTokens += outTok
 			ku.CachedTokens += cTok
+			ku.CacheWriteTokens += cwTok.Int64
 			ku.TotalTokens += inTok + outTok
 			ku.USDMicros += usdMicros
 			if PricingStatus(pricingStatus) == PricingUnpriced {
@@ -934,6 +946,7 @@ type dailyUsageRow struct {
 	inTok    int64
 	outTok   int64
 	cTok     int64
+	cwTok    int64
 	totalTok int64
 	usd      int64
 }
@@ -958,6 +971,7 @@ func addEventToDailyRow(r *dailyUsageRow, ev Event, forceAllow bool) {
 	r.inTok += ev.InputTokens
 	r.outTok += ev.OutputTokens
 	r.cTok += ev.CachedTokens
+	r.cwTok += ev.CacheWriteTokens
 	r.totalTok += ev.InputTokens + ev.OutputTokens
 	r.usd += ev.USDMicros
 }
@@ -965,20 +979,22 @@ func addEventToDailyRow(r *dailyUsageRow, ev Event, forceAllow bool) {
 func dailyUsageMutation(ctx context.Context, tx *spanner.ReadWriteTransaction, ev Event, now time.Time, forceAllow bool) (*spanner.Mutation, error) {
 	day := WindowStart(ev.OccurredAt, PeriodDaily)
 	var cur dailyUsageRow
+	var curCW spanner.NullInt64
 	row, err := tx.ReadRow(ctx, "GatewayUsageDaily",
 		spanner.Key{ev.EnterpriseID, day, ev.Model, ev.KeyID},
 		[]string{
 			"TotalRequests", "AllowedRequests", "DeniedRequests", "ErrorRequests", "UnpricedRequests",
-			"InputTokens", "OutputTokens", "CachedTokens", "TotalTokens", "UsdMicros",
+			"InputTokens", "OutputTokens", "CachedTokens", "CacheWriteTokens", "TotalTokens", "UsdMicros",
 		},
 	)
 	if err == nil {
 		if scanErr := row.Columns(
 			&cur.total, &cur.allowed, &cur.denied, &cur.errReq, &cur.unpriced,
-			&cur.inTok, &cur.outTok, &cur.cTok, &cur.totalTok, &cur.usd,
+			&cur.inTok, &cur.outTok, &cur.cTok, &curCW, &cur.totalTok, &cur.usd,
 		); scanErr != nil {
 			return nil, scanErr
 		}
+		cur.cwTok = curCW.Int64
 	} else if spanner.ErrCode(err) != codes.NotFound {
 		return nil, err
 	}
@@ -996,6 +1012,7 @@ func dailyUsageMutation(ctx context.Context, tx *spanner.ReadWriteTransaction, e
 		"InputTokens":      cur.inTok,
 		"OutputTokens":     cur.outTok,
 		"CachedTokens":     cur.cTok,
+		"CacheWriteTokens": cur.cwTok,
 		"TotalTokens":      cur.totalTok,
 		"UsdMicros":        cur.usd,
 		"UpdatedAt":        now,
@@ -1008,7 +1025,7 @@ func (s *Store) GetUsageAllTime(ctx context.Context, enterpriseID string) (Usage
 	out := UsageSummary{Until: s.now()}
 	stmt := spanner.Statement{
 		SQL: `SELECT Day, Model, KeyId, TotalRequests, AllowedRequests, DeniedRequests, ErrorRequests,
-		             UnpricedRequests, InputTokens, OutputTokens, CachedTokens, TotalTokens, UsdMicros
+		             UnpricedRequests, InputTokens, OutputTokens, CachedTokens, CacheWriteTokens, TotalTokens, UsdMicros
 		      FROM GatewayUsageDaily
 		      WHERE EnterpriseId = @ent`,
 		Params: map[string]any{"ent": enterpriseID},
@@ -1031,14 +1048,16 @@ func (s *Store) GetUsageAllTime(ctx context.Context, enterpriseID string) (Usage
 			day          time.Time
 			model, keyID string
 			r            dailyUsageRow
+			cwTok        spanner.NullInt64
 		)
 		if err := row.Columns(
 			&day, &model, &keyID,
 			&r.total, &r.allowed, &r.denied, &r.errReq, &r.unpriced,
-			&r.inTok, &r.outTok, &r.cTok, &r.totalTok, &r.usd,
+			&r.inTok, &r.outTok, &r.cTok, &cwTok, &r.totalTok, &r.usd,
 		); err != nil {
 			return UsageSummary{}, fmt.Errorf("gatewaystore: scan daily usage row: %w", err)
 		}
+		r.cwTok = cwTok.Int64
 		day = day.UTC()
 		if out.Since.IsZero() || day.Before(out.Since) {
 			out.Since = day
@@ -1051,6 +1070,7 @@ func (s *Store) GetUsageAllTime(ctx context.Context, enterpriseID string) (Usage
 		out.InputTokens += r.inTok
 		out.OutputTokens += r.outTok
 		out.CachedTokens += r.cTok
+		out.CacheWriteTokens += r.cwTok
 		out.TotalTokens += r.totalTok
 		out.USDMicros += r.usd
 
@@ -1064,6 +1084,7 @@ func (s *Store) GetUsageAllTime(ctx context.Context, enterpriseID string) (Usage
 			mu.InputTokens += r.inTok
 			mu.OutputTokens += r.outTok
 			mu.CachedTokens += r.cTok
+			mu.CacheWriteTokens += r.cwTok
 			mu.USDMicros += r.usd
 			if r.unpriced > 0 {
 				mu.HasUnpriced = true
@@ -1080,6 +1101,7 @@ func (s *Store) GetUsageAllTime(ctx context.Context, enterpriseID string) (Usage
 			ku.InputTokens += r.inTok
 			ku.OutputTokens += r.outTok
 			ku.CachedTokens += r.cTok
+			ku.CacheWriteTokens += r.cwTok
 			ku.TotalTokens += r.totalTok
 			ku.USDMicros += r.usd
 			if r.unpriced > 0 {
@@ -1117,7 +1139,7 @@ func (s *Store) GetUsageSeries(ctx context.Context, enterpriseID string, q Usage
 	}
 	stmt := spanner.Statement{
 		SQL: `SELECT Day, TotalRequests, AllowedRequests, DeniedRequests, ErrorRequests,
-		             UnpricedRequests, InputTokens, OutputTokens, CachedTokens, TotalTokens, UsdMicros
+		             UnpricedRequests, InputTokens, OutputTokens, CachedTokens, CacheWriteTokens, TotalTokens, UsdMicros
 		      FROM GatewayUsageDaily
 		      WHERE ` + strings.Join(conds, " AND "),
 		Params: params,
@@ -1139,16 +1161,18 @@ func (s *Store) GetUsageSeries(ctx context.Context, enterpriseID string, q Usage
 			return UsageSeries{}, fmt.Errorf("gatewaystore: get usage series: %w", err)
 		}
 		var (
-			day time.Time
-			r   dailyUsageRow
+			day   time.Time
+			r     dailyUsageRow
+			cwTok spanner.NullInt64
 		)
 		if err := row.Columns(
 			&day,
 			&r.total, &r.allowed, &r.denied, &r.errReq, &r.unpriced,
-			&r.inTok, &r.outTok, &r.cTok, &r.totalTok, &r.usd,
+			&r.inTok, &r.outTok, &r.cTok, &cwTok, &r.totalTok, &r.usd,
 		); err != nil {
 			return UsageSeries{}, fmt.Errorf("gatewaystore: scan usage series row: %w", err)
 		}
+		r.cwTok = cwTok.Int64
 		key := WindowStart(day.UTC(), period)
 		b := byBucket[key]
 		b.TotalRequests += r.total
@@ -1159,6 +1183,7 @@ func (s *Store) GetUsageSeries(ctx context.Context, enterpriseID string, q Usage
 		b.InputTokens += r.inTok
 		b.OutputTokens += r.outTok
 		b.CachedTokens += r.cTok
+		b.CacheWriteTokens += r.cwTok
 		b.TotalTokens += r.totalTok
 		b.USDMicros += r.usd
 		byBucket[key] = b
@@ -1288,7 +1313,7 @@ func (s *Store) reconcileUsageDay(ctx context.Context, ent string, day, now time
 
 		want := map[dailyUsageKey]*dailyUsageRow{}
 		evStmt := spanner.Statement{
-			SQL: `SELECT Outcome, Model, KeyId, InputTokens, OutputTokens, CachedTokens, UsdMicros, PricingStatus
+			SQL: `SELECT Outcome, Model, KeyId, InputTokens, OutputTokens, CachedTokens, CacheWriteTokens, UsdMicros, PricingStatus
 			      FROM GatewayEvents
 			      WHERE EnterpriseId = @ent
 			        AND OccurredAt >= @since
@@ -1314,12 +1339,14 @@ func (s *Store) reconcileUsageDay(ctx context.Context, ent string, day, now time
 			var (
 				outcome, pricingStatus string
 				model, keyID           spanner.NullString
+				cwTok                  spanner.NullInt64
 				ev                     Event
 			)
-			if err := row.Columns(&outcome, &model, &keyID, &ev.InputTokens, &ev.OutputTokens, &ev.CachedTokens, &ev.USDMicros, &pricingStatus); err != nil {
+			if err := row.Columns(&outcome, &model, &keyID, &ev.InputTokens, &ev.OutputTokens, &ev.CachedTokens, &cwTok, &ev.USDMicros, &pricingStatus); err != nil {
 				evIter.Stop()
 				return err
 			}
+			ev.CacheWriteTokens = cwTok.Int64
 			ev.Outcome = Outcome(outcome)
 			ev.PricingStatus = PricingStatus(pricingStatus)
 			k := dailyUsageKey{model: model.StringVal, keyID: keyID.StringVal}
@@ -1335,7 +1362,7 @@ func (s *Store) reconcileUsageDay(ctx context.Context, ent string, day, now time
 		have := map[dailyUsageKey]dailyUsageRow{}
 		duStmt := spanner.Statement{
 			SQL: `SELECT Model, KeyId, TotalRequests, AllowedRequests, DeniedRequests, ErrorRequests,
-			             UnpricedRequests, InputTokens, OutputTokens, CachedTokens, TotalTokens, UsdMicros
+			             UnpricedRequests, InputTokens, OutputTokens, CachedTokens, CacheWriteTokens, TotalTokens, UsdMicros
 			      FROM GatewayUsageDaily
 			      WHERE EnterpriseId = @ent AND Day = @day`,
 			Params: map[string]any{
@@ -1354,17 +1381,19 @@ func (s *Store) reconcileUsageDay(ctx context.Context, ent string, day, now time
 				return err
 			}
 			var (
-				k dailyUsageKey
-				r dailyUsageRow
+				k     dailyUsageKey
+				r     dailyUsageRow
+				cwTok spanner.NullInt64
 			)
 			if err := row.Columns(
 				&k.model, &k.keyID,
 				&r.total, &r.allowed, &r.denied, &r.errReq, &r.unpriced,
-				&r.inTok, &r.outTok, &r.cTok, &r.totalTok, &r.usd,
+				&r.inTok, &r.outTok, &r.cTok, &cwTok, &r.totalTok, &r.usd,
 			); err != nil {
 				duIter.Stop()
 				return err
 			}
+			r.cwTok = cwTok.Int64
 			have[k] = r
 		}
 		duIter.Stop()
@@ -1383,6 +1412,7 @@ func (s *Store) reconcileUsageDay(ctx context.Context, ent string, day, now time
 				diff.DeltaInputTokens -= cur.inTok
 				diff.DeltaOutputTokens -= cur.outTok
 				diff.DeltaCachedTokens -= cur.cTok
+				diff.DeltaCacheWriteTokens -= cur.cwTok
 				diff.DeltaTotalTokens -= cur.totalTok
 				diff.DeltaUSDMicros -= cur.usd
 				muts = append(muts, spanner.Delete("GatewayUsageDaily", spanner.Key{ent, day, k.model, k.keyID}))
@@ -1399,6 +1429,7 @@ func (s *Store) reconcileUsageDay(ctx context.Context, ent string, day, now time
 				diff.DeltaInputTokens += w.inTok - cur.inTok
 				diff.DeltaOutputTokens += w.outTok - cur.outTok
 				diff.DeltaCachedTokens += w.cTok - cur.cTok
+				diff.DeltaCacheWriteTokens += w.cwTok - cur.cwTok
 				diff.DeltaTotalTokens += w.totalTok - cur.totalTok
 				diff.DeltaUSDMicros += w.usd - cur.usd
 				muts = append(muts, spanner.InsertOrUpdateMap("GatewayUsageDaily", map[string]any{
@@ -1414,6 +1445,7 @@ func (s *Store) reconcileUsageDay(ctx context.Context, ent string, day, now time
 					"InputTokens":      w.inTok,
 					"OutputTokens":     w.outTok,
 					"CachedTokens":     w.cTok,
+					"CacheWriteTokens": w.cwTok,
 					"TotalTokens":      w.totalTok,
 					"UsdMicros":        w.usd,
 					"UpdatedAt":        now,
@@ -1434,6 +1466,7 @@ func (s *Store) reconcileUsageDay(ctx context.Context, ent string, day, now time
 			diff.DeltaInputTokens += w.inTok
 			diff.DeltaOutputTokens += w.outTok
 			diff.DeltaCachedTokens += w.cTok
+			diff.DeltaCacheWriteTokens += w.cwTok
 			diff.DeltaTotalTokens += w.totalTok
 			diff.DeltaUSDMicros += w.usd
 			muts = append(muts, spanner.InsertOrUpdateMap("GatewayUsageDaily", map[string]any{
@@ -1449,6 +1482,7 @@ func (s *Store) reconcileUsageDay(ctx context.Context, ent string, day, now time
 				"InputTokens":      w.inTok,
 				"OutputTokens":     w.outTok,
 				"CachedTokens":     w.cTok,
+				"CacheWriteTokens": w.cwTok,
 				"TotalTokens":      w.totalTok,
 				"UsdMicros":        w.usd,
 				"UpdatedAt":        now,

@@ -18,8 +18,13 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-func priceRates(in, out, cached int64) *gatewaypb.GatewayPriceRates {
-	return &gatewaypb.GatewayPriceRates{InputMicrosPerMillion: &in, OutputMicrosPerMillion: &out, CachedInputMicrosPerMillion: cached}
+func priceRates(in, out, cached, cacheWrite int64) *gatewaypb.GatewayPriceRates {
+	return &gatewaypb.GatewayPriceRates{
+		InputMicrosPerMillion:           &in,
+		OutputMicrosPerMillion:          &out,
+		CachedInputMicrosPerMillion:     cached,
+		CacheWriteInputMicrosPerMillion: cacheWrite,
+	}
 }
 
 func TestGatewayServicePrices(t *testing.T) {
@@ -47,7 +52,7 @@ func TestGatewayServicePrices(t *testing.T) {
 		return authctx.With(context.Background(), &authctx.Identity{UserID: "u-" + ent, EnterpriseID: ent, ViaAPIKey: viaKey})
 	}
 	admin, other, apiKey := as("ent-1", false), as("ent-2", false), as("ent-1", true)
-	full := &gatewaypb.GatewayPriceTerms{Rates: priceRates(1, 2, 3), LongContextRates: priceRates(4, 5, 6), LongContextAboveTokens: 7}
+	full := &gatewaypb.GatewayPriceTerms{Rates: priceRates(1, 2, 3, 8), LongContextRates: priceRates(4, 5, 6, 9), LongContextAboveTokens: 7}
 	recorded := func(model string) int64 {
 		t.Helper()
 		p, err := gwSrv.Prices().For(context.Background(), "ent-1")
@@ -69,10 +74,12 @@ func TestGatewayServicePrices(t *testing.T) {
 		"none":                {},
 		"no output":           {Rates: &gatewaypb.GatewayPriceRates{InputMicrosPerMillion: &one}},
 		"no input":            {Rates: &gatewaypb.GatewayPriceRates{OutputMicrosPerMillion: &one}},
-		"negative":            {Rates: priceRates(-1, 0, 0)},
-		"threshold only":      {Rates: priceRates(1, 1, 0), LongContextAboveTokens: 5},
-		"long rates only":     {Rates: priceRates(1, 1, 0), LongContextRates: priceRates(1, 1, 0)},
-		"long without output": {Rates: priceRates(1, 1, 0), LongContextAboveTokens: 5, LongContextRates: &gatewaypb.GatewayPriceRates{InputMicrosPerMillion: &one}},
+		"negative":            {Rates: priceRates(-1, 0, 0, 0)},
+		"neg cache write":     {Rates: priceRates(1, 1, 0, -1)},
+		"cache write too big": {Rates: priceRates(1, 1, 0, gatewaystore.MaxPriceMicrosPer1M+1)},
+		"threshold only":      {Rates: priceRates(1, 1, 0, 0), LongContextAboveTokens: 5},
+		"long rates only":     {Rates: priceRates(1, 1, 0, 0), LongContextRates: priceRates(1, 1, 0, 0)},
+		"long without output": {Rates: priceRates(1, 1, 0, 0), LongContextAboveTokens: 5, LongContextRates: &gatewaypb.GatewayPriceRates{InputMicrosPerMillion: &one}},
 	} {
 		if _, err := svc.SetGatewayPrice(admin, &gatewaypb.SetGatewayPriceRequest{Pattern: "m", Terms: terms}); status.Code(err) != codes.InvalidArgument {
 			t.Errorf("%s: set = %v, want InvalidArgument", name, err)

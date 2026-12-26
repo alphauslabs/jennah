@@ -130,18 +130,19 @@ type Budget struct {
 
 // BudgetUsage holds accumulated usage for one target in one fixed UTC window.
 type BudgetUsage struct {
-	EnterpriseID string
-	ScopeKind    BudgetScope
-	ScopeID      string
-	Period       BudgetPeriod
-	WindowStart  time.Time
-	InputTokens  int64
-	OutputTokens int64
-	CachedTokens int64
-	TotalTokens  int64
-	USDMicros    int64
-	RequestCount int64
-	UpdatedAt    time.Time
+	EnterpriseID     string
+	ScopeKind        BudgetScope
+	ScopeID          string
+	Period           BudgetPeriod
+	WindowStart      time.Time
+	InputTokens      int64
+	OutputTokens     int64
+	CachedTokens     int64
+	CacheWriteTokens int64
+	TotalTokens      int64
+	USDMicros        int64
+	RequestCount     int64
+	UpdatedAt        time.Time
 }
 
 // BudgetWithUsage pairs a configured Budget with its active UTC window usage.
@@ -153,33 +154,34 @@ type BudgetWithUsage struct {
 // Event is one governed LLM or MCP request recorded from OTLP ingestion or an
 // ext_authz denial.
 type Event struct {
-	EnterpriseID   string
-	EventID        string
-	OccurredAt     time.Time
-	TraceID        string
-	SpanID         string
-	ActorID        string
-	AuthType       string
-	KeyID          string
-	Role           string
-	Method         string
-	Path           string
-	Model          string
-	MCPMethod      string
-	MCPTool        string
-	PolicyID       string
-	Outcome        Outcome
-	Reason         string
-	HTTPStatus     int32
-	LatencyMS      int32
-	InputTokens    int64
-	OutputTokens   int64
-	CachedTokens   int64
-	USDMicros      int64
-	PricingStatus  PricingStatus
-	CaptureDataset string
-	GatewayTokenID string
-	ExpiresAt      time.Time
+	EnterpriseID     string
+	EventID          string
+	OccurredAt       time.Time
+	TraceID          string
+	SpanID           string
+	ActorID          string
+	AuthType         string
+	KeyID            string
+	Role             string
+	Method           string
+	Path             string
+	Model            string
+	MCPMethod        string
+	MCPTool          string
+	PolicyID         string
+	Outcome          Outcome
+	Reason           string
+	HTTPStatus       int32
+	LatencyMS        int32
+	InputTokens      int64
+	OutputTokens     int64
+	CachedTokens     int64
+	CacheWriteTokens int64
+	USDMicros        int64
+	PricingStatus    PricingStatus
+	CaptureDataset   string
+	GatewayTokenID   string
+	ExpiresAt        time.Time
 }
 
 // EventFilter narrows ListEvents queries.
@@ -218,45 +220,48 @@ type EventPage struct {
 
 // ModelUsage summarizes gateway usage for one model in a time window.
 type ModelUsage struct {
-	Model        string
-	RequestCount int64
-	InputTokens  int64
-	OutputTokens int64
-	CachedTokens int64
-	USDMicros    int64
-	HasUnpriced  bool
+	Model            string
+	RequestCount     int64
+	InputTokens      int64
+	OutputTokens     int64
+	CachedTokens     int64
+	CacheWriteTokens int64
+	USDMicros        int64
+	HasUnpriced      bool
 }
 
 // KeyUsage summarizes gateway usage for one API key in a time window.
 type KeyUsage struct {
-	KeyID        string
-	RequestCount int64
-	InputTokens  int64
-	OutputTokens int64
-	CachedTokens int64
-	TotalTokens  int64
-	USDMicros    int64
-	HasUnpriced  bool
+	KeyID            string
+	RequestCount     int64
+	InputTokens      int64
+	OutputTokens     int64
+	CachedTokens     int64
+	CacheWriteTokens int64
+	TotalTokens      int64
+	USDMicros        int64
+	HasUnpriced      bool
 }
 
 // GatewayTokenUsage summarizes gateway usage and observed topology links for
 // one remote gateway token (or empty string for local / shared-secret calls)
 // in a bounded time window.
 type GatewayTokenUsage struct {
-	GatewayTokenID  string
-	RequestCount    int64
-	AllowedRequests int64
-	DeniedRequests  int64
-	ErrorRequests   int64
-	InputTokens     int64
-	OutputTokens    int64
-	CachedTokens    int64
-	TotalTokens     int64
-	USDMicros       int64
-	HasUnpriced     bool
-	Models          []string
-	MCPTools        []string
-	KeyIDs          []string
+	GatewayTokenID   string
+	RequestCount     int64
+	AllowedRequests  int64
+	DeniedRequests   int64
+	ErrorRequests    int64
+	InputTokens      int64
+	OutputTokens     int64
+	CachedTokens     int64
+	CacheWriteTokens int64
+	TotalTokens      int64
+	USDMicros        int64
+	HasUnpriced      bool
+	Models           []string
+	MCPTools         []string
+	KeyIDs           []string
 }
 
 // GatewayUsageAccumulator aggregates per-gateway counters and distinct observed
@@ -277,7 +282,7 @@ func (a *GatewayUsageAccumulator) Add(
 	tokenID string,
 	outcome Outcome,
 	model, mcpTool, keyID string,
-	inTok, outTok, cachedTok, usdMicros int64,
+	inTok, outTok, cachedTok, cacheWriteTok, usdMicros int64,
 	pricingStatus PricingStatus,
 ) {
 	if a.entries == nil {
@@ -305,6 +310,7 @@ func (a *GatewayUsageAccumulator) Add(
 	acc.usage.InputTokens += inTok
 	acc.usage.OutputTokens += outTok
 	acc.usage.CachedTokens += cachedTok
+	acc.usage.CacheWriteTokens += cacheWriteTok
 	acc.usage.TotalTokens += inTok + outTok
 	acc.usage.USDMicros += usdMicros
 	if pricingStatus == PricingUnpriced {
@@ -370,6 +376,7 @@ type UsageSummary struct {
 	InputTokens      int64
 	OutputTokens     int64
 	CachedTokens     int64
+	CacheWriteTokens int64
 	TotalTokens      int64
 	USDMicros        int64
 	UnpricedRequests int64
@@ -415,6 +422,7 @@ type UsageBucket struct {
 	InputTokens      int64
 	OutputTokens     int64
 	CachedTokens     int64
+	CacheWriteTokens int64
 	TotalTokens      int64
 	USDMicros        int64
 }
@@ -528,20 +536,21 @@ type ReconcileUsageOptions struct {
 // ReconcileUsageDayDiff summarizes the delta between stored daily rollup rows
 // and the recomputed aggregate from GatewayEvents for one (enterprise, day).
 type ReconcileUsageDayDiff struct {
-	EnterpriseID       string
-	Day                time.Time
-	RowsDeleted        int
-	RowsUpserted       int
-	DeltaTotalRequests int64
-	DeltaAllowed       int64
-	DeltaDenied        int64
-	DeltaError         int64
-	DeltaUnpriced      int64
-	DeltaInputTokens   int64
-	DeltaOutputTokens  int64
-	DeltaCachedTokens  int64
-	DeltaTotalTokens   int64
-	DeltaUSDMicros     int64
+	EnterpriseID          string
+	Day                   time.Time
+	RowsDeleted           int
+	RowsUpserted          int
+	DeltaTotalRequests    int64
+	DeltaAllowed          int64
+	DeltaDenied           int64
+	DeltaError            int64
+	DeltaUnpriced         int64
+	DeltaInputTokens      int64
+	DeltaOutputTokens     int64
+	DeltaCachedTokens     int64
+	DeltaCacheWriteTokens int64
+	DeltaTotalTokens      int64
+	DeltaUSDMicros        int64
 }
 
 // ReconcileUsageResult reports the outcome of ReconcileUsageDays.

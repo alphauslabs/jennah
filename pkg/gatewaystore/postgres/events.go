@@ -44,20 +44,20 @@ func (s *Store) RecordEvent(ctx context.Context, ev gatewaystore.Event, incremen
 			enterprise_id, event_id, occurred_at, trace_id, span_id,
 			actor_id, auth_type, key_id, role, method, path, model,
 			mcp_method, mcp_tool, policy_id, outcome, reason,
-			http_status, latency_ms, input_tokens, output_tokens, cached_tokens,
+			http_status, latency_ms, input_tokens, output_tokens, cached_tokens, cache_write_tokens,
 			usd_micros, pricing_status, capture_dataset, gateway_token_id, expires_at
 		) VALUES (
 			$1, $2, $3, $4, $5,
 			$6, $7, $8, $9, $10, $11, $12,
 			$13, $14, $15, $16, $17,
-			$18, $19, $20, $21, $22,
-			$23, $24, $25, $26, $27
+			$18, $19, $20, $21, $22, $23,
+			$24, $25, $26, $27, $28
 		)
 		ON CONFLICT DO NOTHING`,
 		ev.EnterpriseID, ev.EventID, ev.OccurredAt, ev.TraceID, ev.SpanID,
 		ev.ActorID, ev.AuthType, ev.KeyID, ev.Role, ev.Method, ev.Path, ev.Model,
 		ev.MCPMethod, ev.MCPTool, ev.PolicyID, string(ev.Outcome), ev.Reason,
-		ev.HTTPStatus, ev.LatencyMS, ev.InputTokens, ev.OutputTokens, ev.CachedTokens,
+		ev.HTTPStatus, ev.LatencyMS, ev.InputTokens, ev.OutputTokens, ev.CachedTokens, ev.CacheWriteTokens,
 		ev.USDMicros, string(ev.PricingStatus), ev.CaptureDataset, ev.GatewayTokenID, ev.ExpiresAt,
 	)
 	if err != nil {
@@ -137,20 +137,21 @@ func incrementBudgetUsageTx(ctx context.Context, tx pgx.Tx, ev gatewaystore.Even
 		if _, err := tx.Exec(ctx,
 			`INSERT INTO gateway_budget_usage (
 				enterprise_id, scope_kind, scope_id, period, window_start,
-				input_tokens, output_tokens, cached_tokens, total_tokens,
+				input_tokens, output_tokens, cached_tokens, cache_write_tokens, total_tokens,
 				usd_micros, request_count, updated_at
-			) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+			) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
 			ON CONFLICT (enterprise_id, scope_kind, scope_id, period, window_start)
 			DO UPDATE SET
-				input_tokens  = gateway_budget_usage.input_tokens  + EXCLUDED.input_tokens,
-				output_tokens = gateway_budget_usage.output_tokens + EXCLUDED.output_tokens,
-				cached_tokens = gateway_budget_usage.cached_tokens + EXCLUDED.cached_tokens,
-				total_tokens  = gateway_budget_usage.total_tokens  + EXCLUDED.total_tokens,
-				usd_micros    = gateway_budget_usage.usd_micros    + EXCLUDED.usd_micros,
-				request_count = gateway_budget_usage.request_count + EXCLUDED.request_count,
-				updated_at    = EXCLUDED.updated_at`,
+				input_tokens       = gateway_budget_usage.input_tokens       + EXCLUDED.input_tokens,
+				output_tokens      = gateway_budget_usage.output_tokens      + EXCLUDED.output_tokens,
+				cached_tokens      = gateway_budget_usage.cached_tokens      + EXCLUDED.cached_tokens,
+				cache_write_tokens = gateway_budget_usage.cache_write_tokens + EXCLUDED.cache_write_tokens,
+				total_tokens       = gateway_budget_usage.total_tokens       + EXCLUDED.total_tokens,
+				usd_micros         = gateway_budget_usage.usd_micros         + EXCLUDED.usd_micros,
+				request_count      = gateway_budget_usage.request_count      + EXCLUDED.request_count,
+				updated_at         = EXCLUDED.updated_at`,
 			ev.EnterpriseID, string(bk.scopeKind), bk.scopeID, string(bk.period), bk.window,
-			ev.InputTokens, ev.OutputTokens, ev.CachedTokens, totalTok,
+			ev.InputTokens, ev.OutputTokens, ev.CachedTokens, ev.CacheWriteTokens, totalTok,
 			ev.USDMicros, int64(1), now,
 		); err != nil {
 			return fmt.Errorf("gatewaystore/postgres: increment budget usage: %w", err)
@@ -181,7 +182,7 @@ func (s *Store) ListEvents(ctx context.Context, enterpriseID string, filter gate
 	rows, err := s.pool.Query(ctx,
 		`SELECT event_id, occurred_at, trace_id, span_id, actor_id, auth_type, key_id, role,
 		        method, path, model, mcp_method, mcp_tool, policy_id, outcome, reason,
-		        http_status, latency_ms, input_tokens, output_tokens, cached_tokens,
+		        http_status, latency_ms, input_tokens, output_tokens, cached_tokens, cache_write_tokens,
 		        usd_micros, pricing_status, capture_dataset, gateway_token_id, expires_at
 		 FROM gateway_events
 		 WHERE enterprise_id = $1
@@ -212,7 +213,7 @@ func (s *Store) ListEvents(ctx context.Context, enterpriseID string, filter gate
 		if err := rows.Scan(
 			&ev.EventID, &ev.OccurredAt, &ev.TraceID, &ev.SpanID, &ev.ActorID, &ev.AuthType, &ev.KeyID, &ev.Role,
 			&ev.Method, &ev.Path, &ev.Model, &ev.MCPMethod, &ev.MCPTool, &ev.PolicyID, &outcome, &ev.Reason,
-			&ev.HTTPStatus, &ev.LatencyMS, &ev.InputTokens, &ev.OutputTokens, &ev.CachedTokens,
+			&ev.HTTPStatus, &ev.LatencyMS, &ev.InputTokens, &ev.OutputTokens, &ev.CachedTokens, &ev.CacheWriteTokens,
 			&ev.USDMicros, &pricingStatus, &ev.CaptureDataset, &ev.GatewayTokenID, &ev.ExpiresAt,
 		); err != nil {
 			return gatewaystore.EventPage{}, fmt.Errorf("gatewaystore/postgres: scan event: %w", err)
@@ -252,7 +253,7 @@ func (s *Store) GetUsage(ctx context.Context, enterpriseID string, since, until 
 
 	out := gatewaystore.UsageSummary{Since: since, Until: until}
 	rows, err := s.pool.Query(ctx,
-		`SELECT outcome, model, mcp_tool, key_id, gateway_token_id, input_tokens, output_tokens, cached_tokens, usd_micros, pricing_status
+		`SELECT outcome, model, mcp_tool, key_id, gateway_token_id, input_tokens, output_tokens, cached_tokens, cache_write_tokens, usd_micros, pricing_status
 		 FROM gateway_events
 		 WHERE enterprise_id = $1
 		   AND occurred_at >= $2
@@ -272,9 +273,9 @@ func (s *Store) GetUsage(ctx context.Context, enterpriseID string, since, until 
 	for rows.Next() {
 		var (
 			outcome, model, mcpTool, keyID, gwTok, pricingStatus string
-			inTok, outTok, cTok, usdMicros                       int64
+			inTok, outTok, cTok, cwTok, usdMicros                int64
 		)
-		if err := rows.Scan(&outcome, &model, &mcpTool, &keyID, &gwTok, &inTok, &outTok, &cTok, &usdMicros, &pricingStatus); err != nil {
+		if err := rows.Scan(&outcome, &model, &mcpTool, &keyID, &gwTok, &inTok, &outTok, &cTok, &cwTok, &usdMicros, &pricingStatus); err != nil {
 			return gatewaystore.UsageSummary{}, fmt.Errorf("gatewaystore/postgres: scan usage row: %w", err)
 		}
 		out.TotalRequests++
@@ -289,6 +290,7 @@ func (s *Store) GetUsage(ctx context.Context, enterpriseID string, since, until 
 		out.InputTokens += inTok
 		out.OutputTokens += outTok
 		out.CachedTokens += cTok
+		out.CacheWriteTokens += cwTok
 		out.TotalTokens += inTok + outTok
 		out.USDMicros += usdMicros
 		if gatewaystore.PricingStatus(pricingStatus) == gatewaystore.PricingUnpriced {
@@ -303,6 +305,7 @@ func (s *Store) GetUsage(ctx context.Context, enterpriseID string, since, until 
 			inTok,
 			outTok,
 			cTok,
+			cwTok,
 			usdMicros,
 			gatewaystore.PricingStatus(pricingStatus),
 		)
@@ -317,6 +320,7 @@ func (s *Store) GetUsage(ctx context.Context, enterpriseID string, since, until 
 			mu.InputTokens += inTok
 			mu.OutputTokens += outTok
 			mu.CachedTokens += cTok
+			mu.CacheWriteTokens += cwTok
 			mu.USDMicros += usdMicros
 			if gatewaystore.PricingStatus(pricingStatus) == gatewaystore.PricingUnpriced {
 				mu.HasUnpriced = true
@@ -333,6 +337,7 @@ func (s *Store) GetUsage(ctx context.Context, enterpriseID string, since, until 
 			ku.InputTokens += inTok
 			ku.OutputTokens += outTok
 			ku.CachedTokens += cTok
+			ku.CacheWriteTokens += cwTok
 			ku.TotalTokens += inTok + outTok
 			ku.USDMicros += usdMicros
 			if gatewaystore.PricingStatus(pricingStatus) == gatewaystore.PricingUnpriced {
@@ -390,6 +395,7 @@ type dailyUsageRow struct {
 	inTok    int64
 	outTok   int64
 	cTok     int64
+	cwTok    int64
 	totalTok int64
 	usd      int64
 }
@@ -414,6 +420,7 @@ func addEventToDailyRow(r *dailyUsageRow, ev gatewaystore.Event, forceAllow bool
 	r.inTok += ev.InputTokens
 	r.outTok += ev.OutputTokens
 	r.cTok += ev.CachedTokens
+	r.cwTok += ev.CacheWriteTokens
 	r.totalTok += ev.InputTokens + ev.OutputTokens
 	r.usd += ev.USDMicros
 }
@@ -441,24 +448,25 @@ func incrementDailyUsageTx(ctx context.Context, tx pgx.Tx, ev gatewaystore.Event
 		`INSERT INTO gateway_usage_daily (
 			enterprise_id, day, model, key_id,
 			total_requests, allowed_requests, denied_requests, error_requests, unpriced_requests,
-			input_tokens, output_tokens, cached_tokens, total_tokens, usd_micros, updated_at
-		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+			input_tokens, output_tokens, cached_tokens, cache_write_tokens, total_tokens, usd_micros, updated_at
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
 		ON CONFLICT (enterprise_id, day, model, key_id)
 		DO UPDATE SET
-			total_requests    = gateway_usage_daily.total_requests    + EXCLUDED.total_requests,
-			allowed_requests  = gateway_usage_daily.allowed_requests  + EXCLUDED.allowed_requests,
-			denied_requests   = gateway_usage_daily.denied_requests   + EXCLUDED.denied_requests,
-			error_requests    = gateway_usage_daily.error_requests    + EXCLUDED.error_requests,
-			unpriced_requests = gateway_usage_daily.unpriced_requests + EXCLUDED.unpriced_requests,
-			input_tokens      = gateway_usage_daily.input_tokens      + EXCLUDED.input_tokens,
-			output_tokens     = gateway_usage_daily.output_tokens     + EXCLUDED.output_tokens,
-			cached_tokens     = gateway_usage_daily.cached_tokens     + EXCLUDED.cached_tokens,
-			total_tokens      = gateway_usage_daily.total_tokens      + EXCLUDED.total_tokens,
-			usd_micros        = gateway_usage_daily.usd_micros        + EXCLUDED.usd_micros,
-			updated_at        = EXCLUDED.updated_at`,
+			total_requests     = gateway_usage_daily.total_requests     + EXCLUDED.total_requests,
+			allowed_requests   = gateway_usage_daily.allowed_requests   + EXCLUDED.allowed_requests,
+			denied_requests    = gateway_usage_daily.denied_requests    + EXCLUDED.denied_requests,
+			error_requests     = gateway_usage_daily.error_requests     + EXCLUDED.error_requests,
+			unpriced_requests  = gateway_usage_daily.unpriced_requests  + EXCLUDED.unpriced_requests,
+			input_tokens       = gateway_usage_daily.input_tokens       + EXCLUDED.input_tokens,
+			output_tokens      = gateway_usage_daily.output_tokens      + EXCLUDED.output_tokens,
+			cached_tokens      = gateway_usage_daily.cached_tokens      + EXCLUDED.cached_tokens,
+			cache_write_tokens = gateway_usage_daily.cache_write_tokens + EXCLUDED.cache_write_tokens,
+			total_tokens       = gateway_usage_daily.total_tokens       + EXCLUDED.total_tokens,
+			usd_micros         = gateway_usage_daily.usd_micros         + EXCLUDED.usd_micros,
+			updated_at         = EXCLUDED.updated_at`,
 		ev.EnterpriseID, day, ev.Model, ev.KeyID,
 		int64(1), allowed, denied, errReq, unpriced,
-		ev.InputTokens, ev.OutputTokens, ev.CachedTokens, totalTok, ev.USDMicros, now,
+		ev.InputTokens, ev.OutputTokens, ev.CachedTokens, ev.CacheWriteTokens, totalTok, ev.USDMicros, now,
 	); err != nil {
 		return fmt.Errorf("gatewaystore/postgres: increment daily usage: %w", err)
 	}
@@ -471,7 +479,7 @@ func (s *Store) GetUsageAllTime(ctx context.Context, enterpriseID string) (gatew
 	rows, err := s.pool.Query(ctx,
 		`SELECT day, model, key_id,
 		        total_requests, allowed_requests, denied_requests, error_requests, unpriced_requests,
-		        input_tokens, output_tokens, cached_tokens, total_tokens, usd_micros
+		        input_tokens, output_tokens, cached_tokens, cache_write_tokens, total_tokens, usd_micros
 		 FROM gateway_usage_daily
 		 WHERE enterprise_id = $1`,
 		enterpriseID,
@@ -493,7 +501,7 @@ func (s *Store) GetUsageAllTime(ctx context.Context, enterpriseID string) (gatew
 		if err := rows.Scan(
 			&day, &model, &keyID,
 			&r.total, &r.allowed, &r.denied, &r.errReq, &r.unpriced,
-			&r.inTok, &r.outTok, &r.cTok, &r.totalTok, &r.usd,
+			&r.inTok, &r.outTok, &r.cTok, &r.cwTok, &r.totalTok, &r.usd,
 		); err != nil {
 			return gatewaystore.UsageSummary{}, fmt.Errorf("gatewaystore/postgres: scan daily usage row: %w", err)
 		}
@@ -509,6 +517,7 @@ func (s *Store) GetUsageAllTime(ctx context.Context, enterpriseID string) (gatew
 		out.InputTokens += r.inTok
 		out.OutputTokens += r.outTok
 		out.CachedTokens += r.cTok
+		out.CacheWriteTokens += r.cwTok
 		out.TotalTokens += r.totalTok
 		out.USDMicros += r.usd
 
@@ -522,6 +531,7 @@ func (s *Store) GetUsageAllTime(ctx context.Context, enterpriseID string) (gatew
 			mu.InputTokens += r.inTok
 			mu.OutputTokens += r.outTok
 			mu.CachedTokens += r.cTok
+			mu.CacheWriteTokens += r.cwTok
 			mu.USDMicros += r.usd
 			if r.unpriced > 0 {
 				mu.HasUnpriced = true
@@ -538,6 +548,7 @@ func (s *Store) GetUsageAllTime(ctx context.Context, enterpriseID string) (gatew
 			ku.InputTokens += r.inTok
 			ku.OutputTokens += r.outTok
 			ku.CachedTokens += r.cTok
+			ku.CacheWriteTokens += r.cwTok
 			ku.TotalTokens += r.totalTok
 			ku.USDMicros += r.usd
 			if r.unpriced > 0 {
@@ -590,7 +601,7 @@ func (s *Store) GetUsageSeries(ctx context.Context, enterpriseID string, q gatew
 	rows, err := s.pool.Query(ctx,
 		`SELECT day,
 		        total_requests, allowed_requests, denied_requests, error_requests, unpriced_requests,
-		        input_tokens, output_tokens, cached_tokens, total_tokens, usd_micros
+		        input_tokens, output_tokens, cached_tokens, cache_write_tokens, total_tokens, usd_micros
 		 FROM gateway_usage_daily
 		 WHERE enterprise_id = $1
 		   AND day >= $2::date
@@ -617,7 +628,7 @@ func (s *Store) GetUsageSeries(ctx context.Context, enterpriseID string, q gatew
 		if err := rows.Scan(
 			&day,
 			&r.total, &r.allowed, &r.denied, &r.errReq, &r.unpriced,
-			&r.inTok, &r.outTok, &r.cTok, &r.totalTok, &r.usd,
+			&r.inTok, &r.outTok, &r.cTok, &r.cwTok, &r.totalTok, &r.usd,
 		); err != nil {
 			return gatewaystore.UsageSeries{}, fmt.Errorf("gatewaystore/postgres: scan usage series row: %w", err)
 		}
@@ -631,6 +642,7 @@ func (s *Store) GetUsageSeries(ctx context.Context, enterpriseID string, q gatew
 		b.InputTokens += r.inTok
 		b.OutputTokens += r.outTok
 		b.CachedTokens += r.cTok
+		b.CacheWriteTokens += r.cwTok
 		b.TotalTokens += r.totalTok
 		b.USDMicros += r.usd
 		byBucket[key] = b
@@ -725,7 +737,7 @@ func (s *Store) reconcileUsageDay(ctx context.Context, ent string, day, now time
 
 	want := map[dailyUsageKey]*dailyUsageRow{}
 	evRows, err := tx.Query(ctx,
-		`SELECT outcome, model, key_id, input_tokens, output_tokens, cached_tokens, usd_micros, pricing_status
+		`SELECT outcome, model, key_id, input_tokens, output_tokens, cached_tokens, cache_write_tokens, usd_micros, pricing_status
 		 FROM gateway_events
 		 WHERE enterprise_id = $1
 		   AND occurred_at >= $2
@@ -741,7 +753,7 @@ func (s *Store) reconcileUsageDay(ctx context.Context, ent string, day, now time
 			outcome, model, keyID, pricingStatus string
 			ev                                   gatewaystore.Event
 		)
-		if err := evRows.Scan(&outcome, &model, &keyID, &ev.InputTokens, &ev.OutputTokens, &ev.CachedTokens, &ev.USDMicros, &pricingStatus); err != nil {
+		if err := evRows.Scan(&outcome, &model, &keyID, &ev.InputTokens, &ev.OutputTokens, &ev.CachedTokens, &ev.CacheWriteTokens, &ev.USDMicros, &pricingStatus); err != nil {
 			evRows.Close()
 			return gatewaystore.ReconcileUsageDayDiff{}, false, err
 		}
@@ -765,7 +777,7 @@ func (s *Store) reconcileUsageDay(ctx context.Context, ent string, day, now time
 	duRows, err := tx.Query(ctx,
 		`SELECT model, key_id,
 		        total_requests, allowed_requests, denied_requests, error_requests, unpriced_requests,
-		        input_tokens, output_tokens, cached_tokens, total_tokens, usd_micros
+		        input_tokens, output_tokens, cached_tokens, cache_write_tokens, total_tokens, usd_micros
 		 FROM gateway_usage_daily
 		 WHERE enterprise_id = $1 AND day = $2`,
 		ent, day,
@@ -781,7 +793,7 @@ func (s *Store) reconcileUsageDay(ctx context.Context, ent string, day, now time
 		if err := duRows.Scan(
 			&k.model, &k.keyID,
 			&r.total, &r.allowed, &r.denied, &r.errReq, &r.unpriced,
-			&r.inTok, &r.outTok, &r.cTok, &r.totalTok, &r.usd,
+			&r.inTok, &r.outTok, &r.cTok, &r.cwTok, &r.totalTok, &r.usd,
 		); err != nil {
 			duRows.Close()
 			return gatewaystore.ReconcileUsageDayDiff{}, false, err
@@ -810,6 +822,7 @@ func (s *Store) reconcileUsageDay(ctx context.Context, ent string, day, now time
 			diff.DeltaInputTokens -= cur.inTok
 			diff.DeltaOutputTokens -= cur.outTok
 			diff.DeltaCachedTokens -= cur.cTok
+			diff.DeltaCacheWriteTokens -= cur.cwTok
 			diff.DeltaTotalTokens -= cur.totalTok
 			diff.DeltaUSDMicros -= cur.usd
 			if !dryRun {
@@ -833,6 +846,7 @@ func (s *Store) reconcileUsageDay(ctx context.Context, ent string, day, now time
 			diff.DeltaInputTokens += w.inTok - cur.inTok
 			diff.DeltaOutputTokens += w.outTok - cur.outTok
 			diff.DeltaCachedTokens += w.cTok - cur.cTok
+			diff.DeltaCacheWriteTokens += w.cwTok - cur.cwTok
 			diff.DeltaTotalTokens += w.totalTok - cur.totalTok
 			diff.DeltaUSDMicros += w.usd - cur.usd
 			if !dryRun {
@@ -840,24 +854,25 @@ func (s *Store) reconcileUsageDay(ctx context.Context, ent string, day, now time
 					`INSERT INTO gateway_usage_daily (
 						enterprise_id, day, model, key_id,
 						total_requests, allowed_requests, denied_requests, error_requests, unpriced_requests,
-						input_tokens, output_tokens, cached_tokens, total_tokens, usd_micros, updated_at
-					) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+						input_tokens, output_tokens, cached_tokens, cache_write_tokens, total_tokens, usd_micros, updated_at
+					) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
 					ON CONFLICT (enterprise_id, day, model, key_id)
 					DO UPDATE SET
-						total_requests    = EXCLUDED.total_requests,
-						allowed_requests  = EXCLUDED.allowed_requests,
-						denied_requests   = EXCLUDED.denied_requests,
-						error_requests    = EXCLUDED.error_requests,
-						unpriced_requests = EXCLUDED.unpriced_requests,
-						input_tokens      = EXCLUDED.input_tokens,
-						output_tokens     = EXCLUDED.output_tokens,
-						cached_tokens     = EXCLUDED.cached_tokens,
-						total_tokens      = EXCLUDED.total_tokens,
-						usd_micros        = EXCLUDED.usd_micros,
-						updated_at        = EXCLUDED.updated_at`,
+						total_requests     = EXCLUDED.total_requests,
+						allowed_requests   = EXCLUDED.allowed_requests,
+						denied_requests    = EXCLUDED.denied_requests,
+						error_requests     = EXCLUDED.error_requests,
+						unpriced_requests  = EXCLUDED.unpriced_requests,
+						input_tokens       = EXCLUDED.input_tokens,
+						output_tokens      = EXCLUDED.output_tokens,
+						cached_tokens      = EXCLUDED.cached_tokens,
+						cache_write_tokens = EXCLUDED.cache_write_tokens,
+						total_tokens       = EXCLUDED.total_tokens,
+						usd_micros         = EXCLUDED.usd_micros,
+						updated_at         = EXCLUDED.updated_at`,
 					ent, day, k.model, k.keyID,
 					w.total, w.allowed, w.denied, w.errReq, w.unpriced,
-					w.inTok, w.outTok, w.cTok, w.totalTok, w.usd, now,
+					w.inTok, w.outTok, w.cTok, w.cwTok, w.totalTok, w.usd, now,
 				); err != nil {
 					return gatewaystore.ReconcileUsageDayDiff{}, false, err
 				}
@@ -879,6 +894,7 @@ func (s *Store) reconcileUsageDay(ctx context.Context, ent string, day, now time
 		diff.DeltaInputTokens += w.inTok
 		diff.DeltaOutputTokens += w.outTok
 		diff.DeltaCachedTokens += w.cTok
+		diff.DeltaCacheWriteTokens += w.cwTok
 		diff.DeltaTotalTokens += w.totalTok
 		diff.DeltaUSDMicros += w.usd
 		if !dryRun {
@@ -886,24 +902,25 @@ func (s *Store) reconcileUsageDay(ctx context.Context, ent string, day, now time
 				`INSERT INTO gateway_usage_daily (
 					enterprise_id, day, model, key_id,
 					total_requests, allowed_requests, denied_requests, error_requests, unpriced_requests,
-					input_tokens, output_tokens, cached_tokens, total_tokens, usd_micros, updated_at
-				) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+					input_tokens, output_tokens, cached_tokens, cache_write_tokens, total_tokens, usd_micros, updated_at
+				) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
 				ON CONFLICT (enterprise_id, day, model, key_id)
 				DO UPDATE SET
-					total_requests    = EXCLUDED.total_requests,
-					allowed_requests  = EXCLUDED.allowed_requests,
-					denied_requests   = EXCLUDED.denied_requests,
-					error_requests    = EXCLUDED.error_requests,
-					unpriced_requests = EXCLUDED.unpriced_requests,
-					input_tokens      = EXCLUDED.input_tokens,
-					output_tokens     = EXCLUDED.output_tokens,
-					cached_tokens     = EXCLUDED.cached_tokens,
-					total_tokens      = EXCLUDED.total_tokens,
-					usd_micros        = EXCLUDED.usd_micros,
-					updated_at        = EXCLUDED.updated_at`,
+					total_requests     = EXCLUDED.total_requests,
+					allowed_requests   = EXCLUDED.allowed_requests,
+					denied_requests    = EXCLUDED.denied_requests,
+					error_requests     = EXCLUDED.error_requests,
+					unpriced_requests  = EXCLUDED.unpriced_requests,
+					input_tokens       = EXCLUDED.input_tokens,
+					output_tokens      = EXCLUDED.output_tokens,
+					cached_tokens      = EXCLUDED.cached_tokens,
+					cache_write_tokens = EXCLUDED.cache_write_tokens,
+					total_tokens       = EXCLUDED.total_tokens,
+					usd_micros         = EXCLUDED.usd_micros,
+					updated_at         = EXCLUDED.updated_at`,
 				ent, day, k.model, k.keyID,
 				w.total, w.allowed, w.denied, w.errReq, w.unpriced,
-				w.inTok, w.outTok, w.cTok, w.totalTok, w.usd, now,
+				w.inTok, w.outTok, w.cTok, w.cwTok, w.totalTok, w.usd, now,
 			); err != nil {
 				return gatewaystore.ReconcileUsageDayDiff{}, false, err
 			}

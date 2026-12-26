@@ -24,8 +24,8 @@ func testPrices(t *testing.T, env Env) {
 	}
 
 	full := gatewaystore.PriceTerms{
-		InputMicrosPer1M: 1, OutputMicrosPer1M: 2, CachedInputMicrosPer1M: 3, LongAboveInputTokens: 4,
-		LongInputMicrosPer1M: 5, LongOutputMicrosPer1M: 6, LongCachedInputMicrosPer1M: 7,
+		InputMicrosPer1M: 1, OutputMicrosPer1M: 2, CachedInputMicrosPer1M: 3, CacheWriteInputMicrosPer1M: 8, LongAboveInputTokens: 4,
+		LongInputMicrosPer1M: 5, LongOutputMicrosPer1M: 6, LongCachedInputMicrosPer1M: 7, LongCacheWriteInputMicrosPer1M: 9,
 	}
 	cheaper := gatewaystore.PriceTerms{InputMicrosPer1M: 1}
 	created := set("ent-price", "  GPT-6.2-Sol ", "u-1", full)
@@ -94,14 +94,16 @@ func testPrices(t *testing.T, env Env) {
 	}
 
 	for name, p := range map[string]gatewaystore.Price{
-		"no enterprise": {Pattern: "m"},
-		"no pattern":    {EnterpriseID: "ent-price", Pattern: "  "},
-		"matches all":   {EnterpriseID: "ent-price", Pattern: "**"},
-		"long pattern":  {EnterpriseID: "ent-price", Pattern: strings.Repeat("m", 257)},
-		"negative":      {EnterpriseID: "ent-price", Pattern: "m", Terms: gatewaystore.PriceTerms{OutputMicrosPer1M: -1}},
-		"too high":      {EnterpriseID: "ent-price", Pattern: "m", Terms: gatewaystore.PriceTerms{LongAboveInputTokens: 1, LongInputMicrosPer1M: gatewaystore.MaxPriceMicrosPer1M + 1}},
-		"no threshold":  {EnterpriseID: "ent-price", Pattern: "m", Terms: gatewaystore.PriceTerms{LongOutputMicrosPer1M: 1}},
-		"bad threshold": {EnterpriseID: "ent-price", Pattern: "m", Terms: gatewaystore.PriceTerms{LongAboveInputTokens: -1}},
+		"no enterprise":   {Pattern: "m"},
+		"no pattern":      {EnterpriseID: "ent-price", Pattern: "  "},
+		"matches all":     {EnterpriseID: "ent-price", Pattern: "**"},
+		"long pattern":    {EnterpriseID: "ent-price", Pattern: strings.Repeat("m", 257)},
+		"negative":        {EnterpriseID: "ent-price", Pattern: "m", Terms: gatewaystore.PriceTerms{OutputMicrosPer1M: -1}},
+		"neg cache write": {EnterpriseID: "ent-price", Pattern: "m", Terms: gatewaystore.PriceTerms{CacheWriteInputMicrosPer1M: -1}},
+		"too high":        {EnterpriseID: "ent-price", Pattern: "m", Terms: gatewaystore.PriceTerms{LongAboveInputTokens: 1, LongInputMicrosPer1M: gatewaystore.MaxPriceMicrosPer1M + 1}},
+		"no threshold":    {EnterpriseID: "ent-price", Pattern: "m", Terms: gatewaystore.PriceTerms{LongOutputMicrosPer1M: 1}},
+		"no threshold cw": {EnterpriseID: "ent-price", Pattern: "m", Terms: gatewaystore.PriceTerms{LongCacheWriteInputMicrosPer1M: 1}},
+		"bad threshold":   {EnterpriseID: "ent-price", Pattern: "m", Terms: gatewaystore.PriceTerms{LongAboveInputTokens: -1}},
 	} {
 		if _, err := st.SetPrice(ctx, p); !errors.Is(err, gatewaystore.ErrInvalidRule) {
 			t.Errorf("%s: SetPrice error = %v, want ErrInvalidRule", name, err)

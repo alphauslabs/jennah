@@ -186,16 +186,18 @@ func priceToProto(p gatewaystore.Price) *gatewaypb.GatewayPrice {
 
 func priceTermsToProto(t gatewaystore.PriceTerms) *gatewaypb.GatewayPriceTerms {
 	out := &gatewaypb.GatewayPriceTerms{Rates: &gatewaypb.GatewayPriceRates{
-		InputMicrosPerMillion:       &t.InputMicrosPer1M,
-		OutputMicrosPerMillion:      &t.OutputMicrosPer1M,
-		CachedInputMicrosPerMillion: t.CachedInputMicrosPer1M,
+		InputMicrosPerMillion:           &t.InputMicrosPer1M,
+		OutputMicrosPerMillion:          &t.OutputMicrosPer1M,
+		CachedInputMicrosPerMillion:     t.CachedInputMicrosPer1M,
+		CacheWriteInputMicrosPerMillion: t.CacheWriteInputMicrosPer1M,
 	}}
 	if t.LongAboveInputTokens > 0 {
 		out.LongContextAboveTokens = t.LongAboveInputTokens
 		out.LongContextRates = &gatewaypb.GatewayPriceRates{
-			InputMicrosPerMillion:       &t.LongInputMicrosPer1M,
-			OutputMicrosPerMillion:      &t.LongOutputMicrosPer1M,
-			CachedInputMicrosPerMillion: t.LongCachedInputMicrosPer1M,
+			InputMicrosPerMillion:           &t.LongInputMicrosPer1M,
+			OutputMicrosPerMillion:          &t.LongOutputMicrosPer1M,
+			CachedInputMicrosPerMillion:     t.LongCachedInputMicrosPer1M,
+			CacheWriteInputMicrosPerMillion: t.LongCacheWriteInputMicrosPer1M,
 		}
 	}
 	return out
@@ -211,6 +213,7 @@ func priceTermsFromProto(in *gatewaypb.GatewayPriceTerms) (gatewaystore.PriceTer
 	t.InputMicrosPer1M = in.GetRates().GetInputMicrosPerMillion()
 	t.OutputMicrosPer1M = in.GetRates().GetOutputMicrosPerMillion()
 	t.CachedInputMicrosPer1M = in.GetRates().GetCachedInputMicrosPerMillion()
+	t.CacheWriteInputMicrosPer1M = in.GetRates().GetCacheWriteInputMicrosPerMillion()
 
 	long := in.GetLongContextRates()
 	if (long != nil) != (in.GetLongContextAboveTokens() != 0) {
@@ -224,6 +227,7 @@ func priceTermsFromProto(in *gatewaypb.GatewayPriceTerms) (gatewaystore.PriceTer
 		t.LongInputMicrosPer1M = long.GetInputMicrosPerMillion()
 		t.LongOutputMicrosPer1M = long.GetOutputMicrosPerMillion()
 		t.LongCachedInputMicrosPer1M = long.GetCachedInputMicrosPerMillion()
+		t.LongCacheWriteInputMicrosPer1M = long.GetCacheWriteInputMicrosPerMillion()
 	}
 	return t, nil
 }

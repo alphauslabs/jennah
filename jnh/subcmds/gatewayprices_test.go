@@ -24,9 +24,9 @@ func TestGatewayPricesSetRequest(t *testing.T) {
 	for _, tc := range []struct{ args, want string }{
 		{"m --input-usd 1.80 --output-usd 14.4", `{"pattern":"m","terms":{"rates":{"inputMicrosPerMillion":"1800000","outputMicrosPerMillion":"14400000"}}}`},
 		{"a/*-x --input-usd 0 --output-usd 0", `{"pattern":"a/*-x","terms":{"rates":{"inputMicrosPerMillion":"0","outputMicrosPerMillion":"0"}}}`},
-		{"m --input-usd 2 --output-usd 12 --cached-input-usd 0.0825 --long-above 200000 --long-input-usd 4 --long-output-usd 18 --long-cached-input-usd 0.4",
-			`{"pattern":"m","terms":{"rates":{"inputMicrosPerMillion":"2000000","outputMicrosPerMillion":"12000000","cachedInputMicrosPerMillion":"82500"},` +
-				`"longContextRates":{"inputMicrosPerMillion":"4000000","outputMicrosPerMillion":"18000000","cachedInputMicrosPerMillion":"400000"},"longContextAboveTokens":"200000"}}`},
+		{"m --input-usd 2 --output-usd 12 --cached-input-usd 0.0825 --cache-write-input-usd 2.5 --long-above 200000 --long-input-usd 4 --long-output-usd 18 --long-cached-input-usd 0.4 --long-cache-write-input-usd 5",
+			`{"pattern":"m","terms":{"rates":{"inputMicrosPerMillion":"2000000","outputMicrosPerMillion":"12000000","cachedInputMicrosPerMillion":"82500","cacheWriteInputMicrosPerMillion":"2500000"},` +
+				`"longContextRates":{"inputMicrosPerMillion":"4000000","outputMicrosPerMillion":"18000000","cachedInputMicrosPerMillion":"400000","cacheWriteInputMicrosPerMillion":"5000000"},"longContextAboveTokens":"200000"}}`},
 	} {
 		_, _, calls, err := gatewayCall(t, "", "", answers, append([]string{"prices", "set"}, strings.Fields(tc.args)...)...)
 		if err != nil || len(calls) != 1 || calls[0] != "PUT /v1/gateway/prices "+tc.want {
@@ -36,7 +36,7 @@ func TestGatewayPricesSetRequest(t *testing.T) {
 	// Each of these is refused before anything is sent.
 	for _, args := range []string{
 		"m --input-usd 1", "m --output-usd 1", "m --input-usd -1 --output-usd 1", "m --input-usd NaN --output-usd 1", "m --input-usd 1 --output-usd 1001",
-		"m --input-usd 1 --output-usd 1 --cached-input-usd 0", "m --input-usd 1 --output-usd 1 --cached-input-usd 0.0000001", "m --input-usd 1 --output-usd 1 --long-input-usd 2 --long-output-usd 2",
+		"m --input-usd 1 --output-usd 1 --cached-input-usd 0", "m --input-usd 1 --output-usd 1 --cache-write-input-usd 0", "m --input-usd 1 --output-usd 1 --cached-input-usd 0.0000001", "m --input-usd 1 --output-usd 1 --long-input-usd 2 --long-output-usd 2",
 		"m --input-usd 1 --output-usd 1 --long-above 100 --long-input-usd 2", "m --input-usd 1 --output-usd 1 --long-above 100 --long-input-usd 2 --long-output-usd Inf",
 	} {
 		if _, _, calls, err := gatewayCall(t, "", "", answers, append([]string{"prices", "set"}, strings.Fields(args)...)...); err == nil || len(calls) != 0 {

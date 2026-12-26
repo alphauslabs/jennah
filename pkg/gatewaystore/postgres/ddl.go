@@ -60,12 +60,15 @@ var ControlPlaneDDL = []string{
 		input_tokens  BIGINT      NOT NULL DEFAULT 0,
 		output_tokens BIGINT      NOT NULL DEFAULT 0,
 		cached_tokens BIGINT      NOT NULL DEFAULT 0,
+		cache_write_tokens BIGINT NOT NULL DEFAULT 0,
 		total_tokens  BIGINT      NOT NULL DEFAULT 0,
 		usd_micros    BIGINT      NOT NULL DEFAULT 0,
 		request_count BIGINT      NOT NULL DEFAULT 0,
 		updated_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
 		PRIMARY KEY (enterprise_id, scope_kind, scope_id, period, window_start)
 	)`,
+
+	`ALTER TABLE gateway_budget_usage ADD COLUMN IF NOT EXISTS cache_write_tokens BIGINT NOT NULL DEFAULT 0`,
 
 	`CREATE TABLE IF NOT EXISTS gateway_events (
 		enterprise_id   TEXT        NOT NULL,
@@ -90,6 +93,7 @@ var ControlPlaneDDL = []string{
 		input_tokens    BIGINT      NOT NULL DEFAULT 0,
 		output_tokens   BIGINT      NOT NULL DEFAULT 0,
 		cached_tokens   BIGINT      NOT NULL DEFAULT 0,
+		cache_write_tokens BIGINT   NOT NULL DEFAULT 0,
 		usd_micros      BIGINT      NOT NULL DEFAULT 0,
 		pricing_status   TEXT        NOT NULL DEFAULT 'na',
 		capture_dataset  TEXT        NOT NULL DEFAULT '',
@@ -99,6 +103,7 @@ var ControlPlaneDDL = []string{
 	)`,
 
 	`ALTER TABLE gateway_events ADD COLUMN IF NOT EXISTS gateway_token_id TEXT NOT NULL DEFAULT ''`,
+	`ALTER TABLE gateway_events ADD COLUMN IF NOT EXISTS cache_write_tokens BIGINT NOT NULL DEFAULT 0`,
 
 	`CREATE INDEX IF NOT EXISTS idx_gateway_events_order
 		ON gateway_events (enterprise_id, occurred_at DESC, event_id DESC)`,
@@ -116,15 +121,20 @@ var ControlPlaneDDL = []string{
 		input_micros             BIGINT      NOT NULL,
 		output_micros            BIGINT      NOT NULL,
 		cached_input_micros      BIGINT      NOT NULL DEFAULT 0,
+		cache_write_input_micros BIGINT      NOT NULL DEFAULT 0,
 		long_above_input_tokens  BIGINT      NOT NULL DEFAULT 0,
 		long_input_micros        BIGINT      NOT NULL DEFAULT 0,
 		long_output_micros       BIGINT      NOT NULL DEFAULT 0,
 		long_cached_input_micros BIGINT      NOT NULL DEFAULT 0,
+		long_cache_write_input_micros BIGINT NOT NULL DEFAULT 0,
 		updated_by               TEXT        NOT NULL DEFAULT '',
 		created_at               TIMESTAMPTZ NOT NULL DEFAULT now(),
 		updated_at               TIMESTAMPTZ NOT NULL DEFAULT now(),
 		PRIMARY KEY (enterprise_id, pattern)
 	)`,
+
+	`ALTER TABLE gateway_prices ADD COLUMN IF NOT EXISTS cache_write_input_micros BIGINT NOT NULL DEFAULT 0`,
+	`ALTER TABLE gateway_prices ADD COLUMN IF NOT EXISTS long_cache_write_input_micros BIGINT NOT NULL DEFAULT 0`,
 
 	`CREATE TABLE IF NOT EXISTS gateway_price_changes (
 		enterprise_id TEXT        NOT NULL,
@@ -168,9 +178,12 @@ var ControlPlaneDDL = []string{
 		input_tokens      BIGINT      NOT NULL DEFAULT 0,
 		output_tokens     BIGINT      NOT NULL DEFAULT 0,
 		cached_tokens     BIGINT      NOT NULL DEFAULT 0,
+		cache_write_tokens BIGINT     NOT NULL DEFAULT 0,
 		total_tokens      BIGINT      NOT NULL DEFAULT 0,
 		usd_micros        BIGINT      NOT NULL DEFAULT 0,
 		updated_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
 		PRIMARY KEY (enterprise_id, day, model, key_id)
 	)`,
+
+	`ALTER TABLE gateway_usage_daily ADD COLUMN IF NOT EXISTS cache_write_tokens BIGINT NOT NULL DEFAULT 0`,
 }

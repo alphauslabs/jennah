@@ -343,6 +343,85 @@ func strAttr(k, v string) *commonpb.KeyValue {
 	return &commonpb.KeyValue{Key: k, Value: &commonpb.AnyValue{Value: &commonpb.AnyValue_StringValue{StringValue: v}}}
 }
 
+func TestOTLPReceiverCacheWriteTokens(t *testing.T) {
+	rec := NewOTLPReceiver(OTLPConfig{
+		Store: newMemGatewayStore(),
+		Prices: NewPriceSource(PriceSourceConfig{
+			Table: NewPricingTable([]ModelPrice{{
+				Pattern: "claude-test", InputMicrosPer1M: 3_000_000, OutputMicrosPer1M: 15_000_000,
+				CachedInputMicrosPer1M: 300_000, CacheWriteInputMicrosPer1M: 3_750_000,
+			}}),
+		}),
+	})
+	for _, tc := range []struct {
+		name     string
+		attrs    []*commonpb.KeyValue
+		wantCW   int64
+		wantCost int64
+	}{
+		{
+			name: "agentgateway normalized cache_creation",
+			attrs: []*commonpb.KeyValue{
+				strAttr(HeaderOrgID, "ent-a"),
+				strAttr("gen_ai.request.model", "claude-test"),
+				intAttr("gen_ai.usage.input_tokens", 1000),
+				intAttr("gen_ai.usage.cache_read.input_tokens", 200),
+				intAttr("gen_ai.usage.cache_creation.input_tokens", 500),
+			},
+			wantCW:   500,
+			wantCost: (300*3_000_000 + 200*300_000 + 500*3_750_000) / 1_000_000,
+		},
+		{
+			name: "fallback cache_write attribute",
+			attrs: []*commonpb.KeyValue{
+				strAttr(HeaderOrgID, "ent-a"),
+				strAttr("gen_ai.request.model", "claude-test"),
+				intAttr("gen_ai.usage.input_tokens", 1000),
+				intAttr("gen_ai.usage.cache_write.input_tokens", 400),
+			},
+			wantCW:   400,
+			wantCost: (600*3_000_000 + 400*3_750_000) / 1_000_000,
+		},
+		{
+			name: "absent cache_write defaults to zero",
+			attrs: []*commonpb.KeyValue{
+				strAttr(HeaderOrgID, "ent-a"),
+				strAttr("gen_ai.request.model", "claude-test"),
+				intAttr("gen_ai.usage.input_tokens", 1000),
+			},
+			wantCW:   0,
+			wantCost: 3000,
+		},
+		{
+			name: "separately reported cache_creation exceeds input",
+			attrs: []*commonpb.KeyValue{
+				strAttr(HeaderOrgID, "ent-a"),
+				strAttr("gen_ai.request.model", "claude-test"),
+				intAttr("gen_ai.usage.input_tokens", 200),
+				intAttr("gen_ai.usage.cache_read.input_tokens", 100),
+				intAttr("gen_ai.usage.cache_creation.input_tokens", 500),
+			},
+			wantCW:   500,
+			wantCost: (200*3_000_000 + 100*300_000 + 500*3_750_000) / 1_000_000,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sp := &tracepb.Span{Attributes: tc.attrs}
+			ev, _, _, _, ok := rec.parseSpan(context.Background(), nil, sp)
+			if !ok {
+				t.Fatal("parseSpan returned ok=false")
+			}
+			if err := rec.price(context.Background(), &ev, requestedModels(nil, sp)); err != nil {
+				t.Fatalf("price: %v", err)
+			}
+			if ev.CacheWriteTokens != tc.wantCW || ev.USDMicros != tc.wantCost || ev.PricingStatus != gatewaystore.PricingPriced {
+				t.Fatalf("got (cw=%d, usd=%d, status=%s), want (cw=%d, usd=%d, priced)",
+					ev.CacheWriteTokens, ev.USDMicros, ev.PricingStatus, tc.wantCW, tc.wantCost)
+			}
+		})
+	}
+}
+
 func intAttr(k string, v int64) *commonpb.KeyValue {
 	return &commonpb.KeyValue{Key: k, Value: &commonpb.AnyValue{Value: &commonpb.AnyValue_IntValue{IntValue: v}}}
 }

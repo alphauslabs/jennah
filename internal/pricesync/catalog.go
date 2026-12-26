@@ -46,35 +46,39 @@ type SourceMeta struct {
 
 // Record holds one pattern entry in micro-USD per 1,000,000 tokens.
 type Record struct {
-	Pattern                string       `json:"pattern"`
-	Provider               string       `json:"provider"`
-	InputMicrosPer1M       int64        `json:"input_micros_per_1m"`
-	OutputMicrosPer1M      int64        `json:"output_micros_per_1m"`
-	CachedInputMicrosPer1M int64        `json:"cached_input_micros_per_1m,omitempty"`
-	Long                   *LongContext `json:"long,omitempty"`
-	Retained               bool         `json:"retained,omitempty"`
+	Pattern                    string       `json:"pattern"`
+	Provider                   string       `json:"provider"`
+	InputMicrosPer1M           int64        `json:"input_micros_per_1m"`
+	OutputMicrosPer1M          int64        `json:"output_micros_per_1m"`
+	CachedInputMicrosPer1M     int64        `json:"cached_input_micros_per_1m,omitempty"`
+	CacheWriteInputMicrosPer1M int64        `json:"cache_write_input_micros_per_1m,omitempty"`
+	Long                       *LongContext `json:"long,omitempty"`
+	Retained                   bool         `json:"retained,omitempty"`
 }
 
 // LongContext holds the rates used for prompts exceeding AboveInputTokens.
 type LongContext struct {
-	AboveInputTokens       int64 `json:"above_input_tokens"`
-	InputMicrosPer1M       int64 `json:"input_micros_per_1m"`
-	OutputMicrosPer1M      int64 `json:"output_micros_per_1m"`
-	CachedInputMicrosPer1M int64 `json:"cached_input_micros_per_1m,omitempty"`
+	AboveInputTokens           int64 `json:"above_input_tokens"`
+	InputMicrosPer1M           int64 `json:"input_micros_per_1m"`
+	OutputMicrosPer1M          int64 `json:"output_micros_per_1m"`
+	CachedInputMicrosPer1M     int64 `json:"cached_input_micros_per_1m,omitempty"`
+	CacheWriteInputMicrosPer1M int64 `json:"cache_write_input_micros_per_1m,omitempty"`
 }
 
 // Terms converts r into gatewaystore.PriceTerms for shared validation.
 func (r Record) Terms() gatewaystore.PriceTerms {
 	t := gatewaystore.PriceTerms{
-		InputMicrosPer1M:       r.InputMicrosPer1M,
-		OutputMicrosPer1M:      r.OutputMicrosPer1M,
-		CachedInputMicrosPer1M: r.CachedInputMicrosPer1M,
+		InputMicrosPer1M:           r.InputMicrosPer1M,
+		OutputMicrosPer1M:          r.OutputMicrosPer1M,
+		CachedInputMicrosPer1M:     r.CachedInputMicrosPer1M,
+		CacheWriteInputMicrosPer1M: r.CacheWriteInputMicrosPer1M,
 	}
 	if r.Long != nil {
 		t.LongAboveInputTokens = r.Long.AboveInputTokens
 		t.LongInputMicrosPer1M = r.Long.InputMicrosPer1M
 		t.LongOutputMicrosPer1M = r.Long.OutputMicrosPer1M
 		t.LongCachedInputMicrosPer1M = r.Long.CachedInputMicrosPer1M
+		t.LongCacheWriteInputMicrosPer1M = r.Long.CacheWriteInputMicrosPer1M
 	}
 	return t
 }

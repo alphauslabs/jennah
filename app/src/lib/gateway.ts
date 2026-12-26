@@ -80,6 +80,7 @@ export interface GatewayBudgetUsage {
   inputTokens: number;
   outputTokens: number;
   cachedTokens: number;
+  cacheWriteTokens: number;
   totalTokens: number;
   usdMicros: number;
   requestCount: number;
@@ -121,6 +122,7 @@ export interface GatewayEvent {
   inputTokens: number;
   outputTokens: number;
   cachedTokens: number;
+  cacheWriteTokens: number;
   usdMicros: number;
   pricingStatus: GatewayPricingStatus;
   captureDataset: string;
@@ -133,6 +135,7 @@ export interface GatewayModelUsage {
   inputTokens: number;
   outputTokens: number;
   cachedTokens: number;
+  cacheWriteTokens: number;
   usdMicros: number;
   hasUnpriced: boolean;
 }
@@ -143,6 +146,7 @@ export interface GatewayKeyUsage {
   inputTokens: number;
   outputTokens: number;
   cachedTokens: number;
+  cacheWriteTokens: number;
   totalTokens: number;
   usdMicros: number;
   hasUnpriced: boolean;
@@ -157,6 +161,7 @@ export interface GatewayTokenUsage {
   inputTokens: number;
   outputTokens: number;
   cachedTokens: number;
+  cacheWriteTokens: number;
   totalTokens: number;
   usdMicros: number;
   hasUnpriced: boolean;
@@ -175,6 +180,7 @@ export interface GatewayUsage {
   inputTokens: number;
   outputTokens: number;
   cachedTokens: number;
+  cacheWriteTokens: number;
   totalTokens: number;
   usdMicros: number;
   unpricedRequests: number;
@@ -183,12 +189,13 @@ export interface GatewayUsage {
   byGateway: GatewayTokenUsage[];
 }
 
-// Rates are micro-USD per 1M tokens. cachedInputMicros is 0 when cached input is
-// charged at the input rate.
+// Rates are micro-USD per 1M tokens. cachedInputMicros and cacheWriteInputMicros
+// are 0 when charged at the input rate.
 export interface GatewayPriceRates {
   inputMicros: number;
   outputMicros: number;
   cachedInputMicros: number;
+  cacheWriteInputMicros: number;
 }
 
 // longRates replace rates for a request with more than longAboveTokens input
@@ -433,6 +440,7 @@ export function normalizeBudget(raw: unknown): GatewayBudget {
       inputTokens: asNum(u.inputTokens),
       outputTokens: asNum(u.outputTokens),
       cachedTokens: asNum(u.cachedTokens),
+      cacheWriteTokens: asNum(u.cacheWriteTokens),
       totalTokens: asNum(u.totalTokens),
       usdMicros: asNum(u.usdMicros),
       requestCount: asNum(u.requestCount),
@@ -449,6 +457,7 @@ function normalizeRates(raw: unknown): GatewayPriceRates {
     inputMicros: asNum(o.inputMicrosPerMillion),
     outputMicros: asNum(o.outputMicrosPerMillion),
     cachedInputMicros: asNum(o.cachedInputMicrosPerMillion),
+    cacheWriteInputMicros: asNum(o.cacheWriteInputMicrosPerMillion),
   };
 }
 
@@ -467,6 +476,7 @@ export function termsToProto(t: GatewayPriceTerms): Record<string, unknown> {
     inputMicrosPerMillion: String(r.inputMicros),
     outputMicrosPerMillion: String(r.outputMicros),
     cachedInputMicrosPerMillion: String(r.cachedInputMicros),
+    cacheWriteInputMicrosPerMillion: String(r.cacheWriteInputMicros),
   });
   return {
     rates: rates(t.rates),
@@ -517,7 +527,8 @@ export function isPriceTerms(v: unknown): v is GatewayPriceTerms {
   const count = (n: unknown) => typeof n === "number" && Number.isSafeInteger(n) && n >= 0;
   const rates = (r: unknown) => {
     const o = asObj(r);
-    return count(o.inputMicros) && count(o.outputMicros) && count(o.cachedInputMicros);
+    return count(o.inputMicros) && count(o.outputMicros) && count(o.cachedInputMicros) &&
+      (o.cacheWriteInputMicros === undefined || count(o.cacheWriteInputMicros));
   };
   const o = asObj(v);
   return rates(o.rates) && count(o.longAboveTokens) && (o.longRates === null || rates(o.longRates));
@@ -547,6 +558,7 @@ export function normalizeEvent(raw: unknown): GatewayEvent {
     inputTokens: asNum(o.inputTokens),
     outputTokens: asNum(o.outputTokens),
     cachedTokens: asNum(o.cachedTokens),
+    cacheWriteTokens: asNum(o.cacheWriteTokens),
     usdMicros: asNum(o.usdMicros),
     pricingStatus: normalizePricingStatus(o.pricingStatus),
     captureDataset: asStr(o.captureDataset),
@@ -565,6 +577,7 @@ export function normalizeUsage(raw: unknown): GatewayUsage {
           inputTokens: asNum(m.inputTokens),
           outputTokens: asNum(m.outputTokens),
           cachedTokens: asNum(m.cachedTokens),
+          cacheWriteTokens: asNum(m.cacheWriteTokens),
           usdMicros: asNum(m.usdMicros),
           hasUnpriced: asBool(m.hasUnpriced),
         };
@@ -579,6 +592,7 @@ export function normalizeUsage(raw: unknown): GatewayUsage {
           inputTokens: asNum(k.inputTokens),
           outputTokens: asNum(k.outputTokens),
           cachedTokens: asNum(k.cachedTokens),
+          cacheWriteTokens: asNum(k.cacheWriteTokens),
           totalTokens: asNum(k.totalTokens),
           usdMicros: asNum(k.usdMicros),
           hasUnpriced: asBool(k.hasUnpriced),
@@ -597,6 +611,7 @@ export function normalizeUsage(raw: unknown): GatewayUsage {
           inputTokens: asNum(g.inputTokens),
           outputTokens: asNum(g.outputTokens),
           cachedTokens: asNum(g.cachedTokens),
+          cacheWriteTokens: asNum(g.cacheWriteTokens),
           totalTokens: asNum(g.totalTokens),
           usdMicros: asNum(g.usdMicros),
           hasUnpriced: asBool(g.hasUnpriced),
@@ -616,6 +631,7 @@ export function normalizeUsage(raw: unknown): GatewayUsage {
     inputTokens: asNum(o.inputTokens),
     outputTokens: asNum(o.outputTokens),
     cachedTokens: asNum(o.cachedTokens),
+    cacheWriteTokens: asNum(o.cacheWriteTokens),
     totalTokens: asNum(o.totalTokens),
     usdMicros: asNum(o.usdMicros),
     unpricedRequests: asNum(o.unpricedRequests),
@@ -754,28 +770,33 @@ export interface PriceForm {
   input: string;
   output: string;
   cached: string;
+  cacheWrite: string;
   longAbove: string;
   longInput: string;
   longOutput: string;
   longCached: string;
+  longCacheWrite: string;
 }
 
 export const emptyPriceForm: PriceForm = {
-  input: "", output: "", cached: "", longAbove: "", longInput: "", longOutput: "", longCached: "",
+  input: "", output: "", cached: "", cacheWrite: "", longAbove: "", longInput: "", longOutput: "", longCached: "", longCacheWrite: "",
 };
 
 export function priceFormFrom(t: GatewayPriceTerms): PriceForm {
   const usd = (micros: number) => formatRate(micros).slice(1);
   const cached = (r: GatewayPriceRates) => (r.cachedInputMicros > 0 ? usd(r.cachedInputMicros) : "");
+  const cacheWrite = (r: GatewayPriceRates) => (r.cacheWriteInputMicros > 0 ? usd(r.cacheWriteInputMicros) : "");
   const l = t.longRates;
   return {
     input: usd(t.rates.inputMicros),
     output: usd(t.rates.outputMicros),
     cached: cached(t.rates),
+    cacheWrite: cacheWrite(t.rates),
     longAbove: l ? String(t.longAboveTokens) : "",
     longInput: l ? usd(l.inputMicros) : "",
     longOutput: l ? usd(l.outputMicros) : "",
     longCached: l ? cached(l) : "",
+    longCacheWrite: l ? cacheWrite(l) : "",
   };
 }
 
@@ -794,25 +815,29 @@ export function parsePriceForm(f: PriceForm): { terms: GatewayPriceTerms } | { e
     if (micros === 0 && usd > 0) return fail(`${label} is below the smallest rate, 0.000001.`);
     return micros;
   };
-  const rates = (prefix: string, input: string, output: string, cached: string): GatewayPriceRates => {
+  const rates = (prefix: string, input: string, output: string, cached: string, cacheWrite: string): GatewayPriceRates => {
     const label = (s: string) => (prefix ? `${prefix} ${s}` : s[0].toUpperCase() + s.slice(1));
     const inputMicros = rate(label("input"), input);
     const outputMicros = rate(label("output"), output);
     const cachedInputMicros = cached.trim() === "" ? 0 : rate(label("cached input"), cached);
-    // The platform reads a cached rate of 0 as the input rate, not as free.
+    const cacheWriteInputMicros = cacheWrite.trim() === "" ? 0 : rate(label("cache write"), cacheWrite);
+    // The platform reads a cache rate of 0 as the input rate, not as free.
     if (cached.trim() !== "" && cachedInputMicros === 0 && inputMicros !== 0) {
       fail(`${label("cached input")} cannot be 0. Leave it blank to charge the input rate.`);
     }
-    return { inputMicros, outputMicros, cachedInputMicros };
+    if (cacheWrite.trim() !== "" && cacheWriteInputMicros === 0 && inputMicros !== 0) {
+      fail(`${label("cache write")} cannot be 0. Leave it blank to charge the input rate.`);
+    }
+    return { inputMicros, outputMicros, cachedInputMicros, cacheWriteInputMicros };
   };
 
-  const terms: GatewayPriceTerms = { rates: rates("", f.input, f.output, f.cached), longRates: null, longAboveTokens: 0 };
-  if ([f.longAbove, f.longInput, f.longOutput, f.longCached].some((s) => s.trim() !== "")) {
+  const terms: GatewayPriceTerms = { rates: rates("", f.input, f.output, f.cached, f.cacheWrite), longRates: null, longAboveTokens: 0 };
+  if ([f.longAbove, f.longInput, f.longOutput, f.longCached, f.longCacheWrite].some((s) => s.trim() !== "")) {
     terms.longAboveTokens = Number(f.longAbove);
     if (!Number.isSafeInteger(terms.longAboveTokens) || terms.longAboveTokens <= 0) {
       fail("Long-prompt rates need the number of input tokens they start above.");
     }
-    terms.longRates = rates("Long-prompt", f.longInput, f.longOutput, f.longCached);
+    terms.longRates = rates("Long-prompt", f.longInput, f.longOutput, f.longCached, f.longCacheWrite);
   }
   return error ? { error } : { terms };
 }
@@ -883,6 +908,7 @@ export interface GatewayUsageBucket {
   inputTokens: number;
   outputTokens: number;
   cachedTokens: number;
+  cacheWriteTokens: number;
   totalTokens: number;
   usdMicros: number;
 }
@@ -912,6 +938,7 @@ export function normalizeUsageBucket(raw: unknown): GatewayUsageBucket {
     inputTokens: asNum(o.inputTokens),
     outputTokens: asNum(o.outputTokens),
     cachedTokens: asNum(o.cachedTokens),
+    cacheWriteTokens: asNum(o.cacheWriteTokens),
     totalTokens: asNum(o.totalTokens),
     usdMicros: asNum(o.usdMicros),
   };

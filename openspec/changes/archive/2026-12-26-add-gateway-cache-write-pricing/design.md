@@ -26,6 +26,12 @@ See `proposal.md` for motivation and scope. Today:
 ### 1. Verify live `agentgateway` v1.8.1 span attributes before coding the parser
 - **Rationale:** OpenTelemetry GenAI conventions specify that `gen_ai.usage.input_tokens` includes both `cache_read` and `cache_creation` tokens, and public `agentgateway` docs describe that normalization. However, exact emitted attribute names can vary slightly across provider adapters (Anthropic direct, Bedrock Converse/Invoke, and Vertex Claude). Capturing real spans from `cr.agentgateway.dev/agentgateway:v1.8.1` first guarantees the parser keys and `uncached` subtraction match reality.
 - **Alternative considered:** Hardcoding keys solely from docs. Rejected because getting the inclusion vs. exclusion semantics wrong would either double-charge or zero-charge cache-write tokens.
+- **Verified v1.8.1 source findings (`agentgateway/agentgateway@v1.8.1`):**
+  - `crates/agentgateway/src/telemetry/log.rs` (lines 2114 to 2135 and test `llm_span_uses_cache_inclusive_input_tokens` at line 4155), `crates/llm/src/lib.rs`, `crates/llm/src/conversion/bedrock.rs`, and `crates/llm/src/conversion/messages.rs` confirm:
+    - `gen_ai.usage.input_tokens` is normalized to include both cache-read and cache-write tokens across Anthropic, Bedrock, and Vertex Claude (`input_tokens + cached_input_tokens + cache_creation_input_tokens`).
+    - `gen_ai.usage.cache_read.input_tokens` carries cache-read tokens.
+    - `gen_ai.usage.cache_creation.input_tokens` carries total cache-write tokens.
+    - `v1.8.1` does not export separate 5-minute vs. 1-hour cache-write token-count attributes on OTLP spans, so defaulting to the standard 5-minute `cache_write_mtok` rate is appropriate.
 
 ### 2. Zero-value fallback for `CacheWriteInputMicrosPer1M`
 - **Rationale:** Existing enterprise prices, `gateway.modelPricing` overrides, and models without cache-write pricing have `CacheWriteInputMicrosPer1M = 0`. Treating `0` as "use the effective input rate" matches the existing `CachedInputMicrosPer1M = 0` contract in `pkg/gateway/pricing.go` and prevents accidental `$0` cache-write charges.

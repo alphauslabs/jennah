@@ -8,7 +8,7 @@ import "github.com/alphauslabs/jennah/pkg/schemachk"
 var ControlPlaneInventory = schemachk.Inventory{
 	Tables: []schemachk.Table{
 		{Name: "GatewayBudgetUsage", Columns: []string{
-			"CachedTokens", "EnterpriseId", "InputTokens", "OutputTokens", "Period",
+			"CacheWriteTokens", "CachedTokens", "EnterpriseId", "InputTokens", "OutputTokens", "Period",
 			"RequestCount", "ScopeId", "ScopeKind", "TotalTokens", "UpdatedAt",
 			"UsdMicros", "WindowStart",
 		}},
@@ -17,7 +17,7 @@ var ControlPlaneInventory = schemachk.Inventory{
 			"MaxUsdMicros", "Period", "ScopeId", "ScopeKind", "UpdatedAt",
 		}},
 		{Name: "GatewayEvents", Columns: []string{
-			"ActorId", "AuthType", "CachedTokens", "CaptureDataset", "EnterpriseId",
+			"ActorId", "AuthType", "CacheWriteTokens", "CachedTokens", "CaptureDataset", "EnterpriseId",
 			"EventId", "ExpiresAt", "GatewayTokenId", "HttpStatus", "InputTokens",
 			"KeyId", "LatencyMs", "McpMethod", "McpTool", "Method",
 			"Model", "OccurredAt", "Outcome", "OutputTokens", "Path",
@@ -35,16 +35,16 @@ var ControlPlaneInventory = schemachk.Inventory{
 			"EnterpriseId", "Pattern",
 		}},
 		{Name: "GatewayPrices", Columns: []string{
-			"CachedInputMicros", "CreatedAt", "EnterpriseId", "InputMicros", "LongAboveInputTokens",
-			"LongCachedInputMicros", "LongInputMicros", "LongOutputMicros", "OutputMicros", "Pattern",
-			"UpdatedAt", "UpdatedBy",
+			"CacheWriteInputMicros", "CachedInputMicros", "CreatedAt", "EnterpriseId", "InputMicros",
+			"LongAboveInputTokens", "LongCacheWriteInputMicros", "LongCachedInputMicros", "LongInputMicros", "LongOutputMicros",
+			"OutputMicros", "Pattern", "UpdatedAt", "UpdatedBy",
 		}},
 		{Name: "GatewayTokens", Columns: []string{
 			"CreatedAt", "CreatedBy", "EnterpriseId", "Last4", "LastUsedAt",
 			"Name", "RevokedAt", "TokenHash", "TokenId",
 		}},
 		{Name: "GatewayUsageDaily", Columns: []string{
-			"AllowedRequests", "CachedTokens", "Day", "DeniedRequests", "EnterpriseId",
+			"AllowedRequests", "CacheWriteTokens", "CachedTokens", "Day", "DeniedRequests", "EnterpriseId",
 			"ErrorRequests", "InputTokens", "KeyId", "Model", "OutputTokens",
 			"TotalRequests", "TotalTokens", "UnpricedRequests", "UpdatedAt", "UsdMicros",
 		}},

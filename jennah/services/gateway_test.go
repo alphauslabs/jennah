@@ -219,6 +219,7 @@ func (f *fakeGatewayStore) GetUsage(_ context.Context, entID string, since, unti
 			ev.InputTokens,
 			ev.OutputTokens,
 			ev.CachedTokens,
+			ev.CacheWriteTokens,
 			ev.USDMicros,
 			ev.PricingStatus,
 		)

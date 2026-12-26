@@ -214,6 +214,7 @@ export default function ModelPrices({
                   <th>Model</th>
                   <th>Input</th>
                   <th>Cached input</th>
+                  <th>Cache write</th>
                   <th>Output</th>
                   <th>Long prompts</th>
                   <th>Updated</th>
@@ -226,6 +227,7 @@ export default function ModelPrices({
                     <td style={{ whiteSpace: "nowrap" }}><code>{p.pattern}</code></td>
                     <td>{formatRate(p.terms.rates.inputMicros)}</td>
                     <td>{formatRate(p.terms.rates.cachedInputMicros || p.terms.rates.inputMicros)}</td>
+                    <td>{formatRate(p.terms.rates.cacheWriteInputMicros || p.terms.rates.inputMicros)}</td>
                     <td>{formatRate(p.terms.rates.outputMicros)}</td>
                     <td>{longPrompts(p.terms) || "-"}</td>
                     <td style={{ whiteSpace: "nowrap" }}><LocalTime iso={p.updatedAt} /></td>
@@ -300,6 +302,7 @@ export default function ModelPrices({
               {field("input", "Input", "1.80", true)}
               {field("output", "Output", "14.40", true)}
               {field("cached", "Cached input (optional)", "same as input")}
+              {field("cacheWrite", "Cache write (optional)", "same as input")}
             </div>
             <p className="muted" style={{ fontSize: 13 }}>
               Some models cost more for long prompts. Fill these in only if yours does.
@@ -309,6 +312,7 @@ export default function ModelPrices({
               {field("longInput", "Long-prompt input", "4.00")}
               {field("longOutput", "Long-prompt output", "18.00")}
               {field("longCached", "Long-prompt cached input", "same as input")}
+              {field("longCacheWrite", "Long-prompt cache write", "same as input")}
             </div>
             <p className="muted" style={{ fontSize: 13 }}>
               An exact name also covers that model&apos;s dated versions. In a pattern, <code>*</code> matches any
@@ -412,9 +416,10 @@ export default function ModelPrices({
 }
 
 function describe(t: GatewayPriceTerms): string {
-  const { inputMicros, outputMicros, cachedInputMicros } = t.rates;
+  const { inputMicros, outputMicros, cachedInputMicros, cacheWriteInputMicros } = t.rates;
   const parts = [`${formatRate(inputMicros)} input`, `${formatRate(outputMicros)} output`];
   if (cachedInputMicros > 0) parts.push(`${formatRate(cachedInputMicros)} cached input`);
+  if (cacheWriteInputMicros > 0) parts.push(`${formatRate(cacheWriteInputMicros)} cache write`);
   const long = longPrompts(t);
   return parts.join(", ") + (long ? ` (${long})` : "");
 }
@@ -423,6 +428,7 @@ function longPrompts(t: GatewayPriceTerms): string {
   const l = t.longRates;
   if (!l) return "";
   const cached = l.cachedInputMicros > 0 ? `, ${formatRate(l.cachedInputMicros)} cached input` : "";
-  return `above ${t.longAboveTokens.toLocaleString("en-US")} tokens: ${formatRate(l.inputMicros)} input, ${formatRate(l.outputMicros)} output${cached}`;
+  const cacheWrite = l.cacheWriteInputMicros > 0 ? `, ${formatRate(l.cacheWriteInputMicros)} cache write` : "";
+  return `above ${t.longAboveTokens.toLocaleString("en-US")} tokens: ${formatRate(l.inputMicros)} input, ${formatRate(l.outputMicros)} output${cached}${cacheWrite}`;
 }
 

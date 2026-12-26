@@ -34,14 +34,17 @@ type PriceTerms struct {
 	OutputMicrosPer1M int64 `json:"output"`
 	// CachedInputMicrosPer1M is zero when cached tokens cost the input rate.
 	CachedInputMicrosPer1M int64 `json:"cachedInput,omitempty"`
+	// CacheWriteInputMicrosPer1M is zero when cache-write tokens cost the input rate.
+	CacheWriteInputMicrosPer1M int64 `json:"cacheWriteInput,omitempty"`
 
 	// LongAboveInputTokens is zero when long prompts cost the rates above.
 	// Otherwise the Long rates replace them for every token of a request whose
 	// input is longer.
-	LongAboveInputTokens       int64 `json:"longAboveInputTokens,omitempty"`
-	LongInputMicrosPer1M       int64 `json:"longInput,omitempty"`
-	LongOutputMicrosPer1M      int64 `json:"longOutput,omitempty"`
-	LongCachedInputMicrosPer1M int64 `json:"longCachedInput,omitempty"`
+	LongAboveInputTokens           int64 `json:"longAboveInputTokens,omitempty"`
+	LongInputMicrosPer1M           int64 `json:"longInput,omitempty"`
+	LongOutputMicrosPer1M          int64 `json:"longOutput,omitempty"`
+	LongCachedInputMicrosPer1M     int64 `json:"longCachedInput,omitempty"`
+	LongCacheWriteInputMicrosPer1M int64 `json:"longCacheWriteInput,omitempty"`
 }
 
 // Price is one enterprise's own price for a model name or '*' pattern.
@@ -93,9 +96,11 @@ func ValidatePrice(p Price) error {
 		{"input", t.InputMicrosPer1M},
 		{"output", t.OutputMicrosPer1M},
 		{"cached input", t.CachedInputMicrosPer1M},
+		{"cache-write input", t.CacheWriteInputMicrosPer1M},
 		{"long-prompt input", t.LongInputMicrosPer1M},
 		{"long-prompt output", t.LongOutputMicrosPer1M},
 		{"long-prompt cached input", t.LongCachedInputMicrosPer1M},
+		{"long-prompt cache-write input", t.LongCacheWriteInputMicrosPer1M},
 	} {
 		if r.rate < 0 || r.rate > MaxPriceMicrosPer1M {
 			return fmt.Errorf("%w: %s rate must be between 0 and %d micro-USD per 1M tokens", ErrInvalidRule, r.name, MaxPriceMicrosPer1M)
@@ -104,7 +109,7 @@ func ValidatePrice(p Price) error {
 	if t.LongAboveInputTokens < 0 {
 		return fmt.Errorf("%w: the long-prompt threshold must not be negative", ErrInvalidRule)
 	}
-	if t.LongAboveInputTokens == 0 && (t.LongInputMicrosPer1M != 0 || t.LongOutputMicrosPer1M != 0 || t.LongCachedInputMicrosPer1M != 0) {
+	if t.LongAboveInputTokens == 0 && (t.LongInputMicrosPer1M != 0 || t.LongOutputMicrosPer1M != 0 || t.LongCachedInputMicrosPer1M != 0 || t.LongCacheWriteInputMicrosPer1M != 0) {
 		return fmt.Errorf("%w: long-prompt rates need a threshold", ErrInvalidRule)
 	}
 	return nil
@@ -140,22 +145,25 @@ func DecodePriceTerms(encoded string, valid bool) (*PriceTerms, error) {
 }
 
 var priceColumns = []string{
-	"Pattern", "InputMicros", "OutputMicros", "CachedInputMicros",
-	"LongAboveInputTokens", "LongInputMicros", "LongOutputMicros", "LongCachedInputMicros",
+	"Pattern", "InputMicros", "OutputMicros", "CachedInputMicros", "CacheWriteInputMicros",
+	"LongAboveInputTokens", "LongInputMicros", "LongOutputMicros", "LongCachedInputMicros", "LongCacheWriteInputMicros",
 	"UpdatedBy", "CreatedAt", "UpdatedAt",
 }
 
 func scanPrice(row *spanner.Row, enterpriseID string) (Price, error) {
 	p := Price{EnterpriseID: enterpriseID}
 	var by spanner.NullString
+	var cacheWrite, longCacheWrite spanner.NullInt64
 	t := &p.Terms
 	if err := row.Columns(
-		&p.Pattern, &t.InputMicrosPer1M, &t.OutputMicrosPer1M, &t.CachedInputMicrosPer1M,
-		&t.LongAboveInputTokens, &t.LongInputMicrosPer1M, &t.LongOutputMicrosPer1M, &t.LongCachedInputMicrosPer1M,
+		&p.Pattern, &t.InputMicrosPer1M, &t.OutputMicrosPer1M, &t.CachedInputMicrosPer1M, &cacheWrite,
+		&t.LongAboveInputTokens, &t.LongInputMicrosPer1M, &t.LongOutputMicrosPer1M, &t.LongCachedInputMicrosPer1M, &longCacheWrite,
 		&by, &p.CreatedAt, &p.UpdatedAt,
 	); err != nil {
 		return Price{}, err
 	}
+	t.CacheWriteInputMicrosPer1M = cacheWrite.Int64
+	t.LongCacheWriteInputMicrosPer1M = longCacheWrite.Int64
 	p.UpdatedBy = by.StringVal
 	p.CreatedAt, p.UpdatedAt = p.CreatedAt.UTC(), p.UpdatedAt.UTC()
 	return p, nil
@@ -235,8 +243,8 @@ func (s *Store) SetPrice(ctx context.Context, p Price) (Price, error) {
 		t := p.Terms
 		return tx.BufferWrite([]*spanner.Mutation{
 			spanner.InsertOrUpdate("GatewayPrices", append([]string{"EnterpriseId"}, priceColumns...), []any{
-				p.EnterpriseID, p.Pattern, t.InputMicrosPer1M, t.OutputMicrosPer1M, t.CachedInputMicrosPer1M,
-				t.LongAboveInputTokens, t.LongInputMicrosPer1M, t.LongOutputMicrosPer1M, t.LongCachedInputMicrosPer1M,
+				p.EnterpriseID, p.Pattern, t.InputMicrosPer1M, t.OutputMicrosPer1M, t.CachedInputMicrosPer1M, t.CacheWriteInputMicrosPer1M,
+				t.LongAboveInputTokens, t.LongInputMicrosPer1M, t.LongOutputMicrosPer1M, t.LongCachedInputMicrosPer1M, t.LongCacheWriteInputMicrosPer1M,
 				nullString(p.UpdatedBy), saved.CreatedAt, saved.UpdatedAt,
 			}),
 			priceChangeMutation(p.EnterpriseID, p.Pattern, before, &t, p.UpdatedBy, now),

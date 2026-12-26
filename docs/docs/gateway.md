@@ -21,7 +21,7 @@ Jennah enforces budgets fail-closed as post-usage spend caps, not as pre-call re
 
 - **Post-usage accounting:** On each request, `ext_authz` compares the caller's recorded UTC daily and monthly usage against enabled budget caps. Usage is updated when `agentgateway` exports OTLP spans after upstream calls complete; Jennah does not reserve estimated spend at admission time.
 - **Overshoot windows:** Actual spend can exceed a cap during concurrent in-flight requests, long-running streaming responses, multi-node `gateway.policyCacheTTL` windows (5 seconds by default, because usage cache invalidations are currently local to the node that ingested the OTLP span), and optional Cloud Spanner bounded-staleness reads on cache misses.
-- **Telemetry dependency and cache-write pricing:** Dropped OTLP spans or storage write failures (`PartialSuccess`) result in uncounted spend. Anthropic prompt cache writes are currently charged at the standard input rate until dedicated cache-write pricing is supported.
+- **Telemetry dependency and cache-write pricing:** Dropped OTLP spans or storage write failures (`PartialSuccess`) result in uncounted spend. Prompt cache writes are priced at the model's cache-write rate (defaulting to the standard 5-minute TTL rate when OTLP spans do not report TTL-specific counts; see [Model prices](#model-prices)).
 - **What fails closed:** Store unavailability (`503` under the default `gateway.failureMode: "deny"`), models without a price under USD caps (`403 model_unpriced`), and subsequent requests once recorded usage reaches or exceeds the cap (`429 budget_exceeded`).
 
 ## Model prices
@@ -36,6 +36,7 @@ Admins can set prices in the Web Console (**Agent gateway**, then **Model prices
 
 ```bash
 jnh gateway prices set gpt-6.2-sol --input-usd 1.80 --output-usd 14.40 --cached-input-usd 0.18
+jnh gateway prices set claude-sonnet-4-6 --input-usd 3.00 --output-usd 15.00 --cached-input-usd 0.30 --cache-write-input-usd 3.75
 jnh gateway prices set 'our-vllm-*' --input-usd 0 --output-usd 0
 jnh gateway prices check gpt-6.2-sol # the price a model gets, and where it comes from
 jnh gateway prices history
@@ -43,7 +44,8 @@ jnh gateway prices history
 
 - **Names:** In a pattern, `*` matches any characters. An exact name also covers that model's dated versions, so `gpt-5.5` covers `gpt-5.5-2026-04-23`. An exact name wins over a pattern. If several patterns match, the enterprise's most specific one is used, and in `config.yaml` the first one listed.
 - **Cached input:** Charged at the input rate unless you set its rate.
-- **Long prompts:** For a model that costs more above a number of input tokens, add `--long-above`, `--long-input-usd`, and `--long-output-usd`, or `longContext` in `config.yaml`.
+- **Cache writes:** Charged at the input rate unless you set `--cache-write-input-usd` (or `cacheWriteInputMicrosPer1M` in `config.yaml`). Built-in Anthropic and Bedrock Claude defaults use the standard 5-minute TTL write rate (1.25x input) because `agentgateway` v1.8.1 OTLP spans report combined cache-write tokens without splitting 5-minute vs. 1-hour TTL counts. If a workload uses 1-hour TTLs exclusively, override the rate with an enterprise price.
+- **Long prompts:** For a model that costs more above a number of input tokens, add `--long-above`, `--long-input-usd`, and `--long-output-usd` (plus optional `--long-cached-input-usd` and `--long-cache-write-input-usd`), or `longContext` in `config.yaml`.
 - **Timing:** A change reaches every Jennah node within `gateway.policyCacheTTL` (5 seconds by default). It applies to usage recorded from then on, and earlier spend is not recalculated.
 - **Limit:** An enterprise can have up to 500 prices.
 

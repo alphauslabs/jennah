@@ -458,45 +458,48 @@ func (s *gatewayService) GetGatewayUsage(ctx context.Context, in *gatewaypb.GetG
 	byModel := make([]*gatewaypb.GatewayModelUsage, 0, len(sum.ByModel))
 	for _, m := range sum.ByModel {
 		byModel = append(byModel, &gatewaypb.GatewayModelUsage{
-			Model:        m.Model,
-			RequestCount: m.RequestCount,
-			InputTokens:  m.InputTokens,
-			OutputTokens: m.OutputTokens,
-			CachedTokens: m.CachedTokens,
-			UsdMicros:    m.USDMicros,
-			HasUnpriced:  m.HasUnpriced,
+			Model:            m.Model,
+			RequestCount:     m.RequestCount,
+			InputTokens:      m.InputTokens,
+			OutputTokens:     m.OutputTokens,
+			CachedTokens:     m.CachedTokens,
+			CacheWriteTokens: m.CacheWriteTokens,
+			UsdMicros:        m.USDMicros,
+			HasUnpriced:      m.HasUnpriced,
 		})
 	}
 	byKey := make([]*gatewaypb.GatewayKeyUsage, 0, len(sum.ByKey))
 	for _, k := range sum.ByKey {
 		byKey = append(byKey, &gatewaypb.GatewayKeyUsage{
-			KeyId:        k.KeyID,
-			RequestCount: k.RequestCount,
-			TotalTokens:  k.TotalTokens,
-			UsdMicros:    k.USDMicros,
-			InputTokens:  k.InputTokens,
-			OutputTokens: k.OutputTokens,
-			CachedTokens: k.CachedTokens,
-			HasUnpriced:  k.HasUnpriced,
+			KeyId:            k.KeyID,
+			RequestCount:     k.RequestCount,
+			TotalTokens:      k.TotalTokens,
+			UsdMicros:        k.USDMicros,
+			InputTokens:      k.InputTokens,
+			OutputTokens:     k.OutputTokens,
+			CachedTokens:     k.CachedTokens,
+			CacheWriteTokens: k.CacheWriteTokens,
+			HasUnpriced:      k.HasUnpriced,
 		})
 	}
 	byGateway := make([]*gatewaypb.GatewayTokenUsage, 0, len(sum.ByGateway))
 	for _, g := range sum.ByGateway {
 		byGateway = append(byGateway, &gatewaypb.GatewayTokenUsage{
-			GatewayTokenId:  g.GatewayTokenID,
-			RequestCount:    g.RequestCount,
-			AllowedRequests: g.AllowedRequests,
-			DeniedRequests:  g.DeniedRequests,
-			ErrorRequests:   g.ErrorRequests,
-			InputTokens:     g.InputTokens,
-			OutputTokens:    g.OutputTokens,
-			CachedTokens:    g.CachedTokens,
-			TotalTokens:     g.TotalTokens,
-			UsdMicros:       g.USDMicros,
-			HasUnpriced:     g.HasUnpriced,
-			Models:          g.Models,
-			McpTools:        g.MCPTools,
-			KeyIds:          g.KeyIDs,
+			GatewayTokenId:   g.GatewayTokenID,
+			RequestCount:     g.RequestCount,
+			AllowedRequests:  g.AllowedRequests,
+			DeniedRequests:   g.DeniedRequests,
+			ErrorRequests:    g.ErrorRequests,
+			InputTokens:      g.InputTokens,
+			OutputTokens:     g.OutputTokens,
+			CachedTokens:     g.CachedTokens,
+			CacheWriteTokens: g.CacheWriteTokens,
+			TotalTokens:      g.TotalTokens,
+			UsdMicros:        g.USDMicros,
+			HasUnpriced:      g.HasUnpriced,
+			Models:           g.Models,
+			McpTools:         g.MCPTools,
+			KeyIds:           g.KeyIDs,
 		})
 	}
 	resp := &gatewaypb.GetGatewayUsageResponse{
@@ -507,6 +510,7 @@ func (s *gatewayService) GetGatewayUsage(ctx context.Context, in *gatewaypb.GetG
 		InputTokens:      sum.InputTokens,
 		OutputTokens:     sum.OutputTokens,
 		CachedTokens:     sum.CachedTokens,
+		CacheWriteTokens: sum.CacheWriteTokens,
 		TotalTokens:      sum.TotalTokens,
 		UsdMicros:        sum.USDMicros,
 		UnpricedRequests: sum.UnpricedRequests,
@@ -574,6 +578,7 @@ func (s *gatewayService) GetGatewayUsageSeries(ctx context.Context, in *gatewayp
 			InputTokens:      b.InputTokens,
 			OutputTokens:     b.OutputTokens,
 			CachedTokens:     b.CachedTokens,
+			CacheWriteTokens: b.CacheWriteTokens,
 			TotalTokens:      b.TotalTokens,
 			UsdMicros:        b.USDMicros,
 		})
@@ -915,12 +920,13 @@ func budgetToProto(b gatewaystore.Budget, u *gatewaystore.BudgetUsage) *gatewayp
 	}
 	if u != nil {
 		pu := &gatewaypb.GatewayBudgetUsage{
-			InputTokens:  u.InputTokens,
-			OutputTokens: u.OutputTokens,
-			CachedTokens: u.CachedTokens,
-			TotalTokens:  u.TotalTokens,
-			UsdMicros:    u.USDMicros,
-			RequestCount: u.RequestCount,
+			InputTokens:      u.InputTokens,
+			OutputTokens:     u.OutputTokens,
+			CachedTokens:     u.CachedTokens,
+			CacheWriteTokens: u.CacheWriteTokens,
+			TotalTokens:      u.TotalTokens,
+			UsdMicros:        u.USDMicros,
+			RequestCount:     u.RequestCount,
 		}
 		if !u.WindowStart.IsZero() {
 			pu.WindowStart = timestamppb.New(u.WindowStart)
@@ -941,30 +947,31 @@ func budgetToProto(b gatewaystore.Budget, u *gatewaystore.BudgetUsage) *gatewayp
 
 func eventToProto(ev gatewaystore.Event) *gatewaypb.GatewayEvent {
 	out := &gatewaypb.GatewayEvent{
-		EventId:        ev.EventID,
-		TraceId:        ev.TraceID,
-		SpanId:         ev.SpanID,
-		ActorId:        ev.ActorID,
-		AuthType:       ev.AuthType,
-		KeyId:          ev.KeyID,
-		Role:           ev.Role,
-		Method:         ev.Method,
-		Path:           ev.Path,
-		Model:          ev.Model,
-		McpMethod:      ev.MCPMethod,
-		McpTool:        ev.MCPTool,
-		PolicyId:       ev.PolicyID,
-		Outcome:        outcomeToProto(ev.Outcome),
-		Reason:         ev.Reason,
-		HttpStatus:     ev.HTTPStatus,
-		LatencyMs:      ev.LatencyMS,
-		InputTokens:    ev.InputTokens,
-		OutputTokens:   ev.OutputTokens,
-		CachedTokens:   ev.CachedTokens,
-		UsdMicros:      ev.USDMicros,
-		PricingStatus:  pricingStatusToProto(ev.PricingStatus),
-		CaptureDataset: ev.CaptureDataset,
-		GatewayTokenId: ev.GatewayTokenID,
+		EventId:          ev.EventID,
+		TraceId:          ev.TraceID,
+		SpanId:           ev.SpanID,
+		ActorId:          ev.ActorID,
+		AuthType:         ev.AuthType,
+		KeyId:            ev.KeyID,
+		Role:             ev.Role,
+		Method:           ev.Method,
+		Path:             ev.Path,
+		Model:            ev.Model,
+		McpMethod:        ev.MCPMethod,
+		McpTool:          ev.MCPTool,
+		PolicyId:         ev.PolicyID,
+		Outcome:          outcomeToProto(ev.Outcome),
+		Reason:           ev.Reason,
+		HttpStatus:       ev.HTTPStatus,
+		LatencyMs:        ev.LatencyMS,
+		InputTokens:      ev.InputTokens,
+		OutputTokens:     ev.OutputTokens,
+		CachedTokens:     ev.CachedTokens,
+		CacheWriteTokens: ev.CacheWriteTokens,
+		UsdMicros:        ev.USDMicros,
+		PricingStatus:    pricingStatusToProto(ev.PricingStatus),
+		CaptureDataset:   ev.CaptureDataset,
+		GatewayTokenId:   ev.GatewayTokenID,
 	}
 	if !ev.OccurredAt.IsZero() {
 		out.OccurredAt = timestamppb.New(ev.OccurredAt)

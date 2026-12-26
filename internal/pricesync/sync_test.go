@@ -259,6 +259,37 @@ func TestSyncPricesChangedFlag(t *testing.T) {
 	modRetained.Prices = append([]Record(nil), first.Catalog.Prices...)
 	modRetained.Prices[0].Retained = true
 	if SamePrices(&first.Catalog, &modRetained) {
-		t.Fatalf("expected SamePrices=false after retained flag change")
+		t.Fatalf("expected SamePrices=false after Retained change")
+	}
+}
+
+func TestSyncCacheWriteRates(t *testing.T) {
+	cwJSON := `[
+	  {"id": "anthropic", "models": [
+	    {
+	      "id": "claude-sonnet-cw",
+	      "match": {"equals": "claude-sonnet-cw"},
+	      "prices": {
+	        "input_mtok": {"base": 3.0, "tiers": [{"start": 200000, "price": 6.0}]},
+	        "output_mtok": {"base": 15.0, "tiers": [{"start": 200000, "price": 22.5}]},
+	        "cache_read_mtok": {"base": 0.3, "tiers": [{"start": 200000, "price": 0.6}]},
+	        "cache_write_mtok": {"base": 3.75, "tiers": [{"start": 200000, "price": 7.5}]}
+	      }
+	    }
+	  ]}
+	]`
+	res, err := Sync([]byte(cwJSON), nil, Options{AsOfDate: "2026-12-26"})
+	if err != nil {
+		t.Fatalf("Sync cache write: %v", err)
+	}
+	if len(res.Catalog.Prices) != 1 {
+		t.Fatalf("got %d records, want 1", len(res.Catalog.Prices))
+	}
+	rec := res.Catalog.Prices[0]
+	if rec.CacheWriteInputMicrosPer1M != 3_750_000 {
+		t.Fatalf("CacheWriteInputMicrosPer1M = %d, want 3750000", rec.CacheWriteInputMicrosPer1M)
+	}
+	if rec.Long == nil || rec.Long.CacheWriteInputMicrosPer1M != 7_500_000 {
+		t.Fatalf("Long = %+v, want CacheWriteInputMicrosPer1M=7500000", rec.Long)
 	}
 }

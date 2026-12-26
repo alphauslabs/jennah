@@ -80,10 +80,12 @@ func sameRates(a, b Record) bool {
 func classifyChange(old, next Record) string {
 	raised := next.InputMicrosPer1M > old.InputMicrosPer1M ||
 		next.OutputMicrosPer1M > old.OutputMicrosPer1M ||
-		next.CachedInputMicrosPer1M > old.CachedInputMicrosPer1M
+		next.CachedInputMicrosPer1M > old.CachedInputMicrosPer1M ||
+		next.CacheWriteInputMicrosPer1M > old.CacheWriteInputMicrosPer1M
 	lowered := next.InputMicrosPer1M < old.InputMicrosPer1M ||
 		next.OutputMicrosPer1M < old.OutputMicrosPer1M ||
-		next.CachedInputMicrosPer1M < old.CachedInputMicrosPer1M
+		next.CachedInputMicrosPer1M < old.CachedInputMicrosPer1M ||
+		next.CacheWriteInputMicrosPer1M < old.CacheWriteInputMicrosPer1M
 	switch {
 	case raised && !lowered:
 		return "raised"
@@ -141,13 +143,13 @@ func FormatSummary(r DiffReport) string {
 
 	if len(r.Changed) > 0 {
 		b.WriteString("### Changed\n\n")
-		b.WriteString("| Pattern | Kind | Before (in/out/cached) | After (in/out/cached) |\n")
+		b.WriteString("| Pattern | Kind | Before (in/out/cached/cache_write) | After (in/out/cached/cache_write) |\n")
 		b.WriteString("| --- | --- | --- | --- |\n")
 		for _, ch := range limitChanges(r.Changed, 100) {
-			fmt.Fprintf(&b, "| `%s` | %s | %d / %d / %d | %d / %d / %d |\n",
+			fmt.Fprintf(&b, "| `%s` | %s | %d / %d / %d / %d | %d / %d / %d / %d |\n",
 				ch.Pattern, ch.Kind,
-				ch.Before.InputMicrosPer1M, ch.Before.OutputMicrosPer1M, ch.Before.CachedInputMicrosPer1M,
-				ch.After.InputMicrosPer1M, ch.After.OutputMicrosPer1M, ch.After.CachedInputMicrosPer1M)
+				ch.Before.InputMicrosPer1M, ch.Before.OutputMicrosPer1M, ch.Before.CachedInputMicrosPer1M, ch.Before.CacheWriteInputMicrosPer1M,
+				ch.After.InputMicrosPer1M, ch.After.OutputMicrosPer1M, ch.After.CachedInputMicrosPer1M, ch.After.CacheWriteInputMicrosPer1M)
 		}
 		if len(r.Changed) > 100 {
 			fmt.Fprintf(&b, "\n_And %d more changed pattern(s)._\n", len(r.Changed)-100)
@@ -157,12 +159,12 @@ func FormatSummary(r DiffReport) string {
 
 	if len(r.Added) > 0 {
 		b.WriteString("### Added\n\n")
-		b.WriteString("| Pattern | Provider | Input / Output / Cached (micros per 1M) |\n")
+		b.WriteString("| Pattern | Provider | Input / Output / Cached / Cache write (micros per 1M) |\n")
 		b.WriteString("| --- | --- | --- |\n")
 		for _, ch := range limitChanges(r.Added, 100) {
-			fmt.Fprintf(&b, "| `%s` | %s | %d / %d / %d |\n",
+			fmt.Fprintf(&b, "| `%s` | %s | %d / %d / %d / %d |\n",
 				ch.Pattern, ch.After.Provider,
-				ch.After.InputMicrosPer1M, ch.After.OutputMicrosPer1M, ch.After.CachedInputMicrosPer1M)
+				ch.After.InputMicrosPer1M, ch.After.OutputMicrosPer1M, ch.After.CachedInputMicrosPer1M, ch.After.CacheWriteInputMicrosPer1M)
 		}
 		if len(r.Added) > 100 {
 			fmt.Fprintf(&b, "\n_And %d more added pattern(s)._\n", len(r.Added)-100)

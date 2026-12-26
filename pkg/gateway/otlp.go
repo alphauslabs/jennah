@@ -175,7 +175,7 @@ func (r *OTLPReceiver) Export(ctx context.Context, req *coltracepb.ExportTraceSe
 // which is the one ext_authz checked.
 func (r *OTLPReceiver) price(ctx context.Context, ev *gatewaystore.Event, requested []string) error {
 	ev.USDMicros, ev.PricingStatus = 0, gatewaystore.PricingNotApplicable
-	if !chargeable(ev.Model, ev.InputTokens, ev.OutputTokens, ev.CachedTokens) {
+	if !chargeable(ev.Model, ev.InputTokens, ev.OutputTokens, ev.CachedTokens, ev.CacheWriteTokens) {
 		return nil
 	}
 	prices, err := r.cfg.Prices.For(ctx, ev.EnterpriseID)
@@ -183,7 +183,7 @@ func (r *OTLPReceiver) price(ctx context.Context, ev *gatewaystore.Event, reques
 		return err
 	}
 	for _, model := range append([]string{ev.Model}, requested...) {
-		ev.USDMicros, ev.PricingStatus = prices.Compute(model, ev.InputTokens, ev.OutputTokens, ev.CachedTokens)
+		ev.USDMicros, ev.PricingStatus = prices.ComputeWithCacheWrite(model, ev.InputTokens, ev.OutputTokens, ev.CachedTokens, ev.CacheWriteTokens)
 		if ev.PricingStatus == gatewaystore.PricingPriced {
 			return nil
 		}
@@ -256,6 +256,11 @@ func (r *OTLPReceiver) parseSpan(ctx context.Context, resAttrs map[string]*commo
 		"gen_ai.usage.cached_tokens",
 		"gen_ai.usage.input_tokens.cached",
 	)
+	cacheWriteTok := firstInt64(attrs,
+		"gen_ai.usage.cache_creation.input_tokens",
+		"gen_ai.usage.cache_write.input_tokens",
+		"anthropic.usage.cache_creation_input_tokens",
+	)
 
 	httpStatus := int32(firstInt64(attrs, "http.response.status_code", "http.status_code"))
 	outcome := gatewaystore.OutcomeAllow
@@ -287,30 +292,31 @@ func (r *OTLPReceiver) parseSpan(ctx context.Context, resAttrs map[string]*commo
 	}
 
 	ev := gatewaystore.Event{
-		EnterpriseID:   orgID,
-		EventID:        uuid.NewString(),
-		OccurredAt:     occurredAt,
-		TraceID:        hex.EncodeToString(sp.GetTraceId()),
-		SpanID:         hex.EncodeToString(sp.GetSpanId()),
-		ActorID:        firstString(attrs, HeaderActorID, "jennah.actor_id", "actor_id"),
-		AuthType:       firstString(attrs, HeaderAuthType, "jennah.auth_type", "auth_type"),
-		KeyID:          firstString(attrs, HeaderKeyID, "jennah.key_id", "key_id"),
-		Role:           firstString(attrs, HeaderRole, "jennah.role", "role"),
-		Method:         firstString(attrs, "http.request.method", "http.method"),
-		Path:           firstString(attrs, "url.path", "http.target", "http.route"),
-		Model:          model,
-		MCPMethod:      mcpMethod,
-		MCPTool:        mcpTool,
-		PolicyID:       firstString(attrs, HeaderPolicyID, "jennah.policy_id", "policy_id"),
-		Outcome:        outcome,
-		Reason:         reason,
-		HTTPStatus:     httpStatus,
-		LatencyMS:      latencyMS,
-		InputTokens:    inputTok,
-		OutputTokens:   outputTok,
-		CachedTokens:   cachedTok,
-		CaptureDataset: firstString(attrs, HeaderCaptureDataset, "jennah.capture_dataset", "capture_dataset"),
-		ExpiresAt:      occurredAt.Add(time.Duration(r.retentionDays(ctx, orgID)) * 24 * time.Hour),
+		EnterpriseID:     orgID,
+		EventID:          uuid.NewString(),
+		OccurredAt:       occurredAt,
+		TraceID:          hex.EncodeToString(sp.GetTraceId()),
+		SpanID:           hex.EncodeToString(sp.GetSpanId()),
+		ActorID:          firstString(attrs, HeaderActorID, "jennah.actor_id", "actor_id"),
+		AuthType:         firstString(attrs, HeaderAuthType, "jennah.auth_type", "auth_type"),
+		KeyID:            firstString(attrs, HeaderKeyID, "jennah.key_id", "key_id"),
+		Role:             firstString(attrs, HeaderRole, "jennah.role", "role"),
+		Method:           firstString(attrs, "http.request.method", "http.method"),
+		Path:             firstString(attrs, "url.path", "http.target", "http.route"),
+		Model:            model,
+		MCPMethod:        mcpMethod,
+		MCPTool:          mcpTool,
+		PolicyID:         firstString(attrs, HeaderPolicyID, "jennah.policy_id", "policy_id"),
+		Outcome:          outcome,
+		Reason:           reason,
+		HTTPStatus:       httpStatus,
+		LatencyMS:        latencyMS,
+		InputTokens:      inputTok,
+		OutputTokens:     outputTok,
+		CachedTokens:     cachedTok,
+		CacheWriteTokens: cacheWriteTok,
+		CaptureDataset:   firstString(attrs, HeaderCaptureDataset, "jennah.capture_dataset", "capture_dataset"),
+		ExpiresAt:        occurredAt.Add(time.Duration(r.retentionDays(ctx, orgID)) * 24 * time.Hour),
 	}
 	return ev, captureBodies, promptText, respText, true
 }

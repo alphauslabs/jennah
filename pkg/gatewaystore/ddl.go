@@ -54,11 +54,14 @@ var ControlPlaneDDL = []string{
 		InputTokens  INT64       NOT NULL,
 		OutputTokens INT64       NOT NULL,
 		CachedTokens INT64       NOT NULL,
+		CacheWriteTokens INT64,
 		TotalTokens  INT64       NOT NULL,
 		UsdMicros    INT64       NOT NULL,
 		RequestCount INT64       NOT NULL,
 		UpdatedAt    TIMESTAMP   NOT NULL,
 	) PRIMARY KEY (EnterpriseId, ScopeKind, ScopeId, Period, WindowStart)`,
+
+	`ALTER TABLE GatewayBudgetUsage ADD COLUMN IF NOT EXISTS CacheWriteTokens INT64`,
 
 	`CREATE TABLE IF NOT EXISTS GatewayEvents (
 		EnterpriseId   STRING(64)  NOT NULL,
@@ -83,6 +86,7 @@ var ControlPlaneDDL = []string{
 		InputTokens    INT64       NOT NULL,
 		OutputTokens   INT64       NOT NULL,
 		CachedTokens   INT64       NOT NULL,
+		CacheWriteTokens INT64,
 		UsdMicros      INT64       NOT NULL,
 		PricingStatus  STRING(16)  NOT NULL,
 		CaptureDataset STRING(128),
@@ -92,6 +96,7 @@ var ControlPlaneDDL = []string{
 	  ROW DELETION POLICY (OLDER_THAN(ExpiresAt, INTERVAL 0 DAY))`,
 
 	`ALTER TABLE GatewayEvents ADD COLUMN IF NOT EXISTS GatewayTokenId STRING(128)`,
+	`ALTER TABLE GatewayEvents ADD COLUMN IF NOT EXISTS CacheWriteTokens INT64`,
 
 	`CREATE UNIQUE NULL_FILTERED INDEX IF NOT EXISTS GatewayEventsByTraceSpan
 		ON GatewayEvents (EnterpriseId, TraceId, SpanId)`,
@@ -102,14 +107,19 @@ var ControlPlaneDDL = []string{
 		InputMicros           INT64       NOT NULL,
 		OutputMicros          INT64       NOT NULL,
 		CachedInputMicros     INT64       NOT NULL,
+		CacheWriteInputMicros INT64,
 		LongAboveInputTokens  INT64       NOT NULL,
 		LongInputMicros       INT64       NOT NULL,
 		LongOutputMicros      INT64       NOT NULL,
 		LongCachedInputMicros INT64       NOT NULL,
+		LongCacheWriteInputMicros INT64,
 		UpdatedBy             STRING(128),
 		CreatedAt             TIMESTAMP   NOT NULL,
 		UpdatedAt             TIMESTAMP   NOT NULL,
 	) PRIMARY KEY (EnterpriseId, Pattern)`,
+
+	`ALTER TABLE GatewayPrices ADD COLUMN IF NOT EXISTS CacheWriteInputMicros INT64`,
+	`ALTER TABLE GatewayPrices ADD COLUMN IF NOT EXISTS LongCacheWriteInputMicros INT64`,
 
 	`CREATE TABLE IF NOT EXISTS GatewayPriceChanges (
 		EnterpriseId STRING(64)  NOT NULL,
@@ -152,8 +162,11 @@ var ControlPlaneDDL = []string{
 		InputTokens      INT64       NOT NULL,
 		OutputTokens     INT64       NOT NULL,
 		CachedTokens     INT64       NOT NULL,
+		CacheWriteTokens INT64,
 		TotalTokens      INT64       NOT NULL,
 		UsdMicros        INT64       NOT NULL,
 		UpdatedAt        TIMESTAMP   NOT NULL,
 	) PRIMARY KEY (EnterpriseId, Day, Model, KeyId)`,
+
+	`ALTER TABLE GatewayUsageDaily ADD COLUMN IF NOT EXISTS CacheWriteTokens INT64`,
 }

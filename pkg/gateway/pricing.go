@@ -16,6 +16,9 @@ type ModelPrice struct {
 	// CachedInputMicrosPer1M prices input tokens read from a prompt cache. Zero
 	// means no cached rate is known, and charges them at the input rate.
 	CachedInputMicrosPer1M int64
+	// CacheWriteInputMicrosPer1M prices input tokens written to a prompt cache.
+	// Zero means no cache-write rate is known, and charges them at the input rate.
+	CacheWriteInputMicrosPer1M int64
 	// Long replaces the rates above for every token of a request whose input is
 	// longer than Long.AboveInputTokens. Nil when the model has one price.
 	Long *LongContextPrice
@@ -23,10 +26,11 @@ type ModelPrice struct {
 
 // LongContextPrice holds the rates a provider charges for long prompts.
 type LongContextPrice struct {
-	AboveInputTokens       int64
-	InputMicrosPer1M       int64
-	OutputMicrosPer1M      int64
-	CachedInputMicrosPer1M int64
+	AboveInputTokens           int64
+	InputMicrosPer1M           int64
+	OutputMicrosPer1M          int64
+	CachedInputMicrosPer1M     int64
+	CacheWriteInputMicrosPer1M int64
 }
 
 // PricingTable resolves model names to deterministic integer micro-USD costs.
@@ -127,35 +131,49 @@ func lookupSlice(entries []ModelPrice, lowerModel string, alsoExact ...string) (
 // or zero-token calls return PricingNotApplicable; unknown models with token
 // usage return (0, PricingUnpriced) and never fabricate cost.
 func (t *PricingTable) Compute(model string, inputTokens, outputTokens, cachedTokens int64) (int64, gatewaystore.PricingStatus) {
-	return NewEnterprisePrices(t, nil).Compute(model, inputTokens, outputTokens, cachedTokens)
+	return t.ComputeWithCacheWrite(model, inputTokens, outputTokens, cachedTokens, 0)
+}
+
+// ComputeWithCacheWrite returns the micro-USD cost of one request including
+// prompt cache-write tokens; see computeCost.
+func (t *PricingTable) ComputeWithCacheWrite(model string, inputTokens, outputTokens, cachedTokens, cacheWriteTokens int64) (int64, gatewaystore.PricingStatus) {
+	return NewEnterprisePrices(t, nil).ComputeWithCacheWrite(model, inputTokens, outputTokens, cachedTokens, cacheWriteTokens)
 }
 
 // chargeable reports whether a request used tokens of a model.
-func chargeable(model string, inputTokens, outputTokens, cachedTokens int64) bool {
-	return strings.TrimSpace(model) != "" && (inputTokens > 0 || outputTokens > 0 || cachedTokens > 0)
+func chargeable(model string, inputTokens, outputTokens, cachedTokens, cacheWriteTokens int64) bool {
+	return strings.TrimSpace(model) != "" && (inputTokens > 0 || outputTokens > 0 || cachedTokens > 0 || cacheWriteTokens > 0)
 }
 
 // computeCost calculates deterministic integer micro-USD spend at price.
-// inputTokens includes cachedTokens, as the OpenTelemetry GenAI conventions
-// define and agentgateway reports for every provider.
-func computeCost(price ModelPrice, inputTokens, outputTokens, cachedTokens int64) int64 {
+// inputTokens includes both cachedTokens and cacheWriteTokens, as the
+// OpenTelemetry GenAI conventions define and agentgateway reports for every
+// provider.
+func computeCost(price ModelPrice, inputTokens, outputTokens, cachedTokens, cacheWriteTokens int64) int64 {
 	inputTokens = max(inputTokens, 0)
 	outputTokens = max(outputTokens, 0)
 	cachedTokens = max(cachedTokens, 0)
+	cacheWriteTokens = max(cacheWriteTokens, 0)
 
-	uncached := inputTokens - cachedTokens
+	totalInput := inputTokens
+	uncached := inputTokens - cachedTokens - cacheWriteTokens
 	if uncached < 0 {
-		// More cached than input tokens: the sender counts them separately.
+		// More cache tokens than input tokens: the sender counts them separately.
 		uncached = inputTokens
-		inputTokens += cachedTokens
+		totalInput = inputTokens + cachedTokens + cacheWriteTokens
 	}
-	in, out, cached := price.InputMicrosPer1M, price.OutputMicrosPer1M, price.CachedInputMicrosPer1M
-	if l := price.Long; l != nil && inputTokens > l.AboveInputTokens {
-		in, out, cached = l.InputMicrosPer1M, l.OutputMicrosPer1M, l.CachedInputMicrosPer1M
+	in, out := price.InputMicrosPer1M, price.OutputMicrosPer1M
+	cached, cacheWrite := price.CachedInputMicrosPer1M, price.CacheWriteInputMicrosPer1M
+	if l := price.Long; l != nil && totalInput > l.AboveInputTokens {
+		in, out = l.InputMicrosPer1M, l.OutputMicrosPer1M
+		cached, cacheWrite = l.CachedInputMicrosPer1M, l.CacheWriteInputMicrosPer1M
 	}
 	if cached == 0 {
 		cached = in
 	}
+	if cacheWrite == 0 {
+		cacheWrite = in
+	}
 	// Divide with rounding down on micro-USD (1 USD = 1,000,000 micros).
-	return (uncached*in + outputTokens*out + cachedTokens*cached) / 1_000_000
+	return (uncached*in + outputTokens*out + cachedTokens*cached + cacheWriteTokens*cacheWrite) / 1_000_000
 }

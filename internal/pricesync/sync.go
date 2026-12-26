@@ -69,9 +69,10 @@ type upstreamConstraint struct {
 }
 
 type upstreamPriceSet struct {
-	InputMTok     *upstreamRate `json:"input_mtok"`
-	OutputMTok    *upstreamRate `json:"output_mtok"`
-	CacheReadMTok *upstreamRate `json:"cache_read_mtok"`
+	InputMTok      *upstreamRate `json:"input_mtok"`
+	OutputMTok     *upstreamRate `json:"output_mtok"`
+	CacheReadMTok  *upstreamRate `json:"cache_read_mtok"`
+	CacheWriteMTok *upstreamRate `json:"cache_write_mtok"`
 }
 
 type upstreamRate struct {
@@ -314,18 +315,22 @@ func convertPriceSet(provider string, ps upstreamPriceSet) (Record, bool, string
 		return Record{}, false, "", "missing or non-positive input_mtok"
 	}
 	inMicros := usdPer1MToMicros(ps.InputMTok.Base)
-	var outMicros, cachedMicros int64
+	var outMicros, cachedMicros, cacheWriteMicros int64
 	if ps.OutputMTok != nil {
 		outMicros = usdPer1MToMicros(ps.OutputMTok.Base)
 	}
 	if ps.CacheReadMTok != nil {
 		cachedMicros = usdPer1MToMicros(ps.CacheReadMTok.Base)
 	}
+	if ps.CacheWriteMTok != nil {
+		cacheWriteMicros = usdPer1MToMicros(ps.CacheWriteMTok.Base)
+	}
 	rec := Record{
-		Provider:               provider,
-		InputMicrosPer1M:       inMicros,
-		OutputMicrosPer1M:      outMicros,
-		CachedInputMicrosPer1M: cachedMicros,
+		Provider:                   provider,
+		InputMicrosPer1M:           inMicros,
+		OutputMicrosPer1M:          outMicros,
+		CachedInputMicrosPer1M:     cachedMicros,
+		CacheWriteInputMicrosPer1M: cacheWriteMicros,
 	}
 	var note string
 	if len(ps.InputMTok.Tiers) > 0 {
@@ -335,10 +340,11 @@ func convertPriceSet(provider string, ps upstreamPriceSet) (Record, bool, string
 		tier := ps.InputMTok.Tiers[len(ps.InputMTok.Tiers)-1]
 		if tier.Start > 0 {
 			long := &LongContext{
-				AboveInputTokens:       tier.Start,
-				InputMicrosPer1M:       usdPer1MToMicros(tier.Price),
-				OutputMicrosPer1M:      outMicros,
-				CachedInputMicrosPer1M: cachedMicros,
+				AboveInputTokens:           tier.Start,
+				InputMicrosPer1M:           usdPer1MToMicros(tier.Price),
+				OutputMicrosPer1M:          outMicros,
+				CachedInputMicrosPer1M:     cachedMicros,
+				CacheWriteInputMicrosPer1M: cacheWriteMicros,
 			}
 			if ps.OutputMTok != nil {
 				if p, ok := tierPriceForStart(ps.OutputMTok.Tiers, tier.Start); ok {
@@ -348,6 +354,11 @@ func convertPriceSet(provider string, ps upstreamPriceSet) (Record, bool, string
 			if ps.CacheReadMTok != nil {
 				if p, ok := tierPriceForStart(ps.CacheReadMTok.Tiers, tier.Start); ok {
 					long.CachedInputMicrosPer1M = usdPer1MToMicros(p)
+				}
+			}
+			if ps.CacheWriteMTok != nil {
+				if p, ok := tierPriceForStart(ps.CacheWriteMTok.Tiers, tier.Start); ok {
+					long.CacheWriteInputMicrosPer1M = usdPer1MToMicros(p)
 				}
 			}
 			rec.Long = long

@@ -137,6 +137,7 @@ test("normalizers convert protojson int64 strings and enums cleanly", () => {
       inputTokens: 9000,
       outputTokens: 3000,
       cachedTokens: 500,
+      cacheWriteTokens: 0,
       totalTokens: 12000,
       usdMicros: 300000,
       hasUnpriced: true,
@@ -240,13 +241,22 @@ test("showRemoteGatewayGuide shows only when the list loaded with no active toke
 });
 
 test("a price keeps every rate from the form to the platform and back", () => {
-  const form = { input: "2.00", output: "12.00", cached: "0.0825", longAbove: "200000", longInput: "4.00", longOutput: "18.00", longCached: "0.40" };
+  const form = {
+    input: "2.00", output: "12.00", cached: "0.0825", cacheWrite: "2.50",
+    longAbove: "200000", longInput: "4.00", longOutput: "18.00", longCached: "0.40", longCacheWrite: "5.00",
+  };
   const parsed = parsePriceForm(form);
   assert.ok("terms" in parsed);
   const wire = termsToProto(parsed.terms);
   assert.deepEqual(wire, {
-    rates: { inputMicrosPerMillion: "2000000", outputMicrosPerMillion: "12000000", cachedInputMicrosPerMillion: "82500" },
-    longContextRates: { inputMicrosPerMillion: "4000000", outputMicrosPerMillion: "18000000", cachedInputMicrosPerMillion: "400000" },
+    rates: {
+      inputMicrosPerMillion: "2000000", outputMicrosPerMillion: "12000000",
+      cachedInputMicrosPerMillion: "82500", cacheWriteInputMicrosPerMillion: "2500000",
+    },
+    longContextRates: {
+      inputMicrosPerMillion: "4000000", outputMicrosPerMillion: "18000000",
+      cachedInputMicrosPerMillion: "400000", cacheWriteInputMicrosPerMillion: "5000000",
+    },
     longContextAboveTokens: "200000",
   });
   assert.ok(isPriceTerms(JSON.parse(JSON.stringify(parsed.terms))));
@@ -255,8 +265,10 @@ test("a price keeps every rate from the form to the platform and back", () => {
 
 test("the price form accepts free models and refuses what would be misread", () => {
   const parse = (f: Partial<typeof emptyPriceForm>) => parsePriceForm({ ...emptyPriceForm, ...f });
-  const free = parse({ input: "0", output: "0", cached: "0" });
-  assert.deepEqual(free, { terms: { rates: { inputMicros: 0, outputMicros: 0, cachedInputMicros: 0 }, longRates: null, longAboveTokens: 0 } });
+  const free = parse({ input: "0", output: "0", cached: "0", cacheWrite: "0" });
+  assert.deepEqual(free, {
+    terms: { rates: { inputMicros: 0, outputMicros: 0, cachedInputMicros: 0, cacheWriteInputMicros: 0 }, longRates: null, longAboveTokens: 0 },
+  });
   for (const [f, want] of [
     [{}, /Input is required/],
     [{ input: "1" }, /Output is required/],
@@ -264,6 +276,7 @@ test("the price form accepts free models and refuses what would be misread", () 
     [{ input: "1", output: "1001" }, /between 0 and 1000/],
     [{ input: "0.0000001", output: "1" }, /smallest rate/],
     [{ input: "1", output: "1", cached: "0" }, /Cached input cannot be 0/],
+    [{ input: "1", output: "1", cacheWrite: "0" }, /Cache write cannot be 0/],
     [{ input: "1", output: "1", longInput: "2", longOutput: "2" }, /start above/],
     [{ input: "1", output: "1", longAbove: "1.5", longInput: "2", longOutput: "2" }, /start above/],
     [{ input: "1", output: "1", longAbove: "100", longInput: "2" }, /Long-prompt output is required/],
@@ -275,11 +288,12 @@ test("the price form accepts free models and refuses what would be misread", () 
 });
 
 test("the price route refuses terms with a missing rate instead of making a model free", () => {
-  const rates = { inputMicros: 1, outputMicros: 1, cachedInputMicros: 0 };
+  const rates = { inputMicros: 1, outputMicros: 1, cachedInputMicros: 0, cacheWriteInputMicros: 0 };
   const ok = { rates, longRates: null, longAboveTokens: 0 };
   assert.ok(isPriceTerms(ok));
+  assert.ok(isPriceTerms({ rates: { inputMicros: 1, outputMicros: 1, cachedInputMicros: 0 }, longRates: null, longAboveTokens: 0 }));
   for (const bad of [null, {}, { ...ok, rates: { inputMicros: 1, cachedInputMicros: 0 } }, { ...ok, rates: { ...rates, inputMicros: "1" } },
-    { ...ok, rates: { ...rates, outputMicros: -1 } }, { ...ok, longRates: {} }, { rates, longAboveTokens: 0 }]) {
+    { ...ok, rates: { ...rates, outputMicros: -1 } }, { ...ok, rates: { ...rates, cacheWriteInputMicros: -1 } }, { ...ok, longRates: {} }, { rates, longAboveTokens: 0 }]) {
     assert.equal(isPriceTerms(bad), false, JSON.stringify(bad));
   }
 });
@@ -544,6 +558,7 @@ test("normalizeUsage normalizes byGateway entries and defaults to empty array", 
     inputTokens: 1400,
     outputTokens: 600,
     cachedTokens: 100,
+    cacheWriteTokens: 0,
     totalTokens: 2000,
     usdMicros: 10500,
     hasUnpriced: true,

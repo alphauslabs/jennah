@@ -1,10 +1,10 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-21T19:47:37Z",
+  "generated_at": "2026-12-26T13:45:58Z",
   "source": {
     "name": "pydantic/genai-prices",
     "url": "https://raw.githubusercontent.com/pydantic/genai-prices/main/prices/data.json",
-    "ref": "7ca2a4e6a11d9360c13f449514902ed8be093a36",
+    "ref": "8ab48c28698bb6335d50b02bd9766f2149d1d9cc",
     "providers": [
       "anthropic",
       "aws",
@@ -12,7 +12,7 @@
       "google",
       "openai"
     ],
-    "as_of_date": "2026-12-21"
+    "as_of_date": "2026-12-26"
   },
   "prices": [
     {
@@ -20,77 +20,88 @@
       "provider": "aws",
       "input_micros_per_1m": 3000000,
       "output_micros_per_1m": 15000000,
-      "cached_input_micros_per_1m": 300000
+      "cached_input_micros_per_1m": 300000,
+      "cache_write_input_micros_per_1m": 3750000
     },
     {
       "pattern": "*global.anthropic.claude-haiku-4-5-20251001",
       "provider": "aws",
       "input_micros_per_1m": 1000000,
       "output_micros_per_1m": 5000000,
-      "cached_input_micros_per_1m": 100000
+      "cached_input_micros_per_1m": 100000,
+      "cache_write_input_micros_per_1m": 1250000
     },
     {
       "pattern": "*global.anthropic.claude-sonnet-4-20250514",
       "provider": "aws",
       "input_micros_per_1m": 3000000,
       "output_micros_per_1m": 15000000,
-      "cached_input_micros_per_1m": 300000
+      "cached_input_micros_per_1m": 300000,
+      "cache_write_input_micros_per_1m": 3750000
     },
     {
       "pattern": "*global.anthropic.claude-sonnet-4-6",
       "provider": "aws",
       "input_micros_per_1m": 3000000,
       "output_micros_per_1m": 15000000,
-      "cached_input_micros_per_1m": 300000
+      "cached_input_micros_per_1m": 300000,
+      "cache_write_input_micros_per_1m": 3750000
     },
     {
       "pattern": "*global.anthropic.claude-opus-4-5",
       "provider": "aws",
       "input_micros_per_1m": 5000000,
       "output_micros_per_1m": 25000000,
-      "cached_input_micros_per_1m": 500000
+      "cached_input_micros_per_1m": 500000,
+      "cache_write_input_micros_per_1m": 6250000
     },
     {
       "pattern": "*global.anthropic.claude-opus-4-6",
       "provider": "aws",
       "input_micros_per_1m": 5000000,
       "output_micros_per_1m": 25000000,
-      "cached_input_micros_per_1m": 500000
+      "cached_input_micros_per_1m": 500000,
+      "cache_write_input_micros_per_1m": 6250000
     },
     {
       "pattern": "*global.anthropic.claude-opus-4-7",
       "provider": "aws",
       "input_micros_per_1m": 5000000,
       "output_micros_per_1m": 25000000,
-      "cached_input_micros_per_1m": 500000
+      "cached_input_micros_per_1m": 500000,
+      "cache_write_input_micros_per_1m": 6250000
     },
     {
       "pattern": "*global.anthropic.claude-opus-4-8",
       "provider": "aws",
       "input_micros_per_1m": 5000000,
       "output_micros_per_1m": 25000000,
-      "cached_input_micros_per_1m": 500000
+      "cached_input_micros_per_1m": 500000,
+      "cache_write_input_micros_per_1m": 6250000
     },
     {
       "pattern": "*global.anthropic.claude-sonnet-5",
       "provider": "aws",
       "input_micros_per_1m": 3000000,
       "output_micros_per_1m": 15000000,
-      "cached_input_micros_per_1m": 300000
+      "cached_input_micros_per_1m": 300000,
+      "cache_write_input_micros_per_1m": 3750000
     },
     {
       "pattern": "*global.anthropic.claude-fable-5",
       "provider": "aws",
       "input_micros_per_1m": 10000000,
       "output_micros_per_1m": 50000000,
-      "cached_input_micros_per_1m": 1000000
+      "cached_input_micros_per_1m": 1000000,
+      "cache_write_input_micros_per_1m": 12500000
     },
     {
       "pattern": "*global.anthropic.claude-opus-5",
       "provider": "aws",
       "input_micros_per_1m": 5000000,
       "output_micros_per_1m": 25000000,
-      "cached_input_micros_per_1m": 500000
+      "cached_input_micros_per_1m": 500000,
+      "cache_write_input_micros_per_1m": 6250000
     },
     {
       "pattern": "*global.amazon.nova-2-lite",
@@ -110,28 +121,32 @@
       "provider": "aws",
       "input_micros_per_1m": 3300000,
       "output_micros_per_1m": 16500000,
-      "cached_input_micros_per_1m": 330000
+      "cached_input_micros_per_1m": 330000,
+      "cache_write_input_micros_per_1m": 4125000
     },
     {
       "pattern": "*anthropic.claude-haiku-4-5-20251001",
       "provider": "aws",
       "input_micros_per_1m": 1100000,
       "output_micros_per_1m": 5500000,
-      "cached_input_micros_per_1m": 110000
+      "cached_input_micros_per_1m": 110000,
+      "cache_write_input_micros_per_1m": 1375000
     },
     {
       "pattern": "*anthropic.claude-opus-4-1-20250805",
       "provider": "aws",
       "input_micros_per_1m": 15000000,
       "output_micros_per_1m": 75000000,
-      "cached_input_micros_per_1m": 1500000
+      "cached_input_micros_per_1m": 1500000,
+      "cache_write_input_micros_per_1m": 18750000
     },
     {
       "pattern": "*anthropic.claude-sonnet-4-20250514",
       "provider": "aws",
       "input_micros_per_1m": 3000000,
       "output_micros_per_1m": 15000000,
-      "cached_input_micros_per_1m": 300000
+      "cached_input_micros_per_1m": 300000,
+      "cache_write_input_micros_per_1m": 3750000
     },
     {
       "pattern": "*meta.llama4-maverick-17b-instruct",
@@ -144,7 +159,8 @@
       "provider": "aws",
       "input_micros_per_1m": 15000000,
       "output_micros_per_1m": 75000000,
-      "cached_input_micros_per_1m": 1500000
+      "cached_input_micros_per_1m": 1500000,
+      "cache_write_input_micros_per_1m": 18750000
     },
     {
       "pattern": "*mistral.ministral-3-14b-instruct",
@@ -211,7 +227,8 @@
       "provider": "aws",
       "input_micros_per_1m": 3300000,
       "output_micros_per_1m": 16500000,
-      "cached_input_micros_per_1m": 330000
+      "cached_input_micros_per_1m": 330000,
+      "cache_write_input_micros_per_1m": 4125000
     },
     {
       "pattern": "*meta.llama3-1-70b-instruct",
@@ -278,35 +295,40 @@
       "provider": "aws",
       "input_micros_per_1m": 5500000,
       "output_micros_per_1m": 27500000,
-      "cached_input_micros_per_1m": 550000
+      "cached_input_micros_per_1m": 550000,
+      "cache_write_input_micros_per_1m": 6875000
     },
     {
       "pattern": "*anthropic.claude-opus-4-6",
       "provider": "aws",
       "input_micros_per_1m": 5500000,
       "output_micros_per_1m": 27500000,
-      "cached_input_micros_per_1m": 550000
+      "cached_input_micros_per_1m": 550000,
+      "cache_write_input_micros_per_1m": 6875000
     },
     {
       "pattern": "*anthropic.claude-opus-4-7",
       "provider": "aws",
       "input_micros_per_1m": 5500000,
       "output_micros_per_1m": 27500000,
-      "cached_input_micros_per_1m": 550000
+      "cached_input_micros_per_1m": 550000,
+      "cache_write_input_micros_per_1m": 6875000
     },
     {
       "pattern": "*anthropic.claude-opus-4-8",
       "provider": "aws",
       "input_micros_per_1m": 5500000,
       "output_micros_per_1m": 27500000,
-      "cached_input_micros_per_1m": 550000
+      "cached_input_micros_per_1m": 550000,
+      "cache_write_input_micros_per_1m": 6875000
     },
     {
       "pattern": "*anthropic.claude-sonnet-5",
       "provider": "aws",
       "input_micros_per_1m": 3300000,
       "output_micros_per_1m": 16500000,
-      "cached_input_micros_per_1m": 330000
+      "cached_input_micros_per_1m": 330000,
+      "cache_write_input_micros_per_1m": 4125000
     },
     {
       "pattern": "*meta.llama3-1-8b-instruct",
@@ -331,7 +353,8 @@
       "provider": "aws",
       "input_micros_per_1m": 11000000,
       "output_micros_per_1m": 55000000,
-      "cached_input_micros_per_1m": 1100000
+      "cached_input_micros_per_1m": 1100000,
+      "cache_write_input_micros_per_1m": 13750000
     },
     {
       "pattern": "*meta.llama3-70b-instruct",
@@ -350,7 +373,8 @@
       "provider": "aws",
       "input_micros_per_1m": 5500000,
       "output_micros_per_1m": 27500000,
-      "cached_input_micros_per_1m": 550000
+      "cached_input_micros_per_1m": 550000,
+      "cache_write_input_micros_per_1m": 6875000
     },
     {
       "pattern": "*meta.llama3-8b-instruct",
@@ -423,154 +447,176 @@
       "provider": "aws",
       "input_micros_per_1m": 3300000,
       "output_micros_per_1m": 16500000,
-      "cached_input_micros_per_1m": 330000
+      "cached_input_micros_per_1m": 330000,
+      "cache_write_input_micros_per_1m": 4125000
     },
     {
       "pattern": "*us-gov.anthropic.claude-haiku-4-5-20251001",
       "provider": "aws",
       "input_micros_per_1m": 1100000,
       "output_micros_per_1m": 5500000,
-      "cached_input_micros_per_1m": 110000
+      "cached_input_micros_per_1m": 110000,
+      "cache_write_input_micros_per_1m": 1375000
     },
     {
       "pattern": "*apac.anthropic.claude-sonnet-4-5-20250929",
       "provider": "aws",
       "input_micros_per_1m": 3300000,
       "output_micros_per_1m": 16500000,
-      "cached_input_micros_per_1m": 330000
+      "cached_input_micros_per_1m": 330000,
+      "cache_write_input_micros_per_1m": 4125000
     },
     {
       "pattern": "*us-gov.anthropic.claude-opus-4-1-20250805",
       "provider": "aws",
       "input_micros_per_1m": 15000000,
       "output_micros_per_1m": 75000000,
-      "cached_input_micros_per_1m": 1500000
+      "cached_input_micros_per_1m": 1500000,
+      "cache_write_input_micros_per_1m": 18750000
     },
     {
       "pattern": "*us-gov.anthropic.claude-sonnet-4-20250514",
       "provider": "aws",
       "input_micros_per_1m": 3000000,
       "output_micros_per_1m": 15000000,
-      "cached_input_micros_per_1m": 300000
+      "cached_input_micros_per_1m": 300000,
+      "cache_write_input_micros_per_1m": 3750000
     },
     {
       "pattern": "*apac.anthropic.claude-haiku-4-5-20251001",
       "provider": "aws",
       "input_micros_per_1m": 1100000,
       "output_micros_per_1m": 5500000,
-      "cached_input_micros_per_1m": 110000
+      "cached_input_micros_per_1m": 110000,
+      "cache_write_input_micros_per_1m": 1375000
     },
     {
       "pattern": "*apac.anthropic.claude-opus-4-1-20250805",
       "provider": "aws",
       "input_micros_per_1m": 15000000,
       "output_micros_per_1m": 75000000,
-      "cached_input_micros_per_1m": 1500000
+      "cached_input_micros_per_1m": 1500000,
+      "cache_write_input_micros_per_1m": 18750000
     },
     {
       "pattern": "*apac.anthropic.claude-sonnet-4-20250514",
       "provider": "aws",
       "input_micros_per_1m": 3000000,
       "output_micros_per_1m": 15000000,
-      "cached_input_micros_per_1m": 300000
+      "cached_input_micros_per_1m": 300000,
+      "cache_write_input_micros_per_1m": 3750000
     },
     {
       "pattern": "*au.anthropic.claude-sonnet-4-5-20250929",
       "provider": "aws",
       "input_micros_per_1m": 3300000,
       "output_micros_per_1m": 16500000,
-      "cached_input_micros_per_1m": 330000
+      "cached_input_micros_per_1m": 330000,
+      "cache_write_input_micros_per_1m": 4125000
     },
     {
       "pattern": "*eu.anthropic.claude-sonnet-4-5-20250929",
       "provider": "aws",
       "input_micros_per_1m": 3300000,
       "output_micros_per_1m": 16500000,
-      "cached_input_micros_per_1m": 330000
+      "cached_input_micros_per_1m": 330000,
+      "cache_write_input_micros_per_1m": 4125000
     },
     {
       "pattern": "*jp.anthropic.claude-sonnet-4-5-20250929",
       "provider": "aws",
       "input_micros_per_1m": 3300000,
       "output_micros_per_1m": 16500000,
-      "cached_input_micros_per_1m": 330000
+      "cached_input_micros_per_1m": 330000,
+      "cache_write_input_micros_per_1m": 4125000
     },
     {
       "pattern": "*us-gov.anthropic.claude-opus-4-20250514",
       "provider": "aws",
       "input_micros_per_1m": 15000000,
       "output_micros_per_1m": 75000000,
-      "cached_input_micros_per_1m": 1500000
+      "cached_input_micros_per_1m": 1500000,
+      "cache_write_input_micros_per_1m": 18750000
     },
     {
       "pattern": "*us.anthropic.claude-sonnet-4-5-20250929",
       "provider": "aws",
       "input_micros_per_1m": 3300000,
       "output_micros_per_1m": 16500000,
-      "cached_input_micros_per_1m": 330000
+      "cached_input_micros_per_1m": 330000,
+      "cache_write_input_micros_per_1m": 4125000
     },
     {
       "pattern": "*au.anthropic.claude-haiku-4-5-20251001",
       "provider": "aws",
       "input_micros_per_1m": 1100000,
       "output_micros_per_1m": 5500000,
-      "cached_input_micros_per_1m": 110000
+      "cached_input_micros_per_1m": 110000,
+      "cache_write_input_micros_per_1m": 1375000
     },
     {
       "pattern": "*eu.anthropic.claude-haiku-4-5-20251001",
       "provider": "aws",
       "input_micros_per_1m": 1100000,
       "output_micros_per_1m": 5500000,
-      "cached_input_micros_per_1m": 110000
+      "cached_input_micros_per_1m": 110000,
+      "cache_write_input_micros_per_1m": 1375000
     },
     {
       "pattern": "*jp.anthropic.claude-haiku-4-5-20251001",
       "provider": "aws",
       "input_micros_per_1m": 1100000,
       "output_micros_per_1m": 5500000,
-      "cached_input_micros_per_1m": 110000
+      "cached_input_micros_per_1m": 110000,
+      "cache_write_input_micros_per_1m": 1375000
     },
     {
       "pattern": "*us.anthropic.claude-haiku-4-5-20251001",
       "provider": "aws",
       "input_micros_per_1m": 1100000,
       "output_micros_per_1m": 5500000,
-      "cached_input_micros_per_1m": 110000
+      "cached_input_micros_per_1m": 110000,
+      "cache_write_input_micros_per_1m": 1375000
     },
     {
       "pattern": "*apac.anthropic.claude-opus-4-20250514",
       "provider": "aws",
       "input_micros_per_1m": 15000000,
       "output_micros_per_1m": 75000000,
-      "cached_input_micros_per_1m": 1500000
+      "cached_input_micros_per_1m": 1500000,
+      "cache_write_input_micros_per_1m": 18750000
     },
     {
       "pattern": "*au.anthropic.claude-opus-4-1-20250805",
       "provider": "aws",
       "input_micros_per_1m": 15000000,
       "output_micros_per_1m": 75000000,
-      "cached_input_micros_per_1m": 1500000
+      "cached_input_micros_per_1m": 1500000,
+      "cache_write_input_micros_per_1m": 18750000
     },
     {
       "pattern": "*au.anthropic.claude-sonnet-4-20250514",
       "provider": "aws",
       "input_micros_per_1m": 3000000,
       "output_micros_per_1m": 15000000,
-      "cached_input_micros_per_1m": 300000
+      "cached_input_micros_per_1m": 300000,
+      "cache_write_input_micros_per_1m": 3750000
     },
     {
       "pattern": "*eu.anthropic.claude-opus-4-1-20250805",
       "provider": "aws",
       "input_micros_per_1m": 15000000,
       "output_micros_per_1m": 75000000,
-      "cached_input_micros_per_1m": 1500000
+      "cached_input_micros_per_1m": 1500000,
+      "cache_write_input_micros_per_1m": 18750000
     },
     {
       "pattern": "*eu.anthropic.claude-sonnet-4-20250514",
       "provider": "aws",
       "input_micros_per_1m": 3000000,
       "output_micros_per_1m": 15000000,
-      "cached_input_micros_per_1m": 300000
+      "cached_input_micros_per_1m": 300000,
+      "cache_write_input_micros_per_1m": 3750000
     },
     {
       "pattern": "*gemini-2.5-flash-native-audio-preview",
@@ -583,140 +629,160 @@
       "provider": "aws",
       "input_micros_per_1m": 15000000,
       "output_micros_per_1m": 75000000,
-      "cached_input_micros_per_1m": 1500000
+      "cached_input_micros_per_1m": 1500000,
+      "cache_write_input_micros_per_1m": 18750000
     },
     {
       "pattern": "*jp.anthropic.claude-sonnet-4-20250514",
       "provider": "aws",
       "input_micros_per_1m": 3000000,
       "output_micros_per_1m": 15000000,
-      "cached_input_micros_per_1m": 300000
+      "cached_input_micros_per_1m": 300000,
+      "cache_write_input_micros_per_1m": 3750000
     },
     {
       "pattern": "*us.anthropic.claude-opus-4-1-20250805",
       "provider": "aws",
       "input_micros_per_1m": 15000000,
       "output_micros_per_1m": 75000000,
-      "cached_input_micros_per_1m": 1500000
+      "cached_input_micros_per_1m": 1500000,
+      "cache_write_input_micros_per_1m": 18750000
     },
     {
       "pattern": "*us.anthropic.claude-sonnet-4-20250514",
       "provider": "aws",
       "input_micros_per_1m": 3000000,
       "output_micros_per_1m": 15000000,
-      "cached_input_micros_per_1m": 300000
+      "cached_input_micros_per_1m": 300000,
+      "cache_write_input_micros_per_1m": 3750000
     },
     {
       "pattern": "*au.anthropic.claude-opus-4-20250514",
       "provider": "aws",
       "input_micros_per_1m": 15000000,
       "output_micros_per_1m": 75000000,
-      "cached_input_micros_per_1m": 1500000
+      "cached_input_micros_per_1m": 1500000,
+      "cache_write_input_micros_per_1m": 18750000
     },
     {
       "pattern": "*eu.anthropic.claude-opus-4-20250514",
       "provider": "aws",
       "input_micros_per_1m": 15000000,
       "output_micros_per_1m": 75000000,
-      "cached_input_micros_per_1m": 1500000
+      "cached_input_micros_per_1m": 1500000,
+      "cache_write_input_micros_per_1m": 18750000
     },
     {
       "pattern": "*jp.anthropic.claude-opus-4-20250514",
       "provider": "aws",
       "input_micros_per_1m": 15000000,
       "output_micros_per_1m": 75000000,
-      "cached_input_micros_per_1m": 1500000
+      "cached_input_micros_per_1m": 1500000,
+      "cache_write_input_micros_per_1m": 18750000
     },
     {
       "pattern": "*us.anthropic.claude-opus-4-20250514",
       "provider": "aws",
       "input_micros_per_1m": 15000000,
       "output_micros_per_1m": 75000000,
-      "cached_input_micros_per_1m": 1500000
+      "cached_input_micros_per_1m": 1500000,
+      "cache_write_input_micros_per_1m": 18750000
     },
     {
       "pattern": "*us-gov.anthropic.claude-sonnet-4-6",
       "provider": "aws",
       "input_micros_per_1m": 3300000,
       "output_micros_per_1m": 16500000,
-      "cached_input_micros_per_1m": 330000
+      "cached_input_micros_per_1m": 330000,
+      "cache_write_input_micros_per_1m": 4125000
     },
     {
       "pattern": "*apac.anthropic.claude-sonnet-4-6",
       "provider": "aws",
       "input_micros_per_1m": 3300000,
       "output_micros_per_1m": 16500000,
-      "cached_input_micros_per_1m": 330000
+      "cached_input_micros_per_1m": 330000,
+      "cache_write_input_micros_per_1m": 4125000
     },
     {
       "pattern": "*us-gov.anthropic.claude-opus-4-5",
       "provider": "aws",
       "input_micros_per_1m": 5500000,
       "output_micros_per_1m": 27500000,
-      "cached_input_micros_per_1m": 550000
+      "cached_input_micros_per_1m": 550000,
+      "cache_write_input_micros_per_1m": 6875000
     },
     {
       "pattern": "*us-gov.anthropic.claude-opus-4-6",
       "provider": "aws",
       "input_micros_per_1m": 5500000,
       "output_micros_per_1m": 27500000,
-      "cached_input_micros_per_1m": 550000
+      "cached_input_micros_per_1m": 550000,
+      "cache_write_input_micros_per_1m": 6875000
     },
     {
       "pattern": "*us-gov.anthropic.claude-opus-4-7",
       "provider": "aws",
       "input_micros_per_1m": 5500000,
       "output_micros_per_1m": 27500000,
-      "cached_input_micros_per_1m": 550000
+      "cached_input_micros_per_1m": 550000,
+      "cache_write_input_micros_per_1m": 6875000
     },
     {
       "pattern": "*us-gov.anthropic.claude-sonnet-5",
       "provider": "aws",
       "input_micros_per_1m": 3300000,
       "output_micros_per_1m": 16500000,
-      "cached_input_micros_per_1m": 330000
+      "cached_input_micros_per_1m": 330000,
+      "cache_write_input_micros_per_1m": 4125000
     },
     {
       "pattern": "*apac.anthropic.claude-opus-4-5",
       "provider": "aws",
       "input_micros_per_1m": 5500000,
       "output_micros_per_1m": 27500000,
-      "cached_input_micros_per_1m": 550000
+      "cached_input_micros_per_1m": 550000,
+      "cache_write_input_micros_per_1m": 6875000
     },
     {
       "pattern": "*apac.anthropic.claude-opus-4-6",
       "provider": "aws",
       "input_micros_per_1m": 5500000,
       "output_micros_per_1m": 27500000,
-      "cached_input_micros_per_1m": 550000
+      "cached_input_micros_per_1m": 550000,
+      "cache_write_input_micros_per_1m": 6875000
     },
     {
       "pattern": "*apac.anthropic.claude-opus-4-7",
       "provider": "aws",
       "input_micros_per_1m": 5500000,
       "output_micros_per_1m": 27500000,
-      "cached_input_micros_per_1m": 550000
+      "cached_input_micros_per_1m": 550000,
+      "cache_write_input_micros_per_1m": 6875000
     },
     {
       "pattern": "*apac.anthropic.claude-sonnet-5",
       "provider": "aws",
       "input_micros_per_1m": 3300000,
       "output_micros_per_1m": 16500000,
-      "cached_input_micros_per_1m": 330000
+      "cached_input_micros_per_1m": 330000,
+      "cache_write_input_micros_per_1m": 4125000
     },
     {
       "pattern": "*au.anthropic.claude-sonnet-4-6",
       "provider": "aws",
       "input_micros_per_1m": 3300000,
       "output_micros_per_1m": 16500000,
-      "cached_input_micros_per_1m": 330000
+      "cached_input_micros_per_1m": 330000,
+      "cache_write_input_micros_per_1m": 4125000
     },
     {
       "pattern": "*eu.anthropic.claude-sonnet-4-6",
       "provider": "aws",
       "input_micros_per_1m": 3300000,
       "output_micros_per_1m": 16500000,
-      "cached_input_micros_per_1m": 330000
+      "cached_input_micros_per_1m": 330000,
+      "cache_write_input_micros_per_1m": 4125000
     },
     {
       "pattern": "*gemini-2.5-flash-preview-04-17",
@@ -741,14 +807,16 @@
       "provider": "aws",
       "input_micros_per_1m": 3300000,
       "output_micros_per_1m": 16500000,
-      "cached_input_micros_per_1m": 330000
+      "cached_input_micros_per_1m": 330000,
+      "cache_write_input_micros_per_1m": 4125000
     },
     {
       "pattern": "*us.anthropic.claude-sonnet-4-6",
       "provider": "aws",
       "input_micros_per_1m": 3300000,
       "output_micros_per_1m": 16500000,
-      "cached_input_micros_per_1m": 330000
+      "cached_input_micros_per_1m": 330000,
+      "cache_write_input_micros_per_1m": 4125000
     },
     {
       "pattern": "*gemini-2.5-flash-lite-preview",
@@ -762,210 +830,240 @@
       "provider": "aws",
       "input_micros_per_1m": 5500000,
       "output_micros_per_1m": 27500000,
-      "cached_input_micros_per_1m": 550000
+      "cached_input_micros_per_1m": 550000,
+      "cache_write_input_micros_per_1m": 6875000
     },
     {
       "pattern": "*au.anthropic.claude-opus-4-6",
       "provider": "aws",
       "input_micros_per_1m": 5500000,
       "output_micros_per_1m": 27500000,
-      "cached_input_micros_per_1m": 550000
+      "cached_input_micros_per_1m": 550000,
+      "cache_write_input_micros_per_1m": 6875000
     },
     {
       "pattern": "*au.anthropic.claude-opus-4-7",
       "provider": "aws",
       "input_micros_per_1m": 5500000,
       "output_micros_per_1m": 27500000,
-      "cached_input_micros_per_1m": 550000
+      "cached_input_micros_per_1m": 550000,
+      "cache_write_input_micros_per_1m": 6875000
     },
     {
       "pattern": "*au.anthropic.claude-opus-4-8",
       "provider": "aws",
       "input_micros_per_1m": 5500000,
       "output_micros_per_1m": 27500000,
-      "cached_input_micros_per_1m": 550000
+      "cached_input_micros_per_1m": 550000,
+      "cache_write_input_micros_per_1m": 6875000
     },
     {
       "pattern": "*au.anthropic.claude-sonnet-5",
       "provider": "aws",
       "input_micros_per_1m": 3300000,
       "output_micros_per_1m": 16500000,
-      "cached_input_micros_per_1m": 330000
+      "cached_input_micros_per_1m": 330000,
+      "cache_write_input_micros_per_1m": 4125000
     },
     {
       "pattern": "*eu.anthropic.claude-opus-4-5",
       "provider": "aws",
       "input_micros_per_1m": 5500000,
       "output_micros_per_1m": 27500000,
-      "cached_input_micros_per_1m": 550000
+      "cached_input_micros_per_1m": 550000,
+      "cache_write_input_micros_per_1m": 6875000
     },
     {
       "pattern": "*eu.anthropic.claude-opus-4-6",
       "provider": "aws",
       "input_micros_per_1m": 5500000,
       "output_micros_per_1m": 27500000,
-      "cached_input_micros_per_1m": 550000
+      "cached_input_micros_per_1m": 550000,
+      "cache_write_input_micros_per_1m": 6875000
     },
     {
       "pattern": "*eu.anthropic.claude-opus-4-7",
       "provider": "aws",
       "input_micros_per_1m": 5500000,
       "output_micros_per_1m": 27500000,
-      "cached_input_micros_per_1m": 550000
+      "cached_input_micros_per_1m": 550000,
+      "cache_write_input_micros_per_1m": 6875000
     },
     {
       "pattern": "*eu.anthropic.claude-opus-4-8",
       "provider": "aws",
       "input_micros_per_1m": 5500000,
       "output_micros_per_1m": 27500000,
-      "cached_input_micros_per_1m": 550000
+      "cached_input_micros_per_1m": 550000,
+      "cache_write_input_micros_per_1m": 6875000
     },
     {
       "pattern": "*eu.anthropic.claude-sonnet-5",
       "provider": "aws",
       "input_micros_per_1m": 3300000,
       "output_micros_per_1m": 16500000,
-      "cached_input_micros_per_1m": 330000
+      "cached_input_micros_per_1m": 330000,
+      "cache_write_input_micros_per_1m": 4125000
     },
     {
       "pattern": "*jp.anthropic.claude-opus-4-5",
       "provider": "aws",
       "input_micros_per_1m": 5500000,
       "output_micros_per_1m": 27500000,
-      "cached_input_micros_per_1m": 550000
+      "cached_input_micros_per_1m": 550000,
+      "cache_write_input_micros_per_1m": 6875000
     },
     {
       "pattern": "*jp.anthropic.claude-opus-4-6",
       "provider": "aws",
       "input_micros_per_1m": 5500000,
       "output_micros_per_1m": 27500000,
-      "cached_input_micros_per_1m": 550000
+      "cached_input_micros_per_1m": 550000,
+      "cache_write_input_micros_per_1m": 6875000
     },
     {
       "pattern": "*jp.anthropic.claude-opus-4-7",
       "provider": "aws",
       "input_micros_per_1m": 5500000,
       "output_micros_per_1m": 27500000,
-      "cached_input_micros_per_1m": 550000
+      "cached_input_micros_per_1m": 550000,
+      "cache_write_input_micros_per_1m": 6875000
     },
     {
       "pattern": "*jp.anthropic.claude-opus-4-8",
       "provider": "aws",
       "input_micros_per_1m": 5500000,
       "output_micros_per_1m": 27500000,
-      "cached_input_micros_per_1m": 550000
+      "cached_input_micros_per_1m": 550000,
+      "cache_write_input_micros_per_1m": 6875000
     },
     {
       "pattern": "*jp.anthropic.claude-sonnet-5",
       "provider": "aws",
       "input_micros_per_1m": 3300000,
       "output_micros_per_1m": 16500000,
-      "cached_input_micros_per_1m": 330000
+      "cached_input_micros_per_1m": 330000,
+      "cache_write_input_micros_per_1m": 4125000
     },
     {
       "pattern": "*us.anthropic.claude-opus-4-5",
       "provider": "aws",
       "input_micros_per_1m": 5500000,
       "output_micros_per_1m": 27500000,
-      "cached_input_micros_per_1m": 550000
+      "cached_input_micros_per_1m": 550000,
+      "cache_write_input_micros_per_1m": 6875000
     },
     {
       "pattern": "*us.anthropic.claude-opus-4-6",
       "provider": "aws",
       "input_micros_per_1m": 5500000,
       "output_micros_per_1m": 27500000,
-      "cached_input_micros_per_1m": 550000
+      "cached_input_micros_per_1m": 550000,
+      "cache_write_input_micros_per_1m": 6875000
     },
     {
       "pattern": "*us.anthropic.claude-opus-4-7",
       "provider": "aws",
       "input_micros_per_1m": 5500000,
       "output_micros_per_1m": 27500000,
-      "cached_input_micros_per_1m": 550000
+      "cached_input_micros_per_1m": 550000,
+      "cache_write_input_micros_per_1m": 6875000
     },
     {
       "pattern": "*us.anthropic.claude-opus-4-8",
       "provider": "aws",
       "input_micros_per_1m": 5500000,
       "output_micros_per_1m": 27500000,
-      "cached_input_micros_per_1m": 550000
+      "cached_input_micros_per_1m": 550000,
+      "cache_write_input_micros_per_1m": 6875000
     },
     {
       "pattern": "*us.anthropic.claude-sonnet-5",
       "provider": "aws",
       "input_micros_per_1m": 3300000,
       "output_micros_per_1m": 16500000,
-      "cached_input_micros_per_1m": 330000
+      "cached_input_micros_per_1m": 330000,
+      "cache_write_input_micros_per_1m": 4125000
     },
     {
       "pattern": "*au.anthropic.claude-fable-5",
       "provider": "aws",
       "input_micros_per_1m": 11000000,
       "output_micros_per_1m": 55000000,
-      "cached_input_micros_per_1m": 1100000
+      "cached_input_micros_per_1m": 1100000,
+      "cache_write_input_micros_per_1m": 13750000
     },
     {
       "pattern": "*eu.anthropic.claude-fable-5",
       "provider": "aws",
       "input_micros_per_1m": 11000000,
       "output_micros_per_1m": 55000000,
-      "cached_input_micros_per_1m": 1100000
+      "cached_input_micros_per_1m": 1100000,
+      "cache_write_input_micros_per_1m": 13750000
     },
     {
       "pattern": "*jp.anthropic.claude-fable-5",
       "provider": "aws",
       "input_micros_per_1m": 11000000,
       "output_micros_per_1m": 55000000,
-      "cached_input_micros_per_1m": 1100000
+      "cached_input_micros_per_1m": 1100000,
+      "cache_write_input_micros_per_1m": 13750000
     },
     {
       "pattern": "*us.anthropic.claude-fable-5",
       "provider": "aws",
       "input_micros_per_1m": 11000000,
       "output_micros_per_1m": 55000000,
-      "cached_input_micros_per_1m": 1100000
+      "cached_input_micros_per_1m": 1100000,
+      "cache_write_input_micros_per_1m": 13750000
     },
     {
       "pattern": "*au.anthropic.claude-opus-5",
       "provider": "aws",
       "input_micros_per_1m": 5500000,
       "output_micros_per_1m": 27500000,
-      "cached_input_micros_per_1m": 550000
+      "cached_input_micros_per_1m": 550000,
+      "cache_write_input_micros_per_1m": 6875000
     },
     {
       "pattern": "*claude-3-5-sonnet-20240620",
       "provider": "aws",
       "input_micros_per_1m": 3000000,
       "output_micros_per_1m": 15000000,
-      "cached_input_micros_per_1m": 300000
+      "cached_input_micros_per_1m": 300000,
+      "cache_write_input_micros_per_1m": 3750000
     },
     {
       "pattern": "*claude-3-5-sonnet-20241022",
       "provider": "aws",
       "input_micros_per_1m": 3000000,
       "output_micros_per_1m": 15000000,
-      "cached_input_micros_per_1m": 300000
+      "cached_input_micros_per_1m": 300000,
+      "cache_write_input_micros_per_1m": 3750000
     },
     {
       "pattern": "*claude-3-7-sonnet-20250219",
       "provider": "aws",
       "input_micros_per_1m": 3000000,
       "output_micros_per_1m": 15000000,
-      "cached_input_micros_per_1m": 300000
+      "cached_input_micros_per_1m": 300000,
+      "cache_write_input_micros_per_1m": 3750000
     },
     {
       "pattern": "*claude-sonnet-4-5-20250929",
       "provider": "aws",
       "input_micros_per_1m": 3300000,
       "output_micros_per_1m": 16500000,
-      "cached_input_micros_per_1m": 330000
+      "cached_input_micros_per_1m": 330000,
+      "cache_write_input_micros_per_1m": 4125000
     },
     {
       "pattern": "*eu.anthropic.claude-opus-5",
       "provider": "aws",
       "input_micros_per_1m": 5500000,
       "output_micros_per_1m": 27500000,
-      "cached_input_micros_per_1m": 550000
+      "cached_input_micros_per_1m": 550000,
+      "cache_write_input_micros_per_1m": 6875000
     },
     {
       "pattern": "*gemini-3-pro-image-preview",
@@ -978,28 +1076,32 @@
       "provider": "aws",
       "input_micros_per_1m": 5500000,
       "output_micros_per_1m": 27500000,
-      "cached_input_micros_per_1m": 550000
+      "cached_input_micros_per_1m": 550000,
+      "cache_write_input_micros_per_1m": 6875000
     },
     {
       "pattern": "*us.anthropic.claude-opus-5",
       "provider": "aws",
       "input_micros_per_1m": 5500000,
       "output_micros_per_1m": 27500000,
-      "cached_input_micros_per_1m": 550000
+      "cached_input_micros_per_1m": 550000,
+      "cache_write_input_micros_per_1m": 6875000
     },
     {
       "pattern": "*claude-3-5-haiku-20241022",
       "provider": "aws",
       "input_micros_per_1m": 800000,
       "output_micros_per_1m": 4000000,
-      "cached_input_micros_per_1m": 80000
+      "cached_input_micros_per_1m": 80000,
+      "cache_write_input_micros_per_1m": 1000000
     },
     {
       "pattern": "*claude-haiku-4-5-20251001",
       "provider": "aws",
       "input_micros_per_1m": 1100000,
       "output_micros_per_1m": 5500000,
-      "cached_input_micros_per_1m": 110000
+      "cached_input_micros_per_1m": 110000,
+      "cache_write_input_micros_per_1m": 1375000
     },
     {
       "pattern": "*gemini-2.0-flash-thinking",
@@ -1013,21 +1115,24 @@
       "provider": "aws",
       "input_micros_per_1m": 3000000,
       "output_micros_per_1m": 15000000,
-      "cached_input_micros_per_1m": 300000
+      "cached_input_micros_per_1m": 300000,
+      "cache_write_input_micros_per_1m": 3750000
     },
     {
       "pattern": "*claude-opus-4-1-20250805",
       "provider": "aws",
       "input_micros_per_1m": 15000000,
       "output_micros_per_1m": 75000000,
-      "cached_input_micros_per_1m": 1500000
+      "cached_input_micros_per_1m": 1500000,
+      "cache_write_input_micros_per_1m": 18750000
     },
     {
       "pattern": "*claude-sonnet-4-20250514",
       "provider": "aws",
       "input_micros_per_1m": 3000000,
       "output_micros_per_1m": 15000000,
-      "cached_input_micros_per_1m": 300000
+      "cached_input_micros_per_1m": 300000,
+      "cache_write_input_micros_per_1m": 3750000
     },
     {
       "pattern": "*gemini-3.5-flash-preview",
@@ -1060,7 +1165,8 @@
       "provider": "aws",
       "input_micros_per_1m": 15000000,
       "output_micros_per_1m": 75000000,
-      "cached_input_micros_per_1m": 1500000
+      "cached_input_micros_per_1m": 1500000,
+      "cache_write_input_micros_per_1m": 18750000
     },
     {
       "pattern": "*gemini-3.1-pro-preview",
@@ -1154,28 +1260,32 @@
       "provider": "google",
       "input_micros_per_1m": 3000000,
       "output_micros_per_1m": 15000000,
-      "cached_input_micros_per_1m": 300000
+      "cached_input_micros_per_1m": 300000,
+      "cache_write_input_micros_per_1m": 3750000
     },
     {
       "pattern": "*claude-3-7-sonnet",
       "provider": "google",
       "input_micros_per_1m": 3000000,
       "output_micros_per_1m": 15000000,
-      "cached_input_micros_per_1m": 300000
+      "cached_input_micros_per_1m": 300000,
+      "cache_write_input_micros_per_1m": 3750000
     },
     {
       "pattern": "*claude-sonnet-4-6",
       "provider": "aws",
       "input_micros_per_1m": 3300000,
       "output_micros_per_1m": 16500000,
-      "cached_input_micros_per_1m": 330000
+      "cached_input_micros_per_1m": 330000,
+      "cache_write_input_micros_per_1m": 4125000
     },
     {
       "pattern": "*claude-3-5-haiku",
       "provider": "google",
       "input_micros_per_1m": 800000,
       "output_micros_per_1m": 4000000,
-      "cached_input_micros_per_1m": 80000
+      "cached_input_micros_per_1m": 80000,
+      "cache_write_input_micros_per_1m": 1000000
     },
     {
       "pattern": "*gemini-1.5-flash",
@@ -1203,11 +1313,13 @@
       "input_micros_per_1m": 5000000,
       "output_micros_per_1m": 25000000,
       "cached_input_micros_per_1m": 500000,
+      "cache_write_input_micros_per_1m": 6250000,
       "long": {
         "above_input_tokens": 200000,
         "input_micros_per_1m": 10000000,
         "output_micros_per_1m": 37500000,
-        "cached_input_micros_per_1m": 1000000
+        "cached_input_micros_per_1m": 1000000,
+        "cache_write_input_micros_per_1m": 12500000
       }
     },
     {
@@ -1215,21 +1327,24 @@
       "provider": "google",
       "input_micros_per_1m": 5000000,
       "output_micros_per_1m": 25000000,
-      "cached_input_micros_per_1m": 500000
+      "cached_input_micros_per_1m": 500000,
+      "cache_write_input_micros_per_1m": 6250000
     },
     {
       "pattern": "*claude-4-8-opus",
       "provider": "google",
       "input_micros_per_1m": 5000000,
       "output_micros_per_1m": 25000000,
-      "cached_input_micros_per_1m": 500000
+      "cached_input_micros_per_1m": 500000,
+      "cache_write_input_micros_per_1m": 6250000
     },
     {
       "pattern": "*claude-4-sonnet",
       "provider": "google",
       "input_micros_per_1m": 3000000,
       "output_micros_per_1m": 15000000,
-      "cached_input_micros_per_1m": 300000
+      "cached_input_micros_per_1m": 300000,
+      "cache_write_input_micros_per_1m": 3750000
     },
     {
       "pattern": "*claude-4.6-opus",
@@ -1237,11 +1352,13 @@
       "input_micros_per_1m": 5000000,
       "output_micros_per_1m": 25000000,
       "cached_input_micros_per_1m": 500000,
+      "cache_write_input_micros_per_1m": 6250000,
       "long": {
         "above_input_tokens": 200000,
         "input_micros_per_1m": 10000000,
         "output_micros_per_1m": 37500000,
-        "cached_input_micros_per_1m": 1000000
+        "cached_input_micros_per_1m": 1000000,
+        "cache_write_input_micros_per_1m": 12500000
       }
     },
     {
@@ -1249,63 +1366,72 @@
       "provider": "google",
       "input_micros_per_1m": 5000000,
       "output_micros_per_1m": 25000000,
-      "cached_input_micros_per_1m": 500000
+      "cached_input_micros_per_1m": 500000,
+      "cache_write_input_micros_per_1m": 6250000
     },
     {
       "pattern": "*claude-4.8-opus",
       "provider": "google",
       "input_micros_per_1m": 5000000,
       "output_micros_per_1m": 25000000,
-      "cached_input_micros_per_1m": 500000
+      "cached_input_micros_per_1m": 500000,
+      "cache_write_input_micros_per_1m": 6250000
     },
     {
       "pattern": "*claude-5.0-opus",
       "provider": "google",
       "input_micros_per_1m": 5000000,
       "output_micros_per_1m": 25000000,
-      "cached_input_micros_per_1m": 500000
+      "cached_input_micros_per_1m": 500000,
+      "cache_write_input_micros_per_1m": 6250000
     },
     {
       "pattern": "*claude-opus-4-0",
       "provider": "google",
       "input_micros_per_1m": 15000000,
       "output_micros_per_1m": 75000000,
-      "cached_input_micros_per_1m": 1500000
+      "cached_input_micros_per_1m": 1500000,
+      "cache_write_input_micros_per_1m": 18750000
     },
     {
       "pattern": "*claude-opus-4-1",
       "provider": "google",
       "input_micros_per_1m": 15000000,
       "output_micros_per_1m": 75000000,
-      "cached_input_micros_per_1m": 1500000
+      "cached_input_micros_per_1m": 1500000,
+      "cache_write_input_micros_per_1m": 18750000
     },
     {
       "pattern": "*claude-opus-4-5",
       "provider": "aws",
       "input_micros_per_1m": 5500000,
       "output_micros_per_1m": 27500000,
-      "cached_input_micros_per_1m": 550000
+      "cached_input_micros_per_1m": 550000,
+      "cache_write_input_micros_per_1m": 6875000
     },
     {
       "pattern": "*claude-opus-4-6",
       "provider": "aws",
       "input_micros_per_1m": 5500000,
       "output_micros_per_1m": 27500000,
-      "cached_input_micros_per_1m": 550000
+      "cached_input_micros_per_1m": 550000,
+      "cache_write_input_micros_per_1m": 6875000
     },
     {
       "pattern": "*claude-opus-4-7",
       "provider": "aws",
       "input_micros_per_1m": 5500000,
       "output_micros_per_1m": 27500000,
-      "cached_input_micros_per_1m": 550000
+      "cached_input_micros_per_1m": 550000,
+      "cache_write_input_micros_per_1m": 6875000
     },
     {
       "pattern": "*claude-opus-4-8",
       "provider": "aws",
       "input_micros_per_1m": 5500000,
       "output_micros_per_1m": 27500000,
-      "cached_input_micros_per_1m": 550000
+      "cached_input_micros_per_1m": 550000,
+      "cache_write_input_micros_per_1m": 6875000
     },
     {
       "pattern": "*claude-opus-4.6",
@@ -1313,11 +1439,13 @@
       "input_micros_per_1m": 5000000,
       "output_micros_per_1m": 25000000,
       "cached_input_micros_per_1m": 500000,
+      "cache_write_input_micros_per_1m": 6250000,
       "long": {
         "above_input_tokens": 200000,
         "input_micros_per_1m": 10000000,
         "output_micros_per_1m": 37500000,
-        "cached_input_micros_per_1m": 1000000
+        "cached_input_micros_per_1m": 1000000,
+        "cache_write_input_micros_per_1m": 12500000
       }
     },
     {
@@ -1325,49 +1453,56 @@
       "provider": "google",
       "input_micros_per_1m": 5000000,
       "output_micros_per_1m": 25000000,
-      "cached_input_micros_per_1m": 500000
+      "cached_input_micros_per_1m": 500000,
+      "cache_write_input_micros_per_1m": 6250000
     },
     {
       "pattern": "*claude-opus-4.8",
       "provider": "google",
       "input_micros_per_1m": 5000000,
       "output_micros_per_1m": 25000000,
-      "cached_input_micros_per_1m": 500000
+      "cached_input_micros_per_1m": 500000,
+      "cache_write_input_micros_per_1m": 6250000
     },
     {
       "pattern": "*claude-opus-5.0",
       "provider": "google",
       "input_micros_per_1m": 5000000,
       "output_micros_per_1m": 25000000,
-      "cached_input_micros_per_1m": 500000
+      "cached_input_micros_per_1m": 500000,
+      "cache_write_input_micros_per_1m": 6250000
     },
     {
       "pattern": "*claude-sonnet-4",
       "provider": "google",
       "input_micros_per_1m": 3000000,
       "output_micros_per_1m": 15000000,
-      "cached_input_micros_per_1m": 300000
+      "cached_input_micros_per_1m": 300000,
+      "cache_write_input_micros_per_1m": 3750000
     },
     {
       "pattern": "*claude-sonnet-5",
       "provider": "aws",
       "input_micros_per_1m": 3300000,
       "output_micros_per_1m": 16500000,
-      "cached_input_micros_per_1m": 330000
+      "cached_input_micros_per_1m": 330000,
+      "cache_write_input_micros_per_1m": 4125000
     },
     {
       "pattern": "*claude-3-haiku",
       "provider": "google",
       "input_micros_per_1m": 250000,
       "output_micros_per_1m": 1250000,
-      "cached_input_micros_per_1m": 30000
+      "cached_input_micros_per_1m": 30000,
+      "cache_write_input_micros_per_1m": 300000
     },
     {
       "pattern": "*claude-fable-5",
       "provider": "aws",
       "input_micros_per_1m": 11000000,
       "output_micros_per_1m": 55000000,
-      "cached_input_micros_per_1m": 1100000
+      "cached_input_micros_per_1m": 1100000,
+      "cache_write_input_micros_per_1m": 13750000
     },
     {
       "pattern": "*gemini-1.5-pro",
@@ -1398,28 +1533,32 @@
       "provider": "google",
       "input_micros_per_1m": 15000000,
       "output_micros_per_1m": 75000000,
-      "cached_input_micros_per_1m": 1500000
+      "cached_input_micros_per_1m": 1500000,
+      "cache_write_input_micros_per_1m": 18750000
     },
     {
       "pattern": "*claude-4-opus",
       "provider": "google",
       "input_micros_per_1m": 15000000,
       "output_micros_per_1m": 75000000,
-      "cached_input_micros_per_1m": 1500000
+      "cached_input_micros_per_1m": 1500000,
+      "cache_write_input_micros_per_1m": 18750000
     },
     {
       "pattern": "*claude-5-opus",
       "provider": "google",
       "input_micros_per_1m": 5000000,
       "output_micros_per_1m": 25000000,
-      "cached_input_micros_per_1m": 500000
+      "cached_input_micros_per_1m": 500000,
+      "cache_write_input_micros_per_1m": 6250000
     },
     {
       "pattern": "*claude-opus-5",
       "provider": "aws",
       "input_micros_per_1m": 5500000,
       "output_micros_per_1m": 27500000,
-      "cached_input_micros_per_1m": 550000
+      "cached_input_micros_per_1m": 550000,
+      "cache_write_input_micros_per_1m": 6875000
     },
     {
       "pattern": "gemini-2.5-flash-preview-05-20:thinking",
@@ -1678,7 +1817,8 @@
       "provider": "anthropic",
       "input_micros_per_1m": 15000000,
       "output_micros_per_1m": 75000000,
-      "cached_input_micros_per_1m": 1500000
+      "cached_input_micros_per_1m": 1500000,
+      "cache_write_input_micros_per_1m": 18750000
     },
     {
       "pattern": "gemini-2.5-flash-image",
@@ -1847,63 +1987,72 @@
       "provider": "anthropic",
       "input_micros_per_1m": 3000000,
       "output_micros_per_1m": 15000000,
-      "cached_input_micros_per_1m": 300000
+      "cached_input_micros_per_1m": 300000,
+      "cache_write_input_micros_per_1m": 3750000
     },
     {
       "pattern": "claude-3-7-sonnet-20*",
       "provider": "anthropic",
       "input_micros_per_1m": 3000000,
       "output_micros_per_1m": 15000000,
-      "cached_input_micros_per_1m": 300000
+      "cached_input_micros_per_1m": 300000,
+      "cache_write_input_micros_per_1m": 3750000
     },
     {
       "pattern": "claude-3.5-sonnet-20*",
       "provider": "anthropic",
       "input_micros_per_1m": 3000000,
       "output_micros_per_1m": 15000000,
-      "cached_input_micros_per_1m": 300000
+      "cached_input_micros_per_1m": 300000,
+      "cache_write_input_micros_per_1m": 3750000
     },
     {
       "pattern": "claude-3.7-sonnet-20*",
       "provider": "anthropic",
       "input_micros_per_1m": 3000000,
       "output_micros_per_1m": 15000000,
-      "cached_input_micros_per_1m": 300000
+      "cached_input_micros_per_1m": 300000,
+      "cache_write_input_micros_per_1m": 3750000
     },
     {
       "pattern": "claude-5.0-sonnet-20*",
       "provider": "anthropic",
       "input_micros_per_1m": 3000000,
       "output_micros_per_1m": 15000000,
-      "cached_input_micros_per_1m": 300000
+      "cached_input_micros_per_1m": 300000,
+      "cache_write_input_micros_per_1m": 3750000
     },
     {
       "pattern": "claude-sonnet-3-7-20*",
       "provider": "anthropic",
       "input_micros_per_1m": 3000000,
       "output_micros_per_1m": 15000000,
-      "cached_input_micros_per_1m": 300000
+      "cached_input_micros_per_1m": 300000,
+      "cache_write_input_micros_per_1m": 3750000
     },
     {
       "pattern": "claude-sonnet-3.7-20*",
       "provider": "anthropic",
       "input_micros_per_1m": 3000000,
       "output_micros_per_1m": 15000000,
-      "cached_input_micros_per_1m": 300000
+      "cached_input_micros_per_1m": 300000,
+      "cache_write_input_micros_per_1m": 3750000
     },
     {
       "pattern": "claude-sonnet-4-0-20*",
       "provider": "anthropic",
       "input_micros_per_1m": 3000000,
       "output_micros_per_1m": 15000000,
-      "cached_input_micros_per_1m": 300000
+      "cached_input_micros_per_1m": 300000,
+      "cache_write_input_micros_per_1m": 3750000
     },
     {
       "pattern": "claude-sonnet-4-2025",
       "provider": "anthropic",
       "input_micros_per_1m": 3000000,
       "output_micros_per_1m": 15000000,
-      "cached_input_micros_per_1m": 300000
+      "cached_input_micros_per_1m": 300000,
+      "cache_write_input_micros_per_1m": 3750000
     },
     {
       "pattern": "claude-sonnet-4-5-20*",
@@ -1911,11 +2060,13 @@
       "input_micros_per_1m": 3000000,
       "output_micros_per_1m": 15000000,
       "cached_input_micros_per_1m": 300000,
+      "cache_write_input_micros_per_1m": 3750000,
       "long": {
         "above_input_tokens": 200000,
         "input_micros_per_1m": 6000000,
         "output_micros_per_1m": 22500000,
-        "cached_input_micros_per_1m": 600000
+        "cached_input_micros_per_1m": 600000,
+        "cache_write_input_micros_per_1m": 7500000
       }
     },
     {
@@ -1923,7 +2074,8 @@
       "provider": "anthropic",
       "input_micros_per_1m": 3000000,
       "output_micros_per_1m": 15000000,
-      "cached_input_micros_per_1m": 300000
+      "cached_input_micros_per_1m": 300000,
+      "cache_write_input_micros_per_1m": 3750000
     },
     {
       "pattern": "claude-sonnet-4.5-20*",
@@ -1931,11 +2083,13 @@
       "input_micros_per_1m": 3000000,
       "output_micros_per_1m": 15000000,
       "cached_input_micros_per_1m": 300000,
+      "cache_write_input_micros_per_1m": 3750000,
       "long": {
         "above_input_tokens": 200000,
         "input_micros_per_1m": 6000000,
         "output_micros_per_1m": 22500000,
-        "cached_input_micros_per_1m": 600000
+        "cached_input_micros_per_1m": 600000,
+        "cache_write_input_micros_per_1m": 7500000
       }
     },
     {
@@ -1943,14 +2097,16 @@
       "provider": "anthropic",
       "input_micros_per_1m": 3000000,
       "output_micros_per_1m": 15000000,
-      "cached_input_micros_per_1m": 300000
+      "cached_input_micros_per_1m": 300000,
+      "cache_write_input_micros_per_1m": 3750000
     },
     {
       "pattern": "claude-sonnet-5.0-20*",
       "provider": "anthropic",
       "input_micros_per_1m": 3000000,
       "output_micros_per_1m": 15000000,
-      "cached_input_micros_per_1m": 300000
+      "cached_input_micros_per_1m": 300000,
+      "cache_write_input_micros_per_1m": 3750000
     },
     {
       "pattern": "gemini-embedding-001",
@@ -2006,42 +2162,48 @@
       "provider": "anthropic",
       "input_micros_per_1m": 800000,
       "output_micros_per_1m": 4000000,
-      "cached_input_micros_per_1m": 80000
+      "cached_input_micros_per_1m": 80000,
+      "cache_write_input_micros_per_1m": 1000000
     },
     {
       "pattern": "claude-3.5-haiku-20*",
       "provider": "anthropic",
       "input_micros_per_1m": 800000,
       "output_micros_per_1m": 4000000,
-      "cached_input_micros_per_1m": 80000
+      "cached_input_micros_per_1m": 80000,
+      "cache_write_input_micros_per_1m": 1000000
     },
     {
       "pattern": "claude-4-5-haiku-20*",
       "provider": "anthropic",
       "input_micros_per_1m": 1000000,
       "output_micros_per_1m": 5000000,
-      "cached_input_micros_per_1m": 100000
+      "cached_input_micros_per_1m": 100000,
+      "cache_write_input_micros_per_1m": 1250000
     },
     {
       "pattern": "claude-4.5-haiku-20*",
       "provider": "anthropic",
       "input_micros_per_1m": 1000000,
       "output_micros_per_1m": 5000000,
-      "cached_input_micros_per_1m": 100000
+      "cached_input_micros_per_1m": 100000,
+      "cache_write_input_micros_per_1m": 1250000
     },
     {
       "pattern": "claude-haiku-4-5-20*",
       "provider": "anthropic",
       "input_micros_per_1m": 1000000,
       "output_micros_per_1m": 5000000,
-      "cached_input_micros_per_1m": 100000
+      "cached_input_micros_per_1m": 100000,
+      "cache_write_input_micros_per_1m": 1250000
     },
     {
       "pattern": "claude-haiku-4.5-20*",
       "provider": "anthropic",
       "input_micros_per_1m": 1000000,
       "output_micros_per_1m": 5000000,
-      "cached_input_micros_per_1m": 100000
+      "cached_input_micros_per_1m": 100000,
+      "cache_write_input_micros_per_1m": 1250000
     },
     {
       "pattern": "ft:gpt-3.5-turbo-20*",
@@ -2136,224 +2298,256 @@
       "provider": "anthropic",
       "input_micros_per_1m": 3000000,
       "output_micros_per_1m": 15000000,
-      "cached_input_micros_per_1m": 300000
+      "cached_input_micros_per_1m": 300000,
+      "cache_write_input_micros_per_1m": 3750000
     },
     {
       "pattern": "claude-3-7-sonnet@*",
       "provider": "anthropic",
       "input_micros_per_1m": 3000000,
       "output_micros_per_1m": 15000000,
-      "cached_input_micros_per_1m": 300000
+      "cached_input_micros_per_1m": 300000,
+      "cache_write_input_micros_per_1m": 3750000
     },
     {
       "pattern": "claude-3-sonnet-20*",
       "provider": "anthropic",
       "input_micros_per_1m": 3000000,
       "output_micros_per_1m": 15000000,
-      "cached_input_micros_per_1m": 300000
+      "cached_input_micros_per_1m": 300000,
+      "cache_write_input_micros_per_1m": 3750000
     },
     {
       "pattern": "claude-3.5-sonnet@*",
       "provider": "anthropic",
       "input_micros_per_1m": 3000000,
       "output_micros_per_1m": 15000000,
-      "cached_input_micros_per_1m": 300000
+      "cached_input_micros_per_1m": 300000,
+      "cache_write_input_micros_per_1m": 3750000
     },
     {
       "pattern": "claude-3.7-sonnet@*",
       "provider": "anthropic",
       "input_micros_per_1m": 3000000,
       "output_micros_per_1m": 15000000,
-      "cached_input_micros_per_1m": 300000
+      "cached_input_micros_per_1m": 300000,
+      "cache_write_input_micros_per_1m": 3750000
     },
     {
       "pattern": "claude-4-5-opus-20*",
       "provider": "anthropic",
       "input_micros_per_1m": 5000000,
       "output_micros_per_1m": 25000000,
-      "cached_input_micros_per_1m": 500000
+      "cached_input_micros_per_1m": 500000,
+      "cache_write_input_micros_per_1m": 6250000
     },
     {
       "pattern": "claude-4-6-opus-20*",
       "provider": "anthropic",
       "input_micros_per_1m": 5000000,
       "output_micros_per_1m": 25000000,
-      "cached_input_micros_per_1m": 500000
+      "cached_input_micros_per_1m": 500000,
+      "cache_write_input_micros_per_1m": 6250000
     },
     {
       "pattern": "claude-4-7-opus-20*",
       "provider": "anthropic",
       "input_micros_per_1m": 5000000,
       "output_micros_per_1m": 25000000,
-      "cached_input_micros_per_1m": 500000
+      "cached_input_micros_per_1m": 500000,
+      "cache_write_input_micros_per_1m": 6250000
     },
     {
       "pattern": "claude-4-8-opus-20*",
       "provider": "anthropic",
       "input_micros_per_1m": 5000000,
       "output_micros_per_1m": 25000000,
-      "cached_input_micros_per_1m": 500000
+      "cached_input_micros_per_1m": 500000,
+      "cache_write_input_micros_per_1m": 6250000
     },
     {
       "pattern": "claude-4-sonnet-20*",
       "provider": "anthropic",
       "input_micros_per_1m": 3000000,
       "output_micros_per_1m": 15000000,
-      "cached_input_micros_per_1m": 300000
+      "cached_input_micros_per_1m": 300000,
+      "cache_write_input_micros_per_1m": 3750000
     },
     {
       "pattern": "claude-4.5-opus-20*",
       "provider": "anthropic",
       "input_micros_per_1m": 5000000,
       "output_micros_per_1m": 25000000,
-      "cached_input_micros_per_1m": 500000
+      "cached_input_micros_per_1m": 500000,
+      "cache_write_input_micros_per_1m": 6250000
     },
     {
       "pattern": "claude-4.6-opus-20*",
       "provider": "anthropic",
       "input_micros_per_1m": 5000000,
       "output_micros_per_1m": 25000000,
-      "cached_input_micros_per_1m": 500000
+      "cached_input_micros_per_1m": 500000,
+      "cache_write_input_micros_per_1m": 6250000
     },
     {
       "pattern": "claude-4.7-opus-20*",
       "provider": "anthropic",
       "input_micros_per_1m": 5000000,
       "output_micros_per_1m": 25000000,
-      "cached_input_micros_per_1m": 500000
+      "cached_input_micros_per_1m": 500000,
+      "cache_write_input_micros_per_1m": 6250000
     },
     {
       "pattern": "claude-4.8-opus-20*",
       "provider": "anthropic",
       "input_micros_per_1m": 5000000,
       "output_micros_per_1m": 25000000,
-      "cached_input_micros_per_1m": 500000
+      "cached_input_micros_per_1m": 500000,
+      "cache_write_input_micros_per_1m": 6250000
     },
     {
       "pattern": "claude-5-sonnet-20*",
       "provider": "anthropic",
       "input_micros_per_1m": 3000000,
       "output_micros_per_1m": 15000000,
-      "cached_input_micros_per_1m": 300000
+      "cached_input_micros_per_1m": 300000,
+      "cache_write_input_micros_per_1m": 3750000
     },
     {
       "pattern": "claude-5.0-opus-20*",
       "provider": "anthropic",
       "input_micros_per_1m": 5000000,
       "output_micros_per_1m": 25000000,
-      "cached_input_micros_per_1m": 500000
+      "cached_input_micros_per_1m": 500000,
+      "cache_write_input_micros_per_1m": 6250000
     },
     {
       "pattern": "claude-5.0-sonnet@*",
       "provider": "anthropic",
       "input_micros_per_1m": 3000000,
       "output_micros_per_1m": 15000000,
-      "cached_input_micros_per_1m": 300000
+      "cached_input_micros_per_1m": 300000,
+      "cache_write_input_micros_per_1m": 3750000
     },
     {
       "pattern": "claude-opus-4-0-20*",
       "provider": "anthropic",
       "input_micros_per_1m": 15000000,
       "output_micros_per_1m": 75000000,
-      "cached_input_micros_per_1m": 1500000
+      "cached_input_micros_per_1m": 1500000,
+      "cache_write_input_micros_per_1m": 18750000
     },
     {
       "pattern": "claude-opus-4-1-20*",
       "provider": "anthropic",
       "input_micros_per_1m": 15000000,
       "output_micros_per_1m": 75000000,
-      "cached_input_micros_per_1m": 1500000
+      "cached_input_micros_per_1m": 1500000,
+      "cache_write_input_micros_per_1m": 18750000
     },
     {
       "pattern": "claude-opus-4-5-20*",
       "provider": "anthropic",
       "input_micros_per_1m": 5000000,
       "output_micros_per_1m": 25000000,
-      "cached_input_micros_per_1m": 500000
+      "cached_input_micros_per_1m": 500000,
+      "cache_write_input_micros_per_1m": 6250000
     },
     {
       "pattern": "claude-opus-4-6-20*",
       "provider": "anthropic",
       "input_micros_per_1m": 5000000,
       "output_micros_per_1m": 25000000,
-      "cached_input_micros_per_1m": 500000
+      "cached_input_micros_per_1m": 500000,
+      "cache_write_input_micros_per_1m": 6250000
     },
     {
       "pattern": "claude-opus-4-7-20*",
       "provider": "anthropic",
       "input_micros_per_1m": 5000000,
       "output_micros_per_1m": 25000000,
-      "cached_input_micros_per_1m": 500000
+      "cached_input_micros_per_1m": 500000,
+      "cache_write_input_micros_per_1m": 6250000
     },
     {
       "pattern": "claude-opus-4-8-20*",
       "provider": "anthropic",
       "input_micros_per_1m": 5000000,
       "output_micros_per_1m": 25000000,
-      "cached_input_micros_per_1m": 500000
+      "cached_input_micros_per_1m": 500000,
+      "cache_write_input_micros_per_1m": 6250000
     },
     {
       "pattern": "claude-opus-4.1-20*",
       "provider": "anthropic",
       "input_micros_per_1m": 15000000,
       "output_micros_per_1m": 75000000,
-      "cached_input_micros_per_1m": 1500000
+      "cached_input_micros_per_1m": 1500000,
+      "cache_write_input_micros_per_1m": 18750000
     },
     {
       "pattern": "claude-opus-4.5-20*",
       "provider": "anthropic",
       "input_micros_per_1m": 5000000,
       "output_micros_per_1m": 25000000,
-      "cached_input_micros_per_1m": 500000
+      "cached_input_micros_per_1m": 500000,
+      "cache_write_input_micros_per_1m": 6250000
     },
     {
       "pattern": "claude-opus-4.6-20*",
       "provider": "anthropic",
       "input_micros_per_1m": 5000000,
       "output_micros_per_1m": 25000000,
-      "cached_input_micros_per_1m": 500000
+      "cached_input_micros_per_1m": 500000,
+      "cache_write_input_micros_per_1m": 6250000
     },
     {
       "pattern": "claude-opus-4.7-20*",
       "provider": "anthropic",
       "input_micros_per_1m": 5000000,
       "output_micros_per_1m": 25000000,
-      "cached_input_micros_per_1m": 500000
+      "cached_input_micros_per_1m": 500000,
+      "cache_write_input_micros_per_1m": 6250000
     },
     {
       "pattern": "claude-opus-4.8-20*",
       "provider": "anthropic",
       "input_micros_per_1m": 5000000,
       "output_micros_per_1m": 25000000,
-      "cached_input_micros_per_1m": 500000
+      "cached_input_micros_per_1m": 500000,
+      "cache_write_input_micros_per_1m": 6250000
     },
     {
       "pattern": "claude-opus-5.0-20*",
       "provider": "anthropic",
       "input_micros_per_1m": 5000000,
       "output_micros_per_1m": 25000000,
-      "cached_input_micros_per_1m": 500000
+      "cached_input_micros_per_1m": 500000,
+      "cache_write_input_micros_per_1m": 6250000
     },
     {
       "pattern": "claude-sonnet-3-7@*",
       "provider": "anthropic",
       "input_micros_per_1m": 3000000,
       "output_micros_per_1m": 15000000,
-      "cached_input_micros_per_1m": 300000
+      "cached_input_micros_per_1m": 300000,
+      "cache_write_input_micros_per_1m": 3750000
     },
     {
       "pattern": "claude-sonnet-3.7@*",
       "provider": "anthropic",
       "input_micros_per_1m": 3000000,
       "output_micros_per_1m": 15000000,
-      "cached_input_micros_per_1m": 300000
+      "cached_input_micros_per_1m": 300000,
+      "cache_write_input_micros_per_1m": 3750000
     },
     {
       "pattern": "claude-sonnet-4-0@*",
       "provider": "anthropic",
       "input_micros_per_1m": 3000000,
       "output_micros_per_1m": 15000000,
-      "cached_input_micros_per_1m": 300000
+      "cached_input_micros_per_1m": 300000,
+      "cache_write_input_micros_per_1m": 3750000
     },
     {
       "pattern": "claude-sonnet-4-5@*",
@@ -2361,11 +2555,13 @@
       "input_micros_per_1m": 3000000,
       "output_micros_per_1m": 15000000,
       "cached_input_micros_per_1m": 300000,
+      "cache_write_input_micros_per_1m": 3750000,
       "long": {
         "above_input_tokens": 200000,
         "input_micros_per_1m": 6000000,
         "output_micros_per_1m": 22500000,
-        "cached_input_micros_per_1m": 600000
+        "cached_input_micros_per_1m": 600000,
+        "cache_write_input_micros_per_1m": 7500000
       }
     },
     {
@@ -2373,7 +2569,8 @@
       "provider": "anthropic",
       "input_micros_per_1m": 3000000,
       "output_micros_per_1m": 15000000,
-      "cached_input_micros_per_1m": 300000
+      "cached_input_micros_per_1m": 300000,
+      "cache_write_input_micros_per_1m": 3750000
     },
     {
       "pattern": "claude-sonnet-4.5@*",
@@ -2381,11 +2578,13 @@
       "input_micros_per_1m": 3000000,
       "output_micros_per_1m": 15000000,
       "cached_input_micros_per_1m": 300000,
+      "cache_write_input_micros_per_1m": 3750000,
       "long": {
         "above_input_tokens": 200000,
         "input_micros_per_1m": 6000000,
         "output_micros_per_1m": 22500000,
-        "cached_input_micros_per_1m": 600000
+        "cached_input_micros_per_1m": 600000,
+        "cache_write_input_micros_per_1m": 7500000
       }
     },
     {
@@ -2393,21 +2592,24 @@
       "provider": "anthropic",
       "input_micros_per_1m": 3000000,
       "output_micros_per_1m": 15000000,
-      "cached_input_micros_per_1m": 300000
+      "cached_input_micros_per_1m": 300000,
+      "cache_write_input_micros_per_1m": 3750000
     },
     {
       "pattern": "claude-sonnet-5-20*",
       "provider": "anthropic",
       "input_micros_per_1m": 3000000,
       "output_micros_per_1m": 15000000,
-      "cached_input_micros_per_1m": 300000
+      "cached_input_micros_per_1m": 300000,
+      "cache_write_input_micros_per_1m": 3750000
     },
     {
       "pattern": "claude-sonnet-5.0@*",
       "provider": "anthropic",
       "input_micros_per_1m": 3000000,
       "output_micros_per_1m": 15000000,
-      "cached_input_micros_per_1m": 300000
+      "cached_input_micros_per_1m": 300000,
+      "cache_write_input_micros_per_1m": 3750000
     },
     {
       "pattern": "gemma-4-26b-a4b-it",
@@ -2606,112 +2808,128 @@
       "provider": "anthropic",
       "input_micros_per_1m": 800000,
       "output_micros_per_1m": 4000000,
-      "cached_input_micros_per_1m": 80000
+      "cached_input_micros_per_1m": 80000,
+      "cache_write_input_micros_per_1m": 1000000
     },
     {
       "pattern": "claude-3-5-sonnet",
       "provider": "anthropic",
       "input_micros_per_1m": 3000000,
       "output_micros_per_1m": 15000000,
-      "cached_input_micros_per_1m": 300000
+      "cached_input_micros_per_1m": 300000,
+      "cache_write_input_micros_per_1m": 3750000
     },
     {
       "pattern": "claude-3-7-sonnet",
       "provider": "anthropic",
       "input_micros_per_1m": 3000000,
       "output_micros_per_1m": 15000000,
-      "cached_input_micros_per_1m": 300000
+      "cached_input_micros_per_1m": 300000,
+      "cache_write_input_micros_per_1m": 3750000
     },
     {
       "pattern": "claude-3-haiku-20*",
       "provider": "anthropic",
       "input_micros_per_1m": 250000,
       "output_micros_per_1m": 1250000,
-      "cached_input_micros_per_1m": 30000
+      "cached_input_micros_per_1m": 30000,
+      "cache_write_input_micros_per_1m": 300000
     },
     {
       "pattern": "claude-3.5-haiku@*",
       "provider": "anthropic",
       "input_micros_per_1m": 800000,
       "output_micros_per_1m": 4000000,
-      "cached_input_micros_per_1m": 80000
+      "cached_input_micros_per_1m": 80000,
+      "cache_write_input_micros_per_1m": 1000000
     },
     {
       "pattern": "claude-3.5-sonnet",
       "provider": "anthropic",
       "input_micros_per_1m": 3000000,
       "output_micros_per_1m": 15000000,
-      "cached_input_micros_per_1m": 300000
+      "cached_input_micros_per_1m": 300000,
+      "cache_write_input_micros_per_1m": 3750000
     },
     {
       "pattern": "claude-3.7-sonnet",
       "provider": "anthropic",
       "input_micros_per_1m": 3000000,
       "output_micros_per_1m": 15000000,
-      "cached_input_micros_per_1m": 300000
+      "cached_input_micros_per_1m": 300000,
+      "cache_write_input_micros_per_1m": 3750000
     },
     {
       "pattern": "claude-4-5-haiku@*",
       "provider": "anthropic",
       "input_micros_per_1m": 1000000,
       "output_micros_per_1m": 5000000,
-      "cached_input_micros_per_1m": 100000
+      "cached_input_micros_per_1m": 100000,
+      "cache_write_input_micros_per_1m": 1250000
     },
     {
       "pattern": "claude-4.5-haiku@*",
       "provider": "anthropic",
       "input_micros_per_1m": 1000000,
       "output_micros_per_1m": 5000000,
-      "cached_input_micros_per_1m": 100000
+      "cached_input_micros_per_1m": 100000,
+      "cache_write_input_micros_per_1m": 1250000
     },
     {
       "pattern": "claude-5.0-sonnet",
       "provider": "anthropic",
       "input_micros_per_1m": 3000000,
       "output_micros_per_1m": 15000000,
-      "cached_input_micros_per_1m": 300000
+      "cached_input_micros_per_1m": 300000,
+      "cache_write_input_micros_per_1m": 3750000
     },
     {
       "pattern": "claude-fable-5-20*",
       "provider": "anthropic",
       "input_micros_per_1m": 10000000,
       "output_micros_per_1m": 50000000,
-      "cached_input_micros_per_1m": 1000000
+      "cached_input_micros_per_1m": 1000000,
+      "cache_write_input_micros_per_1m": 12500000
     },
     {
       "pattern": "claude-haiku-4-5@*",
       "provider": "anthropic",
       "input_micros_per_1m": 1000000,
       "output_micros_per_1m": 5000000,
-      "cached_input_micros_per_1m": 100000
+      "cached_input_micros_per_1m": 100000,
+      "cache_write_input_micros_per_1m": 1250000
     },
     {
       "pattern": "claude-haiku-4.5@*",
       "provider": "anthropic",
       "input_micros_per_1m": 1000000,
       "output_micros_per_1m": 5000000,
-      "cached_input_micros_per_1m": 100000
+      "cached_input_micros_per_1m": 100000,
+      "cache_write_input_micros_per_1m": 1250000
     },
     {
       "pattern": "claude-sonnet-3-7",
       "provider": "anthropic",
       "input_micros_per_1m": 3000000,
       "output_micros_per_1m": 15000000,
-      "cached_input_micros_per_1m": 300000
+      "cached_input_micros_per_1m": 300000,
+      "cache_write_input_micros_per_1m": 3750000
     },
     {
       "pattern": "claude-sonnet-3.7",
       "provider": "anthropic",
       "input_micros_per_1m": 3000000,
       "output_micros_per_1m": 15000000,
-      "cached_input_micros_per_1m": 300000
+      "cached_input_micros_per_1m": 300000,
+      "cache_write_input_micros_per_1m": 3750000
     },
     {
       "pattern": "claude-sonnet-4-0",
       "provider": "anthropic",
       "input_micros_per_1m": 3000000,
       "output_micros_per_1m": 15000000,
-      "cached_input_micros_per_1m": 300000
+      "cached_input_micros_per_1m": 300000,
+      "cache_write_input_micros_per_1m": 3750000
     },
     {
       "pattern": "claude-sonnet-4-5",
@@ -2719,11 +2937,13 @@
       "input_micros_per_1m": 3000000,
       "output_micros_per_1m": 15000000,
       "cached_input_micros_per_1m": 300000,
+      "cache_write_input_micros_per_1m": 3750000,
       "long": {
         "above_input_tokens": 200000,
         "input_micros_per_1m": 6000000,
         "output_micros_per_1m": 22500000,
-        "cached_input_micros_per_1m": 600000
+        "cached_input_micros_per_1m": 600000,
+        "cache_write_input_micros_per_1m": 7500000
       }
     },
     {
@@ -2731,7 +2951,8 @@
       "provider": "anthropic",
       "input_micros_per_1m": 3000000,
       "output_micros_per_1m": 15000000,
-      "cached_input_micros_per_1m": 300000
+      "cached_input_micros_per_1m": 300000,
+      "cache_write_input_micros_per_1m": 3750000
     },
     {
       "pattern": "claude-sonnet-4.5",
@@ -2739,11 +2960,13 @@
       "input_micros_per_1m": 3000000,
       "output_micros_per_1m": 15000000,
       "cached_input_micros_per_1m": 300000,
+      "cache_write_input_micros_per_1m": 3750000,
       "long": {
         "above_input_tokens": 200000,
         "input_micros_per_1m": 6000000,
         "output_micros_per_1m": 22500000,
-        "cached_input_micros_per_1m": 600000
+        "cached_input_micros_per_1m": 600000,
+        "cache_write_input_micros_per_1m": 7500000
       }
     },
     {
@@ -2751,14 +2974,16 @@
       "provider": "anthropic",
       "input_micros_per_1m": 3000000,
       "output_micros_per_1m": 15000000,
-      "cached_input_micros_per_1m": 300000
+      "cached_input_micros_per_1m": 300000,
+      "cache_write_input_micros_per_1m": 3750000
     },
     {
       "pattern": "claude-sonnet-5.0",
       "provider": "anthropic",
       "input_micros_per_1m": 3000000,
       "output_micros_per_1m": 15000000,
-      "cached_input_micros_per_1m": 300000
+      "cached_input_micros_per_1m": 300000,
+      "cache_write_input_micros_per_1m": 3750000
     },
     {
       "pattern": "codex-mini-latest",
@@ -2851,252 +3076,288 @@
       "provider": "anthropic",
       "input_micros_per_1m": 800000,
       "output_micros_per_1m": 4000000,
-      "cached_input_micros_per_1m": 80000
+      "cached_input_micros_per_1m": 80000,
+      "cache_write_input_micros_per_1m": 1000000
     },
     {
       "pattern": "claude-3-opus-20*",
       "provider": "anthropic",
       "input_micros_per_1m": 15000000,
       "output_micros_per_1m": 75000000,
-      "cached_input_micros_per_1m": 1500000
+      "cached_input_micros_per_1m": 1500000,
+      "cache_write_input_micros_per_1m": 18750000
     },
     {
       "pattern": "claude-3-sonnet@*",
       "provider": "anthropic",
       "input_micros_per_1m": 3000000,
       "output_micros_per_1m": 15000000,
-      "cached_input_micros_per_1m": 300000
+      "cached_input_micros_per_1m": 300000,
+      "cache_write_input_micros_per_1m": 3750000
     },
     {
       "pattern": "claude-3.5-haiku",
       "provider": "anthropic",
       "input_micros_per_1m": 800000,
       "output_micros_per_1m": 4000000,
-      "cached_input_micros_per_1m": 80000
+      "cached_input_micros_per_1m": 80000,
+      "cache_write_input_micros_per_1m": 1000000
     },
     {
       "pattern": "claude-4-5-haiku",
       "provider": "anthropic",
       "input_micros_per_1m": 1000000,
       "output_micros_per_1m": 5000000,
-      "cached_input_micros_per_1m": 100000
+      "cached_input_micros_per_1m": 100000,
+      "cache_write_input_micros_per_1m": 1250000
     },
     {
       "pattern": "claude-4-5-opus@*",
       "provider": "anthropic",
       "input_micros_per_1m": 5000000,
       "output_micros_per_1m": 25000000,
-      "cached_input_micros_per_1m": 500000
+      "cached_input_micros_per_1m": 500000,
+      "cache_write_input_micros_per_1m": 6250000
     },
     {
       "pattern": "claude-4-6-opus@*",
       "provider": "anthropic",
       "input_micros_per_1m": 5000000,
       "output_micros_per_1m": 25000000,
-      "cached_input_micros_per_1m": 500000
+      "cached_input_micros_per_1m": 500000,
+      "cache_write_input_micros_per_1m": 6250000
     },
     {
       "pattern": "claude-4-7-opus@*",
       "provider": "anthropic",
       "input_micros_per_1m": 5000000,
       "output_micros_per_1m": 25000000,
-      "cached_input_micros_per_1m": 500000
+      "cached_input_micros_per_1m": 500000,
+      "cache_write_input_micros_per_1m": 6250000
     },
     {
       "pattern": "claude-4-8-opus@*",
       "provider": "anthropic",
       "input_micros_per_1m": 5000000,
       "output_micros_per_1m": 25000000,
-      "cached_input_micros_per_1m": 500000
+      "cached_input_micros_per_1m": 500000,
+      "cache_write_input_micros_per_1m": 6250000
     },
     {
       "pattern": "claude-4-opus-20*",
       "provider": "anthropic",
       "input_micros_per_1m": 15000000,
       "output_micros_per_1m": 75000000,
-      "cached_input_micros_per_1m": 1500000
+      "cached_input_micros_per_1m": 1500000,
+      "cache_write_input_micros_per_1m": 18750000
     },
     {
       "pattern": "claude-4-sonnet@*",
       "provider": "anthropic",
       "input_micros_per_1m": 3000000,
       "output_micros_per_1m": 15000000,
-      "cached_input_micros_per_1m": 300000
+      "cached_input_micros_per_1m": 300000,
+      "cache_write_input_micros_per_1m": 3750000
     },
     {
       "pattern": "claude-4.5-haiku",
       "provider": "anthropic",
       "input_micros_per_1m": 1000000,
       "output_micros_per_1m": 5000000,
-      "cached_input_micros_per_1m": 100000
+      "cached_input_micros_per_1m": 100000,
+      "cache_write_input_micros_per_1m": 1250000
     },
     {
       "pattern": "claude-4.5-opus@*",
       "provider": "anthropic",
       "input_micros_per_1m": 5000000,
       "output_micros_per_1m": 25000000,
-      "cached_input_micros_per_1m": 500000
+      "cached_input_micros_per_1m": 500000,
+      "cache_write_input_micros_per_1m": 6250000
     },
     {
       "pattern": "claude-4.6-opus@*",
       "provider": "anthropic",
       "input_micros_per_1m": 5000000,
       "output_micros_per_1m": 25000000,
-      "cached_input_micros_per_1m": 500000
+      "cached_input_micros_per_1m": 500000,
+      "cache_write_input_micros_per_1m": 6250000
     },
     {
       "pattern": "claude-4.7-opus@*",
       "provider": "anthropic",
       "input_micros_per_1m": 5000000,
       "output_micros_per_1m": 25000000,
-      "cached_input_micros_per_1m": 500000
+      "cached_input_micros_per_1m": 500000,
+      "cache_write_input_micros_per_1m": 6250000
     },
     {
       "pattern": "claude-4.8-opus@*",
       "provider": "anthropic",
       "input_micros_per_1m": 5000000,
       "output_micros_per_1m": 25000000,
-      "cached_input_micros_per_1m": 500000
+      "cached_input_micros_per_1m": 500000,
+      "cache_write_input_micros_per_1m": 6250000
     },
     {
       "pattern": "claude-5-opus-20*",
       "provider": "anthropic",
       "input_micros_per_1m": 5000000,
       "output_micros_per_1m": 25000000,
-      "cached_input_micros_per_1m": 500000
+      "cached_input_micros_per_1m": 500000,
+      "cache_write_input_micros_per_1m": 6250000
     },
     {
       "pattern": "claude-5-sonnet@*",
       "provider": "anthropic",
       "input_micros_per_1m": 3000000,
       "output_micros_per_1m": 15000000,
-      "cached_input_micros_per_1m": 300000
+      "cached_input_micros_per_1m": 300000,
+      "cache_write_input_micros_per_1m": 3750000
     },
     {
       "pattern": "claude-5.0-opus@*",
       "provider": "anthropic",
       "input_micros_per_1m": 5000000,
       "output_micros_per_1m": 25000000,
-      "cached_input_micros_per_1m": 500000
+      "cached_input_micros_per_1m": 500000,
+      "cache_write_input_micros_per_1m": 6250000
     },
     {
       "pattern": "claude-haiku-4-5",
       "provider": "anthropic",
       "input_micros_per_1m": 1000000,
       "output_micros_per_1m": 5000000,
-      "cached_input_micros_per_1m": 100000
+      "cached_input_micros_per_1m": 100000,
+      "cache_write_input_micros_per_1m": 1250000
     },
     {
       "pattern": "claude-haiku-4.5",
       "provider": "anthropic",
       "input_micros_per_1m": 1000000,
       "output_micros_per_1m": 5000000,
-      "cached_input_micros_per_1m": 100000
+      "cached_input_micros_per_1m": 100000,
+      "cache_write_input_micros_per_1m": 1250000
     },
     {
       "pattern": "claude-opus-4-0@*",
       "provider": "anthropic",
       "input_micros_per_1m": 15000000,
       "output_micros_per_1m": 75000000,
-      "cached_input_micros_per_1m": 1500000
+      "cached_input_micros_per_1m": 1500000,
+      "cache_write_input_micros_per_1m": 18750000
     },
     {
       "pattern": "claude-opus-4-1@*",
       "provider": "anthropic",
       "input_micros_per_1m": 15000000,
       "output_micros_per_1m": 75000000,
-      "cached_input_micros_per_1m": 1500000
+      "cached_input_micros_per_1m": 1500000,
+      "cache_write_input_micros_per_1m": 18750000
     },
     {
       "pattern": "claude-opus-4-5@*",
       "provider": "anthropic",
       "input_micros_per_1m": 5000000,
       "output_micros_per_1m": 25000000,
-      "cached_input_micros_per_1m": 500000
+      "cached_input_micros_per_1m": 500000,
+      "cache_write_input_micros_per_1m": 6250000
     },
     {
       "pattern": "claude-opus-4-6@*",
       "provider": "anthropic",
       "input_micros_per_1m": 5000000,
       "output_micros_per_1m": 25000000,
-      "cached_input_micros_per_1m": 500000
+      "cached_input_micros_per_1m": 500000,
+      "cache_write_input_micros_per_1m": 6250000
     },
     {
       "pattern": "claude-opus-4-7@*",
       "provider": "anthropic",
       "input_micros_per_1m": 5000000,
       "output_micros_per_1m": 25000000,
-      "cached_input_micros_per_1m": 500000
+      "cached_input_micros_per_1m": 500000,
+      "cache_write_input_micros_per_1m": 6250000
     },
     {
       "pattern": "claude-opus-4-8@*",
       "provider": "anthropic",
       "input_micros_per_1m": 5000000,
       "output_micros_per_1m": 25000000,
-      "cached_input_micros_per_1m": 500000
+      "cached_input_micros_per_1m": 500000,
+      "cache_write_input_micros_per_1m": 6250000
     },
     {
       "pattern": "claude-opus-4.1@*",
       "provider": "anthropic",
       "input_micros_per_1m": 15000000,
       "output_micros_per_1m": 75000000,
-      "cached_input_micros_per_1m": 1500000
+      "cached_input_micros_per_1m": 1500000,
+      "cache_write_input_micros_per_1m": 18750000
     },
     {
       "pattern": "claude-opus-4.5@*",
       "provider": "anthropic",
       "input_micros_per_1m": 5000000,
       "output_micros_per_1m": 25000000,
-      "cached_input_micros_per_1m": 500000
+      "cached_input_micros_per_1m": 500000,
+      "cache_write_input_micros_per_1m": 6250000
     },
     {
       "pattern": "claude-opus-4.6@*",
       "provider": "anthropic",
       "input_micros_per_1m": 5000000,
       "output_micros_per_1m": 25000000,
-      "cached_input_micros_per_1m": 500000
+      "cached_input_micros_per_1m": 500000,
+      "cache_write_input_micros_per_1m": 6250000
     },
     {
       "pattern": "claude-opus-4.7@*",
       "provider": "anthropic",
       "input_micros_per_1m": 5000000,
       "output_micros_per_1m": 25000000,
-      "cached_input_micros_per_1m": 500000
+      "cached_input_micros_per_1m": 500000,
+      "cache_write_input_micros_per_1m": 6250000
     },
     {
       "pattern": "claude-opus-4.8@*",
       "provider": "anthropic",
       "input_micros_per_1m": 5000000,
       "output_micros_per_1m": 25000000,
-      "cached_input_micros_per_1m": 500000
+      "cached_input_micros_per_1m": 500000,
+      "cache_write_input_micros_per_1m": 6250000
     },
     {
       "pattern": "claude-opus-5-20*",
       "provider": "anthropic",
       "input_micros_per_1m": 5000000,
       "output_micros_per_1m": 25000000,
-      "cached_input_micros_per_1m": 500000
+      "cached_input_micros_per_1m": 500000,
+      "cache_write_input_micros_per_1m": 6250000
     },
     {
       "pattern": "claude-opus-5.0@*",
       "provider": "anthropic",
       "input_micros_per_1m": 5000000,
       "output_micros_per_1m": 25000000,
-      "cached_input_micros_per_1m": 500000
+      "cached_input_micros_per_1m": 500000,
+      "cache_write_input_micros_per_1m": 6250000
     },
     {
       "pattern": "claude-sonnet-4@*",
       "provider": "anthropic",
       "input_micros_per_1m": 3000000,
       "output_micros_per_1m": 15000000,
-      "cached_input_micros_per_1m": 300000
+      "cached_input_micros_per_1m": 300000,
+      "cache_write_input_micros_per_1m": 3750000
     },
     {
       "pattern": "claude-sonnet-5@*",
       "provider": "anthropic",
       "input_micros_per_1m": 3000000,
       "output_micros_per_1m": 15000000,
-      "cached_input_micros_per_1m": 300000
+      "cached_input_micros_per_1m": 300000,
+      "cache_write_input_micros_per_1m": 3750000
     },
     {
       "pattern": "ft:gpt-3.5-turbo",
@@ -3201,196 +3462,224 @@
       "provider": "anthropic",
       "input_micros_per_1m": 250000,
       "output_micros_per_1m": 1250000,
-      "cached_input_micros_per_1m": 30000
+      "cached_input_micros_per_1m": 30000,
+      "cache_write_input_micros_per_1m": 300000
     },
     {
       "pattern": "claude-3-sonnet",
       "provider": "anthropic",
       "input_micros_per_1m": 3000000,
       "output_micros_per_1m": 15000000,
-      "cached_input_micros_per_1m": 300000
+      "cached_input_micros_per_1m": 300000,
+      "cache_write_input_micros_per_1m": 3750000
     },
     {
       "pattern": "claude-4-5-opus",
       "provider": "anthropic",
       "input_micros_per_1m": 5000000,
       "output_micros_per_1m": 25000000,
-      "cached_input_micros_per_1m": 500000
+      "cached_input_micros_per_1m": 500000,
+      "cache_write_input_micros_per_1m": 6250000
     },
     {
       "pattern": "claude-4-6-opus",
       "provider": "anthropic",
       "input_micros_per_1m": 5000000,
       "output_micros_per_1m": 25000000,
-      "cached_input_micros_per_1m": 500000
+      "cached_input_micros_per_1m": 500000,
+      "cache_write_input_micros_per_1m": 6250000
     },
     {
       "pattern": "claude-4-7-opus",
       "provider": "anthropic",
       "input_micros_per_1m": 5000000,
       "output_micros_per_1m": 25000000,
-      "cached_input_micros_per_1m": 500000
+      "cached_input_micros_per_1m": 500000,
+      "cache_write_input_micros_per_1m": 6250000
     },
     {
       "pattern": "claude-4-8-opus",
       "provider": "anthropic",
       "input_micros_per_1m": 5000000,
       "output_micros_per_1m": 25000000,
-      "cached_input_micros_per_1m": 500000
+      "cached_input_micros_per_1m": 500000,
+      "cache_write_input_micros_per_1m": 6250000
     },
     {
       "pattern": "claude-4-sonnet",
       "provider": "anthropic",
       "input_micros_per_1m": 3000000,
       "output_micros_per_1m": 15000000,
-      "cached_input_micros_per_1m": 300000
+      "cached_input_micros_per_1m": 300000,
+      "cache_write_input_micros_per_1m": 3750000
     },
     {
       "pattern": "claude-4.5-opus",
       "provider": "anthropic",
       "input_micros_per_1m": 5000000,
       "output_micros_per_1m": 25000000,
-      "cached_input_micros_per_1m": 500000
+      "cached_input_micros_per_1m": 500000,
+      "cache_write_input_micros_per_1m": 6250000
     },
     {
       "pattern": "claude-4.6-opus",
       "provider": "anthropic",
       "input_micros_per_1m": 5000000,
       "output_micros_per_1m": 25000000,
-      "cached_input_micros_per_1m": 500000
+      "cached_input_micros_per_1m": 500000,
+      "cache_write_input_micros_per_1m": 6250000
     },
     {
       "pattern": "claude-4.7-opus",
       "provider": "anthropic",
       "input_micros_per_1m": 5000000,
       "output_micros_per_1m": 25000000,
-      "cached_input_micros_per_1m": 500000
+      "cached_input_micros_per_1m": 500000,
+      "cache_write_input_micros_per_1m": 6250000
     },
     {
       "pattern": "claude-4.8-opus",
       "provider": "anthropic",
       "input_micros_per_1m": 5000000,
       "output_micros_per_1m": 25000000,
-      "cached_input_micros_per_1m": 500000
+      "cached_input_micros_per_1m": 500000,
+      "cache_write_input_micros_per_1m": 6250000
     },
     {
       "pattern": "claude-5-sonnet",
       "provider": "anthropic",
       "input_micros_per_1m": 3000000,
       "output_micros_per_1m": 15000000,
-      "cached_input_micros_per_1m": 300000
+      "cached_input_micros_per_1m": 300000,
+      "cache_write_input_micros_per_1m": 3750000
     },
     {
       "pattern": "claude-5.0-opus",
       "provider": "anthropic",
       "input_micros_per_1m": 5000000,
       "output_micros_per_1m": 25000000,
-      "cached_input_micros_per_1m": 500000
+      "cached_input_micros_per_1m": 500000,
+      "cache_write_input_micros_per_1m": 6250000
     },
     {
       "pattern": "claude-fable-5@*",
       "provider": "anthropic",
       "input_micros_per_1m": 10000000,
       "output_micros_per_1m": 50000000,
-      "cached_input_micros_per_1m": 1000000
+      "cached_input_micros_per_1m": 1000000,
+      "cache_write_input_micros_per_1m": 12500000
     },
     {
       "pattern": "claude-opus-4-0",
       "provider": "anthropic",
       "input_micros_per_1m": 15000000,
       "output_micros_per_1m": 75000000,
-      "cached_input_micros_per_1m": 1500000
+      "cached_input_micros_per_1m": 1500000,
+      "cache_write_input_micros_per_1m": 18750000
     },
     {
       "pattern": "claude-opus-4-1",
       "provider": "anthropic",
       "input_micros_per_1m": 15000000,
       "output_micros_per_1m": 75000000,
-      "cached_input_micros_per_1m": 1500000
+      "cached_input_micros_per_1m": 1500000,
+      "cache_write_input_micros_per_1m": 18750000
     },
     {
       "pattern": "claude-opus-4-5",
       "provider": "anthropic",
       "input_micros_per_1m": 5000000,
       "output_micros_per_1m": 25000000,
-      "cached_input_micros_per_1m": 500000
+      "cached_input_micros_per_1m": 500000,
+      "cache_write_input_micros_per_1m": 6250000
     },
     {
       "pattern": "claude-opus-4-6",
       "provider": "anthropic",
       "input_micros_per_1m": 5000000,
       "output_micros_per_1m": 25000000,
-      "cached_input_micros_per_1m": 500000
+      "cached_input_micros_per_1m": 500000,
+      "cache_write_input_micros_per_1m": 6250000
     },
     {
       "pattern": "claude-opus-4-7",
       "provider": "anthropic",
       "input_micros_per_1m": 5000000,
       "output_micros_per_1m": 25000000,
-      "cached_input_micros_per_1m": 500000
+      "cached_input_micros_per_1m": 500000,
+      "cache_write_input_micros_per_1m": 6250000
     },
     {
       "pattern": "claude-opus-4-8",
       "provider": "anthropic",
       "input_micros_per_1m": 5000000,
       "output_micros_per_1m": 25000000,
-      "cached_input_micros_per_1m": 500000
+      "cached_input_micros_per_1m": 500000,
+      "cache_write_input_micros_per_1m": 6250000
     },
     {
       "pattern": "claude-opus-4.1",
       "provider": "anthropic",
       "input_micros_per_1m": 15000000,
       "output_micros_per_1m": 75000000,
-      "cached_input_micros_per_1m": 1500000
+      "cached_input_micros_per_1m": 1500000,
+      "cache_write_input_micros_per_1m": 18750000
     },
     {
       "pattern": "claude-opus-4.5",
       "provider": "anthropic",
       "input_micros_per_1m": 5000000,
       "output_micros_per_1m": 25000000,
-      "cached_input_micros_per_1m": 500000
+      "cached_input_micros_per_1m": 500000,
+      "cache_write_input_micros_per_1m": 6250000
     },
     {
       "pattern": "claude-opus-4.6",
       "provider": "anthropic",
       "input_micros_per_1m": 5000000,
       "output_micros_per_1m": 25000000,
-      "cached_input_micros_per_1m": 500000
+      "cached_input_micros_per_1m": 500000,
+      "cache_write_input_micros_per_1m": 6250000
     },
     {
       "pattern": "claude-opus-4.7",
       "provider": "anthropic",
       "input_micros_per_1m": 5000000,
       "output_micros_per_1m": 25000000,
-      "cached_input_micros_per_1m": 500000
+      "cached_input_micros_per_1m": 500000,
+      "cache_write_input_micros_per_1m": 6250000
     },
     {
       "pattern": "claude-opus-4.8",
       "provider": "anthropic",
       "input_micros_per_1m": 5000000,
       "output_micros_per_1m": 25000000,
-      "cached_input_micros_per_1m": 500000
+      "cached_input_micros_per_1m": 500000,
+      "cache_write_input_micros_per_1m": 6250000
     },
     {
       "pattern": "claude-opus-5.0",
       "provider": "anthropic",
       "input_micros_per_1m": 5000000,
       "output_micros_per_1m": 25000000,
-      "cached_input_micros_per_1m": 500000
+      "cached_input_micros_per_1m": 500000,
+      "cache_write_input_micros_per_1m": 6250000
     },
     {
       "pattern": "claude-sonnet-4",
       "provider": "anthropic",
       "input_micros_per_1m": 3000000,
       "output_micros_per_1m": 15000000,
-      "cached_input_micros_per_1m": 300000
+      "cached_input_micros_per_1m": 300000,
+      "cache_write_input_micros_per_1m": 3750000
     },
     {
       "pattern": "claude-sonnet-5",
       "provider": "anthropic",
       "input_micros_per_1m": 3000000,
       "output_micros_per_1m": 15000000,
-      "cached_input_micros_per_1m": 300000
+      "cached_input_micros_per_1m": 300000,
+      "cache_write_input_micros_per_1m": 3750000
     },
     {
       "pattern": "gpt-4.5-preview",
@@ -3437,42 +3726,48 @@
       "provider": "anthropic",
       "input_micros_per_1m": 250000,
       "output_micros_per_1m": 1250000,
-      "cached_input_micros_per_1m": 30000
+      "cached_input_micros_per_1m": 30000,
+      "cache_write_input_micros_per_1m": 300000
     },
     {
       "pattern": "claude-3-opus@*",
       "provider": "anthropic",
       "input_micros_per_1m": 15000000,
       "output_micros_per_1m": 75000000,
-      "cached_input_micros_per_1m": 1500000
+      "cached_input_micros_per_1m": 1500000,
+      "cache_write_input_micros_per_1m": 18750000
     },
     {
       "pattern": "claude-4-opus@*",
       "provider": "anthropic",
       "input_micros_per_1m": 15000000,
       "output_micros_per_1m": 75000000,
-      "cached_input_micros_per_1m": 1500000
+      "cached_input_micros_per_1m": 1500000,
+      "cache_write_input_micros_per_1m": 18750000
     },
     {
       "pattern": "claude-5-opus@*",
       "provider": "anthropic",
       "input_micros_per_1m": 5000000,
       "output_micros_per_1m": 25000000,
-      "cached_input_micros_per_1m": 500000
+      "cached_input_micros_per_1m": 500000,
+      "cache_write_input_micros_per_1m": 6250000
     },
     {
       "pattern": "claude-fable-5",
       "provider": "anthropic",
       "input_micros_per_1m": 10000000,
       "output_micros_per_1m": 50000000,
-      "cached_input_micros_per_1m": 1000000
+      "cached_input_micros_per_1m": 1000000,
+      "cache_write_input_micros_per_1m": 12500000
     },
     {
       "pattern": "claude-opus-5@*",
       "provider": "anthropic",
       "input_micros_per_1m": 5000000,
       "output_micros_per_1m": 25000000,
-      "cached_input_micros_per_1m": 500000
+      "cached_input_micros_per_1m": 500000,
+      "cache_write_input_micros_per_1m": 6250000
     },
     {
       "pattern": "gemini-1.0-pro",
@@ -3556,35 +3851,40 @@
       "provider": "anthropic",
       "input_micros_per_1m": 15000000,
       "output_micros_per_1m": 75000000,
-      "cached_input_micros_per_1m": 1500000
+      "cached_input_micros_per_1m": 1500000,
+      "cache_write_input_micros_per_1m": 18750000
     },
     {
       "pattern": "claude-4-opus",
       "provider": "anthropic",
       "input_micros_per_1m": 15000000,
       "output_micros_per_1m": 75000000,
-      "cached_input_micros_per_1m": 1500000
+      "cached_input_micros_per_1m": 1500000,
+      "cache_write_input_micros_per_1m": 18750000
     },
     {
       "pattern": "claude-5-opus",
       "provider": "anthropic",
       "input_micros_per_1m": 5000000,
       "output_micros_per_1m": 25000000,
-      "cached_input_micros_per_1m": 500000
+      "cached_input_micros_per_1m": 500000,
+      "cache_write_input_micros_per_1m": 6250000
     },
     {
       "pattern": "claude-opus-4",
       "provider": "anthropic",
       "input_micros_per_1m": 15000000,
       "output_micros_per_1m": 75000000,
-      "cached_input_micros_per_1m": 1500000
+      "cached_input_micros_per_1m": 1500000,
+      "cache_write_input_micros_per_1m": 18750000
     },
     {
       "pattern": "claude-opus-5",
       "provider": "anthropic",
       "input_micros_per_1m": 5000000,
       "output_micros_per_1m": 25000000,
-      "cached_input_micros_per_1m": 500000
+      "cached_input_micros_per_1m": 500000,
+      "cache_write_input_micros_per_1m": 6250000
     },
     {
       "pattern": "ft:gpt-4-0-20*",
@@ -3632,11 +3932,13 @@
       "input_micros_per_1m": 2500000,
       "output_micros_per_1m": 15000000,
       "cached_input_micros_per_1m": 250000,
+      "cache_write_input_micros_per_1m": 3125000,
       "long": {
         "above_input_tokens": 272000,
         "input_micros_per_1m": 5000000,
         "output_micros_per_1m": 22500000,
-        "cached_input_micros_per_1m": 500000
+        "cached_input_micros_per_1m": 500000,
+        "cache_write_input_micros_per_1m": 6250000
       }
     },
     {
@@ -3673,11 +3975,13 @@
       "input_micros_per_1m": 2500000,
       "output_micros_per_1m": 15000000,
       "cached_input_micros_per_1m": 250000,
+      "cache_write_input_micros_per_1m": 3125000,
       "long": {
         "above_input_tokens": 272000,
         "input_micros_per_1m": 5000000,
         "output_micros_per_1m": 22500000,
-        "cached_input_micros_per_1m": 500000
+        "cached_input_micros_per_1m": 500000,
+        "cache_write_input_micros_per_1m": 6250000
       }
     },
     {
@@ -3794,11 +4098,13 @@
       "input_micros_per_1m": 1000000,
       "output_micros_per_1m": 6000000,
       "cached_input_micros_per_1m": 100000,
+      "cache_write_input_micros_per_1m": 1250000,
       "long": {
         "above_input_tokens": 272000,
         "input_micros_per_1m": 2000000,
         "output_micros_per_1m": 9000000,
-        "cached_input_micros_per_1m": 200000
+        "cached_input_micros_per_1m": 200000,
+        "cache_write_input_micros_per_1m": 2500000
       }
     },
     {
@@ -3856,11 +4162,13 @@
       "input_micros_per_1m": 1000000,
       "output_micros_per_1m": 6000000,
       "cached_input_micros_per_1m": 100000,
+      "cache_write_input_micros_per_1m": 1250000,
       "long": {
         "above_input_tokens": 272000,
         "input_micros_per_1m": 2000000,
         "output_micros_per_1m": 9000000,
-        "cached_input_micros_per_1m": 200000
+        "cached_input_micros_per_1m": 200000,
+        "cache_write_input_micros_per_1m": 2500000
       }
     },
     {
@@ -3956,11 +4264,13 @@
       "input_micros_per_1m": 5000000,
       "output_micros_per_1m": 30000000,
       "cached_input_micros_per_1m": 500000,
+      "cache_write_input_micros_per_1m": 6250000,
       "long": {
         "above_input_tokens": 272000,
         "input_micros_per_1m": 10000000,
         "output_micros_per_1m": 45000000,
-        "cached_input_micros_per_1m": 1000000
+        "cached_input_micros_per_1m": 1000000,
+        "cache_write_input_micros_per_1m": 12500000
       }
     },
     {
@@ -4006,11 +4316,13 @@
       "input_micros_per_1m": 5000000,
       "output_micros_per_1m": 30000000,
       "cached_input_micros_per_1m": 500000,
+      "cache_write_input_micros_per_1m": 6250000,
       "long": {
         "above_input_tokens": 272000,
         "input_micros_per_1m": 10000000,
         "output_micros_per_1m": 45000000,
-        "cached_input_micros_per_1m": 1000000
+        "cached_input_micros_per_1m": 1000000,
+        "cache_write_input_micros_per_1m": 12500000
       }
     },
     {
@@ -4212,11 +4524,13 @@
       "input_micros_per_1m": 5000000,
       "output_micros_per_1m": 30000000,
       "cached_input_micros_per_1m": 500000,
+      "cache_write_input_micros_per_1m": 6250000,
       "long": {
         "above_input_tokens": 272000,
         "input_micros_per_1m": 10000000,
         "output_micros_per_1m": 45000000,
-        "cached_input_micros_per_1m": 1000000
+        "cached_input_micros_per_1m": 1000000,
+        "cache_write_input_micros_per_1m": 12500000
       }
     },
     {
@@ -4266,11 +4580,13 @@
       "input_micros_per_1m": 5000000,
       "output_micros_per_1m": 30000000,
       "cached_input_micros_per_1m": 500000,
+      "cache_write_input_micros_per_1m": 6250000,
       "long": {
         "above_input_tokens": 272000,
         "input_micros_per_1m": 10000000,
         "output_micros_per_1m": 45000000,
-        "cached_input_micros_per_1m": 1000000
+        "cached_input_micros_per_1m": 1000000,
+        "cache_write_input_micros_per_1m": 12500000
       }
     },
     {

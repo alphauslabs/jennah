@@ -26,20 +26,22 @@ type defaultPriceSource struct {
 }
 
 type defaultPriceRecord struct {
-	Pattern                string                    `json:"pattern"`
-	Provider               string                    `json:"provider"`
-	InputMicrosPer1M       int64                     `json:"input_micros_per_1m"`
-	OutputMicrosPer1M      int64                     `json:"output_micros_per_1m"`
-	CachedInputMicrosPer1M int64                     `json:"cached_input_micros_per_1m,omitempty"`
-	Long                   *defaultLongContextRecord `json:"long,omitempty"`
-	Retained               bool                      `json:"retained,omitempty"`
+	Pattern                    string                    `json:"pattern"`
+	Provider                   string                    `json:"provider"`
+	InputMicrosPer1M           int64                     `json:"input_micros_per_1m"`
+	OutputMicrosPer1M          int64                     `json:"output_micros_per_1m"`
+	CachedInputMicrosPer1M     int64                     `json:"cached_input_micros_per_1m,omitempty"`
+	CacheWriteInputMicrosPer1M int64                     `json:"cache_write_input_micros_per_1m,omitempty"`
+	Long                       *defaultLongContextRecord `json:"long,omitempty"`
+	Retained                   bool                      `json:"retained,omitempty"`
 }
 
 type defaultLongContextRecord struct {
-	AboveInputTokens       int64 `json:"above_input_tokens"`
-	InputMicrosPer1M       int64 `json:"input_micros_per_1m"`
-	OutputMicrosPer1M      int64 `json:"output_micros_per_1m"`
-	CachedInputMicrosPer1M int64 `json:"cached_input_micros_per_1m,omitempty"`
+	AboveInputTokens           int64 `json:"above_input_tokens"`
+	InputMicrosPer1M           int64 `json:"input_micros_per_1m"`
+	OutputMicrosPer1M          int64 `json:"output_micros_per_1m"`
+	CachedInputMicrosPer1M     int64 `json:"cached_input_micros_per_1m,omitempty"`
+	CacheWriteInputMicrosPer1M int64 `json:"cache_write_input_micros_per_1m,omitempty"`
 }
 
 // DefaultModelPricing is the built-in micro-USD list price table, assembled
@@ -63,39 +65,56 @@ type usd float64
 func (u usd) micros() int64 { return int64(float64(u)*1_000_000 + 0.5) }
 
 type rates struct {
-	in, out, cached usd
-	long            *longRates
+	in, out, cached, cacheWrite usd
+	long                        *longRates
 }
 
 type longRates struct {
-	above           int64
-	in, out, cached usd
+	above                       int64
+	in, out, cached, cacheWrite usd
 }
 
 func (r rates) price(pattern string) ModelPrice {
 	p := ModelPrice{
-		Pattern:                pattern,
-		InputMicrosPer1M:       r.in.micros(),
-		OutputMicrosPer1M:      r.out.micros(),
-		CachedInputMicrosPer1M: r.cached.micros(),
+		Pattern:                    pattern,
+		InputMicrosPer1M:           r.in.micros(),
+		OutputMicrosPer1M:          r.out.micros(),
+		CachedInputMicrosPer1M:     r.cached.micros(),
+		CacheWriteInputMicrosPer1M: r.cacheWrite.micros(),
 	}
 	if r.long != nil {
 		p.Long = &LongContextPrice{
-			AboveInputTokens:       r.long.above,
-			InputMicrosPer1M:       r.long.in.micros(),
-			OutputMicrosPer1M:      r.long.out.micros(),
-			CachedInputMicrosPer1M: r.long.cached.micros(),
+			AboveInputTokens:           r.long.above,
+			InputMicrosPer1M:           r.long.in.micros(),
+			OutputMicrosPer1M:          r.long.out.micros(),
+			CachedInputMicrosPer1M:     r.long.cached.micros(),
+			CacheWriteInputMicrosPer1M: r.long.cacheWrite.micros(),
 		}
 	}
 	return p
 }
 
 func (r rates) times(f usd) rates {
-	out := rates{in: r.in * f, out: r.out * f, cached: r.cached * f}
+	out := rates{in: r.in * f, out: r.out * f, cached: r.cached * f, cacheWrite: r.cacheWrite * f}
 	if r.long != nil {
-		out.long = &longRates{above: r.long.above, in: r.long.in * f, out: r.long.out * f, cached: r.long.cached * f}
+		out.long = &longRates{
+			above: r.long.above, in: r.long.in * f, out: r.long.out * f,
+			cached: r.long.cached * f, cacheWrite: r.long.cacheWrite * f,
+		}
 	}
 	return out
+}
+
+// withAnthropicCacheWrite sets the standard 5-minute Anthropic prompt cache
+// write rate (1.25x input) on both base and long-context tiers.
+func (r rates) withAnthropicCacheWrite() rates {
+	r.cacheWrite = r.in * 1.25
+	if r.long != nil {
+		l := *r.long
+		l.cacheWrite = l.in * 1.25
+		r.long = &l
+	}
+	return r
 }
 
 // openAILong adds OpenAI's long-context rates: above 272,000 input tokens,
@@ -120,17 +139,19 @@ func loadEmbeddedDefaultPricing() []ModelPrice {
 	embedded := make([]ModelPrice, 0, len(cat.Prices))
 	for _, r := range cat.Prices {
 		p := ModelPrice{
-			Pattern:                r.Pattern,
-			InputMicrosPer1M:       r.InputMicrosPer1M,
-			OutputMicrosPer1M:      r.OutputMicrosPer1M,
-			CachedInputMicrosPer1M: r.CachedInputMicrosPer1M,
+			Pattern:                    r.Pattern,
+			InputMicrosPer1M:           r.InputMicrosPer1M,
+			OutputMicrosPer1M:          r.OutputMicrosPer1M,
+			CachedInputMicrosPer1M:     r.CachedInputMicrosPer1M,
+			CacheWriteInputMicrosPer1M: r.CacheWriteInputMicrosPer1M,
 		}
 		if r.Long != nil {
 			p.Long = &LongContextPrice{
-				AboveInputTokens:       r.Long.AboveInputTokens,
-				InputMicrosPer1M:       r.Long.InputMicrosPer1M,
-				OutputMicrosPer1M:      r.Long.OutputMicrosPer1M,
-				CachedInputMicrosPer1M: r.Long.CachedInputMicrosPer1M,
+				AboveInputTokens:           r.Long.AboveInputTokens,
+				InputMicrosPer1M:           r.Long.InputMicrosPer1M,
+				OutputMicrosPer1M:          r.Long.OutputMicrosPer1M,
+				CachedInputMicrosPer1M:     r.Long.CachedInputMicrosPer1M,
+				CacheWriteInputMicrosPer1M: r.Long.CacheWriteInputMicrosPer1M,
 			}
 		}
 		embedded = append(embedded, p)
@@ -167,6 +188,7 @@ func buildCuratedDefaultPricing() []ModelPrice {
 
 	// Anthropic Claude, called directly, on Vertex AI, or on Bedrock.
 	claude := func(id string, regional usd, r rates) {
+		r = r.withAnthropicCacheWrite()
 		suffixes := []string{"", "-20*", "@*", "-v1*"}
 		if regional != 1 {
 			add(r, "*global.anthropic."+id, suffixes...)
@@ -198,9 +220,9 @@ func buildCuratedDefaultPricing() []ModelPrice {
 		long: &longRates{above: 100_000, in: 0.50, out: 2.50, cached: 0.05}})
 	claude("claude-haiku-4-5", bedrockRegional, rates{in: 1, out: 5, cached: 0.10})
 	// Retired by Anthropic, kept for installs that still reach them.
-	add(rates{in: 3, out: 15, cached: 0.30}, "*claude-3-7-sonnet*", "")
-	add(rates{in: 3, out: 15, cached: 0.30}, "*claude-3-5-sonnet*", "")
-	add(rates{in: 0.80, out: 4, cached: 0.08}, "*claude-3-5-haiku*", "")
+	add((rates{in: 3, out: 15, cached: 0.30}).withAnthropicCacheWrite(), "*claude-3-7-sonnet*", "")
+	add((rates{in: 3, out: 15, cached: 0.30}).withAnthropicCacheWrite(), "*claude-3-5-sonnet*", "")
+	add((rates{in: 0.80, out: 4, cached: 0.08}).withAnthropicCacheWrite(), "*claude-3-5-haiku*", "")
 
 	// Amazon Nova and Titan.
 	add(rates{in: 0.33, out: 2.75, cached: 0.0825}, "*nova-2-lite", "", "-v1*")

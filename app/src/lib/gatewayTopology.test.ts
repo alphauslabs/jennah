@@ -30,6 +30,7 @@ function usage(id: string, opts: Partial<GatewayTokenUsage> = {}): GatewayTokenU
     inputTokens: 0,
     outputTokens: 0,
     cachedTokens: 0,
+    cacheWriteTokens: 0,
     totalTokens: 0,
     usdMicros: 0,
     hasUnpriced: false,

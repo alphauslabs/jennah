@@ -263,29 +263,37 @@ func (e *EnterprisePrices) Lookup(model string) (ModelPrice, PriceOrigin) {
 
 // Compute returns the micro-USD cost of one request; see computeCost.
 func (e *EnterprisePrices) Compute(model string, inputTokens, outputTokens, cachedTokens int64) (int64, gatewaystore.PricingStatus) {
-	if !chargeable(model, inputTokens, outputTokens, cachedTokens) {
+	return e.ComputeWithCacheWrite(model, inputTokens, outputTokens, cachedTokens, 0)
+}
+
+// ComputeWithCacheWrite returns the micro-USD cost of one request including
+// prompt cache-write tokens; see computeCost.
+func (e *EnterprisePrices) ComputeWithCacheWrite(model string, inputTokens, outputTokens, cachedTokens, cacheWriteTokens int64) (int64, gatewaystore.PricingStatus) {
+	if !chargeable(model, inputTokens, outputTokens, cachedTokens, cacheWriteTokens) {
 		return 0, gatewaystore.PricingNotApplicable
 	}
 	price, origin := e.Lookup(model)
 	if origin == PriceOriginNone {
 		return 0, gatewaystore.PricingUnpriced
 	}
-	return computeCost(price, inputTokens, outputTokens, cachedTokens), gatewaystore.PricingPriced
+	return computeCost(price, inputTokens, outputTokens, cachedTokens, cacheWriteTokens), gatewaystore.PricingPriced
 }
 
 func modelPriceFromTerms(pattern string, t gatewaystore.PriceTerms) ModelPrice {
 	p := ModelPrice{
-		Pattern:                pattern,
-		InputMicrosPer1M:       t.InputMicrosPer1M,
-		OutputMicrosPer1M:      t.OutputMicrosPer1M,
-		CachedInputMicrosPer1M: t.CachedInputMicrosPer1M,
+		Pattern:                    pattern,
+		InputMicrosPer1M:           t.InputMicrosPer1M,
+		OutputMicrosPer1M:          t.OutputMicrosPer1M,
+		CachedInputMicrosPer1M:     t.CachedInputMicrosPer1M,
+		CacheWriteInputMicrosPer1M: t.CacheWriteInputMicrosPer1M,
 	}
 	if t.LongAboveInputTokens > 0 {
 		p.Long = &LongContextPrice{
-			AboveInputTokens:       t.LongAboveInputTokens,
-			InputMicrosPer1M:       t.LongInputMicrosPer1M,
-			OutputMicrosPer1M:      t.LongOutputMicrosPer1M,
-			CachedInputMicrosPer1M: t.LongCachedInputMicrosPer1M,
+			AboveInputTokens:           t.LongAboveInputTokens,
+			InputMicrosPer1M:           t.LongInputMicrosPer1M,
+			OutputMicrosPer1M:          t.LongOutputMicrosPer1M,
+			CachedInputMicrosPer1M:     t.LongCachedInputMicrosPer1M,
+			CacheWriteInputMicrosPer1M: t.LongCacheWriteInputMicrosPer1M,
 		}
 	}
 	return p
@@ -294,15 +302,17 @@ func modelPriceFromTerms(pattern string, t gatewaystore.PriceTerms) ModelPrice {
 // Terms returns the rates of p in their stored form.
 func (p ModelPrice) Terms() gatewaystore.PriceTerms {
 	t := gatewaystore.PriceTerms{
-		InputMicrosPer1M:       p.InputMicrosPer1M,
-		OutputMicrosPer1M:      p.OutputMicrosPer1M,
-		CachedInputMicrosPer1M: p.CachedInputMicrosPer1M,
+		InputMicrosPer1M:           p.InputMicrosPer1M,
+		OutputMicrosPer1M:          p.OutputMicrosPer1M,
+		CachedInputMicrosPer1M:     p.CachedInputMicrosPer1M,
+		CacheWriteInputMicrosPer1M: p.CacheWriteInputMicrosPer1M,
 	}
 	if l := p.Long; l != nil {
 		t.LongAboveInputTokens = l.AboveInputTokens
 		t.LongInputMicrosPer1M = l.InputMicrosPer1M
 		t.LongOutputMicrosPer1M = l.OutputMicrosPer1M
 		t.LongCachedInputMicrosPer1M = l.CachedInputMicrosPer1M
+		t.LongCacheWriteInputMicrosPer1M = l.CacheWriteInputMicrosPer1M
 	}
 	return t
 }

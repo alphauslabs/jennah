@@ -107,6 +107,37 @@ func TestComputeCachedAndLongContext(t *testing.T) {
 	}
 }
 
+func TestComputeCacheWritePricing(t *testing.T) {
+	pt := NewPricingTable([]ModelPrice{
+		{Pattern: "no-cw-rate", InputMicrosPer1M: 1_000_000, OutputMicrosPer1M: 2_000_000, CachedInputMicrosPer1M: 100_000},
+		{
+			Pattern: "custom-cw", InputMicrosPer1M: 3_000_000, OutputMicrosPer1M: 15_000_000,
+			CachedInputMicrosPer1M: 300_000, CacheWriteInputMicrosPer1M: 3_750_000,
+			Long: &LongContextPrice{
+				AboveInputTokens: 100_000, InputMicrosPer1M: 6_000_000, OutputMicrosPer1M: 22_500_000,
+				CachedInputMicrosPer1M: 600_000, CacheWriteInputMicrosPer1M: 7_500_000,
+			},
+		},
+	})
+	for _, tc := range []struct {
+		name, model                 string
+		in, out, cached, cacheWrite int64
+		want                        int64
+	}{
+		{"normalized read and write", "custom-cw", 1000, 100, 200, 500, (300*3_000_000 + 100*15_000_000 + 200*300_000 + 500*3_750_000) / 1_000_000},
+		{"curated claude-opus-5-5 1.25x", "claude-opus-5-5", 1000, 0, 200, 500, (300*4_000_000 + 200*200_000 + 500*5_000_000) / 1_000_000},
+		{"missing cache-write falls back to input", "no-cw-rate", 1000, 0, 0, 400, 1000},
+		{"separately reported tokens fallback", "custom-cw", 300, 0, 200, 500, (300*3_000_000 + 200*300_000 + 500*3_750_000) / 1_000_000},
+		{"separately reported triggers long threshold", "custom-cw", 50_000, 0, 30_000, 30_000, (50_000*6_000_000 + 30_000*600_000 + 30_000*7_500_000) / 1_000_000},
+		{"long-context cache-write", "custom-cw", 100_001, 0, 0, 50_000, (50_001*6_000_000 + 50_000*7_500_000) / 1_000_000},
+	} {
+		got, st := pt.ComputeWithCacheWrite(tc.model, tc.in, tc.out, tc.cached, tc.cacheWrite)
+		if st != gatewaystore.PricingPriced || got != tc.want {
+			t.Errorf("%s: ComputeWithCacheWrite = (%d, %s), want (%d, priced)", tc.name, got, st, tc.want)
+		}
+	}
+}
+
 func TestUnpricedModelUnderUSDBudget(t *testing.T) {
 	signer := testSigner(t)
 	raw := map[string]string{"key-1": "jennah_sk_unpriced_1", "key-2": "jennah_sk_unpriced_2"}
@@ -286,15 +317,17 @@ func TestEmbeddedDefaultPricingInvariants(t *testing.T) {
 			t.Errorf("pattern %q has non-positive input rate %d", pat, r.InputMicrosPer1M)
 		}
 		terms := gatewaystore.PriceTerms{
-			InputMicrosPer1M:       r.InputMicrosPer1M,
-			OutputMicrosPer1M:      r.OutputMicrosPer1M,
-			CachedInputMicrosPer1M: r.CachedInputMicrosPer1M,
+			InputMicrosPer1M:           r.InputMicrosPer1M,
+			OutputMicrosPer1M:          r.OutputMicrosPer1M,
+			CachedInputMicrosPer1M:     r.CachedInputMicrosPer1M,
+			CacheWriteInputMicrosPer1M: r.CacheWriteInputMicrosPer1M,
 		}
 		if r.Long != nil {
 			terms.LongAboveInputTokens = r.Long.AboveInputTokens
 			terms.LongInputMicrosPer1M = r.Long.InputMicrosPer1M
 			terms.LongOutputMicrosPer1M = r.Long.OutputMicrosPer1M
 			terms.LongCachedInputMicrosPer1M = r.Long.CachedInputMicrosPer1M
+			terms.LongCacheWriteInputMicrosPer1M = r.Long.CacheWriteInputMicrosPer1M
 		}
 		if err := gatewaystore.ValidatePrice(gatewaystore.Price{
 			EnterpriseID: "_embedded",

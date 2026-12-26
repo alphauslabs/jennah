@@ -359,12 +359,14 @@ func (s *surface) listGatewayBudgets(ctx context.Context, _ *mcp.CallToolRequest
 // --- prices -----------------------------------------------------------------
 
 type GatewayPriceRatesInfo struct {
-	InputMicrosPerMillion       int64  `json:"inputMicrosPerMillion"`
-	InputUSDPerMillion          string `json:"inputUsdPerMillion"`
-	OutputMicrosPerMillion      int64  `json:"outputMicrosPerMillion"`
-	OutputUSDPerMillion         string `json:"outputUsdPerMillion"`
-	CachedInputMicrosPerMillion int64  `json:"cachedInputMicrosPerMillion"`
-	CachedInputUSDPerMillion    string `json:"cachedInputUsdPerMillion"`
+	InputMicrosPerMillion           int64  `json:"inputMicrosPerMillion"`
+	InputUSDPerMillion              string `json:"inputUsdPerMillion"`
+	OutputMicrosPerMillion          int64  `json:"outputMicrosPerMillion"`
+	OutputUSDPerMillion             string `json:"outputUsdPerMillion"`
+	CachedInputMicrosPerMillion     int64  `json:"cachedInputMicrosPerMillion"`
+	CachedInputUSDPerMillion        string `json:"cachedInputUsdPerMillion"`
+	CacheWriteInputMicrosPerMillion int64  `json:"cacheWriteInputMicrosPerMillion"`
+	CacheWriteInputUSDPerMillion    string `json:"cacheWriteInputUsdPerMillion"`
 }
 
 type GatewayPriceTermsInfo struct {
@@ -378,12 +380,14 @@ func gatewayPriceRatesFromProto(r *gatewaypb.GatewayPriceRates) *GatewayPriceRat
 		return nil
 	}
 	return &GatewayPriceRatesInfo{
-		InputMicrosPerMillion:       r.GetInputMicrosPerMillion(),
-		InputUSDPerMillion:          formatUSDMicros(r.GetInputMicrosPerMillion()),
-		OutputMicrosPerMillion:      r.GetOutputMicrosPerMillion(),
-		OutputUSDPerMillion:         formatUSDMicros(r.GetOutputMicrosPerMillion()),
-		CachedInputMicrosPerMillion: r.GetCachedInputMicrosPerMillion(),
-		CachedInputUSDPerMillion:    formatUSDMicros(r.GetCachedInputMicrosPerMillion()),
+		InputMicrosPerMillion:           r.GetInputMicrosPerMillion(),
+		InputUSDPerMillion:              formatUSDMicros(r.GetInputMicrosPerMillion()),
+		OutputMicrosPerMillion:          r.GetOutputMicrosPerMillion(),
+		OutputUSDPerMillion:             formatUSDMicros(r.GetOutputMicrosPerMillion()),
+		CachedInputMicrosPerMillion:     r.GetCachedInputMicrosPerMillion(),
+		CachedInputUSDPerMillion:        formatUSDMicros(r.GetCachedInputMicrosPerMillion()),
+		CacheWriteInputMicrosPerMillion: r.GetCacheWriteInputMicrosPerMillion(),
+		CacheWriteInputUSDPerMillion:    formatUSDMicros(r.GetCacheWriteInputMicrosPerMillion()),
 	}
 }
 

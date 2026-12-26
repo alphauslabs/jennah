@@ -517,7 +517,7 @@ func testGetUsage(t *testing.T, env Env) {
 		{
 			EnterpriseID: "ent-sum", EventID: "u1", OccurredAt: base.Add(1 * time.Minute),
 			KeyID: "k1", Model: "claude-sonnet", GatewayTokenID: "tok-aws", Outcome: gatewaystore.OutcomeAllow,
-			InputTokens: 1000, OutputTokens: 500, USDMicros: 10500, PricingStatus: gatewaystore.PricingPriced,
+			InputTokens: 1000, OutputTokens: 500, CachedTokens: 200, CacheWriteTokens: 300, USDMicros: 10500, PricingStatus: gatewaystore.PricingPriced,
 		},
 		{
 			EnterpriseID: "ent-sum", EventID: "u2", OccurredAt: base.Add(2 * time.Minute),
@@ -557,13 +557,13 @@ func testGetUsage(t *testing.T, env Env) {
 	if sum.TotalRequests != 3 || sum.AllowedRequests != 2 || sum.DeniedRequests != 1 || sum.ErrorRequests != 0 {
 		t.Fatalf("request counts = %+v", sum)
 	}
-	if sum.InputTokens != 1400 || sum.OutputTokens != 600 || sum.TotalTokens != 2000 || sum.USDMicros != 10500 || sum.UnpricedRequests != 1 {
+	if sum.InputTokens != 1400 || sum.OutputTokens != 600 || sum.CachedTokens != 200 || sum.CacheWriteTokens != 300 || sum.TotalTokens != 2000 || sum.USDMicros != 10500 || sum.UnpricedRequests != 1 {
 		t.Fatalf("token/usd totals = %+v", sum)
 	}
-	if len(sum.ByModel) != 2 || sum.ByModel[0].Model != "claude-sonnet" || sum.ByModel[1].Model != "custom-vllm" || !sum.ByModel[1].HasUnpriced {
+	if len(sum.ByModel) != 2 || sum.ByModel[0].Model != "claude-sonnet" || sum.ByModel[0].CacheWriteTokens != 300 || sum.ByModel[1].Model != "custom-vllm" || !sum.ByModel[1].HasUnpriced {
 		t.Fatalf("ByModel = %+v", sum.ByModel)
 	}
-	if len(sum.ByKey) != 2 || sum.ByKey[0].KeyID != "k1" || sum.ByKey[0].InputTokens != 1400 || sum.ByKey[0].OutputTokens != 600 || sum.ByKey[0].TotalTokens != 2000 || !sum.ByKey[0].HasUnpriced || sum.ByKey[1].HasUnpriced {
+	if len(sum.ByKey) != 2 || sum.ByKey[0].KeyID != "k1" || sum.ByKey[0].InputTokens != 1400 || sum.ByKey[0].OutputTokens != 600 || sum.ByKey[0].CacheWriteTokens != 300 || sum.ByKey[0].TotalTokens != 2000 || !sum.ByKey[0].HasUnpriced || sum.ByKey[1].HasUnpriced {
 		t.Fatalf("ByKey = %+v", sum.ByKey)
 	}
 	if len(sum.ByGateway) != 2 {
@@ -571,7 +571,7 @@ func testGetUsage(t *testing.T, env Env) {
 	}
 	aws := sum.ByGateway[0]
 	if aws.GatewayTokenID != "tok-aws" || aws.RequestCount != 2 || aws.AllowedRequests != 2 || aws.DeniedRequests != 0 || aws.ErrorRequests != 0 ||
-		aws.TotalTokens != 2000 || aws.USDMicros != 10500 || !aws.HasUnpriced ||
+		aws.CacheWriteTokens != 300 || aws.TotalTokens != 2000 || aws.USDMicros != 10500 || !aws.HasUnpriced ||
 		!slices.Equal(aws.Models, []string{"claude-sonnet", "custom-vllm"}) ||
 		len(aws.MCPTools) != 0 || !slices.Equal(aws.KeyIDs, []string{"k1"}) {
 		t.Fatalf("ByGateway[0] = %+v", aws)

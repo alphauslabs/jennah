@@ -23,7 +23,7 @@ func (s *Store) ListBudgets(ctx context.Context, enterpriseID string, now time.T
 	rows, err := s.pool.Query(ctx,
 		`SELECT b.budget_id, b.scope_kind, b.scope_id, b.period,
 		        b.max_tokens, b.max_usd_micros, b.enabled, b.created_at, b.updated_at,
-		        u.window_start, u.input_tokens, u.output_tokens, u.cached_tokens,
+		        u.window_start, u.input_tokens, u.output_tokens, u.cached_tokens, u.cache_write_tokens,
 		        u.total_tokens, u.usd_micros, u.request_count, u.updated_at
 		 FROM gateway_budgets b
 		 LEFT JOIN gateway_budget_usage u
@@ -49,13 +49,14 @@ func (s *Store) ListBudgets(ctx context.Context, enterpriseID string, now time.T
 			maxTokens, maxMicros sql.NullInt64
 			uWin, uUpdated       sql.NullTime
 			uIn, uOut, uCached   sql.NullInt64
+			uCacheWrite          sql.NullInt64
 			uTotal, uMicros      sql.NullInt64
 			uReqs                sql.NullInt64
 		)
 		if err := rows.Scan(
 			&b.BudgetID, &scopeKind, &b.ScopeID, &period,
 			&maxTokens, &maxMicros, &b.Enabled, &b.CreatedAt, &b.UpdatedAt,
-			&uWin, &uIn, &uOut, &uCached, &uTotal, &uMicros, &uReqs, &uUpdated,
+			&uWin, &uIn, &uOut, &uCached, &uCacheWrite, &uTotal, &uMicros, &uReqs, &uUpdated,
 		); err != nil {
 			return nil, fmt.Errorf("gatewaystore/postgres: scan budget: %w", err)
 		}
@@ -83,6 +84,7 @@ func (s *Store) ListBudgets(ctx context.Context, enterpriseID string, now time.T
 			u.InputTokens = uIn.Int64
 			u.OutputTokens = uOut.Int64
 			u.CachedTokens = uCached.Int64
+			u.CacheWriteTokens = uCacheWrite.Int64
 			u.TotalTokens = uTotal.Int64
 			u.USDMicros = uMicros.Int64
 			u.RequestCount = uReqs.Int64
@@ -157,7 +159,7 @@ func (s *Store) ListBudgetUsage(ctx context.Context, enterpriseID string, now ti
 
 	rows, err := s.pool.Query(ctx,
 		`SELECT scope_kind, scope_id, period, window_start,
-		        input_tokens, output_tokens, cached_tokens, total_tokens,
+		        input_tokens, output_tokens, cached_tokens, cache_write_tokens, total_tokens,
 		        usd_micros, request_count, updated_at
 		 FROM gateway_budget_usage
 		 WHERE enterprise_id = $1
@@ -178,7 +180,7 @@ func (s *Store) ListBudgetUsage(ctx context.Context, enterpriseID string, now ti
 		)
 		if err := rows.Scan(
 			&scopeKind, &u.ScopeID, &period, &u.WindowStart,
-			&u.InputTokens, &u.OutputTokens, &u.CachedTokens, &u.TotalTokens,
+			&u.InputTokens, &u.OutputTokens, &u.CachedTokens, &u.CacheWriteTokens, &u.TotalTokens,
 			&u.USDMicros, &u.RequestCount, &u.UpdatedAt,
 		); err != nil {
 			return nil, fmt.Errorf("gatewaystore/postgres: scan budget usage: %w", err)

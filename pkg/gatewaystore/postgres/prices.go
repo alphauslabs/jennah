@@ -15,8 +15,8 @@ import (
 // ListPrices returns the enterprise's prices ordered by pattern.
 func (s *Store) ListPrices(ctx context.Context, enterpriseID string) ([]gatewaystore.Price, error) {
 	rows, err := s.pool.Query(ctx,
-		`SELECT pattern, input_micros, output_micros, cached_input_micros,
-		        long_above_input_tokens, long_input_micros, long_output_micros, long_cached_input_micros,
+		`SELECT pattern, input_micros, output_micros, cached_input_micros, cache_write_input_micros,
+		        long_above_input_tokens, long_input_micros, long_output_micros, long_cached_input_micros, long_cache_write_input_micros,
 		        updated_by, created_at, updated_at
 		 FROM gateway_prices
 		 WHERE enterprise_id = $1
@@ -33,8 +33,8 @@ func (s *Store) ListPrices(ctx context.Context, enterpriseID string) ([]gateways
 		p := gatewaystore.Price{EnterpriseID: enterpriseID}
 		t := &p.Terms
 		if err := rows.Scan(
-			&p.Pattern, &t.InputMicrosPer1M, &t.OutputMicrosPer1M, &t.CachedInputMicrosPer1M,
-			&t.LongAboveInputTokens, &t.LongInputMicrosPer1M, &t.LongOutputMicrosPer1M, &t.LongCachedInputMicrosPer1M,
+			&p.Pattern, &t.InputMicrosPer1M, &t.OutputMicrosPer1M, &t.CachedInputMicrosPer1M, &t.CacheWriteInputMicrosPer1M,
+			&t.LongAboveInputTokens, &t.LongInputMicrosPer1M, &t.LongOutputMicrosPer1M, &t.LongCachedInputMicrosPer1M, &t.LongCacheWriteInputMicrosPer1M,
 			&p.UpdatedBy, &p.CreatedAt, &p.UpdatedAt,
 		); err != nil {
 			return nil, fmt.Errorf("gatewaystore/postgres: scan price: %w", err)
@@ -92,22 +92,24 @@ func (s *Store) SetPrice(ctx context.Context, p gatewaystore.Price) (gatewaystor
 	t := p.Terms
 	if _, err := tx.Exec(ctx,
 		`INSERT INTO gateway_prices (
-			enterprise_id, pattern, input_micros, output_micros, cached_input_micros,
-			long_above_input_tokens, long_input_micros, long_output_micros, long_cached_input_micros,
+			enterprise_id, pattern, input_micros, output_micros, cached_input_micros, cache_write_input_micros,
+			long_above_input_tokens, long_input_micros, long_output_micros, long_cached_input_micros, long_cache_write_input_micros,
 			updated_by, created_at, updated_at
-		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
 		ON CONFLICT (enterprise_id, pattern) DO UPDATE SET
-			input_micros             = EXCLUDED.input_micros,
-			output_micros            = EXCLUDED.output_micros,
-			cached_input_micros      = EXCLUDED.cached_input_micros,
-			long_above_input_tokens  = EXCLUDED.long_above_input_tokens,
-			long_input_micros        = EXCLUDED.long_input_micros,
-			long_output_micros       = EXCLUDED.long_output_micros,
-			long_cached_input_micros = EXCLUDED.long_cached_input_micros,
-			updated_by               = EXCLUDED.updated_by,
-			updated_at               = EXCLUDED.updated_at`,
-		p.EnterpriseID, p.Pattern, t.InputMicrosPer1M, t.OutputMicrosPer1M, t.CachedInputMicrosPer1M,
-		t.LongAboveInputTokens, t.LongInputMicrosPer1M, t.LongOutputMicrosPer1M, t.LongCachedInputMicrosPer1M,
+			input_micros                  = EXCLUDED.input_micros,
+			output_micros                 = EXCLUDED.output_micros,
+			cached_input_micros           = EXCLUDED.cached_input_micros,
+			cache_write_input_micros      = EXCLUDED.cache_write_input_micros,
+			long_above_input_tokens       = EXCLUDED.long_above_input_tokens,
+			long_input_micros             = EXCLUDED.long_input_micros,
+			long_output_micros            = EXCLUDED.long_output_micros,
+			long_cached_input_micros      = EXCLUDED.long_cached_input_micros,
+			long_cache_write_input_micros = EXCLUDED.long_cache_write_input_micros,
+			updated_by                    = EXCLUDED.updated_by,
+			updated_at                    = EXCLUDED.updated_at`,
+		p.EnterpriseID, p.Pattern, t.InputMicrosPer1M, t.OutputMicrosPer1M, t.CachedInputMicrosPer1M, t.CacheWriteInputMicrosPer1M,
+		t.LongAboveInputTokens, t.LongInputMicrosPer1M, t.LongOutputMicrosPer1M, t.LongCachedInputMicrosPer1M, t.LongCacheWriteInputMicrosPer1M,
 		p.UpdatedBy, saved.CreatedAt, saved.UpdatedAt,
 	); err != nil {
 		return gatewaystore.Price{}, fmt.Errorf("gatewaystore/postgres: set price: %w", err)
@@ -208,15 +210,15 @@ func readPrice(ctx context.Context, tx pgx.Tx, enterpriseID, pattern string) (ga
 	p := gatewaystore.Price{EnterpriseID: enterpriseID, Pattern: pattern}
 	t := &p.Terms
 	err := tx.QueryRow(ctx,
-		`SELECT input_micros, output_micros, cached_input_micros,
-		        long_above_input_tokens, long_input_micros, long_output_micros, long_cached_input_micros,
+		`SELECT input_micros, output_micros, cached_input_micros, cache_write_input_micros,
+		        long_above_input_tokens, long_input_micros, long_output_micros, long_cached_input_micros, long_cache_write_input_micros,
 		        updated_by, created_at, updated_at
 		 FROM gateway_prices
 		 WHERE enterprise_id = $1 AND pattern = $2`,
 		enterpriseID, pattern,
 	).Scan(
-		&t.InputMicrosPer1M, &t.OutputMicrosPer1M, &t.CachedInputMicrosPer1M,
-		&t.LongAboveInputTokens, &t.LongInputMicrosPer1M, &t.LongOutputMicrosPer1M, &t.LongCachedInputMicrosPer1M,
+		&t.InputMicrosPer1M, &t.OutputMicrosPer1M, &t.CachedInputMicrosPer1M, &t.CacheWriteInputMicrosPer1M,
+		&t.LongAboveInputTokens, &t.LongInputMicrosPer1M, &t.LongOutputMicrosPer1M, &t.LongCachedInputMicrosPer1M, &t.LongCacheWriteInputMicrosPer1M,
 		&p.UpdatedBy, &p.CreatedAt, &p.UpdatedAt,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
