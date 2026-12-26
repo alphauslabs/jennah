@@ -3277,12 +3277,9 @@ a.catalog-card:hover {
   font-size: 12px;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
-.gw-topo-ep.is-caller .gw-topo-ep-text,
-.gw-topo-ep.is-soft .gw-topo-ep-text {
-  font-family: inherit;
-}
 .gw-topo-ep.is-soft .gw-topo-ep-text {
   fill: var(--muted);
+  font-family: inherit;
 }
 .gw-topo-gw {
   cursor: pointer;

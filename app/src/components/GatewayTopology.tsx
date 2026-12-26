@@ -346,7 +346,7 @@ export default function GatewayTopology(props: Props) {
             const isDim = Boolean(focus) && !focus!.epIds.has(c.id);
             const isOn = Boolean(focus) && focus!.epIds.has(c.id);
             const interactive = c.kind !== "placeholder" && c.kind !== "overflow";
-            const maxChars = Math.max(18, Math.floor((c.w - 24) / 6.8));
+            const maxChars = Math.max(18, Math.floor((c.w - 24) / 7.2));
             return (
               <g
                 key={c.id}
