@@ -26,6 +26,7 @@ type OTLPConfig struct {
 	Capturer           *DatasetCapturer
 	S3Sink             *S3AuditSink
 	OnUsageUpdated     func(enterpriseID string)
+	TelemetryGap       *TelemetryGapTracker
 	EventRetentionDays int
 	// EventRetentionDaysFor optionally resolves a per-enterprise audit event
 	// retention window in days. When nil or returning <= 0, EventRetentionDays
@@ -101,9 +102,13 @@ func (r *OTLPReceiver) Export(ctx context.Context, req *coltracepb.ExportTraceSe
 					continue
 				}
 				ev.GatewayTokenID = gw.TokenID
+				llmSpan := isLLMSpan(ev)
 				if err := r.price(ctx, &ev, requestedModels(resAttrs, sp)); err != nil {
 					glog.Warningf("gateway otlp: price lookup failed for enterprise %s trace=%s span=%s: %v",
 						ev.EnterpriseID, ev.TraceID, ev.SpanID, err)
+					if llmSpan && r.cfg.TelemetryGap != nil {
+						r.cfg.TelemetryGap.RecordOTLPPersistError(ev.EnterpriseID, ev.GatewayTokenID)
+					}
 					rejected++
 					continue
 				}
@@ -111,8 +116,14 @@ func (r *OTLPReceiver) Export(ctx context.Context, req *coltracepb.ExportTraceSe
 					if err := r.cfg.Store.RecordBudgetUsage(ctx, ev); err != nil {
 						glog.Warningf("gateway otlp: RecordBudgetUsage failed for enterprise %s trace=%s span=%s: %v",
 							ev.EnterpriseID, ev.TraceID, ev.SpanID, err)
+						if llmSpan && r.cfg.TelemetryGap != nil {
+							r.cfg.TelemetryGap.RecordOTLPPersistError(ev.EnterpriseID, ev.GatewayTokenID)
+						}
 						rejected++
 						continue
+					}
+					if llmSpan && r.cfg.TelemetryGap != nil {
+						r.cfg.TelemetryGap.RecordIngestedLLMSpan(ev.EnterpriseID, ev.GatewayTokenID, false)
 					}
 					updatedEnts[ev.EnterpriseID] = struct{}{}
 					if r.cfg.S3Sink != nil {
@@ -127,12 +138,21 @@ func (r *OTLPReceiver) Export(ctx context.Context, req *coltracepb.ExportTraceSe
 				if err != nil {
 					glog.Warningf("gateway otlp: RecordEvent failed for enterprise %s trace=%s span=%s: %v",
 						ev.EnterpriseID, ev.TraceID, ev.SpanID, err)
+					if llmSpan && r.cfg.TelemetryGap != nil {
+						r.cfg.TelemetryGap.RecordOTLPPersistError(ev.EnterpriseID, ev.GatewayTokenID)
+					}
 					rejected++
 					continue
 				}
 				if !inserted {
 					// Duplicate OTLP retry: already recorded and counted.
+					if llmSpan && r.cfg.TelemetryGap != nil {
+						r.cfg.TelemetryGap.RecordIngestedLLMSpan(ev.EnterpriseID, ev.GatewayTokenID, true)
+					}
 					continue
+				}
+				if llmSpan && r.cfg.TelemetryGap != nil {
+					r.cfg.TelemetryGap.RecordIngestedLLMSpan(ev.EnterpriseID, ev.GatewayTokenID, false)
 				}
 				updatedEnts[ev.EnterpriseID] = struct{}{}
 				if r.cfg.S3Sink != nil {
@@ -168,6 +188,10 @@ func (r *OTLPReceiver) Export(ctx context.Context, req *coltracepb.ExportTraceSe
 		}
 	}
 	return resp, nil
+}
+
+func isLLMSpan(ev gatewaystore.Event) bool {
+	return ev.Model != "" || ev.InputTokens > 0 || ev.OutputTokens > 0 || ev.CachedTokens > 0 || ev.CacheWriteTokens > 0
 }
 
 // price sets ev's cost and pricing status. When the provider answers under a

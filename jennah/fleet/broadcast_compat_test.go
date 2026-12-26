@@ -75,6 +75,9 @@ func TestBroadcastHandler_GatewayInvalidation(t *testing.T) {
 	if err := send(map[string]any{"kind": GatewayInvalidateToken, "enterpriseId": "ent-1", "tokenId": "tok-1"}); err != nil {
 		t.Fatalf("token invalidation failed: %v", err)
 	}
+	if err := send(map[string]any{"kind": GatewayInvalidateUsage, "enterpriseId": "ent-1", "extra": true}); err != nil {
+		t.Fatalf("usage invalidation failed: %v", err)
+	}
 
 	// Unknown kind is ignored without error.
 	if err := send(map[string]any{"kind": "future_kind", "enterpriseId": "ent-1"}); err != nil {
@@ -91,18 +94,26 @@ func TestBroadcastHandler_GatewayInvalidation(t *testing.T) {
 	if err := send(map[string]any{"kind": GatewayInvalidateToken, "enterpriseId": "ent-1"}); err == nil {
 		t.Fatal("expected error for missing tokenId on token invalidation")
 	}
+	if err := send(map[string]any{"kind": GatewayInvalidateUsage}); err == nil {
+		t.Fatal("expected error for missing enterpriseId on usage invalidation")
+	}
 
 	// Nil GatewayServer / GatewayAuth are safe no-ops.
 	emptyApp := &app.Data{}
-	ev := cloudevents.NewEvent()
-	ev.SetID("evt-nil")
-	ev.SetSource("test")
-	ev.SetType(CtrlBroadcastGatewayInvalidate)
-	if err := ev.SetData(cloudevents.ApplicationJSON, map[string]any{"kind": GatewayInvalidateToken, "enterpriseId": "ent-1", "tokenId": "tok-1"}); err != nil {
-		t.Fatal(err)
-	}
-	msg, _ := json.Marshal(ev)
-	if _, err := BroadcastHandler(emptyApp, msg); err != nil {
-		t.Fatalf("nil gateway fields should be no-op, got %v", err)
+	for _, payload := range []map[string]any{
+		{"kind": GatewayInvalidateToken, "enterpriseId": "ent-1", "tokenId": "tok-1"},
+		{"kind": GatewayInvalidateUsage, "enterpriseId": "ent-1"},
+	} {
+		ev := cloudevents.NewEvent()
+		ev.SetID("evt-nil")
+		ev.SetSource("test")
+		ev.SetType(CtrlBroadcastGatewayInvalidate)
+		if err := ev.SetData(cloudevents.ApplicationJSON, payload); err != nil {
+			t.Fatal(err)
+		}
+		msg, _ := json.Marshal(ev)
+		if _, err := BroadcastHandler(emptyApp, msg); err != nil {
+			t.Fatalf("nil gateway fields should be no-op for %v, got %v", payload, err)
+		}
 	}
 }

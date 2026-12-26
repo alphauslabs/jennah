@@ -587,6 +587,11 @@ func run(ctx context.Context, done chan error) {
 		if appdata.AuthStore != nil {
 			roles = cachedRoleLookup{st: appdata.AuthStore}
 		}
+		telemetryGap := gateway.NewTelemetryGapTracker(gateway.TelemetryGapConfig{
+			Window:   gwCfg.TelemetryGapWindow,
+			MinCalls: gwCfg.TelemetryGapMinCalls,
+			Action:   gwCfg.TelemetryGapAction,
+		})
 		gwSrv, err := gateway.NewServer(gateway.Config{
 			Auth:                  gwAuth,
 			Policy:                gwCfg.Policy,
@@ -596,6 +601,8 @@ func run(ctx context.Context, done chan error) {
 			MaxRequestsPerMinute:  gwCfg.MaxRequestsPerMinute,
 			PolicyCacheTTL:        gwCfg.PolicyCacheTTL,
 			ConfigCacheTTL:        gwCfg.ConfigCacheTTL,
+			BudgetHighWaterRatio:  gwCfg.BudgetHighWaterRatio,
+			TelemetryGap:          telemetryGap,
 			EventRetentionDays:    gwCfg.EventRetentionDays,
 			EventRetentionDaysFor: retentionFn,
 			EventMeter:            eventMeter,
@@ -638,14 +645,28 @@ func run(ctx context.Context, done chan error) {
 			defer s3Sink.Close()
 		}
 
+		usageBroadcaster := gateway.NewUsageBroadcaster(gateway.UsageBroadcasterConfig{
+			HighWaterRatio: gwCfg.BudgetHighWaterRatio,
+			Debounce:       gwCfg.BudgetInvalidationDebounce,
+			Evaluate:       gwSrv.EvaluateBudgetUtilization,
+			Publish: func(pubCtx context.Context, enterpriseID string) {
+				fleet.PublishGatewayInvalidation(pubCtx, appdata, fleet.GatewayInvalidateUsage, enterpriseID, "")
+			},
+		})
+		defer usageBroadcaster.Close()
+
 		capturer := gateway.NewDatasetCapturer(appdata.DatasetStore, redact.None{})
 		otlpRec := gateway.NewOTLPReceiver(gateway.OTLPConfig{
-			Auth:                  gwAuth,
-			Store:                 appdata.GatewayStore,
-			Prices:                prices,
-			Capturer:              capturer,
-			S3Sink:                s3Sink,
-			OnUsageUpdated:        gwSrv.InvalidateEnterpriseUsage,
+			Auth:     gwAuth,
+			Store:    appdata.GatewayStore,
+			Prices:   prices,
+			Capturer: capturer,
+			S3Sink:   s3Sink,
+			OnUsageUpdated: func(enterpriseID string) {
+				gwSrv.InvalidateEnterpriseUsage(enterpriseID)
+				usageBroadcaster.OnUsageUpdated(enterpriseID)
+			},
+			TelemetryGap:          telemetryGap,
 			EventRetentionDays:    gwCfg.EventRetentionDays,
 			EventRetentionDaysFor: retentionFn,
 			EventMeter:            eventMeter,

@@ -457,3 +457,146 @@ func TestDatasetCapturerUsesCatalogCache(t *testing.T) {
 		}
 	})
 }
+
+type hotMemGatewayStore struct {
+	*memGatewayStore
+	mu               sync.Mutex
+	hotUsageCalls    int
+	strongUsageCalls int
+}
+
+func (h *hotMemGatewayStore) ListPoliciesHot(ctx context.Context, enterpriseID string) ([]gatewaystore.Policy, error) {
+	return h.ListPolicies(ctx, enterpriseID)
+}
+
+func (h *hotMemGatewayStore) ListBudgetDefsHot(ctx context.Context, enterpriseID string) ([]gatewaystore.Budget, error) {
+	return h.ListBudgetDefs(ctx, enterpriseID)
+}
+
+func (h *hotMemGatewayStore) ListBudgetUsageHot(ctx context.Context, enterpriseID string, now time.Time) ([]gatewaystore.BudgetUsage, error) {
+	h.mu.Lock()
+	h.hotUsageCalls++
+	h.mu.Unlock()
+	return h.memGatewayStore.ListBudgetUsage(ctx, enterpriseID, now)
+}
+
+func (h *hotMemGatewayStore) ListBudgetUsage(ctx context.Context, enterpriseID string, now time.Time) ([]gatewaystore.BudgetUsage, error) {
+	h.mu.Lock()
+	h.strongUsageCalls++
+	h.mu.Unlock()
+	return h.memGatewayStore.ListBudgetUsage(ctx, enterpriseID, now)
+}
+
+func (h *hotMemGatewayStore) counts() (hot, strong int) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.hotUsageCalls, h.strongUsageCalls
+}
+
+func TestHighWaterUsageForcesStrongReads(t *testing.T) {
+	now := time.Date(2026, 12, 26, 12, 0, 0, 0, time.UTC)
+	base := newMemGatewayStore()
+	st := &hotMemGatewayStore{memGatewayStore: base}
+	st.budgets["ent-hw"] = []gatewaystore.BudgetWithUsage{{
+		Budget: gatewaystore.Budget{
+			EnterpriseID: "ent-hw",
+			BudgetID:     "b-daily",
+			ScopeKind:    gatewaystore.ScopeEnterprise,
+			Period:       gatewaystore.PeriodDaily,
+			MaxTokens:    1000,
+			Enabled:      true,
+		},
+		Usage: gatewaystore.BudgetUsage{
+			EnterpriseID: "ent-hw",
+			ScopeKind:    gatewaystore.ScopeEnterprise,
+			Period:       gatewaystore.PeriodDaily,
+			TotalTokens:  500, // 50%, below 80% high-water
+		},
+	}}
+	keys := &fakeKeys{byHash: map[string]*authstore.ResolvedAPIKey{
+		token.HashAPIKey("jennah_sk_hw"): {
+			KeyID:           "key-1",
+			EnterpriseID:    "ent-hw",
+			CreatedByUserID: "u-1",
+			Tier:            entitlements.TierPro,
+		},
+	}}
+	srv, err := NewServer(Config{
+		Policy:               PolicySet{DefaultEffect: EffectAllow},
+		Keys:                 keys,
+		Roles:                keys,
+		Store:                st,
+		PolicyCacheTTL:       5 * time.Second,
+		ConfigCacheTTL:       60 * time.Second,
+		BudgetHighWaterRatio: 0.8,
+		Now:                  func() time.Time { return now },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Close()
+
+	check := func() {
+		t.Helper()
+		req := makeCheckReq("POST", "/v1/chat/completions",
+			map[string]string{"authorization": "Bearer jennah_sk_hw"},
+			`{"model":"gpt-4o-mini","messages":[]}`)
+		resp, err := srv.Check(context.Background(), req)
+		if err != nil || !admitted(resp) {
+			t.Fatalf("Check = (%v, %v), want allow", resp, err)
+		}
+	}
+
+	// Below high-water uses ListBudgetUsageHot.
+	check()
+	if hot, strong := st.counts(); hot != 1 || strong != 0 {
+		t.Fatalf("below high-water: got hot=%d strong=%d, want 1/0", hot, strong)
+	}
+
+	// InvalidateEnterpriseUsageStrong forces exactly one strong read even below threshold,
+	// without evicting configCache.
+	srv.InvalidateEnterpriseUsageStrong("ent-hw")
+	check()
+	if hot, strong := st.counts(); hot != 1 || strong != 1 {
+		t.Fatalf("after strong invalidation: got hot=%d strong=%d, want 1/1", hot, strong)
+	}
+	if base.listCalls != 1 || base.budgetDefCalls != 1 {
+		t.Fatalf("config cache should stay warm: list=%d defs=%d, want 1/1", base.listCalls, base.budgetDefCalls)
+	}
+
+	// Still below high-water after reload, so the next normal reload returns to hot read.
+	srv.InvalidateEnterpriseUsage("ent-hw")
+	check()
+	if hot, strong := st.counts(); hot != 2 || strong != 1 {
+		t.Fatalf("next reload below high-water: got hot=%d strong=%d, want 2/1", hot, strong)
+	}
+
+	// Raise usage to 80% (high-water) and reload once: marks enterprise high-water.
+	base.budgets["ent-hw"][0].Usage.TotalTokens = 800
+	srv.InvalidateEnterpriseUsage("ent-hw")
+	check()
+	if hot, strong := st.counts(); hot != 3 || strong != 1 {
+		t.Fatalf("loading 80%% usage: got hot=%d strong=%d, want 3/1", hot, strong)
+	}
+
+	// Subsequent reload while at/above high-water must use strong ListBudgetUsage.
+	srv.InvalidateEnterpriseUsage("ent-hw")
+	check()
+	if hot, strong := st.counts(); hot != 3 || strong != 2 {
+		t.Fatalf("reload at high-water: got hot=%d strong=%d, want 3/2", hot, strong)
+	}
+
+	// Dropping below threshold (for example, after raising cap) returns to hot reads.
+	base.budgets["ent-hw"][0].Budget.MaxTokens = 5000
+	srv.InvalidateEnterpriseConfig("ent-hw")
+	srv.InvalidateEnterpriseUsage("ent-hw")
+	check()
+	if hot, strong := st.counts(); hot != 3 || strong != 3 {
+		t.Fatalf("reload right after cap raised (still high-water): got hot=%d strong=%d, want 3/3", hot, strong)
+	}
+	srv.InvalidateEnterpriseUsage("ent-hw")
+	check()
+	if hot, strong := st.counts(); hot != 4 || strong != 3 {
+		t.Fatalf("reload after clearing high-water: got hot=%d strong=%d, want 4/3", hot, strong)
+	}
+}

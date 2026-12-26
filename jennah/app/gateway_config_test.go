@@ -1,6 +1,7 @@
 package app
 
 import (
+	"math"
 	"reflect"
 	"strings"
 	"testing"
@@ -269,6 +270,71 @@ func TestResolveGatewayCacheTTLs(t *testing.T) {
 	} {
 		if _, err := (&Config{Gateway: gc}).ResolveGateway(); err == nil {
 			t.Errorf("%s: expected validation error", name)
+		}
+	}
+}
+
+func TestResolveGatewayBudgetHardeningAndTelemetryGap(t *testing.T) {
+	def, err := (&Config{Gateway: &GatewayConfig{Enabled: true}}).ResolveGateway()
+	if err != nil {
+		t.Fatalf("ResolveGateway default: %v", err)
+	}
+	if def.BudgetHighWaterRatio != 0.8 ||
+		def.BudgetInvalidationDebounce != 300*time.Millisecond ||
+		def.TelemetryGapWindow != 5*time.Minute ||
+		def.TelemetryGapMinCalls != 20 ||
+		def.TelemetryGapAction != gateway.TelemetryGapActionWarn {
+		t.Fatalf("unexpected defaults: %+v", def)
+	}
+
+	ratio := 0.9
+	minCalls := 5
+	custom, err := (&Config{Gateway: &GatewayConfig{
+		Enabled:                    true,
+		BudgetHighWaterRatio:       &ratio,
+		BudgetInvalidationDebounce: "500ms",
+		TelemetryGapWindow:         "2m",
+		TelemetryGapMinCalls:       &minCalls,
+		TelemetryGapAction:         " DENY ",
+	}}).ResolveGateway()
+	if err != nil {
+		t.Fatalf("ResolveGateway custom: %v", err)
+	}
+	if custom.BudgetHighWaterRatio != 0.9 ||
+		custom.BudgetInvalidationDebounce != 500*time.Millisecond ||
+		custom.TelemetryGapWindow != 2*time.Minute ||
+		custom.TelemetryGapMinCalls != 5 ||
+		custom.TelemetryGapAction != gateway.TelemetryGapActionDeny {
+		t.Fatalf("unexpected custom values: %+v", custom)
+	}
+
+	floatPtr := func(v float64) *float64 { return &v }
+	intPtr := func(v int) *int { return &v }
+	for name, tc := range map[string]struct {
+		cfg     *GatewayConfig
+		wantSub string
+	}{
+		"ratio zero":         {&GatewayConfig{Enabled: true, BudgetHighWaterRatio: floatPtr(0)}, "budgetHighWaterRatio"},
+		"ratio negative":     {&GatewayConfig{Enabled: true, BudgetHighWaterRatio: floatPtr(-0.1)}, "budgetHighWaterRatio"},
+		"ratio over 1":       {&GatewayConfig{Enabled: true, BudgetHighWaterRatio: floatPtr(1.01)}, "budgetHighWaterRatio"},
+		"ratio NaN":          {&GatewayConfig{Enabled: true, BudgetHighWaterRatio: floatPtr(math.NaN())}, "budgetHighWaterRatio"},
+		"ratio Inf":          {&GatewayConfig{Enabled: true, BudgetHighWaterRatio: floatPtr(math.Inf(1))}, "budgetHighWaterRatio"},
+		"debounce zero":      {&GatewayConfig{Enabled: true, BudgetInvalidationDebounce: "0s"}, "budgetInvalidationDebounce"},
+		"debounce negative":  {&GatewayConfig{Enabled: true, BudgetInvalidationDebounce: "-1s"}, "budgetInvalidationDebounce"},
+		"debounce bad":       {&GatewayConfig{Enabled: true, BudgetInvalidationDebounce: "nope"}, "budgetInvalidationDebounce"},
+		"gap window zero":    {&GatewayConfig{Enabled: true, TelemetryGapWindow: "0s"}, "telemetryGapWindow"},
+		"gap window bad":     {&GatewayConfig{Enabled: true, TelemetryGapWindow: "bad"}, "telemetryGapWindow"},
+		"gap minCalls zero":  {&GatewayConfig{Enabled: true, TelemetryGapMinCalls: intPtr(0)}, "telemetryGapMinCalls"},
+		"gap minCalls neg":   {&GatewayConfig{Enabled: true, TelemetryGapMinCalls: intPtr(-3)}, "telemetryGapMinCalls"},
+		"gap action invalid": {&GatewayConfig{Enabled: true, TelemetryGapAction: "block"}, "telemetryGapAction"},
+	} {
+		_, err := (&Config{Gateway: tc.cfg}).ResolveGateway()
+		if err == nil {
+			t.Errorf("%s: expected validation error", name)
+			continue
+		}
+		if !strings.Contains(err.Error(), tc.wantSub) {
+			t.Errorf("%s: error %q does not contain %q", name, err.Error(), tc.wantSub)
 		}
 	}
 }

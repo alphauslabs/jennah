@@ -3,6 +3,7 @@ package app
 import (
 	"errors"
 	"fmt"
+	"math"
 	"net/url"
 	"regexp"
 	"sort"
@@ -235,6 +236,22 @@ type GatewayConfig struct {
 	// TokenCacheTTL bounds how long resolved jennah_gw_ tokens stay cached on
 	// each node (Go duration, default "30s").
 	TokenCacheTTL string `yaml:"tokenCacheTTL"`
+	// BudgetHighWaterRatio is the budget utilization threshold in (0, 1] at or
+	// above which OTLP ingestion triggers peer "usage" invalidations and ext_authz
+	// bypasses bounded-staleness usage reads. Nil defaults to 0.8.
+	BudgetHighWaterRatio *float64 `yaml:"budgetHighWaterRatio"`
+	// BudgetInvalidationDebounce coalesces high-water peer "usage" invalidation
+	// broadcasts per enterprise (Go duration, default "300ms").
+	BudgetInvalidationDebounce string `yaml:"budgetInvalidationDebounce"`
+	// TelemetryGapWindow sets the rolling window for comparing allowed LLM calls
+	// against ingested OTLP LLM spans per gateway token (Go duration, default "5m").
+	TelemetryGapWindow string `yaml:"telemetryGapWindow"`
+	// TelemetryGapMinCalls sets the minimum allowed LLM calls within
+	// TelemetryGapWindow before a telemetry-gap alert can fire. Nil defaults to 20.
+	TelemetryGapMinCalls *int `yaml:"telemetryGapMinCalls"`
+	// TelemetryGapAction is "warn" (default) or "deny" (HTTP 503
+	// telemetry_unavailable on prolonged OTLP silence for LLM requests).
+	TelemetryGapAction string `yaml:"telemetryGapAction"`
 	// EventRetentionDays sets audit event TTL in days (default 90).
 	EventRetentionDays int `yaml:"eventRetentionDays"`
 	// Policies lists ordered static allow/deny and approval-gate rules.
@@ -342,24 +359,29 @@ type ResolvedGatewayAuditS3Config struct {
 
 // ResolvedGatewayConfig is the validated, defaulted form of GatewayConfig.
 type ResolvedGatewayConfig struct {
-	Enabled               bool
-	ExtAuthzAddr          string
-	OTLPAddr              string
-	SharedSecret          string
-	RequireAuth           bool
-	PublicControlPlaneURL string
-	Policy                gateway.PolicySet
-	FailureMode           gateway.FailureMode
-	StripAuthHeaders      bool
-	StripAuthExcludePaths []string
-	MaxRequestsPerMinute  int
-	PolicyCacheTTL        time.Duration
-	ConfigCacheTTL        time.Duration
-	PriceCacheTTL         time.Duration
-	TokenCacheTTL         time.Duration
-	EventRetentionDays    int
-	ModelPricing          []GatewayModelPriceConfig
-	AllowUnpricedModels   bool
+	Enabled                    bool
+	ExtAuthzAddr               string
+	OTLPAddr                   string
+	SharedSecret               string
+	RequireAuth                bool
+	PublicControlPlaneURL      string
+	Policy                     gateway.PolicySet
+	FailureMode                gateway.FailureMode
+	StripAuthHeaders           bool
+	StripAuthExcludePaths      []string
+	MaxRequestsPerMinute       int
+	PolicyCacheTTL             time.Duration
+	ConfigCacheTTL             time.Duration
+	PriceCacheTTL              time.Duration
+	TokenCacheTTL              time.Duration
+	BudgetHighWaterRatio       float64
+	BudgetInvalidationDebounce time.Duration
+	TelemetryGapWindow         time.Duration
+	TelemetryGapMinCalls       int
+	TelemetryGapAction         gateway.TelemetryGapAction
+	EventRetentionDays         int
+	ModelPricing               []GatewayModelPriceConfig
+	AllowUnpricedModels        bool
 	// EnforcePlan is gateway.enforcePlan, default true. The server also turns it
 	// off when it is unmetered.
 	EnforcePlan bool
@@ -489,6 +511,41 @@ func (c *Config) ResolveGateway() (ResolvedGatewayConfig, error) {
 		}
 		tokenCacheTTL = d
 	}
+	budgetHighWaterRatio := 0.8
+	if g.BudgetHighWaterRatio != nil {
+		v := *g.BudgetHighWaterRatio
+		if math.IsNaN(v) || math.IsInf(v, 0) || v <= 0 || v > 1 {
+			return ResolvedGatewayConfig{}, fmt.Errorf("gateway.budgetHighWaterRatio %v must be in (0, 1]", v)
+		}
+		budgetHighWaterRatio = v
+	}
+	budgetInvalidationDebounce := 300 * time.Millisecond
+	if raw := strings.TrimSpace(g.BudgetInvalidationDebounce); raw != "" {
+		d, err := time.ParseDuration(raw)
+		if err != nil || d <= 0 {
+			return ResolvedGatewayConfig{}, fmt.Errorf("gateway.budgetInvalidationDebounce %q must be a positive Go duration", raw)
+		}
+		budgetInvalidationDebounce = d
+	}
+	telemetryGapWindow := 5 * time.Minute
+	if raw := strings.TrimSpace(g.TelemetryGapWindow); raw != "" {
+		d, err := time.ParseDuration(raw)
+		if err != nil || d <= 0 {
+			return ResolvedGatewayConfig{}, fmt.Errorf("gateway.telemetryGapWindow %q must be a positive Go duration", raw)
+		}
+		telemetryGapWindow = d
+	}
+	telemetryGapMinCalls := 20
+	if g.TelemetryGapMinCalls != nil {
+		if *g.TelemetryGapMinCalls <= 0 {
+			return ResolvedGatewayConfig{}, fmt.Errorf("gateway.telemetryGapMinCalls %d must be positive", *g.TelemetryGapMinCalls)
+		}
+		telemetryGapMinCalls = *g.TelemetryGapMinCalls
+	}
+	telemetryGapAction, err := gateway.ParseTelemetryGapAction(g.TelemetryGapAction)
+	if err != nil {
+		return ResolvedGatewayConfig{}, fmt.Errorf("gateway.telemetryGapAction: %w", err)
+	}
 
 	rules := make([]gateway.Rule, 0, len(g.Policies))
 	for i, r := range g.Policies {
@@ -615,6 +672,11 @@ func (c *Config) ResolveGateway() (ResolvedGatewayConfig, error) {
 		ConfigCacheTTL:             configCacheTTL,
 		PriceCacheTTL:              priceCacheTTL,
 		TokenCacheTTL:              tokenCacheTTL,
+		BudgetHighWaterRatio:       budgetHighWaterRatio,
+		BudgetInvalidationDebounce: budgetInvalidationDebounce,
+		TelemetryGapWindow:         telemetryGapWindow,
+		TelemetryGapMinCalls:       telemetryGapMinCalls,
+		TelemetryGapAction:         telemetryGapAction,
 		EventRetentionDays:         retentionDays,
 		ModelPricing:               pricing,
 		MaxApprovalRequestsPerHour: approvalsPerHour,

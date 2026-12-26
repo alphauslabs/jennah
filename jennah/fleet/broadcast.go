@@ -55,6 +55,9 @@ const (
 	GatewayInvalidatePrices = "prices"
 	// GatewayInvalidateToken invalidates one revoked gateway token.
 	GatewayInvalidateToken = "token"
+	// GatewayInvalidateUsage invalidates cached budget usage and forces a strong
+	// reload on the receiving peer.
+	GatewayInvalidateUsage = "usage"
 )
 
 type gatewayInvalidation struct {
@@ -205,6 +208,14 @@ func doBroadcastGatewayInvalidate(appdata *app.Data, e *cloudevents.Event) ([]by
 		}
 		if appdata.GatewayAuth != nil {
 			appdata.GatewayAuth.InvalidateToken(inv.EnterpriseID, inv.TokenID)
+		}
+	case GatewayInvalidateUsage:
+		if inv.EnterpriseID == "" {
+			glog.Errorf("gatewaycache: usage invalidation missing enterpriseId: %+v", inv)
+			return nil, fmt.Errorf("gateway invalidation missing enterpriseId")
+		}
+		if appdata.GatewayServer != nil {
+			appdata.GatewayServer.InvalidateEnterpriseUsageStrong(inv.EnterpriseID)
 		}
 	default:
 		glog.Warningf("gatewaycache: ignoring unknown invalidation kind=%q ent=%s", inv.Kind, inv.EnterpriseID)

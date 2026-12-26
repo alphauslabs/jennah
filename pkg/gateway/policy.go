@@ -62,6 +62,34 @@ func (m FailureMode) IsAllow() bool {
 	return m == FailureModeAllow
 }
 
+// TelemetryGapAction controls how ext_authz reacts when a gateway token hits
+// a rolling OTLP telemetry gap. The zero value warns only (TelemetryGapActionWarn).
+type TelemetryGapAction string
+
+const (
+	TelemetryGapActionWarn TelemetryGapAction = "warn"
+	TelemetryGapActionDeny TelemetryGapAction = "deny"
+)
+
+// ParseTelemetryGapAction validates and normalizes a telemetryGapAction string
+// ("warn" or "deny"). Empty input resolves to TelemetryGapActionWarn.
+func ParseTelemetryGapAction(raw string) (TelemetryGapAction, error) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "", string(TelemetryGapActionWarn):
+		return TelemetryGapActionWarn, nil
+	case string(TelemetryGapActionDeny):
+		return TelemetryGapActionDeny, nil
+	default:
+		return "", fmt.Errorf("unknown gateway telemetryGapAction %q (want %q or %q)", raw, TelemetryGapActionWarn, TelemetryGapActionDeny)
+	}
+}
+
+// IsDeny reports whether a is configured to refuse new LLM calls when a
+// gateway token has prolonged OTLP silence.
+func (a TelemetryGapAction) IsDeny() bool {
+	return a == TelemetryGapActionDeny
+}
+
 // Rule is one ordered governance rule evaluated by PolicySet. A rule matches a
 // request when every non-empty matcher slice matches at least one pattern.
 // Patterns support '*' wildcards (see GlobMatch).

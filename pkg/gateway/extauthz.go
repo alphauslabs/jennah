@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -30,11 +31,13 @@ import (
 )
 
 const (
-	defaultRateLimiterCacheSize = 4096
-	defaultEnterpriseCacheSize  = 4096
-	defaultPolicyCacheTTL       = 5 * time.Second
-	defaultDenialQueueSize      = 1024
-	singleflightLoadTimeout     = 15 * time.Second
+	defaultRateLimiterCacheSize       = 4096
+	defaultEnterpriseCacheSize        = 4096
+	defaultPolicyCacheTTL             = 5 * time.Second
+	defaultBudgetHighWaterRatio       = 0.8
+	defaultBudgetInvalidationDebounce = 300 * time.Millisecond
+	defaultDenialQueueSize            = 1024
+	singleflightLoadTimeout           = 15 * time.Second
 )
 
 // hotStoreReader is optionally implemented by *gatewaystore.Store to serve
@@ -89,6 +92,13 @@ type Config struct {
 	// ConfigCacheTTL bounds how long per-enterprise DB policies and budget
 	// definitions stay cached in memory. Defaults to PolicyCacheTTL when <= 0.
 	ConfigCacheTTL time.Duration
+	// BudgetHighWaterRatio is the budget utilization threshold in (0, 1] at or
+	// above which ext_authz bypasses bounded-staleness usage reads. Values out of
+	// range default to 0.8.
+	BudgetHighWaterRatio float64
+	// TelemetryGap tracks node-local allowed LLM calls against ingested OTLP LLM
+	// spans and optionally refuses LLM calls under telemetryGapAction: "deny".
+	TelemetryGap *TelemetryGapTracker
 	// EventRetentionDays controls ExpiresAt stamped on denied audit events
 	// (default 90 days).
 	EventRetentionDays int
@@ -160,6 +170,11 @@ type enterpriseUsage struct {
 	byKey      map[usageKey]gatewaystore.BudgetUsage
 }
 
+type strongUsageState struct {
+	highWater     bool
+	pendingStrong bool
+}
+
 // Server implements envoy.service.auth.v3.AuthorizationServer for agentgateway.
 type Server struct {
 	authv3.UnimplementedAuthorizationServer
@@ -173,6 +188,7 @@ type Server struct {
 	cacheMu     sync.Mutex
 	configCache *simplelru.LRU // enterpriseID -> *enterpriseConfig
 	usageCache  *simplelru.LRU // enterpriseID -> *enterpriseUsage
+	strongUsage *simplelru.LRU // enterpriseID -> strongUsageState
 	configGen   uint64
 	usageGen    uint64
 	configSF    singleflight.Group
@@ -200,6 +216,10 @@ func NewServer(cfg Config) (*Server, error) {
 	if cfg.ConfigCacheTTL <= 0 {
 		cfg.ConfigCacheTTL = cfg.PolicyCacheTTL
 	}
+	if math.IsNaN(cfg.BudgetHighWaterRatio) || math.IsInf(cfg.BudgetHighWaterRatio, 0) ||
+		cfg.BudgetHighWaterRatio <= 0 || cfg.BudgetHighWaterRatio > 1 {
+		cfg.BudgetHighWaterRatio = defaultBudgetHighWaterRatio
+	}
 	if cfg.Prices == nil {
 		cfg.Prices = NewPriceSource(PriceSourceConfig{Store: cfg.Store, CacheTTL: cfg.PolicyCacheTTL, Now: cfg.Now})
 	}
@@ -225,6 +245,10 @@ func NewServer(cfg Config) (*Server, error) {
 	if err != nil {
 		return nil, fmt.Errorf("gateway: enterprise usage cache: %w", err)
 	}
+	strongLRU, err := simplelru.NewLRU(defaultEnterpriseCacheSize, nil)
+	if err != nil {
+		return nil, fmt.Errorf("gateway: enterprise strong-usage cache: %w", err)
+	}
 	if cfg.EnforcePlan && cfg.Plans == nil {
 		return nil, errors.New("gateway: EnforcePlan needs Plans")
 	}
@@ -238,6 +262,7 @@ func NewServer(cfg Config) (*Server, error) {
 		limiters:    lru,
 		configCache: configLRU,
 		usageCache:  usageLRU,
+		strongUsage: strongLRU,
 	}
 	if cfg.Store != nil {
 		s.denials = make(chan gatewaystore.Event, cfg.DenialQueueSize)
@@ -300,6 +325,28 @@ func (s *Server) InvalidateEnterpriseUsage(enterpriseID string) {
 	s.usageGen++
 	s.usageCache.Remove(enterpriseID)
 	s.usageSF.Forget(enterpriseID)
+	s.cacheMu.Unlock()
+}
+
+// InvalidateEnterpriseUsageStrong evicts enterpriseID's cached budget usage
+// immediately and marks the next reload to use a strong store read instead of
+// bounded staleness, without disturbing cached policies or model prices.
+func (s *Server) InvalidateEnterpriseUsageStrong(enterpriseID string) {
+	if s == nil || s.usageCache == nil || enterpriseID == "" {
+		return
+	}
+	s.cacheMu.Lock()
+	s.usageGen++
+	s.usageCache.Remove(enterpriseID)
+	s.usageSF.Forget(enterpriseID)
+	if s.strongUsage != nil {
+		var st strongUsageState
+		if v, ok := s.strongUsage.Get(enterpriseID); ok {
+			st = v.(strongUsageState)
+		}
+		st.pendingStrong = true
+		s.strongUsage.Add(enterpriseID, st)
+	}
 	s.cacheMu.Unlock()
 }
 
@@ -488,6 +535,7 @@ func (s *Server) Check(ctx context.Context, req *authv3.CheckRequest) (*authv3.C
 			recordFailOpen(ReasonFailOpenStoreUnavailable)
 		} else {
 			budgetsWithUsage := assembleBudgetsWithUsage(id.EnterpriseID, entCfg.budgets, usage.byKey, now)
+			s.updateHighWater(id.EnterpriseID, budgetsWithUsage)
 			if exceeded, msg := checkBudgets(budgetsWithUsage, id); exceeded != nil {
 				s.emitAudit(ctx, id, info, "deny", "budget_exceeded", dec.PolicyID)
 				if !auditPaused {
@@ -510,6 +558,18 @@ func (s *Server) Check(ctx context.Context, req *authv3.CheckRequest) (*authv3.C
 			}
 			return deniedResponse(codes.PermissionDenied, typev3.StatusCode_Forbidden, "model_unpriced", msg, dec.PolicyID, b.BudgetID), nil
 		}
+	}
+
+	// Refuse LLM calls before asking approvers when telemetryGapAction is "deny"
+	// and this gateway token has prolonged OTLP silence. Non-LLM MCP calls are
+	// unaffected.
+	if info.Model != "" && s.cfg.TelemetryGap != nil && s.cfg.TelemetryGap.ShouldDenyLLM(id.EnterpriseID, info.GatewayTokenID) {
+		s.emitAudit(ctx, id, info, "deny", ReasonTelemetryUnavailable, dec.PolicyID)
+		if !auditPaused {
+			s.enqueueDenial(ctx, id, role, info, dec.PolicyID, ReasonTelemetryUnavailable, int32(typev3.StatusCode_ServiceUnavailable))
+		}
+		return deniedResponse(codes.Unavailable, typev3.StatusCode_ServiceUnavailable, ReasonTelemetryUnavailable,
+			"OTLP usage telemetry for this gateway is unavailable; refusing new LLM requests until telemetry resumes.", dec.PolicyID, ""), nil
 	}
 
 	// Last, so that a call refused for another reason neither asks anyone nor uses
@@ -538,6 +598,9 @@ func (s *Server) Check(ctx context.Context, req *authv3.CheckRequest) (*authv3.C
 		}
 	}
 
+	if s.cfg.TelemetryGap != nil && info.Model != "" {
+		s.cfg.TelemetryGap.RecordAllowedLLMCall(id.EnterpriseID, info.GatewayTokenID)
+	}
 	s.emitAudit(ctx, id, info, "allow", failOpenReason, dec.PolicyID)
 	return s.allowResponse(id, role, info, dec), nil
 }
@@ -545,6 +608,10 @@ func (s *Server) Check(ctx context.Context, req *authv3.CheckRequest) (*authv3.C
 // ReasonPlanRequired is the reason a call is refused because its enterprise's
 // plan stopped including the gateway more than entitlements.GatewayGrace ago.
 const ReasonPlanRequired = "plan_required"
+
+// ReasonTelemetryUnavailable is the reason an LLM call is refused when
+// gateway.telemetryGapAction is "deny" and OTLP spans have stopped arriving.
+const ReasonTelemetryUnavailable = "telemetry_unavailable"
 
 // Audit reasons recorded on allow events when gateway.failureMode: "allow"
 // degrades a transient error.
@@ -591,9 +658,11 @@ func (s *Server) listBudgetDefsForCheck(ctx context.Context, enterpriseID string
 	return s.cfg.Store.ListBudgetDefs(ctx, enterpriseID)
 }
 
-func (s *Server) listBudgetUsageForCheck(ctx context.Context, enterpriseID string, now time.Time) ([]gatewaystore.BudgetUsage, error) {
-	if hr, ok := s.cfg.Store.(hotStoreReader); ok {
-		return hr.ListBudgetUsageHot(ctx, enterpriseID, now)
+func (s *Server) listBudgetUsageForCheck(ctx context.Context, enterpriseID string, now time.Time, strong bool) ([]gatewaystore.BudgetUsage, error) {
+	if !strong {
+		if hr, ok := s.cfg.Store.(hotStoreReader); ok {
+			return hr.ListBudgetUsageHot(ctx, enterpriseID, now)
+		}
 	}
 	return s.cfg.Store.ListBudgetUsage(ctx, enterpriseID, now)
 }
@@ -701,6 +770,13 @@ func (s *Server) loadEnterpriseUsage(ctx context.Context, enterpriseID string, n
 		}
 	}
 	gen := s.usageGen
+	useStrong := false
+	if s.strongUsage != nil {
+		if v, ok := s.strongUsage.Get(enterpriseID); ok {
+			st := v.(strongUsageState)
+			useStrong = st.highWater || st.pendingStrong
+		}
+	}
 	s.cacheMu.Unlock()
 
 	ch := s.usageSF.DoChan(enterpriseID, func() (any, error) {
@@ -709,7 +785,7 @@ func (s *Server) loadEnterpriseUsage(ctx context.Context, enterpriseID string, n
 		loadNow := s.cfg.Now().UTC()
 		loadDay := gatewaystore.WindowStart(loadNow, gatewaystore.PeriodDaily)
 		loadMonth := gatewaystore.WindowStart(loadNow, gatewaystore.PeriodMonthly)
-		usages, err := s.listBudgetUsageForCheck(loadCtx, enterpriseID, loadNow)
+		usages, err := s.listBudgetUsageForCheck(loadCtx, enterpriseID, loadNow, useStrong)
 		if err != nil {
 			return nil, err
 		}
@@ -726,6 +802,19 @@ func (s *Server) loadEnterpriseUsage(ctx context.Context, enterpriseID string, n
 		s.cacheMu.Lock()
 		if s.usageGen == gen {
 			s.usageCache.Add(enterpriseID, eu)
+			if s.strongUsage != nil {
+				if v, ok := s.strongUsage.Get(enterpriseID); ok {
+					st := v.(strongUsageState)
+					if st.pendingStrong {
+						st.pendingStrong = false
+						if st.highWater {
+							s.strongUsage.Add(enterpriseID, st)
+						} else {
+							s.strongUsage.Remove(enterpriseID)
+						}
+					}
+				}
+			}
 		}
 		s.cacheMu.Unlock()
 		return eu, nil
@@ -757,6 +846,82 @@ func assembleBudgetsWithUsage(enterpriseID string, budgets []gatewaystore.Budget
 		out = append(out, gatewaystore.BudgetWithUsage{Budget: b, Usage: u})
 	}
 	return out
+}
+
+// maxBudgetUtilization returns the highest utilization ratio across all enabled
+// budgets in budgets and whether at least one enabled budget was present.
+func maxBudgetUtilization(budgets []gatewaystore.BudgetWithUsage) (float64, bool) {
+	var maxRatio float64
+	var hasEnabled bool
+	for i := range budgets {
+		bw := &budgets[i]
+		b := &bw.Budget
+		if !b.Enabled {
+			continue
+		}
+		hasEnabled = true
+		if b.MaxTokens > 0 {
+			if r := float64(bw.Usage.TotalTokens) / float64(b.MaxTokens); r > maxRatio {
+				maxRatio = r
+			}
+		}
+		if b.MaxUSDMicros > 0 {
+			if r := float64(bw.Usage.USDMicros) / float64(b.MaxUSDMicros); r > maxRatio {
+				maxRatio = r
+			}
+		}
+	}
+	return maxRatio, hasEnabled
+}
+
+func (s *Server) updateHighWater(enterpriseID string, budgets []gatewaystore.BudgetWithUsage) float64 {
+	maxRatio, _ := maxBudgetUtilization(budgets)
+	if s == nil || s.strongUsage == nil || enterpriseID == "" {
+		return maxRatio
+	}
+	hw := maxRatio >= s.cfg.BudgetHighWaterRatio
+	s.cacheMu.Lock()
+	var st strongUsageState
+	if v, ok := s.strongUsage.Get(enterpriseID); ok {
+		st = v.(strongUsageState)
+	}
+	st.highWater = hw
+	if st.highWater || st.pendingStrong {
+		s.strongUsage.Add(enterpriseID, st)
+	} else {
+		s.strongUsage.Remove(enterpriseID)
+	}
+	s.cacheMu.Unlock()
+	return maxRatio
+}
+
+// EvaluateBudgetUtilization computes the maximum utilization ratio across
+// enterpriseID's enabled budgets using a strong usage read and updates its
+// local high-water tracking. Enterprises without enabled budgets skip usage reads.
+func (s *Server) EvaluateBudgetUtilization(ctx context.Context, enterpriseID string) (float64, bool, error) {
+	if s == nil || s.cfg.Store == nil || enterpriseID == "" {
+		return 0, false, nil
+	}
+	entCfg, err := s.loadEnterpriseConfig(ctx, enterpriseID)
+	if err != nil {
+		return 0, false, err
+	}
+	if !entCfg.hasEnabledBudget {
+		s.updateHighWater(enterpriseID, nil)
+		return 0, false, nil
+	}
+	now := s.cfg.Now().UTC()
+	usages, err := s.cfg.Store.ListBudgetUsage(ctx, enterpriseID, now)
+	if err != nil {
+		return 0, false, err
+	}
+	byKey := make(map[usageKey]gatewaystore.BudgetUsage, len(usages))
+	for _, u := range usages {
+		byKey[usageKey{u.ScopeKind, u.ScopeID, u.Period}] = u
+	}
+	budgetsWithUsage := assembleBudgetsWithUsage(enterpriseID, entCfg.budgets, byKey, now)
+	maxRatio := s.updateHighWater(enterpriseID, budgetsWithUsage)
+	return maxRatio, true, nil
 }
 
 func checkBudgets(budgets []gatewaystore.BudgetWithUsage, id *authctx.Identity) (*gatewaystore.Budget, string) {
