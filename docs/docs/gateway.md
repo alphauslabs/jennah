@@ -10,10 +10,19 @@ Jennah governs LLM and MCP traffic at the network edge by pairing [`agentgateway
 When `gateway.enabled: true` is set in `config.yaml`, Jennah serves both Envoy v3 `ext_authz` (`Authorization/Check`) and native OTLP/gRPC `TraceService` (`Export`) on `gateway.extAuthzAddr` (default `:8085`; set `gateway.otlpAddr` to bind OTLP on a separate port).
 
 - **Dynamic policies:** Manage priority-ordered allow/deny rules per enterprise in the Web Console (**Agent gateway**) or via `jnh gateway policies set`. Rules match roles, API keys, model globs, MCP tools, and paths. Static YAML rules with `operatorEnforced: true` always run first as read-only guardrails.
-- **Fail-closed budgets:** Configure UTC daily or monthly token and USD spend caps (enterprise-wide or per API key) in the Web Console or via `jnh gateway budgets set`. Exhausted caps return HTTP `429` (`budget_exceeded`). USD spend is an estimate from [model prices](#model-prices), so set your own for discounts and regional rates.
+- **Fail-closed budgets:** Configure UTC daily or monthly token and USD spend caps (enterprise-wide or per API key) in the Web Console or via `jnh gateway budgets set`. Budgets are enforced fail-closed against recorded OTLP usage, and exhausted caps return HTTP `429` (`budget_exceeded`). USD spend is an estimate from [model prices](#model-prices), so set your own for discounts and regional rates. See [Budget enforcement semantics and limits](#budget-enforcement-semantics-and-limits) for overshoot windows and telemetry dependencies.
 - **Models with no price:** The built-in table prices specific Claude, OpenAI, Gemini, and Amazon Nova models, and not models released after it. When a USD cap covers the caller, a model with no price is refused with HTTP `403` (`model_unpriced`), because the cap could not limit it. [Add its price](#model-prices), or set `gateway.unpricedModels: "allow"` to let it through at $0. Callers with no USD cap are not affected, and token caps count every model. Traffic for these models shows as `unpriced`.
 - **Telemetry and cost attribution:** `agentgateway` exports OTLP/gRPC spans straight to `jennah:8085` (zero extra collector containers required; place an OpenTelemetry Collector in front if you also want to fan out to Jaeger or Datadog). Jennah computes deterministic micro-USD spend from its [model prices](#model-prices), optionally writes traces as received into an enterprise `captureDataset` (Jennah stores them as received and does not mask or redact content), and optionally batches gzipped JSONL audit files to S3 via `gateway.auditS3`.
 - **Approvals:** A policy with `requireApproval` holds the requests it matches until a person approves. For MCP tool calls, the gateway asks the policy's approvers itself, and each approval lets one identical call through. See [Gateway-enforced approvals](approvals.md#gateway-enforced-approvals).
+
+### Budget enforcement semantics and limits
+
+Jennah enforces budgets fail-closed as post-usage spend caps, not as pre-call reservations:
+
+- **Post-usage accounting:** On each request, `ext_authz` compares the caller's recorded UTC daily and monthly usage against enabled budget caps. Usage is updated when `agentgateway` exports OTLP spans after upstream calls complete; Jennah does not reserve estimated spend at admission time.
+- **Overshoot windows:** Actual spend can exceed a cap during concurrent in-flight requests, long-running streaming responses, multi-node `gateway.policyCacheTTL` windows (5 seconds by default, because usage cache invalidations are currently local to the node that ingested the OTLP span), and optional Cloud Spanner bounded-staleness reads on cache misses.
+- **Telemetry dependency and cache-write pricing:** Dropped OTLP spans or storage write failures (`PartialSuccess`) result in uncounted spend. Anthropic prompt cache writes are currently charged at the standard input rate until dedicated cache-write pricing is supported.
+- **What fails closed:** Store unavailability (`503` under the default `gateway.failureMode: "deny"`), models without a price under USD caps (`403 model_unpriced`), and subsequent requests once recorded usage reaches or exceeds the cap (`429 budget_exceeded`).
 
 ## Model prices
 
@@ -788,7 +797,7 @@ jnh gateway policies set refunds \
   --approvers dana@acme.example \
   --approval-quorum any --approval-ttl 24h
 
-# Enforce a fail-closed daily USD budget
+# Enforce a fail-closed daily USD spend cap (checked against recorded OTLP usage)
 jnh gateway budgets set prod-daily-usd --scope enterprise \
   --period daily --max-usd 50.00
 jnh gateway budgets list

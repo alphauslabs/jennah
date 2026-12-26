@@ -6,9 +6,9 @@ Agents and operators connect through [`agentgateway`](https://github.com/agentga
 
 | Layer | What it handles | Documentation |
 |---|---|---|
-| **Govern (Agent gateway)** | Fail-closed LLM and MCP policies, token and USD budgets, custom model prices, gateway-enforced tool approvals, and OTLP cost telemetry | [Agent gateway](gateway.md), [Approvals](approvals.md#gateway-enforced-approvals) |
-| **Remember (Agent memory)** | Execution logs, vector chunks, lexical search, and bi-temporal knowledge graphs written atomically and read from a single snapshot | [Scopes and subjects](scopes.md), [Forming memory](forming.md), [Retrieval channels](retrieval.md), [Temporal memory](temporal.md) |
-| **Store (Application datastore)** | Relational tables (users, orders, documents, and captured gateway traces) stored alongside agent memory with SQL predicates, joins, and exact vector search | [Application datastore](datastore.md), [Row operations](datastore-rows.md) |
+| **Govern (Agent gateway)** | Fail-closed LLM and MCP policies, post-usage token and USD spend caps, custom model prices, gateway-enforced tool approvals, and OTLP cost telemetry | [Agent gateway](gateway.md), [Approvals](approvals.md#gateway-enforced-approvals) |
+| **Remember (Agent memory, optional)** | Execution logs, vector chunks, lexical search, and bi-temporal knowledge graphs written atomically and read from a single snapshot | [Scopes and subjects](scopes.md), [Forming memory](forming.md), [Retrieval channels](retrieval.md), [Temporal memory](temporal.md) |
+| **Store (Application datastore, optional)** | Relational tables (users, orders, documents, and captured gateway traces) stored alongside agent memory with SQL predicates, joins, and exact vector search | [Application datastore](datastore.md), [Row operations](datastore-rows.md) |
 | **Decide (Approvals)** | Human approval requests and structured questions with an append-only audit log, checked by your application or enforced directly by the gateway | [Approvals](approvals.md) |
 
 ![Jennah architecture: clients send LLM and MCP calls to agentgateway (:3000), which gets an ext_authz decision from the Jennah control plane (:8085), forwards allowed calls to models, MCP servers, or jennah-proxy, and exports OTLP spans for audit. Clients also reach Jennah through jennah-proxy (:8090, REST and MCP) or directly over gRPC (:8080). State lives in PostgreSQL 16+, YugabyteDB, or Google Cloud Spanner.](assets/architecture-light.svg#only-light)
@@ -16,7 +16,7 @@ Agents and operators connect through [`agentgateway`](https://github.com/agentga
 
 ## Architecture: four layers, one control plane
 
-All four layers sit behind one enterprise tenant boundary and one [RBAC and selector model](access-control.md). Agent memory and the application datastore share the same transactional storage engine, so one query, one transaction, and one snapshot span both.
+All four layers sit behind one enterprise tenant boundary and one [RBAC and selector model](access-control.md). Agent memory and the application datastore are optional: teams deploying Jennah strictly as an AI governance gateway can leave memory, datasets, and embeddings unused with no extra runtime services or overhead. When enabled, agent memory and the application datastore share the same transactional storage engine, so one query, one transaction, and one snapshot span both.
 
 ### Govern: LLM and MCP gateway
 

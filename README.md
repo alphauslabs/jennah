@@ -17,7 +17,7 @@
 
 ---
 
-Jennah sits behind `agentgateway` over Envoy v3 `ext_authz` and OTLP to enforce fail-closed LLM and MCP policies, gateway-enforced MCP human approvals (SHA-256 canonical action binding and atomic single-use enforcement), hard USD and token budgets (including `403 model_unpriced` and `429 budget_exceeded`), and in-VPC prompt residency on one transactional **PostgreSQL 16+** database, with **Google Cloud Spanner**, and **YugabyteDB** (v2025.2+ YSQL) supported by the same conformance suite.
+Jennah sits behind `agentgateway` over Envoy v3 `ext_authz` and OTLP to provide gateway-enforced MCP human approvals (SHA-256 canonical action binding and atomic single-use enforcement), in-VPC prompt residency, fail-closed LLM and MCP policies, and fail-closed USD and token spend caps (including `403 model_unpriced` and `429 budget_exceeded`; see [budget enforcement semantics](docs/docs/gateway.md#budget-enforcement-semantics-and-limits)) on one transactional **PostgreSQL 16+** database, with **Google Cloud Spanner** and **YugabyteDB** (v2025.2+ YSQL) supported by the same conformance suite. Shared agent memory and application datasets are optional.
 
 **Full Apache 2.0, zero paywalls:** self-hosted Jennah runs unmetered with no SSO, RBAC, or gateway-token paywalls.
 
@@ -78,12 +78,12 @@ Jennah does not compete with LLM routers on provider adapter count; `agentgatewa
 
 | Capability | Jennah | Enterprise API / AI Gateways (Kong AI Gateway, Portkey, TrueFoundry) | OSS LLM & MCP Proxies (LiteLLM, Bifrost, ContextForge) | Infra Control Planes (`agentgateway` alone, `kgateway`, Envoy AI Gateway) |
 | :--- | :--- | :--- | :--- | :--- |
-| **Role** | Governance control plane + shared agent state | Enterprise API/LLM/MCP management | Model/MCP router and proxy | Network data plane or K8s Gateway API controller |
-| **Split control / data plane VPC residency** | Yes: `agentgateway` runs in your VPC; control plane sees only `ext_authz`/OTLP metadata | Varies (hybrid VPC options typically commercial) | Self-host full stack in VPC | Yes (data plane in VPC / cluster) |
-| **Hard USD & token budgets** | Yes: Apache 2.0 fail-closed ledger (`403 model_unpriced`, `429 budget_exceeded`) | Commercial / Enterprise tiers (e.g., Kong token limiting is Enterprise) | Virtual keys / basic budgets in OSS; enterprise sync gated | Rate limits / token counters; no billing ledger |
-| **Gateway-enforced MCP human approvals** | Yes: Apache 2.0 `ext_authz` hold, SHA-256 canonical binding, single-use replay | Mostly automated ACLs/OAuth (HITL where present is commercial, e.g., TrueFoundry) | Generally not built in (exceptions like Preloop focus on firewalling) | Data plane only (delegates to `ext_authz`) |
-| **OSS license without SSO/RBAC paywall** | Yes: Apache 2.0 control plane, OIDC SSO, RBAC, unlimited gateway tokens | Open-core or commercial; SSO/RBAC/governance gated | Core MIT/Apache 2.0; SSO/RBAC often Enterprise | Yes (Apache 2.0 OSS; commercial enterprise distros exist) |
-| **Shared agent state** | Built-in transactional memory and datasets on one DB (PostgreSQL 16+, YugabyteDB, or Cloud Spanner) | No | No | No |
+| **Role** | Governance control plane with optional shared agent state | Enterprise API/LLM/MCP management | Model/MCP router and proxy | Network data plane or K8s Gateway API controller |
+| **Gateway-enforced MCP human approvals** | Yes: Apache 2.0 `ext_authz` hold, SHA-256 canonical binding, and single-use enforcement | Varies; often automated ACLs/OAuth, with HITL commonly in commercial tiers | Typically not built in | Data plane only (delegates to `ext_authz`) |
+| **Split control / data plane VPC residency** | Yes: `agentgateway` runs in your VPC; control plane sees only `ext_authz`/OTLP metadata | Varies (hybrid VPC options often commercial) | Self-host full stack in VPC | Yes (data plane in VPC / cluster) |
+| **Fail-closed USD & token spend caps** | Yes: Apache 2.0 post-usage ledger (`403 model_unpriced`, `429 budget_exceeded`); subject to in-flight and OTLP telemetry lag | Often commercial / Enterprise tiers | Virtual keys and basic budgets in OSS; enterprise features vary by project | Rate limits and token counters; no billing ledger |
+| **OSS license without SSO/RBAC paywall** | Yes: Apache 2.0 control plane, OIDC SSO, RBAC, and unlimited gateway tokens | Open-core or commercial; SSO/RBAC/governance often gated | Core MIT/Apache 2.0; SSO/RBAC often in Enterprise editions | Yes (Apache 2.0 OSS; commercial enterprise distros exist) |
+| **Optional shared agent state** | Built-in transactional memory and datasets on one DB (PostgreSQL 16+, YugabyteDB, or Cloud Spanner); dormant when unused | No | No | No |
 
 ## Recipes
 
@@ -98,7 +98,9 @@ Jennah does not compete with LLM routers on provider adapter count; `agentgatewa
   <img alt="Jennah architecture: clients send LLM and MCP calls to agentgateway (:3000), which gets an ext_authz decision from the Jennah control plane (:8085), forwards allowed calls to models, MCP servers, or jennah-proxy, and exports OTLP spans for audit. Clients also reach Jennah through jennah-proxy (:8090, REST and MCP) or directly over gRPC (:8080). State lives in PostgreSQL 16+, Google Cloud Spanner, or YugabyteDB." src="docs/docs/assets/architecture-light.svg">
 </picture>
 
-## Go further: unified memory and application datasets
+## Go further: optional unified memory and application datasets
+
+Teams running Jennah strictly as an AI governance gateway can leave memory, datasets, and embeddings unused with no extra runtime services or overhead.
 
 Once your agents run behind the governance gateway, Jennah also provides shared state in the same transactional database and tenant boundary, consolidating what dedicated memory stores (such as Mem0 or Zep) typically split across separate vector, graph, and metadata databases:
 

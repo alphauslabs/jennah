@@ -16,6 +16,25 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Verify tagged commit is green on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git fetch origin main
+          if ! git merge-base --is-ancestor "${GITHUB_SHA}" origin/main; then
+            echo "::error::Tagged commit ${GITHUB_SHA} is not on origin/main."
+            exit 1
+          fi
+          runs_json=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/default.yml/runs?head_sha=${GITHUB_SHA}&branch=main&status=completed&per_page=10")
+          ok=$(printf '%s' "$runs_json" | jq '[.workflow_runs[]? | select(.conclusion == "success")] | length')
+          if [ "${ok}" -lt 1 ]; then
+            echo "::error::No completed green default.yml run found on main for ${GITHUB_SHA}."
+            printf '%s' "$runs_json" | jq -r '.workflow_runs[]? | "run \(.id): conclusion=\(.conclusion // "none") \(.html_url)"' >&2
+            exit 1
+          fi
+          echo "Verified green default.yml run on main for ${GITHUB_SHA}."
+
       - uses: actions/setup-go@v6
         with:
           go-version: "1.27"

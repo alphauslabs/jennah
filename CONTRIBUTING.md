@@ -41,7 +41,7 @@ make secrets
 
 ## Local Development Checks
 
-Format Go files with `goimports -w` (fallback: `go fmt ./...`) before building and testing. The `main` branch is protected by a ruleset requiring pull request review and all six CI checks (`build`, `test-postgres`, `test-spanner`, `test-app`, `test-docs`, and `secrets`):
+Format Go files with `goimports -w` (fallback: `go fmt ./...`) before building and testing. The `main` branch is protected by a ruleset requiring pull request review and all seven CI checks (`build`, `test-postgres`, `test-spanner`, `test-app`, `test-docs`, `test-deploy`, and `secrets`):
 
 ```bash
 # Build all Go binaries
@@ -67,6 +67,21 @@ make docs
 # Scan git history for secrets
 make secrets
 ```
+
+## Releasing and Tagging
+
+Release tags (`vMAJOR.MINOR.PATCH` and `jnh-vMAJOR.MINOR.PATCH`) must only be created after `default.yml` is green on `main` for the target commit. Use the gated helper script (or `make release-tag`):
+
+```bash
+# Verify checks without tagging or pushing
+./scripts/release-tag.sh --dry-run v0.18.4
+
+# Create and push the annotated tag after verifying CI
+./scripts/release-tag.sh v0.18.4
+# or: make release-tag TAG=v0.18.4
+```
+
+The `release-jnh.yml` workflow also checks that the tagged commit is an ancestor of `origin/main` and has a completed successful `default.yml` run before publishing release artifacts or updating the Homebrew tap.
 
 ## License
 

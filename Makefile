@@ -16,7 +16,7 @@ BASE = $(CURDIR)
 BINS = $(sort $(patsubst %/,%,$(dir $(shell grep -rl --include='*.go' '^package main' $(BASE) 2> /dev/null | grep -v '/vendor/' | grep -v '/examples/' | grep -v '/\.terraform/' | grep -v '/tools/'))))
 BINS := $(filter-out bin vendor,$(notdir $(BINS)))
 
-.PHONY: all clean test test-emulator emulator-up emulator-down dev-up dev-up-yb dev-seed dev-down dev-clean docs hooks secrets $(BINS)
+.PHONY: all clean test test-emulator emulator-up emulator-down dev-up dev-up-yb dev-seed dev-down dev-clean docs hooks secrets release-tag $(BINS)
 all: $(BINS)
 
 # Build the Zensical docs site (classic Material theme) into docs/site/. Source
@@ -81,6 +81,13 @@ secrets:
 	else \
 		go run github.com/zricethezav/gitleaks/v8@v8.30.1 git --redact --verbose --config .gitleaks.toml .; \
 	fi
+
+release-tag:
+	@if [ -z "$(TAG)" ]; then \
+		echo "usage: make release-tag TAG=vX.Y.Z (or jnh-vX.Y.Z)" >&2; \
+		exit 1; \
+	fi
+	@$(BASE)/scripts/release-tag.sh "$(TAG)"
 
 $(BINS):| $(BASE)/bin
 	@CGO_ENABLED=$(CGO_ENABLED) GO111MODULE=on go build -v -trimpath -ldflags "$(LDFLAGS_$@)" -o $(BASE)/bin/$@ ./$@
