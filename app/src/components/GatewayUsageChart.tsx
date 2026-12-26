@@ -6,6 +6,7 @@ import {
   formatTokenCount,
   formatUsageAxisTick,
   formatUsdMicros,
+  showUsageAxisLabel,
   type GatewayUsageGranularity,
   type GatewayUsageMetric,
   type GatewayUsageSeries,
@@ -22,7 +23,7 @@ const DEFAULT_SVG_WIDTH = 720;
 const MIN_SVG_WIDTH = 420;
 const SVG_HEIGHT = 220;
 const PAD_LEFT = 56;
-const PAD_RIGHT = 14;
+const PAD_RIGHT = 22;
 const PAD_TOP = 14;
 const PAD_BOTTOM = 30;
 const PLOT_H = SVG_HEIGHT - PAD_TOP - PAD_BOTTOM;
@@ -161,7 +162,7 @@ export default function GatewayUsageChart({
           {layout.bars.map((bar, idx) => {
             const xCenter = PAD_LEFT + slotW * idx + slotW / 2;
             const x = xCenter - barW / 2;
-            const showLabel = idx % labelEvery === 0 || idx === count - 1;
+            const showLabel = showUsageAxisLabel(idx, count, labelEvery);
             const isActive = activeIdx === idx;
             const barClass = bar.isCurrent ? "gw-chart-bar-current" : "";
 

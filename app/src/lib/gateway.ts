@@ -1031,3 +1031,12 @@ export function computeUsageChartLayout(
   });
   return { maxValue, ticks, bars };
 }
+
+// showUsageAxisLabel spaces x-axis ticks uniformly from the newest bucket
+// (count - 1) backwards so the current date/month is always labeled and
+// never collides with the previous stride tick.
+export function showUsageAxisLabel(idx: number, count: number, labelEvery: number): boolean {
+  if (count <= 0 || idx < 0 || idx >= count) return false;
+  const step = Math.max(1, Math.floor(labelEvery));
+  return (count - 1 - idx) % step === 0;
+}

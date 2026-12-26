@@ -52,6 +52,7 @@ import {
   formatUsageBucketLabel,
   formatUsageBucketTooltipHeading,
   normalizeUsageSeries,
+  showUsageAxisLabel,
   usageSeriesBucketValue,
 } from "./gateway";
 
@@ -555,4 +556,27 @@ test("normalizeUsage normalizes byGateway entries and defaults to empty array", 
   assert.deepEqual(usage.byGateway[1].models, ["gpt-5"]);
   assert.deepEqual(usage.byGateway[1].mcpTools, []);
   assert.deepEqual(usage.byGateway[1].keyIds, []);
+});
+
+test("showUsageAxisLabel anchors on the newest bucket and avoids trailing label collisions", () => {
+  assert.equal(showUsageAxisLabel(0, 0, 2), false);
+  assert.equal(showUsageAxisLabel(-1, 30, 2), false);
+  assert.equal(showUsageAxisLabel(30, 30, 2), false);
+
+  for (const count of [12, 30]) {
+    for (const labelEvery of [1, 2, 3, 4, 5]) {
+      const shown: number[] = [];
+      for (let i = 0; i < count; i++) {
+        if (showUsageAxisLabel(i, count, labelEvery)) shown.push(i);
+      }
+      assert.equal(shown.at(-1), count - 1, `count=${count}, labelEvery=${labelEvery} must label newest bucket`);
+      for (let j = 1; j < shown.length; j++) {
+        assert.equal(
+          shown[j] - shown[j - 1],
+          labelEvery,
+          `count=${count}, labelEvery=${labelEvery} uneven spacing between ${shown[j - 1]} and ${shown[j]}`,
+        );
+      }
+    }
+  }
 });
