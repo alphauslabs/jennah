@@ -104,11 +104,14 @@ REPO="$(gh repo view --json nameWithOwner --jq '.nameWithOwner')"
 echo "Checking default.yml workflow runs for ${REPO}@${LOCAL_SHA} on main..."
 RUNS_JSON="$(gh api "repos/${REPO}/actions/workflows/default.yml/runs?head_sha=${LOCAL_SHA}&branch=main&per_page=10")"
 
+SUCCESS_RUN_ID="$(printf '%s' "$RUNS_JSON" | jq -r '
+  [.workflow_runs[]? | select(.status == "completed" and .conclusion == "success")] | first | .id // empty
+')"
 SUCCESS_RUN_URL="$(printf '%s' "$RUNS_JSON" | jq -r '
   [.workflow_runs[]? | select(.status == "completed" and .conclusion == "success")] | first | .html_url // empty
 ')"
 
-if [[ -z "$SUCCESS_RUN_URL" ]]; then
+if [[ -z "$SUCCESS_RUN_ID" || -z "$SUCCESS_RUN_URL" ]]; then
   echo "release-tag: no completed green default.yml run found for ${LOCAL_SHA} on main:" >&2
   printf '%s' "$RUNS_JSON" | jq -r '
     if (.workflow_runs | length) == 0 then
@@ -120,13 +123,13 @@ if [[ -z "$SUCCESS_RUN_URL" ]]; then
   exit 1
 fi
 
-echo "Checking individual check runs for ${REPO}@${LOCAL_SHA}..."
-CHECKS_JSON="$(gh api "repos/${REPO}/commits/${LOCAL_SHA}/check-runs?per_page=100")"
+echo "Checking jobs for workflow run ${SUCCESS_RUN_ID} (${REPO}@${LOCAL_SHA})..."
+JOBS_JSON="$(gh api "repos/${REPO}/actions/runs/${SUCCESS_RUN_ID}/jobs?per_page=100")"
 
 FAILED=0
 for job in "${EXPECTED_JOBS[@]}"; do
-  JOB_STATUS="$(printf '%s' "$CHECKS_JSON" | jq -r --arg name "$job" '
-    [.check_runs[]? | select(.name == $name)]
+  JOB_STATUS="$(printf '%s' "$JOBS_JSON" | jq -r --arg name "$job" '
+    [.jobs[]? | select(.name == $name)]
     | sort_by(.completed_at // .started_at // "")
     | last
     | if . == null then "missing" else "\(.status)/\(.conclusion // "none")" end

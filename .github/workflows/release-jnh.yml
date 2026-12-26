@@ -6,6 +6,7 @@ on:
       - 'jnh-v*'
 
 permissions:
+  actions: read
   contents: write
 
 jobs:
@@ -27,13 +28,33 @@ jobs:
             exit 1
           fi
           runs_json=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/default.yml/runs?head_sha=${GITHUB_SHA}&branch=main&status=completed&per_page=10")
-          ok=$(printf '%s' "$runs_json" | jq '[.workflow_runs[]? | select(.conclusion == "success")] | length')
-          if [ "${ok}" -lt 1 ]; then
+          run_id=$(printf '%s' "$runs_json" | jq -r '
+            [.workflow_runs[]? | select(.conclusion == "success")] | first | .id // empty
+          ')
+          if [ -z "${run_id}" ]; then
             echo "::error::No completed green default.yml run found on main for ${GITHUB_SHA}."
             printf '%s' "$runs_json" | jq -r '.workflow_runs[]? | "run \(.id): conclusion=\(.conclusion // "none") \(.html_url)"' >&2
             exit 1
           fi
-          echo "Verified green default.yml run on main for ${GITHUB_SHA}."
+          jobs_json=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${run_id}/jobs?per_page=100")
+          failed=0
+          for job in build test-postgres test-spanner test-app test-docs test-deploy secrets; do
+            job_status=$(printf '%s' "$jobs_json" | jq -r --arg name "$job" '
+              [.jobs[]? | select(.name == $name)]
+              | sort_by(.completed_at // .started_at // "")
+              | last
+              | if . == null then "missing" else "\(.status)/\(.conclusion // "none")" end
+            ')
+            echo "  - ${job}: ${job_status}"
+            if [ "${job_status}" != "completed/success" ]; then
+              failed=1
+            fi
+          done
+          if [ "${failed}" -ne 0 ]; then
+            echo "::error::One or more required default.yml jobs are not green on main for ${GITHUB_SHA}."
+            exit 1
+          fi
+          echo "Verified green default.yml run ${run_id} and required jobs on main for ${GITHUB_SHA}."
 
       - uses: actions/setup-go@v6
         with:
