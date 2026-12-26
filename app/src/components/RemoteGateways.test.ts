@@ -28,3 +28,11 @@ test("RemoteGateways renders the revoked toggle bar, empty-active message, and C
     /\.gw-list-bar\s*\{[^}]*display:\s*flex;[^}]*justify-content:\s*flex-end;[^}]*align-items:\s*center;[^}]*margin-bottom:\s*10px;/,
   );
 });
+
+test("RemoteGateways renders GatewayTopology above the guide and token table", () => {
+  assert.match(CODE, /import\s+GatewayTopology\s+from\s+"@\/components\/GatewayTopology";/);
+  const topoIdx = CODE.indexOf("<GatewayTopology");
+  const guideIdx = CODE.indexOf("showRemoteGatewayGuide(tokens, loadFailed)");
+  assert.ok(topoIdx > 0, "GatewayTopology must be rendered");
+  assert.ok(guideIdx > topoIdx, "GatewayTopology must render before setup guide");
+});

@@ -813,7 +813,7 @@ func (s *Store) GetUsage(ctx context.Context, enterpriseID string, since, until 
 	out := UsageSummary{Since: since, Until: until}
 
 	stmt := spanner.Statement{
-		SQL: `SELECT Outcome, Model, KeyId, InputTokens, OutputTokens, CachedTokens, UsdMicros, PricingStatus
+		SQL: `SELECT Outcome, Model, McpTool, KeyId, GatewayTokenId, InputTokens, OutputTokens, CachedTokens, UsdMicros, PricingStatus
 		      FROM GatewayEvents
 		      WHERE EnterpriseId = @ent
 		        AND OccurredAt >= @since
@@ -831,6 +831,7 @@ func (s *Store) GetUsage(ctx context.Context, enterpriseID string, since, until 
 
 	byModel := map[string]*ModelUsage{}
 	byKey := map[string]*KeyUsage{}
+	var byGateway GatewayUsageAccumulator
 
 	for {
 		row, err := iter.Next()
@@ -841,12 +842,12 @@ func (s *Store) GetUsage(ctx context.Context, enterpriseID string, since, until 
 			return UsageSummary{}, fmt.Errorf("gatewaystore: get usage: %w", err)
 		}
 		var (
-			outcome, pricingStatus string
-			model, keyID           spanner.NullString
-			inTok, outTok, cTok    int64
-			usdMicros              int64
+			outcome, pricingStatus       string
+			model, mcpTool, keyID, gwTok spanner.NullString
+			inTok, outTok, cTok          int64
+			usdMicros                    int64
 		)
-		if err := row.Columns(&outcome, &model, &keyID, &inTok, &outTok, &cTok, &usdMicros, &pricingStatus); err != nil {
+		if err := row.Columns(&outcome, &model, &mcpTool, &keyID, &gwTok, &inTok, &outTok, &cTok, &usdMicros, &pricingStatus); err != nil {
 			return UsageSummary{}, fmt.Errorf("gatewaystore: scan usage row: %w", err)
 		}
 		out.TotalRequests++
@@ -866,6 +867,18 @@ func (s *Store) GetUsage(ctx context.Context, enterpriseID string, since, until 
 		if PricingStatus(pricingStatus) == PricingUnpriced {
 			out.UnpricedRequests++
 		}
+		byGateway.Add(
+			gwTok.StringVal,
+			Outcome(outcome),
+			model.StringVal,
+			mcpTool.StringVal,
+			keyID.StringVal,
+			inTok,
+			outTok,
+			cTok,
+			usdMicros,
+			PricingStatus(pricingStatus),
+		)
 
 		if m := model.StringVal; m != "" {
 			mu := byModel[m]

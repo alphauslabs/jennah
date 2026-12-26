@@ -1,0 +1,623 @@
+"use client";
+
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import LocalTime from "@/components/LocalTime";
+import {
+  callerLabel,
+  formatTokenCount,
+  formatUsdMicros,
+  type GatewayApiKeyRef,
+  type GatewayEffect,
+  type GatewayToken,
+  type GatewayTokenUsage,
+  type GatewayWindowRange,
+} from "@/lib/gateway";
+import {
+  buildGatewayTopology,
+  formatCompactRequests,
+  truncateLabel,
+  type TopologyGatewayNode,
+} from "@/lib/gatewayTopology";
+
+const BOUNDED_RANGES: readonly GatewayWindowRange[] = ["24h", "7d", "30d", "90d"];
+const DEFAULT_SVG_WIDTH = 860;
+const MIN_SVG_WIDTH = 680;
+
+interface Props {
+  tokens: GatewayToken[];
+  showRevoked: boolean;
+  byGateway: GatewayTokenUsage[];
+  apiKeys: GatewayApiKeyRef[];
+  controlPlaneEndpoint: string;
+  otlpEnabled: boolean;
+  defaultEffect: GatewayEffect;
+  policyCount: number;
+  budgetCount: number;
+  maxTokens: number;
+  range: GatewayWindowRange;
+  rangeLoading: boolean;
+  onRangeChange?: (r: GatewayWindowRange) => void;
+  canReadEvents: boolean;
+  onViewEvents?: (tokenId: string) => void;
+}
+
+function gatewaySummaryLine(g: TopologyGatewayNode): string {
+  if (g.state === "preview") return "agentgateway v1.8.1";
+  if (g.state === "revoked") {
+    return g.requestCount > 0
+      ? `revoked | ${formatCompactRequests(g.requestCount)}`
+      : "revoked";
+  }
+  if (g.state === "never") return "never used";
+  if (g.state === "idle") return "no traffic in window";
+  return `${formatCompactRequests(g.requestCount)} | ${formatUsdMicros(g.usdMicros)}`;
+}
+
+function stateDotColor(state: TopologyGatewayNode["state"]): string {
+  switch (state) {
+    case "active":
+      return "#16a34a";
+    case "idle":
+      return "#d97706";
+    case "revoked":
+      return "#9ca3af";
+    case "never":
+    case "preview":
+      return "#ffffff";
+  }
+}
+
+function stateDotStroke(state: TopologyGatewayNode["state"]): string {
+  switch (state) {
+    case "active":
+      return "#15803d";
+    case "idle":
+      return "#b45309";
+    case "revoked":
+      return "#6b7280";
+    case "never":
+    case "preview":
+      return "#9ca3af";
+  }
+}
+
+function statePillClass(state: TopologyGatewayNode["state"]): string {
+  switch (state) {
+    case "active":
+      return "gw-pill-allow";
+    case "idle":
+      return "gw-pill-error";
+    case "revoked":
+    case "never":
+    case "preview":
+      return "gw-pill-muted";
+  }
+}
+
+export default function GatewayTopology(props: Props) {
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [hoveredId, setHoveredId] = useState<string | null>(null);
+  const [filterText, setFilterText] = useState("");
+  const stageRef = useRef<HTMLDivElement>(null);
+  const [svgWidth, setSvgWidth] = useState(DEFAULT_SVG_WIDTH);
+
+  useLayoutEffect(() => {
+    const el = stageRef.current;
+    if (!el) return;
+    const obs = new ResizeObserver(([entry]) => {
+      const w = Math.max(MIN_SVG_WIDTH, Math.round(entry.contentRect.width));
+      setSvgWidth((prev) => (Math.abs(prev - w) > 1 ? w : prev));
+    });
+    obs.observe(el);
+    return () => obs.disconnect();
+  }, []);
+
+  const layout = useMemo(
+    () =>
+      buildGatewayTopology({
+        tokens: props.tokens,
+        showRevoked: props.showRevoked,
+        byGateway: props.range === "all" ? [] : props.byGateway,
+        apiKeys: props.apiKeys,
+        controlPlaneEndpoint: props.controlPlaneEndpoint,
+        otlpEnabled: props.otlpEnabled,
+        defaultEffect: props.defaultEffect,
+        policyCount: props.policyCount,
+        budgetCount: props.budgetCount,
+        maxTokens: props.maxTokens,
+        filterText,
+        width: svgWidth,
+      }),
+    [
+      props.tokens,
+      props.showRevoked,
+      props.range,
+      props.byGateway,
+      props.apiKeys,
+      props.controlPlaneEndpoint,
+      props.otlpEnabled,
+      props.defaultEffect,
+      props.policyCount,
+      props.budgetCount,
+      props.maxTokens,
+      filterText,
+      svgWidth,
+    ],
+  );
+
+  const activeId = hoveredId ?? selectedId;
+
+  const focus = useMemo(() => {
+    if (!activeId) return null;
+    const gwIds = new Set<string>();
+    const epIds = new Set<string>();
+    if (activeId.startsWith("gw:")) {
+      gwIds.add(activeId);
+      for (const e of layout.callerEdges) {
+        if (e.gatewayId === activeId) epIds.add(e.endpointId);
+      }
+      for (const e of layout.targetEdges) {
+        if (e.gatewayId === activeId) epIds.add(e.endpointId);
+      }
+    } else {
+      epIds.add(activeId);
+      for (const e of layout.callerEdges) {
+        if (e.endpointId === activeId) gwIds.add(e.gatewayId);
+      }
+      for (const e of layout.targetEdges) {
+        if (e.endpointId === activeId) gwIds.add(e.gatewayId);
+      }
+    }
+    return { gwIds, epIds };
+  }, [activeId, layout.callerEdges, layout.targetEdges]);
+
+  const selectedGw = useMemo(
+    () => (selectedId ? layout.gateways.find((g) => g.id === selectedId) ?? null : null),
+    [selectedId, layout.gateways],
+  );
+
+  const cp = layout.controlPlane;
+  const net = layout.networkBox;
+  const netBottom = net.y + net.h;
+
+  const tokenQuotaChip =
+    cp.maxTokens > 0
+      ? `${cp.activeTokens} / ${cp.maxTokens} tokens`
+      : `${cp.activeTokens} active token${cp.activeTokens === 1 ? "" : "s"}`;
+
+  const cpChips = [
+    `${cp.policyCount} ${cp.policyCount === 1 ? "policy" : "policies"}`,
+    `${cp.budgetCount} ${cp.budgetCount === 1 ? "budget" : "budgets"}`,
+    `default: ${cp.defaultEffect}`,
+    `OTLP: ${cp.otlpEnabled ? "on" : "off"}`,
+    tokenQuotaChip,
+  ];
+
+  const showFilter = layout.totalGateways > 8;
+
+  return (
+    <section className="card gw-topo-card">
+      <div className="gw-topo-head">
+        <div>
+          <h2 style={{ marginBottom: 2 }}>Gateway topology</h2>
+          <p className="muted" style={{ margin: 0, fontSize: 12.5 }}>
+            {layout.preview
+              ? "Preview of how remote agentgateway instances connect to Jennah."
+              : props.range === "all"
+                ? "Per-gateway traffic overlays apply to bounded windows. Select 24h, 7d, 30d, or 90d."
+                : "Click a gateway to inspect observed traffic, callers, models, and MCP tools."}
+          </p>
+        </div>
+        {props.canReadEvents && props.onRangeChange && (
+          <div className="gw-chart-toggle" role="group" aria-label="Topology time window">
+            {BOUNDED_RANGES.map((r) => (
+              <button
+                key={r}
+                type="button"
+                className={`btn small${props.range === r ? " is-on" : ""}`}
+                aria-pressed={props.range === r}
+                disabled={props.rangeLoading}
+                onClick={() => props.onRangeChange?.(r)}
+              >
+                {r}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {showFilter && (
+        <div className="gw-topo-filter-bar">
+          <input
+            className="gw-input"
+            aria-label="Filter gateways in topology"
+            placeholder="Filter gateways by name or suffix..."
+            value={filterText}
+            onChange={(e) => setFilterText(e.target.value)}
+          />
+          {layout.hiddenGateways > 0 && (
+            <span className="muted" style={{ fontSize: 12.5 }}>
+              Showing top {layout.gateways.length} of {layout.gateways.length + layout.hiddenGateways} gateways (sorted by traffic, then last used).
+            </span>
+          )}
+        </div>
+      )}
+
+      <div className="gw-topo-stage" ref={stageRef}>
+        <svg
+          className="gw-topo-svg"
+          width={layout.width}
+          height={layout.height}
+          role="img"
+          aria-label={
+            layout.preview
+              ? `Preview topology: your-gateway connects to Jennah control plane at ${cp.host}`
+              : `Gateway topology: ${layout.gateways.length} gateway node${layout.gateways.length === 1 ? "" : "s"} connected to Jennah control plane at ${cp.host}`
+          }
+          onClick={() => setSelectedId(null)}
+        >
+          <defs>
+            <marker
+              id="gw-topo-arrow-auth"
+              viewBox="0 0 10 10"
+              refX="8.5"
+              refY="5"
+              markerWidth="6"
+              markerHeight="6"
+              orient="auto"
+            >
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#7e6410" />
+            </marker>
+            <marker
+              id="gw-topo-arrow-otlp"
+              viewBox="0 0 10 10"
+              refX="8.5"
+              refY="5"
+              markerWidth="6"
+              markerHeight="6"
+              orient="auto"
+            >
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#1d5fbf" />
+            </marker>
+          </defs>
+
+          {/* Customer network boundary */}
+          <rect
+            x={net.x}
+            y={net.y}
+            width={net.w}
+            height={net.h}
+            rx={12}
+            className="gw-topo-net-box"
+          />
+          <text x={net.x + 18} y={net.y + 24} className="gw-topo-box-title">
+            Your network
+          </text>
+          <text x={net.x + 114} y={net.y + 24} className="gw-topo-box-sub">
+            prompts, replies, and provider keys stay here
+          </text>
+
+          {/* Column headings */}
+          <text x={layout.colX.callers} y={net.y + 50} className="gw-topo-col-label">
+            CALLERS
+          </text>
+          <text x={layout.colX.gateways} y={net.y + 50} className="gw-topo-col-label">
+            REMOTE GATEWAYS
+          </text>
+          <text x={layout.colX.targets} y={net.y + 50} className="gw-topo-col-label">
+            MODELS &amp; MCP TOOLS
+          </text>
+
+          {/* Control-plane trunk behind gateway cards */}
+          <line
+            x1={cp.trunkX}
+            y1={cp.trunkTopY}
+            x2={cp.trunkX}
+            y2={cp.trunkBottomY}
+            className="gw-topo-trunk"
+          />
+
+          {/* Data-plane edges drawn behind cards */}
+          {layout.callerEdges.map((e) => {
+            const on = focus ? focus.gwIds.has(e.gatewayId) && focus.epIds.has(e.endpointId) : false;
+            const dim = Boolean(focus) && !on;
+            return (
+              <path
+                key={e.id}
+                d={e.path}
+                className={`gw-topo-edge${e.muted ? " is-muted" : ""}${on ? " is-on" : ""}${dim ? " is-dim" : ""}`}
+              />
+            );
+          })}
+          {layout.targetEdges.map((e) => {
+            const on = focus ? focus.gwIds.has(e.gatewayId) && focus.epIds.has(e.endpointId) : false;
+            const dim = Boolean(focus) && !on;
+            return (
+              <path
+                key={e.id}
+                d={e.path}
+                className={`gw-topo-edge${e.muted ? " is-muted" : ""}${on ? " is-on" : ""}${dim ? " is-dim" : ""}`}
+              />
+            );
+          })}
+
+          {/* Caller nodes */}
+          {layout.callers.map((c) => {
+            const isDim = Boolean(focus) && !focus!.epIds.has(c.id);
+            const isOn = Boolean(focus) && focus!.epIds.has(c.id);
+            const interactive = c.kind !== "placeholder" && c.kind !== "overflow";
+            const maxChars = Math.max(18, Math.floor((c.w - 24) / 6.8));
+            return (
+              <g
+                key={c.id}
+                className={`gw-topo-ep is-caller${isDim ? " is-dim" : ""}${isOn ? " is-on" : ""}${c.kind === "placeholder" || c.kind === "overflow" ? " is-soft" : ""}`}
+                onPointerEnter={interactive ? () => setHoveredId(c.id) : undefined}
+                onPointerLeave={interactive ? () => setHoveredId((h) => (h === c.id ? null : h)) : undefined}
+              >
+                <title>{c.revoked ? `${c.label} (revoked API key)` : c.label}</title>
+                <rect x={c.x} y={c.y} width={c.w} height={c.h} rx={7} className="gw-topo-ep-rect" />
+                <text x={c.x + 12} y={c.cy + 4} className="gw-topo-ep-text">
+                  {truncateLabel(c.revoked ? `${c.label} (revoked)` : c.label, maxChars)}
+                </text>
+              </g>
+            );
+          })}
+
+          {/* Target nodes (models and MCP tools) */}
+          {layout.targets.map((t) => {
+            const isDim = Boolean(focus) && !focus!.epIds.has(t.id);
+            const isOn = Boolean(focus) && focus!.epIds.has(t.id);
+            const interactive = t.kind !== "placeholder" && t.kind !== "overflow";
+            const maxChars = Math.max(18, Math.floor((t.w - 24) / 7.2));
+            return (
+              <g
+                key={t.id}
+                className={`gw-topo-ep${isDim ? " is-dim" : ""}${isOn ? " is-on" : ""}${t.kind === "mcp" ? " is-mcp" : ""}${t.kind === "placeholder" || t.kind === "overflow" ? " is-soft" : ""}`}
+                onPointerEnter={interactive ? () => setHoveredId(t.id) : undefined}
+                onPointerLeave={interactive ? () => setHoveredId((h) => (h === t.id ? null : h)) : undefined}
+              >
+                <title>{t.label}</title>
+                <rect x={t.x} y={t.y} width={t.w} height={t.h} rx={7} className="gw-topo-ep-rect" />
+                <text x={t.x + 12} y={t.cy + 4} className="gw-topo-ep-text">
+                  {truncateLabel(t.label, maxChars)}
+                </text>
+              </g>
+            );
+          })}
+
+          {/* Gateway nodes */}
+          {layout.gateways.map((g) => {
+            const isDim = Boolean(focus) && !focus!.gwIds.has(g.id);
+            const isSel = selectedId === g.id;
+            const isOn = isSel || (Boolean(focus) && focus!.gwIds.has(g.id));
+            const issueCount = g.deniedRequests + g.errorRequests;
+            const maxNameChars = Math.max(14, Math.floor((g.w - 92) / 7.2));
+            return (
+              <g
+                key={g.id}
+                className={`gw-topo-gw is-${g.state}${isDim ? " is-dim" : ""}${isOn ? " is-on" : ""}${isSel ? " is-sel" : ""}`}
+                tabIndex={0}
+                role="button"
+                aria-label={`${g.name} gateway, ${g.state}, ${gatewaySummaryLine(g)}`}
+                aria-pressed={isSel}
+                onPointerEnter={() => setHoveredId(g.id)}
+                onPointerLeave={() => setHoveredId((h) => (h === g.id ? null : h))}
+                onClick={(ev) => {
+                  ev.stopPropagation();
+                  setSelectedId((cur) => (cur === g.id ? null : g.id));
+                }}
+                onKeyDown={(ev) => {
+                  if (ev.key === "Enter" || ev.key === " ") {
+                    ev.preventDefault();
+                    setSelectedId((cur) => (cur === g.id ? null : g.id));
+                  }
+                }}
+              >
+                <title>{`${g.name}${g.last4 ? ` (...${g.last4})` : ""} - ${g.state}`}</title>
+                <rect x={g.x} y={g.y} width={g.w} height={g.h} rx={9} className="gw-topo-gw-rect" />
+                <circle
+                  cx={g.x + 16}
+                  cy={g.y + 22}
+                  r={4.5}
+                  fill={stateDotColor(g.state)}
+                  stroke={stateDotStroke(g.state)}
+                  strokeWidth={1.5}
+                />
+                <text x={g.x + 28} y={g.y + 26} className="gw-topo-gw-name">
+                  {truncateLabel(g.name, maxNameChars)}
+                </text>
+                {g.last4 ? (
+                  <text x={g.x + g.w - 12} y={g.y + 25} textAnchor="end" className="gw-topo-gw-suffix">
+                    ...{g.last4}
+                  </text>
+                ) : g.isLocal ? (
+                  <text x={g.x + g.w - 12} y={g.y + 25} textAnchor="end" className="gw-topo-gw-suffix">
+                    shared
+                  </text>
+                ) : null}
+                <text x={g.x + 14} y={g.y + 49} className="gw-topo-gw-meta">
+                  {gatewaySummaryLine(g)}
+                </text>
+                {issueCount > 0 && g.state === "active" && (
+                  <text x={g.x + g.w - 12} y={g.y + 49} textAnchor="end" className="gw-topo-gw-alert">
+                    {g.deniedRequests > 0 ? `${g.deniedRequests} denied` : `${g.errorRequests} err`}
+                  </text>
+                )}
+              </g>
+            );
+          })}
+
+          {/* Control-plane channel arrows */}
+          {cp.otlpEnabled ? (
+            <>
+              <line x1={cp.authArrowX} y1={netBottom + 10} x2={cp.otlpArrowX} y2={netBottom + 10} className="gw-topo-trunk" />
+              <line x1={cp.authArrowX} y1={cp.y - 10} x2={cp.otlpArrowX} y2={cp.y - 10} className="gw-topo-trunk" />
+              <line
+                x1={cp.authArrowX}
+                y1={cp.authArrowTopY}
+                x2={cp.authArrowX}
+                y2={cp.authArrowBottomY}
+                className="gw-topo-cp-arrow-auth"
+                markerEnd="url(#gw-topo-arrow-auth)"
+              />
+              <line
+                x1={cp.otlpArrowX}
+                y1={cp.otlpArrowBottomY}
+                x2={cp.otlpArrowX}
+                y2={cp.otlpArrowTopY}
+                className="gw-topo-cp-arrow-otlp"
+                markerEnd="url(#gw-topo-arrow-otlp)"
+              />
+              <text x={cp.authArrowX - 14} y={netBottom + 34} textAnchor="end" className="gw-topo-arrow-label">
+                {cp.tls ? "ext_authz (gRPC / TLS)" : "ext_authz (gRPC)"}
+              </text>
+              <text x={cp.authArrowX - 14} y={netBottom + 49} textAnchor="end" className="gw-topo-arrow-sub">
+                policies, approvals, and budgets
+              </text>
+              <text x={cp.otlpArrowX + 14} y={netBottom + 34} textAnchor="start" className="gw-topo-arrow-label">
+                OTLP usage
+              </text>
+              <text x={cp.otlpArrowX + 14} y={netBottom + 49} textAnchor="start" className="gw-topo-arrow-sub">
+                metadata only
+              </text>
+            </>
+          ) : (
+            <>
+              <line
+                x1={cp.authArrowX}
+                y1={cp.authArrowTopY}
+                x2={cp.authArrowX}
+                y2={cp.authArrowBottomY}
+                className="gw-topo-cp-arrow-auth"
+                markerEnd="url(#gw-topo-arrow-auth)"
+              />
+              <text x={cp.authArrowX - 14} y={netBottom + 34} textAnchor="end" className="gw-topo-arrow-label">
+                {cp.tls ? "ext_authz (gRPC / TLS)" : "ext_authz (gRPC)"}
+              </text>
+              <text x={cp.authArrowX - 14} y={netBottom + 49} textAnchor="end" className="gw-topo-arrow-sub">
+                policies, approvals, and budgets
+              </text>
+            </>
+          )}
+
+          {/* Jennah control plane box */}
+          <rect
+            x={cp.x}
+            y={cp.y}
+            width={cp.w}
+            height={cp.h}
+            rx={12}
+            className="gw-topo-cp-box"
+          />
+          <text x={cp.x + cp.w / 2} y={cp.y + 28} textAnchor="middle" className="gw-topo-cp-title">
+            Jennah control plane
+          </text>
+          <text x={cp.x + cp.w / 2} y={cp.y + 46} textAnchor="middle" className="gw-topo-cp-host">
+            {cp.host} ({cp.tls ? "TLS" : "plaintext gRPC"})
+          </text>
+          <text x={cp.x + cp.w / 2} y={cp.y + 68} textAnchor="middle" className="gw-topo-cp-meta">
+            {cpChips.join("   |   ")}
+          </text>
+        </svg>
+      </div>
+
+      <div className="gw-topo-legend muted">
+        <span><i className="gw-topo-dot is-active" /> Active in window</span>
+        <span><i className="gw-topo-dot is-idle" /> Idle in window</span>
+        <span><i className="gw-topo-dot is-never" /> Never used</span>
+        {props.showRevoked && <span><i className="gw-topo-dot is-revoked" /> Revoked</span>}
+      </div>
+
+      {selectedGw && (
+        <div className="gw-topo-detail">
+          <div className="gw-topo-detail-head">
+            <div className="gw-topo-detail-title">
+              <strong>{selectedGw.name}</strong>
+              {selectedGw.last4 ? (
+                <code>jennah_gw_...{selectedGw.last4}</code>
+              ) : selectedGw.isLocal ? (
+                <span className="muted" style={{ fontSize: 12.5 }}>shared secret / local</span>
+              ) : null}
+              <span className={`gw-pill ${statePillClass(selectedGw.state)}`}>{selectedGw.state}</span>
+            </div>
+            <div className="gw-topo-detail-actions">
+              <span className="muted" style={{ fontSize: 12.5 }}>
+                Last used:{" "}
+                {selectedGw.lastUsedAt ? <LocalTime iso={selectedGw.lastUsedAt} /> : selectedGw.isLocal ? "see events" : "never"}
+              </span>
+              {props.canReadEvents && props.onViewEvents && selectedGw.state !== "preview" && (
+                <button
+                  type="button"
+                  className="btn small"
+                  onClick={() => props.onViewEvents?.(selectedGw.tokenId)}
+                >
+                  View events
+                </button>
+              )}
+            </div>
+          </div>
+
+          {selectedGw.state === "preview" ? (
+            <p className="muted" style={{ margin: "6px 0 0", fontSize: 13 }}>
+              Create a gateway token below, configure <code>agentgateway</code> with <code>{cp.host}</code>, and live traffic will appear here automatically.
+            </p>
+          ) : (
+            <div className="gw-topo-detail-grid">
+              <div>
+                <span className="gw-topo-detail-label">Allow / Deny / Error</span>
+                <span className="gw-topo-detail-val">
+                  {selectedGw.allowedRequests} / {selectedGw.deniedRequests} / {selectedGw.errorRequests}
+                </span>
+              </div>
+              <div>
+                <span className="gw-topo-detail-label">Tokens</span>
+                <span className="gw-topo-detail-val">{formatTokenCount(selectedGw.totalTokens)}</span>
+              </div>
+              <div>
+                <span className="gw-topo-detail-label">Estimated USD</span>
+                <span className="gw-topo-detail-val">
+                  {formatUsdMicros(selectedGw.usdMicros)}
+                  {selectedGw.hasUnpriced && (
+                    <>
+                      {" "}
+                      <span className="gw-pill gw-pill-error">unpriced</span>
+                    </>
+                  )}
+                </span>
+              </div>
+              <div>
+                <span className="gw-topo-detail-label">Callers ({selectedGw.keyIds.length})</span>
+                <span className="gw-topo-detail-val">
+                  {selectedGw.keyIds.length === 0
+                    ? "-"
+                    : selectedGw.keyIds
+                        .slice(0, 4)
+                        .map((keyId) => callerLabel({ keyId, actorId: "", authType: "api_key" }, props.apiKeys))
+                        .join(", ") + (selectedGw.keyIds.length > 4 ? ` (+${selectedGw.keyIds.length - 4})` : "")}
+                </span>
+              </div>
+              <div>
+                <span className="gw-topo-detail-label">Models ({selectedGw.models.length})</span>
+                <span className="gw-topo-detail-val">
+                  {selectedGw.models.length === 0
+                    ? "-"
+                    : selectedGw.models.slice(0, 4).join(", ") +
+                      (selectedGw.models.length > 4 ? ` (+${selectedGw.models.length - 4})` : "")}
+                </span>
+              </div>
+              <div>
+                <span className="gw-topo-detail-label">MCP tools ({selectedGw.mcpTools.length})</span>
+                <span className="gw-topo-detail-val">
+                  {selectedGw.mcpTools.length === 0
+                    ? "-"
+                    : selectedGw.mcpTools.slice(0, 4).join(", ") +
+                      (selectedGw.mcpTools.length > 4 ? ` (+${selectedGw.mcpTools.length - 4})` : "")}
+                </span>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}

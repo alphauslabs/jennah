@@ -100,6 +100,7 @@ export default function GatewayUsageChart({
               </button>
             ))}
           </div>
+          <span className="gw-tabs-sep" aria-hidden="true" />
           <div className="gw-chart-toggle" role="group" aria-label="Chart metric">
             {(
               [

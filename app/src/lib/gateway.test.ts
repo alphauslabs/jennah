@@ -500,3 +500,59 @@ test("normalizeUsageSeries and chart layout handle daily, monthly, empty, and st
   assert.equal(reqLayout.bars[0].deniedRatio, 0.2);
   assert.equal(reqLayout.bars[0].errorRatio, 0.1);
 });
+
+test("normalizeUsage normalizes byGateway entries and defaults to empty array", () => {
+  const empty = normalizeUsage({ totalRequests: 0 });
+  assert.deepEqual(empty.byGateway, []);
+
+  const usage = normalizeUsage({
+    totalRequests: "3",
+    byGateway: [
+      {
+        gatewayTokenId: "tok-aws",
+        requestCount: "2",
+        allowedRequests: "2",
+        deniedRequests: 0,
+        errorRequests: 0,
+        inputTokens: "1400",
+        outputTokens: "600",
+        cachedTokens: "100",
+        totalTokens: "2000",
+        usdMicros: "10500",
+        hasUnpriced: true,
+        models: ["claude-sonnet-4", ""],
+        mcpTools: ["deploy_release"],
+        keyIds: ["k1"],
+      },
+      {
+        gatewayTokenId: "",
+        requestCount: 1,
+        allowedRequests: 0,
+        deniedRequests: 1,
+        models: ["gpt-5"],
+      },
+    ],
+  });
+  assert.equal(usage.byGateway.length, 2);
+  assert.deepEqual(usage.byGateway[0], {
+    gatewayTokenId: "tok-aws",
+    requestCount: 2,
+    allowedRequests: 2,
+    deniedRequests: 0,
+    errorRequests: 0,
+    inputTokens: 1400,
+    outputTokens: 600,
+    cachedTokens: 100,
+    totalTokens: 2000,
+    usdMicros: 10500,
+    hasUnpriced: true,
+    models: ["claude-sonnet-4"],
+    mcpTools: ["deploy_release"],
+    keyIds: ["k1"],
+  });
+  assert.equal(usage.byGateway[1].gatewayTokenId, "");
+  assert.equal(usage.byGateway[1].deniedRequests, 1);
+  assert.deepEqual(usage.byGateway[1].models, ["gpt-5"]);
+  assert.deepEqual(usage.byGateway[1].mcpTools, []);
+  assert.deepEqual(usage.byGateway[1].keyIds, []);
+});

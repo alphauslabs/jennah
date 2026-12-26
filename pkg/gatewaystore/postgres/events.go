@@ -252,7 +252,7 @@ func (s *Store) GetUsage(ctx context.Context, enterpriseID string, since, until 
 
 	out := gatewaystore.UsageSummary{Since: since, Until: until}
 	rows, err := s.pool.Query(ctx,
-		`SELECT outcome, model, key_id, input_tokens, output_tokens, cached_tokens, usd_micros, pricing_status
+		`SELECT outcome, model, mcp_tool, key_id, gateway_token_id, input_tokens, output_tokens, cached_tokens, usd_micros, pricing_status
 		 FROM gateway_events
 		 WHERE enterprise_id = $1
 		   AND occurred_at >= $2
@@ -267,13 +267,14 @@ func (s *Store) GetUsage(ctx context.Context, enterpriseID string, since, until 
 
 	byModel := map[string]*gatewaystore.ModelUsage{}
 	byKey := map[string]*gatewaystore.KeyUsage{}
+	var byGateway gatewaystore.GatewayUsageAccumulator
 
 	for rows.Next() {
 		var (
-			outcome, model, keyID, pricingStatus string
-			inTok, outTok, cTok, usdMicros       int64
+			outcome, model, mcpTool, keyID, gwTok, pricingStatus string
+			inTok, outTok, cTok, usdMicros                       int64
 		)
-		if err := rows.Scan(&outcome, &model, &keyID, &inTok, &outTok, &cTok, &usdMicros, &pricingStatus); err != nil {
+		if err := rows.Scan(&outcome, &model, &mcpTool, &keyID, &gwTok, &inTok, &outTok, &cTok, &usdMicros, &pricingStatus); err != nil {
 			return gatewaystore.UsageSummary{}, fmt.Errorf("gatewaystore/postgres: scan usage row: %w", err)
 		}
 		out.TotalRequests++
@@ -293,6 +294,18 @@ func (s *Store) GetUsage(ctx context.Context, enterpriseID string, since, until 
 		if gatewaystore.PricingStatus(pricingStatus) == gatewaystore.PricingUnpriced {
 			out.UnpricedRequests++
 		}
+		byGateway.Add(
+			gwTok,
+			gatewaystore.Outcome(outcome),
+			model,
+			mcpTool,
+			keyID,
+			inTok,
+			outTok,
+			cTok,
+			usdMicros,
+			gatewaystore.PricingStatus(pricingStatus),
+		)
 
 		if model != "" {
 			mu := byModel[model]
@@ -359,6 +372,7 @@ func (s *Store) GetUsage(ctx context.Context, enterpriseID string, since, until 
 		return out.ByKey[i].KeyID < out.ByKey[j].KeyID
 	})
 
+	out.ByGateway = byGateway.Sorted()
 	return out, nil
 }
 

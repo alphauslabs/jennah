@@ -1,0 +1,229 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  buildGatewayTopology,
+  formatCompactRequests,
+  truncateLabel,
+} from "./gatewayTopology";
+import type { GatewayApiKeyRef, GatewayToken, GatewayTokenUsage } from "./gateway";
+
+function tok(id: string, name: string, opts: Partial<GatewayToken> = {}): GatewayToken {
+  return {
+    tokenId: id,
+    name,
+    last4: id.slice(-4).padStart(4, "0"),
+    createdBy: "u1",
+    createdAt: "2026-12-01T00:00:00Z",
+    lastUsedAt: "",
+    revokedAt: "",
+    ...opts,
+  };
+}
+
+function usage(id: string, opts: Partial<GatewayTokenUsage> = {}): GatewayTokenUsage {
+  return {
+    gatewayTokenId: id,
+    requestCount: 0,
+    allowedRequests: 0,
+    deniedRequests: 0,
+    errorRequests: 0,
+    inputTokens: 0,
+    outputTokens: 0,
+    cachedTokens: 0,
+    totalTokens: 0,
+    usdMicros: 0,
+    hasUnpriced: false,
+    models: [],
+    mcpTools: [],
+    keyIds: [],
+    ...opts,
+  };
+}
+
+const BASE = {
+  apiKeys: [
+    { keyId: "k1", label: "ci-agent", revokedAt: "" },
+    { keyId: "k2", label: "old-bot", revokedAt: "2026-12-10T00:00:00Z" },
+  ] satisfies GatewayApiKeyRef[],
+  controlPlaneEndpoint: "https://jennah-gw.alphaus.cloud",
+  otlpEnabled: true,
+  defaultEffect: "allow" as const,
+  policyCount: 6,
+  budgetCount: 2,
+  maxTokens: 6,
+};
+
+test("buildGatewayTopology enters preview mode when no visible gateways exist", () => {
+  const layout = buildGatewayTopology({
+    ...BASE,
+    tokens: [],
+    showRevoked: false,
+    byGateway: [],
+  });
+  assert.equal(layout.preview, true);
+  assert.equal(layout.totalGateways, 0);
+  assert.equal(layout.gateways.length, 1);
+  assert.equal(layout.gateways[0].state, "preview");
+  assert.equal(layout.gateways[0].name, "your-gateway");
+  assert.equal(layout.callerEdges.length, 1);
+  assert.equal(layout.targetEdges.length, 2);
+  assert.equal(layout.controlPlane.host, "jennah-gw.alphaus.cloud:443");
+  assert.equal(layout.controlPlane.tls, true);
+});
+
+test("buildGatewayTopology classifies active, idle, never, revoked, and local gateways", () => {
+  const tokens = [
+    tok("tok-aws1", "aws-vpc-prod", { lastUsedAt: "2026-12-26T00:00:00Z" }),
+    tok("tok-idle", "gcp-idle", { lastUsedAt: "2026-12-20T00:00:00Z" }),
+    tok("tok-new", "azure-new"),
+    tok("tok-rev", "old-gw", { revokedAt: "2026-12-15T00:00:00Z", lastUsedAt: "2026-12-14T00:00:00Z" }),
+  ];
+  const byGateway = [
+    usage("tok-aws1", {
+      requestCount: 120,
+      allowedRequests: 110,
+      deniedRequests: 10,
+      usdMicros: 500_000,
+      models: ["claude-sonnet-4"],
+      mcpTools: ["deploy_release"],
+      keyIds: ["k1"],
+    }),
+    usage("", {
+      requestCount: 15,
+      allowedRequests: 15,
+      usdMicros: 100_000,
+      models: ["claude-sonnet-4", "gpt-5"],
+      keyIds: ["k1", "k2"],
+    }),
+  ];
+
+  const hiddenRevoked = buildGatewayTopology({
+    ...BASE,
+    tokens,
+    showRevoked: false,
+    byGateway,
+  });
+  assert.equal(hiddenRevoked.preview, false);
+  assert.deepEqual(
+    hiddenRevoked.gateways.map((g) => [g.name, g.state]),
+    [
+      ["aws-vpc-prod", "active"],
+      ["local", "active"],
+      ["gcp-idle", "idle"],
+      ["azure-new", "never"],
+    ],
+  );
+  assert.equal(hiddenRevoked.controlPlane.activeTokens, 3);
+  // Deduplicated endpoints: k1, k2 (revoked); models claude-sonnet-4, gpt-5; tool mcp:deploy_release.
+  assert.deepEqual(
+    hiddenRevoked.callers.map((c) => [c.label, c.revoked]),
+    [
+      ["ci-agent", false],
+      ["old-bot", true],
+    ],
+  );
+  assert.deepEqual(
+    hiddenRevoked.targets.map((t) => [t.kind, t.label]),
+    [
+      ["model", "claude-sonnet-4"],
+      ["model", "gpt-5"],
+      ["mcp", "mcp:deploy_release"],
+    ],
+  );
+
+  const shownRevoked = buildGatewayTopology({
+    ...BASE,
+    tokens,
+    showRevoked: true,
+    byGateway,
+  });
+  assert.ok(shownRevoked.gateways.some((g) => g.name === "old-gw" && g.state === "revoked"));
+});
+
+test("buildGatewayTopology sorts, filters, caps gateways, and overflows callers/targets", () => {
+  const tokens = Array.from({ length: 12 }, (_, i) =>
+    tok(`tok-${String(i).padStart(4, "0")}`, `gw-${String(i).padStart(2, "0")}`),
+  );
+  const byGateway = [
+    usage("tok-0005", {
+      requestCount: 500,
+      usdMicros: 2_000_000,
+      keyIds: Array.from({ length: 11 }, (_, i) => `key-${i}`),
+      models: Array.from({ length: 13 }, (_, i) => `model-${String(i).padStart(2, "0")}`),
+    }),
+  ];
+
+  const layout = buildGatewayTopology({
+    ...BASE,
+    tokens,
+    showRevoked: false,
+    byGateway,
+  });
+  assert.equal(layout.gateways.length, 8);
+  assert.equal(layout.hiddenGateways, 4);
+  assert.equal(layout.totalGateways, 12);
+  assert.equal(layout.gateways[0].tokenId, "tok-0005");
+  assert.equal(layout.callers.at(-1)?.kind, "overflow");
+  assert.equal(layout.callers.at(-1)?.label, "+3 more callers");
+  assert.equal(layout.targets.at(-1)?.kind, "overflow");
+  assert.equal(layout.targets.at(-1)?.label, "+3 more targets");
+
+  // No vertical overlap within any column and control plane sits cleanly below network box.
+  for (const col of [layout.callers, layout.gateways, layout.targets]) {
+    for (let i = 1; i < col.length; i++) {
+      assert.ok(col[i].y >= col[i - 1].y + col[i - 1].h, `overlap at index ${i}`);
+    }
+  }
+  assert.ok(layout.controlPlane.y > layout.networkBox.y + layout.networkBox.h);
+
+  const filtered = buildGatewayTopology({
+    ...BASE,
+    tokens,
+    showRevoked: false,
+    byGateway,
+    filterText: "gw-05",
+  });
+  assert.equal(filtered.gateways.length, 1);
+  assert.equal(filtered.gateways[0].name, "gw-05");
+  assert.equal(filtered.hiddenGateways, 0);
+});
+
+test("buildGatewayTopology scales columns cleanly across widths", () => {
+  const tokens = [tok("tok-aws1", "aws-vpc-prod")];
+  const byGateway = [
+    usage("tok-aws1", {
+      requestCount: 10,
+      allowedRequests: 10,
+      models: ["claude-sonnet-4"],
+      keyIds: ["k1"],
+    }),
+  ];
+  for (const w of [680, 1200]) {
+    const layout = buildGatewayTopology({
+      ...BASE,
+      tokens,
+      showRevoked: false,
+      byGateway,
+      width: w,
+    });
+    assert.equal(layout.width, w);
+    const c = layout.callers[0];
+    const g = layout.gateways[0];
+    const t = layout.targets[0];
+    assert.ok(c.x + c.w < g.x, `caller overlaps gateway at width ${w}`);
+    assert.ok(g.x + g.w < t.x, `gateway overlaps target at width ${w}`);
+    assert.equal(layout.controlPlane.trunkX, g.x + g.w / 2);
+    assert.equal(layout.colX.callers, c.x);
+    assert.equal(layout.colX.gateways, g.x);
+    assert.equal(layout.colX.targets, t.x);
+    assert.ok(t.x + t.w <= layout.networkBox.x + layout.networkBox.w);
+  }
+});
+
+test("helpers format compact request counts and truncate labels", () => {
+  assert.equal(formatCompactRequests(42), "42 req");
+  assert.equal(formatCompactRequests(1460), "1.5k req");
+  assert.equal(formatCompactRequests(2_300_000), "2.3M req");
+  assert.equal(truncateLabel("short", 10), "short");
+  assert.equal(truncateLabel("very-long-model-name", 12), "very-long...");
+});

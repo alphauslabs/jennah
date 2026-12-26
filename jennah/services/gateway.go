@@ -480,6 +480,25 @@ func (s *gatewayService) GetGatewayUsage(ctx context.Context, in *gatewaypb.GetG
 			HasUnpriced:  k.HasUnpriced,
 		})
 	}
+	byGateway := make([]*gatewaypb.GatewayTokenUsage, 0, len(sum.ByGateway))
+	for _, g := range sum.ByGateway {
+		byGateway = append(byGateway, &gatewaypb.GatewayTokenUsage{
+			GatewayTokenId:  g.GatewayTokenID,
+			RequestCount:    g.RequestCount,
+			AllowedRequests: g.AllowedRequests,
+			DeniedRequests:  g.DeniedRequests,
+			ErrorRequests:   g.ErrorRequests,
+			InputTokens:     g.InputTokens,
+			OutputTokens:    g.OutputTokens,
+			CachedTokens:    g.CachedTokens,
+			TotalTokens:     g.TotalTokens,
+			UsdMicros:       g.USDMicros,
+			HasUnpriced:     g.HasUnpriced,
+			Models:          g.Models,
+			McpTools:        g.MCPTools,
+			KeyIds:          g.KeyIDs,
+		})
+	}
 	resp := &gatewaypb.GetGatewayUsageResponse{
 		TotalRequests:    sum.TotalRequests,
 		AllowedRequests:  sum.AllowedRequests,
@@ -493,6 +512,7 @@ func (s *gatewayService) GetGatewayUsage(ctx context.Context, in *gatewaypb.GetG
 		UnpricedRequests: sum.UnpricedRequests,
 		ByModel:          byModel,
 		ByKey:            byKey,
+		ByGateway:        byGateway,
 	}
 	if !sum.Since.IsZero() {
 		resp.Since = timestamppb.New(sum.Since)

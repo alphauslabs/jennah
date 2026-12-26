@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import GatewayTopology from "@/components/GatewayTopology";
 import LocalTime from "@/components/LocalTime";
 import SecretDialog from "@/components/SecretDialog";
 import {
@@ -10,7 +11,11 @@ import {
   remoteGatewayHost,
   showRemoteGatewayGuide,
   visibleGatewayTokens,
+  type GatewayApiKeyRef,
+  type GatewayEffect,
   type GatewayToken,
+  type GatewayUsage,
+  type GatewayWindowRange,
 } from "@/lib/gateway";
 
 // RemoteGateways lists the tokens that agentgateway instances in the customer's
@@ -23,6 +28,17 @@ export default function RemoteGateways({
   maxTokens,
   canCreate,
   canRevoke,
+  usage = null,
+  usageLoading = false,
+  range = "24h",
+  onRangeChange,
+  canReadEvents = false,
+  apiKeys = [],
+  otlpEnabled = false,
+  defaultEffect = "allow",
+  policyCount = 0,
+  budgetCount = 0,
+  onViewEvents,
 }: {
   tokens: GatewayToken[];
   onTokens: (next: GatewayToken[]) => void;
@@ -32,6 +48,17 @@ export default function RemoteGateways({
   maxTokens: number;
   canCreate: boolean;
   canRevoke: boolean;
+  usage?: GatewayUsage | null;
+  usageLoading?: boolean;
+  range?: GatewayWindowRange;
+  onRangeChange?: (r: GatewayWindowRange) => void;
+  canReadEvents?: boolean;
+  apiKeys?: GatewayApiKeyRef[];
+  otlpEnabled?: boolean;
+  defaultEffect?: GatewayEffect;
+  policyCount?: number;
+  budgetCount?: number;
+  onViewEvents?: (tokenId: string) => void;
 }) {
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
@@ -101,6 +128,25 @@ export default function RemoteGateways({
 
   return (
     <div>
+      {!loadFailed && (
+        <GatewayTopology
+          tokens={tokens}
+          showRevoked={showRevoked}
+          byGateway={usage?.byGateway ?? []}
+          apiKeys={apiKeys}
+          controlPlaneEndpoint={controlPlaneEndpoint}
+          otlpEnabled={otlpEnabled}
+          defaultEffect={defaultEffect}
+          policyCount={policyCount}
+          budgetCount={budgetCount}
+          maxTokens={maxTokens}
+          range={range}
+          rangeLoading={usageLoading}
+          onRangeChange={onRangeChange}
+          canReadEvents={canReadEvents}
+          onViewEvents={onViewEvents}
+        />
+      )}
       {showRemoteGatewayGuide(tokens, loadFailed) && (
         <section className="card gw-start">
           <h2>Set up a remote gateway</h2>

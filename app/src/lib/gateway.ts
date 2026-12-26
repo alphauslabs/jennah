@@ -148,6 +148,23 @@ export interface GatewayKeyUsage {
   hasUnpriced: boolean;
 }
 
+export interface GatewayTokenUsage {
+  gatewayTokenId: string;
+  requestCount: number;
+  allowedRequests: number;
+  deniedRequests: number;
+  errorRequests: number;
+  inputTokens: number;
+  outputTokens: number;
+  cachedTokens: number;
+  totalTokens: number;
+  usdMicros: number;
+  hasUnpriced: boolean;
+  models: string[];
+  mcpTools: string[];
+  keyIds: string[];
+}
+
 export interface GatewayUsage {
   since: string;
   until: string;
@@ -163,6 +180,7 @@ export interface GatewayUsage {
   unpricedRequests: number;
   byModel: GatewayModelUsage[];
   byKey: GatewayKeyUsage[];
+  byGateway: GatewayTokenUsage[];
 }
 
 // Rates are micro-USD per 1M tokens. cachedInputMicros is 0 when cached input is
@@ -567,6 +585,27 @@ export function normalizeUsage(raw: unknown): GatewayUsage {
         };
       })
     : [];
+  const byGateway: GatewayTokenUsage[] = Array.isArray(o.byGateway)
+    ? o.byGateway.map((item) => {
+        const g = asObj(item);
+        return {
+          gatewayTokenId: asStr(g.gatewayTokenId),
+          requestCount: asNum(g.requestCount),
+          allowedRequests: asNum(g.allowedRequests),
+          deniedRequests: asNum(g.deniedRequests),
+          errorRequests: asNum(g.errorRequests),
+          inputTokens: asNum(g.inputTokens),
+          outputTokens: asNum(g.outputTokens),
+          cachedTokens: asNum(g.cachedTokens),
+          totalTokens: asNum(g.totalTokens),
+          usdMicros: asNum(g.usdMicros),
+          hasUnpriced: asBool(g.hasUnpriced),
+          models: asStrList(g.models),
+          mcpTools: asStrList(g.mcpTools),
+          keyIds: asStrList(g.keyIds),
+        };
+      })
+    : [];
   return {
     since: asStr(o.since),
     until: asStr(o.until),
@@ -582,6 +621,7 @@ export function normalizeUsage(raw: unknown): GatewayUsage {
     unpricedRequests: asNum(o.unpricedRequests),
     byModel,
     byKey,
+    byGateway,
   };
 }
 

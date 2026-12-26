@@ -5,6 +5,7 @@ package conformance
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -515,17 +516,17 @@ func testGetUsage(t *testing.T, env Env) {
 	events := []gatewaystore.Event{
 		{
 			EnterpriseID: "ent-sum", EventID: "u1", OccurredAt: base.Add(1 * time.Minute),
-			KeyID: "k1", Model: "claude-sonnet", Outcome: gatewaystore.OutcomeAllow,
+			KeyID: "k1", Model: "claude-sonnet", GatewayTokenID: "tok-aws", Outcome: gatewaystore.OutcomeAllow,
 			InputTokens: 1000, OutputTokens: 500, USDMicros: 10500, PricingStatus: gatewaystore.PricingPriced,
 		},
 		{
 			EnterpriseID: "ent-sum", EventID: "u2", OccurredAt: base.Add(2 * time.Minute),
-			KeyID: "k1", Model: "custom-vllm", Outcome: gatewaystore.OutcomeAllow,
+			KeyID: "k1", Model: "custom-vllm", GatewayTokenID: "tok-aws", Outcome: gatewaystore.OutcomeAllow,
 			InputTokens: 400, OutputTokens: 100, USDMicros: 0, PricingStatus: gatewaystore.PricingUnpriced,
 		},
 		{
 			EnterpriseID: "ent-sum", EventID: "u3", OccurredAt: base.Add(3 * time.Minute),
-			KeyID: "k2", Model: "claude-sonnet", Outcome: gatewaystore.OutcomeDeny,
+			KeyID: "k2", Model: "claude-sonnet", MCPTool: "deploy_release", GatewayTokenID: "tok-gcp", Outcome: gatewaystore.OutcomeDeny,
 			Reason: "budget_exceeded", PricingStatus: gatewaystore.PricingNotApplicable,
 		},
 		// An approval admitting a call: ext_authz records it, and the gateway's
@@ -533,7 +534,7 @@ func testGetUsage(t *testing.T, env Env) {
 		// so key k3 does not appear.
 		{
 			EnterpriseID: "ent-sum", EventID: "u-admit", OccurredAt: base.Add(4 * time.Minute),
-			KeyID: "k3", Model: "claude-sonnet", Outcome: gatewaystore.OutcomeAllow,
+			KeyID: "k3", Model: "claude-sonnet", GatewayTokenID: "tok-excluded", Outcome: gatewaystore.OutcomeAllow,
 			Reason: gatewaystore.AdmissionReasonPrefix + "appr-1", PricingStatus: gatewaystore.PricingNotApplicable,
 		},
 		// Outside window: must be excluded.
@@ -564,6 +565,23 @@ func testGetUsage(t *testing.T, env Env) {
 	}
 	if len(sum.ByKey) != 2 || sum.ByKey[0].KeyID != "k1" || sum.ByKey[0].InputTokens != 1400 || sum.ByKey[0].OutputTokens != 600 || sum.ByKey[0].TotalTokens != 2000 || !sum.ByKey[0].HasUnpriced || sum.ByKey[1].HasUnpriced {
 		t.Fatalf("ByKey = %+v", sum.ByKey)
+	}
+	if len(sum.ByGateway) != 2 {
+		t.Fatalf("ByGateway = %+v, want 2 entries", sum.ByGateway)
+	}
+	aws := sum.ByGateway[0]
+	if aws.GatewayTokenID != "tok-aws" || aws.RequestCount != 2 || aws.AllowedRequests != 2 || aws.DeniedRequests != 0 || aws.ErrorRequests != 0 ||
+		aws.TotalTokens != 2000 || aws.USDMicros != 10500 || !aws.HasUnpriced ||
+		!slices.Equal(aws.Models, []string{"claude-sonnet", "custom-vllm"}) ||
+		len(aws.MCPTools) != 0 || !slices.Equal(aws.KeyIDs, []string{"k1"}) {
+		t.Fatalf("ByGateway[0] = %+v", aws)
+	}
+	gcp := sum.ByGateway[1]
+	if gcp.GatewayTokenID != "tok-gcp" || gcp.RequestCount != 1 || gcp.AllowedRequests != 0 || gcp.DeniedRequests != 1 || gcp.ErrorRequests != 0 ||
+		!slices.Equal(gcp.Models, []string{"claude-sonnet"}) ||
+		!slices.Equal(gcp.MCPTools, []string{"deploy_release"}) ||
+		!slices.Equal(gcp.KeyIDs, []string{"k2"}) {
+		t.Fatalf("ByGateway[1] = %+v", gcp)
 	}
 }
 

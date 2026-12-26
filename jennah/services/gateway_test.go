@@ -199,6 +199,7 @@ func (f *fakeGatewayStore) ListEvents(_ context.Context, entID string, filter ga
 func (f *fakeGatewayStore) GetUsage(_ context.Context, entID string, since, until time.Time) (gatewaystore.UsageSummary, error) {
 	sum := gatewaystore.UsageSummary{Since: since, Until: until}
 	byKey := map[string]*gatewaystore.KeyUsage{}
+	var byGateway gatewaystore.GatewayUsageAccumulator
 	for _, ev := range f.events {
 		if ev.EnterpriseID != entID {
 			continue
@@ -209,6 +210,18 @@ func (f *fakeGatewayStore) GetUsage(_ context.Context, entID string, since, unti
 		sum.CachedTokens += ev.CachedTokens
 		sum.TotalTokens += ev.InputTokens + ev.OutputTokens
 		sum.USDMicros += ev.USDMicros
+		byGateway.Add(
+			ev.GatewayTokenID,
+			ev.Outcome,
+			ev.Model,
+			ev.MCPTool,
+			ev.KeyID,
+			ev.InputTokens,
+			ev.OutputTokens,
+			ev.CachedTokens,
+			ev.USDMicros,
+			ev.PricingStatus,
+		)
 		if ev.KeyID != "" {
 			ku := byKey[ev.KeyID]
 			if ku == nil {
@@ -229,6 +242,7 @@ func (f *fakeGatewayStore) GetUsage(_ context.Context, entID string, since, unti
 	for _, ku := range byKey {
 		sum.ByKey = append(sum.ByKey, *ku)
 	}
+	sum.ByGateway = byGateway.Sorted()
 	return sum, nil
 }
 
@@ -554,17 +568,19 @@ func TestGatewayServiceCRUDAndAPIKeyRefusal(t *testing.T) {
 
 	// 5. Events and usage reads return enterprise-scoped data.
 	st.events = append(st.events, gatewaystore.Event{
-		EnterpriseID:  "ent-1",
-		EventID:       "e1",
-		OccurredAt:    time.Now().UTC(),
-		KeyID:         "key-1",
-		Model:         "gpt-4o-mini",
-		Outcome:       gatewaystore.OutcomeAllow,
-		InputTokens:   1000,
-		OutputTokens:  500,
-		CachedTokens:  200,
-		USDMicros:     450,
-		PricingStatus: gatewaystore.PricingUnpriced,
+		EnterpriseID:   "ent-1",
+		EventID:        "e1",
+		OccurredAt:     time.Now().UTC(),
+		KeyID:          "key-1",
+		Model:          "gpt-4o-mini",
+		MCPTool:        "list_agents",
+		GatewayTokenID: "tok-aws",
+		Outcome:        gatewaystore.OutcomeAllow,
+		InputTokens:    1000,
+		OutputTokens:   500,
+		CachedTokens:   200,
+		USDMicros:      450,
+		PricingStatus:  gatewaystore.PricingUnpriced,
 	})
 	evs, err := svc.ListGatewayEvents(adminCtx, &gatewaypb.ListGatewayEventsRequest{})
 	if err != nil || len(evs.GetEvents()) != 1 {
@@ -580,6 +596,16 @@ func TestGatewayServiceCRUDAndAPIKeyRefusal(t *testing.T) {
 	ku := usage.GetByKey()[0]
 	if ku.GetKeyId() != "key-1" || ku.GetInputTokens() != 1000 || ku.GetOutputTokens() != 500 || ku.GetCachedTokens() != 200 || ku.GetTotalTokens() != 1500 || !ku.GetHasUnpriced() {
 		t.Fatalf("GetGatewayUsage byKey[0] = %+v", ku)
+	}
+	if len(usage.GetByGateway()) != 1 {
+		t.Fatalf("GetGatewayUsage byGateway = %+v", usage.GetByGateway())
+	}
+	gu := usage.GetByGateway()[0]
+	if gu.GetGatewayTokenId() != "tok-aws" || gu.GetRequestCount() != 1 || gu.GetAllowedRequests() != 1 || gu.GetTotalTokens() != 1500 || gu.GetUsdMicros() != 450 || !gu.GetHasUnpriced() {
+		t.Fatalf("GetGatewayUsage byGateway[0] = %+v", gu)
+	}
+	if len(gu.GetModels()) != 1 || gu.GetModels()[0] != "gpt-4o-mini" || len(gu.GetMcpTools()) != 1 || gu.GetMcpTools()[0] != "list_agents" || len(gu.GetKeyIds()) != 1 || gu.GetKeyIds()[0] != "key-1" {
+		t.Fatalf("GetGatewayUsage byGateway[0] topology lists = %+v", gu)
 	}
 }
 

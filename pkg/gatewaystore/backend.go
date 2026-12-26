@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 )
@@ -238,6 +239,126 @@ type KeyUsage struct {
 	HasUnpriced  bool
 }
 
+// GatewayTokenUsage summarizes gateway usage and observed topology links for
+// one remote gateway token (or empty string for local / shared-secret calls)
+// in a bounded time window.
+type GatewayTokenUsage struct {
+	GatewayTokenID  string
+	RequestCount    int64
+	AllowedRequests int64
+	DeniedRequests  int64
+	ErrorRequests   int64
+	InputTokens     int64
+	OutputTokens    int64
+	CachedTokens    int64
+	TotalTokens     int64
+	USDMicros       int64
+	HasUnpriced     bool
+	Models          []string
+	MCPTools        []string
+	KeyIDs          []string
+}
+
+// GatewayUsageAccumulator aggregates per-gateway counters and distinct observed
+// models, MCP tools, and caller API key IDs across bounded event scans.
+type GatewayUsageAccumulator struct {
+	entries map[string]*gatewayTokenUsageAcc
+}
+
+type gatewayTokenUsageAcc struct {
+	usage    GatewayTokenUsage
+	models   map[string]struct{}
+	mcpTools map[string]struct{}
+	keyIDs   map[string]struct{}
+}
+
+// Add folds one non-admission gateway event into the accumulator.
+func (a *GatewayUsageAccumulator) Add(
+	tokenID string,
+	outcome Outcome,
+	model, mcpTool, keyID string,
+	inTok, outTok, cachedTok, usdMicros int64,
+	pricingStatus PricingStatus,
+) {
+	if a.entries == nil {
+		a.entries = map[string]*gatewayTokenUsageAcc{}
+	}
+	acc := a.entries[tokenID]
+	if acc == nil {
+		acc = &gatewayTokenUsageAcc{
+			usage:    GatewayTokenUsage{GatewayTokenID: tokenID},
+			models:   map[string]struct{}{},
+			mcpTools: map[string]struct{}{},
+			keyIDs:   map[string]struct{}{},
+		}
+		a.entries[tokenID] = acc
+	}
+	acc.usage.RequestCount++
+	switch outcome {
+	case OutcomeAllow:
+		acc.usage.AllowedRequests++
+	case OutcomeDeny:
+		acc.usage.DeniedRequests++
+	case OutcomeError:
+		acc.usage.ErrorRequests++
+	}
+	acc.usage.InputTokens += inTok
+	acc.usage.OutputTokens += outTok
+	acc.usage.CachedTokens += cachedTok
+	acc.usage.TotalTokens += inTok + outTok
+	acc.usage.USDMicros += usdMicros
+	if pricingStatus == PricingUnpriced {
+		acc.usage.HasUnpriced = true
+	}
+	if model != "" {
+		acc.models[model] = struct{}{}
+	}
+	if mcpTool != "" {
+		acc.mcpTools[mcpTool] = struct{}{}
+	}
+	if keyID != "" {
+		acc.keyIDs[keyID] = struct{}{}
+	}
+}
+
+// Sorted returns aggregated rows ordered by USDMicros DESC, RequestCount DESC,
+// and GatewayTokenID ASC, with each row's distinct slices sorted ascending.
+func (a *GatewayUsageAccumulator) Sorted() []GatewayTokenUsage {
+	if len(a.entries) == 0 {
+		return nil
+	}
+	out := make([]GatewayTokenUsage, 0, len(a.entries))
+	for _, acc := range a.entries {
+		u := acc.usage
+		u.Models = sortedSetKeys(acc.models)
+		u.MCPTools = sortedSetKeys(acc.mcpTools)
+		u.KeyIDs = sortedSetKeys(acc.keyIDs)
+		out = append(out, u)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].USDMicros != out[j].USDMicros {
+			return out[i].USDMicros > out[j].USDMicros
+		}
+		if out[i].RequestCount != out[j].RequestCount {
+			return out[i].RequestCount > out[j].RequestCount
+		}
+		return out[i].GatewayTokenID < out[j].GatewayTokenID
+	})
+	return out
+}
+
+func sortedSetKeys(set map[string]struct{}) []string {
+	if len(set) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(set))
+	for k := range set {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}
+
 // UsageSummary aggregates request counts, tokens, and USD spend over a window.
 type UsageSummary struct {
 	Since            time.Time
@@ -254,6 +375,7 @@ type UsageSummary struct {
 	UnpricedRequests int64
 	ByModel          []ModelUsage
 	ByKey            []KeyUsage
+	ByGateway        []GatewayTokenUsage
 }
 
 // UsageGranularity selects UTC day or UTC month buckets for GetUsageSeries.

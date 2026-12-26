@@ -269,6 +269,30 @@ export default function AgentGateway(props: Props) {
     }
   }
 
+  async function viewGatewayEvents(tokenId: string) {
+    setFilterGateway(tokenId);
+    setPagedEvents(false);
+    setTab("overview");
+    if (!props.canReadEvents) return;
+    setEventsLoading(true);
+    try {
+      const qs = new URLSearchParams();
+      qs.set("pageSize", "50");
+      if (filterOutcome) qs.set("outcome", filterOutcome);
+      if (filterModel.trim()) qs.set("model", filterModel.trim());
+      if (filterKeyId.trim()) qs.set("keyId", filterKeyId.trim());
+      if (tokenId) qs.set("gatewayTokenId", tokenId);
+      const res = await fetch(`/api/gateway/events?${qs.toString()}`);
+      if (res.ok) {
+        const page = (await res.json()) as { events: GatewayEvent[]; nextPageToken: string };
+        setEvents(page.events);
+        setNextPageToken(page.nextPageToken || "");
+      }
+    } finally {
+      setEventsLoading(false);
+    }
+  }
+
   async function refreshPolicies() {
     const res = await fetch("/api/gateway/policies");
     if (res.ok) {
@@ -1493,6 +1517,17 @@ const client = new Anthropic({
           maxTokens={props.status.maxGatewayTokens}
           canCreate={canWritePolicies}
           canRevoke={props.canManagePolicies}
+          usage={usage}
+          usageLoading={usageLoading}
+          range={range}
+          onRangeChange={loadRange}
+          canReadEvents={props.canReadEvents}
+          apiKeys={apiKeys}
+          otlpEnabled={props.status.otlpEnabled}
+          defaultEffect={props.status.defaultEffect}
+          policyCount={policies.length + operatorPolicies.length}
+          budgetCount={budgets.length}
+          onViewEvents={props.canReadEvents ? viewGatewayEvents : undefined}
         />
       )}
 
