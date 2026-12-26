@@ -19,3 +19,7 @@
 Follow semantic versioning (`vMAJOR.MINOR.PATCH` for platform/console tags and `jnh-vMAJOR.MINOR.PATCH` for CLI tags):
 - Bump the minor version for new features (resetting patch to 0).
 - Bump the patch version for small edits, refactors, and bug fixes.
+
+## Release Tagging
+- Never create or push a `v*` or `jnh-v*` tag before `default.yml` and all seven required CI checks (`build`, `test-postgres`, `test-spanner`, `test-app`, `test-docs`, `test-deploy`, and `secrets`) are green on `main` for `HEAD`.
+- Always cut and push release tags using `./scripts/release-tag.sh <tag>` (or `make release-tag TAG=<tag>`), rather than raw `git tag` and `git push`. Use `--dry-run` to verify readiness without tagging.
