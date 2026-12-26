@@ -916,6 +916,7 @@ func (s *Store) GetUsage(ctx context.Context, enterpriseID string, since, until 
 
 	out.ByModel = sortedModelUsage(byModel)
 	out.ByKey = sortedKeyUsage(byKey)
+	out.ByGateway = byGateway.Sorted()
 	return out, nil
 }
 
