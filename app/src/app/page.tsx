@@ -1,8 +1,15 @@
+import { cookies } from "next/headers";
 import { requireIdentity } from "@/lib/guard";
 import { capabilitiesFor } from "@/lib/perms";
 import { getConfig } from "@/lib/config";
 import * as backend from "@/lib/backend";
-import { planIncludesGateway, windowSinceIso, type GatewayStatus } from "@/lib/gateway";
+import {
+  GATEWAY_AUTO_REFRESH_COOKIE_NAME,
+  parseGatewayAutoRefresh,
+  planIncludesGateway,
+  windowSinceIso,
+  type GatewayStatus,
+} from "@/lib/gateway";
 import AppShell from "@/components/AppShell";
 import AgentGateway from "@/components/AgentGateway";
 import { consoleExtensions } from "@/extensions";
@@ -16,6 +23,9 @@ export default async function AgentGatewayPage() {
   const membership = id.memberships.find((m) => m.enterpriseId === active);
   const caps = capabilitiesFor(id.permissions, membership?.role ?? "ROLE_MEMBER");
   const cfg = getConfig();
+  const initialAutoRefresh = parseGatewayAutoRefresh(
+    (await cookies()).get(GATEWAY_AUTO_REFRESH_COOKIE_NAME)?.value,
+  );
 
   const hasAnyGatewayRead =
     caps.readGatewayPolicies || caps.readGatewayBudgets || caps.readGatewayEvents;
@@ -152,6 +162,7 @@ export default async function AgentGatewayPage() {
         status={status}
         initialUsage={usage}
         initialUsageSeries={usageSeries}
+        initialAutoRefresh={initialAutoRefresh}
         initialPolicies={policyList.policies}
         initialOperatorPolicies={policyList.operatorPolicies}
         initialBudgets={budgets}

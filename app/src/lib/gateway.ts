@@ -894,6 +894,19 @@ export function windowSinceIso(range: Exclude<GatewayWindowRange, "all">, now: D
   return new Date(flooredMs - hours * 3600 * 1000).toISOString();
 }
 
+// Cookie helpers for persisting the Agent Gateway Overview auto-refresh toggle.
+export const GATEWAY_AUTO_REFRESH_COOKIE_NAME = "jennah_gateway_auto_refresh";
+export const GATEWAY_AUTO_REFRESH_COOKIE_MAX_AGE = 60 * 60 * 24 * 365;
+
+export function parseGatewayAutoRefresh(value: string | undefined): boolean {
+  return value === "1";
+}
+
+export function serializeGatewayAutoRefreshCookie(enabled: boolean, secure = false): string {
+  const flag = enabled ? "1" : "0";
+  return `${GATEWAY_AUTO_REFRESH_COOKIE_NAME}=${flag}; Path=/; Max-Age=${GATEWAY_AUTO_REFRESH_COOKIE_MAX_AGE}; SameSite=Lax${secure ? "; Secure" : ""}`;
+}
+
 export function gatewayWindowLabel(range: GatewayWindowRange): string {
   return range === "all" ? "All" : range;
 }

@@ -64,8 +64,12 @@ test("GatewayUsageChart renders between KPI grid and Top callers and degrades on
   assert.match(CODE, /setUsageSeries\(null\)/);
 });
 
-test("AgentGateway defaults auto-refresh off, polls at 30s, and forces fresh reads on Refresh", () => {
-  assert.match(CODE, /useState\(false\)/, "autoRefresh must default to false");
+test("AgentGateway defaults auto-refresh off, persists in cookie, polls at 30s, and forces fresh reads on Refresh", () => {
+  const pageSrc = readFileSync(new URL("../app/page.tsx", import.meta.url), "utf8");
+  assert.match(CODE, /useState\(props\.initialAutoRefresh \?\? false\)/, "autoRefresh must hydrate from cookie and default to false");
+  assert.match(CODE, /document\.cookie = serializeGatewayAutoRefreshCookie\(next, window\.location\.protocol === "https:"\)/);
+  assert.match(pageSrc, /GATEWAY_AUTO_REFRESH_COOKIE_NAME/);
+  assert.match(pageSrc, /initialAutoRefresh=\{initialAutoRefresh\}/);
   assert.match(CODE, /setInterval\(tick,\s*30_000\)/, "autoRefresh must poll every 30s");
   assert.match(CODE, /Auto-refresh: \{autoRefresh \? "30s" : "off"\}/);
   assert.match(CODE, /onClick=\{\(\) => void refreshLive\(\{ fresh: true \}\)\}/);

@@ -19,6 +19,7 @@ import {
   gatewayWindowLabel,
   needsApprovers,
   parseCommaPatterns,
+  serializeGatewayAutoRefreshCookie,
   type GatewayApiKeyRef,
   type GatewayApprovalQuorum,
   type GatewayBudget,
@@ -42,6 +43,7 @@ interface Props {
   status: GatewayStatus;
   initialUsage: GatewayUsage | null;
   initialUsageSeries: GatewayUsageSeries | null;
+  initialAutoRefresh?: boolean;
   initialPolicies: GatewayPolicy[];
   initialOperatorPolicies: GatewayPolicy[];
   initialBudgets: GatewayBudget[];
@@ -75,8 +77,14 @@ export default function AgentGateway(props: Props) {
         : "connect";
 
   const [tab, setTab] = useState<Tab>(defaultTab);
-  const [autoRefresh, setAutoRefresh] = useState(false);
+  const [autoRefresh, setAutoRefresh] = useState(props.initialAutoRefresh ?? false);
   const [refreshing, setRefreshing] = useState(false);
+
+  function toggleAutoRefresh() {
+    const next = !autoRefresh;
+    setAutoRefresh(next);
+    document.cookie = serializeGatewayAutoRefreshCookie(next, window.location.protocol === "https:");
+  }
   const [lastRefreshed, setLastRefreshed] = useState<string>("");
   const [pagedEvents, setPagedEvents] = useState(false);
   const [range, setRange] = useState<GatewayWindowRange>("24h");
@@ -681,7 +689,7 @@ const client = new Anthropic({
               <button
                 type="button"
                 className={`btn small${autoRefresh ? " is-on" : ""}`}
-                onClick={() => setAutoRefresh((v) => !v)}
+                onClick={() => toggleAutoRefresh()}
               >
                 Auto-refresh: {autoRefresh ? "30s" : "off"}
               </button>

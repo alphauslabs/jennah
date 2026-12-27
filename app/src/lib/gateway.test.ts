@@ -47,6 +47,10 @@ import {
   gatewayUsageQueryString,
   gatewayWindowHeadingLabel,
   gatewayWindowLabel,
+  GATEWAY_AUTO_REFRESH_COOKIE_MAX_AGE,
+  GATEWAY_AUTO_REFRESH_COOKIE_NAME,
+  parseGatewayAutoRefresh,
+  serializeGatewayAutoRefreshCookie,
   windowSinceIso,
   computeUsageChartLayout,
   formatUsageAxisTick,
@@ -620,4 +624,20 @@ test("windowSinceIso floors rolling windows to the UTC minute and normalizers ca
   const st = normalizeStatus({ enabled: true, fromCache: true, cachedAt: "2026-12-28T12:34:00Z" });
   assert.equal(st.fromCache, true);
   assert.equal(st.cachedAt, "2026-12-28T12:34:00Z");
+});
+
+test("gateway auto-refresh cookie helpers parse and serialize cleanly", () => {
+  assert.equal(parseGatewayAutoRefresh(undefined), false);
+  assert.equal(parseGatewayAutoRefresh(""), false);
+  assert.equal(parseGatewayAutoRefresh("0"), false);
+  assert.equal(parseGatewayAutoRefresh("1"), true);
+
+  assert.equal(
+    serializeGatewayAutoRefreshCookie(true, false),
+    `${GATEWAY_AUTO_REFRESH_COOKIE_NAME}=1; Path=/; Max-Age=${GATEWAY_AUTO_REFRESH_COOKIE_MAX_AGE}; SameSite=Lax`,
+  );
+  assert.equal(
+    serializeGatewayAutoRefreshCookie(false, true),
+    `${GATEWAY_AUTO_REFRESH_COOKIE_NAME}=0; Path=/; Max-Age=${GATEWAY_AUTO_REFRESH_COOKIE_MAX_AGE}; SameSite=Lax; Secure`,
+  );
 });
