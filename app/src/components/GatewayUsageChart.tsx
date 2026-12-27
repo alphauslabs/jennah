@@ -6,6 +6,7 @@ import {
   formatTokenCount,
   formatUsageAxisTick,
   formatUsdMicros,
+  serializeGatewaySeriesMetricCookie,
   showUsageAxisLabel,
   type GatewayUsageGranularity,
   type GatewayUsageMetric,
@@ -15,6 +16,7 @@ import {
 interface Props {
   series: GatewayUsageSeries;
   granularity: GatewayUsageGranularity;
+  initialMetric?: GatewayUsageMetric;
   loading: boolean;
   onGranularityChange: (g: GatewayUsageGranularity) => void;
 }
@@ -31,10 +33,16 @@ const PLOT_H = SVG_HEIGHT - PAD_TOP - PAD_BOTTOM;
 export default function GatewayUsageChart({
   series,
   granularity,
+  initialMetric,
   loading,
   onGranularityChange,
 }: Props) {
-  const [metric, setMetric] = useState<GatewayUsageMetric>("usd");
+  const [metric, setMetric] = useState<GatewayUsageMetric>(initialMetric ?? "usd");
+
+  function selectMetric(next: GatewayUsageMetric) {
+    setMetric(next);
+    document.cookie = serializeGatewaySeriesMetricCookie(next, window.location.protocol === "https:");
+  }
   const [activeIdx, setActiveIdx] = useState<number | null>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const [svgWidth, setSvgWidth] = useState(DEFAULT_SVG_WIDTH);
@@ -115,7 +123,7 @@ export default function GatewayUsageChart({
                 type="button"
                 className={`btn small${metric === m ? " is-on" : ""}`}
                 aria-pressed={metric === m}
-                onClick={() => setMetric(m)}
+                onClick={() => selectMetric(m)}
               >
                 {label}
               </button>

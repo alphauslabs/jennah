@@ -20,6 +20,8 @@ import {
   needsApprovers,
   parseCommaPatterns,
   serializeGatewayAutoRefreshCookie,
+  serializeGatewayRangeCookie,
+  serializeGatewaySeriesGranularityCookie,
   type GatewayApiKeyRef,
   type GatewayApprovalQuorum,
   type GatewayBudget,
@@ -33,6 +35,7 @@ import {
   type GatewayToken,
   type GatewayUsage,
   type GatewayUsageGranularity,
+  type GatewayUsageMetric,
   type GatewayUsageSeries,
   type GatewayWindowRange,
   showGetStarted,
@@ -44,6 +47,9 @@ interface Props {
   initialUsage: GatewayUsage | null;
   initialUsageSeries: GatewayUsageSeries | null;
   initialAutoRefresh?: boolean;
+  initialRange?: GatewayWindowRange;
+  initialSeriesGranularity?: GatewayUsageGranularity;
+  initialSeriesMetric?: GatewayUsageMetric;
   initialPolicies: GatewayPolicy[];
   initialOperatorPolicies: GatewayPolicy[];
   initialBudgets: GatewayBudget[];
@@ -87,12 +93,12 @@ export default function AgentGateway(props: Props) {
   }
   const [lastRefreshed, setLastRefreshed] = useState<string>("");
   const [pagedEvents, setPagedEvents] = useState(false);
-  const [range, setRange] = useState<GatewayWindowRange>("24h");
+  const [range, setRange] = useState<GatewayWindowRange>(props.initialRange ?? "24h");
   const [usage, setUsage] = useState<GatewayUsage | null>(props.initialUsage);
   const [usageLoading, setUsageLoading] = useState(false);
   const [usageSeries, setUsageSeries] = useState<GatewayUsageSeries | null>(props.initialUsageSeries);
   const [seriesUnsupported, setSeriesUnsupported] = useState(props.initialUsageSeries === null);
-  const [seriesGranularity, setSeriesGranularity] = useState<GatewayUsageGranularity>("daily");
+  const [seriesGranularity, setSeriesGranularity] = useState<GatewayUsageGranularity>(props.initialSeriesGranularity ?? "daily");
   const [seriesLoading, setSeriesLoading] = useState(false);
 
   const [events, setEvents] = useState<GatewayEvent[]>(props.initialEvents);
@@ -234,6 +240,7 @@ export default function AgentGateway(props: Props) {
 
   async function loadRange(nextRange: GatewayWindowRange) {
     setRange(nextRange);
+    document.cookie = serializeGatewayRangeCookie(nextRange, window.location.protocol === "https:");
     if (!props.canReadEvents) return;
     setUsageLoading(true);
     try {
@@ -248,6 +255,7 @@ export default function AgentGateway(props: Props) {
 
   async function loadSeriesGranularity(nextGranularity: GatewayUsageGranularity) {
     setSeriesGranularity(nextGranularity);
+    document.cookie = serializeGatewaySeriesGranularityCookie(nextGranularity, window.location.protocol === "https:");
     if (!props.canReadEvents) return;
     setSeriesLoading(true);
     try {
@@ -751,6 +759,7 @@ const client = new Anthropic({
             <GatewayUsageChart
               series={usageSeries}
               granularity={seriesGranularity}
+              initialMetric={props.initialSeriesMetric}
               loading={seriesLoading}
               onGranularityChange={(g) => void loadSeriesGranularity(g)}
             />

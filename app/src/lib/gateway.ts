@@ -907,6 +907,58 @@ export function serializeGatewayAutoRefreshCookie(enabled: boolean, secure = fal
   return `${GATEWAY_AUTO_REFRESH_COOKIE_NAME}=${flag}; Path=/; Max-Age=${GATEWAY_AUTO_REFRESH_COOKIE_MAX_AGE}; SameSite=Lax${secure ? "; Secure" : ""}`;
 }
 
+export const GATEWAY_RANGE_COOKIE_NAME = "jennah_gateway_range";
+
+export function parseGatewayRange(value: string | undefined): GatewayWindowRange {
+  switch (value) {
+    case "24h":
+    case "7d":
+    case "30d":
+    case "90d":
+    case "all":
+      return value;
+    default:
+      return "24h";
+  }
+}
+
+export function serializeGatewayRangeCookie(range: GatewayWindowRange, secure = false): string {
+  return `${GATEWAY_RANGE_COOKIE_NAME}=${range}; Path=/; Max-Age=${GATEWAY_AUTO_REFRESH_COOKIE_MAX_AGE}; SameSite=Lax${secure ? "; Secure" : ""}`;
+}
+
+export const GATEWAY_SERIES_GRANULARITY_COOKIE_NAME = "jennah_gateway_series_granularity";
+
+export function parseGatewaySeriesGranularity(value: string | undefined): GatewayUsageGranularity {
+  return value === "monthly" ? "monthly" : "daily";
+}
+
+export function serializeGatewaySeriesGranularityCookie(
+  granularity: GatewayUsageGranularity,
+  secure = false,
+): string {
+  return `${GATEWAY_SERIES_GRANULARITY_COOKIE_NAME}=${granularity}; Path=/; Max-Age=${GATEWAY_AUTO_REFRESH_COOKIE_MAX_AGE}; SameSite=Lax${secure ? "; Secure" : ""}`;
+}
+
+export const GATEWAY_SERIES_METRIC_COOKIE_NAME = "jennah_gateway_series_metric";
+
+export function parseGatewaySeriesMetric(value: string | undefined): GatewayUsageMetric {
+  switch (value) {
+    case "usd":
+    case "tokens":
+    case "requests":
+      return value;
+    default:
+      return "usd";
+  }
+}
+
+export function serializeGatewaySeriesMetricCookie(
+  metric: GatewayUsageMetric,
+  secure = false,
+): string {
+  return `${GATEWAY_SERIES_METRIC_COOKIE_NAME}=${metric}; Path=/; Max-Age=${GATEWAY_AUTO_REFRESH_COOKIE_MAX_AGE}; SameSite=Lax${secure ? "; Secure" : ""}`;
+}
+
 export function gatewayWindowLabel(range: GatewayWindowRange): string {
   return range === "all" ? "All" : range;
 }

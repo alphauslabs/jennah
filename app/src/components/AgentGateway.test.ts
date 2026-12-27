@@ -77,3 +77,26 @@ test("AgentGateway defaults auto-refresh off, persists in cookie, polls at 30s, 
   assert.match(CODE, /usage\?\.cachedAt/);
   assert.match(CODE, /usage\?\.fromCache \? " \(cached\)" : ""/);
 });
+
+test("AgentGateway and GatewayUsageChart persist range, granularity, and metric cookies", () => {
+  const pageSrc = readFileSync(new URL("../app/page.tsx", import.meta.url), "utf8");
+  const chartSrc = readFileSync(new URL("./GatewayUsageChart.tsx", import.meta.url), "utf8");
+
+  assert.match(pageSrc, /GATEWAY_RANGE_COOKIE_NAME/);
+  assert.match(pageSrc, /GATEWAY_SERIES_GRANULARITY_COOKIE_NAME/);
+  assert.match(pageSrc, /GATEWAY_SERIES_METRIC_COOKIE_NAME/);
+  assert.match(pageSrc, /initialRange === "all" \? \{ allTime: true \} : \{ since: windowSinceIso\(initialRange\) \}/);
+  assert.match(pageSrc, /granularity: initialSeriesGranularity/);
+  assert.match(pageSrc, /initialRange=\{initialRange\}/);
+  assert.match(pageSrc, /initialSeriesGranularity=\{initialSeriesGranularity\}/);
+  assert.match(pageSrc, /initialSeriesMetric=\{initialSeriesMetric\}/);
+
+  assert.match(CODE, /useState<GatewayWindowRange>\(props\.initialRange \?\? "24h"\)/);
+  assert.match(CODE, /useState<GatewayUsageGranularity>\(props\.initialSeriesGranularity \?\? "daily"\)/);
+  assert.match(CODE, /serializeGatewayRangeCookie\(nextRange, window\.location\.protocol === "https:"\)/);
+  assert.match(CODE, /serializeGatewaySeriesGranularityCookie\(nextGranularity, window\.location\.protocol === "https:"\)/);
+  assert.match(CODE, /initialMetric=\{props\.initialSeriesMetric\}/);
+
+  assert.match(chartSrc, /useState<GatewayUsageMetric>\(initialMetric \?\? "usd"\)/);
+  assert.match(chartSrc, /serializeGatewaySeriesMetricCookie\(next, window\.location\.protocol === "https:"\)/);
+});

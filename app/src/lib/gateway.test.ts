@@ -49,8 +49,17 @@ import {
   gatewayWindowLabel,
   GATEWAY_AUTO_REFRESH_COOKIE_MAX_AGE,
   GATEWAY_AUTO_REFRESH_COOKIE_NAME,
+  GATEWAY_RANGE_COOKIE_NAME,
+  GATEWAY_SERIES_GRANULARITY_COOKIE_NAME,
+  GATEWAY_SERIES_METRIC_COOKIE_NAME,
   parseGatewayAutoRefresh,
+  parseGatewayRange,
+  parseGatewaySeriesGranularity,
+  parseGatewaySeriesMetric,
   serializeGatewayAutoRefreshCookie,
+  serializeGatewayRangeCookie,
+  serializeGatewaySeriesGranularityCookie,
+  serializeGatewaySeriesMetricCookie,
   windowSinceIso,
   computeUsageChartLayout,
   formatUsageAxisTick,
@@ -639,5 +648,46 @@ test("gateway auto-refresh cookie helpers parse and serialize cleanly", () => {
   assert.equal(
     serializeGatewayAutoRefreshCookie(false, true),
     `${GATEWAY_AUTO_REFRESH_COOKIE_NAME}=0; Path=/; Max-Age=${GATEWAY_AUTO_REFRESH_COOKIE_MAX_AGE}; SameSite=Lax; Secure`,
+  );
+
+  assert.equal(parseGatewayRange(undefined), "24h");
+  assert.equal(parseGatewayRange("invalid"), "24h");
+  for (const r of ["24h", "7d", "30d", "90d", "all"] as const) {
+    assert.equal(parseGatewayRange(r), r);
+  }
+  assert.equal(
+    serializeGatewayRangeCookie("30d", false),
+    `${GATEWAY_RANGE_COOKIE_NAME}=30d; Path=/; Max-Age=${GATEWAY_AUTO_REFRESH_COOKIE_MAX_AGE}; SameSite=Lax`,
+  );
+  assert.equal(
+    serializeGatewayRangeCookie("all", true),
+    `${GATEWAY_RANGE_COOKIE_NAME}=all; Path=/; Max-Age=${GATEWAY_AUTO_REFRESH_COOKIE_MAX_AGE}; SameSite=Lax; Secure`,
+  );
+
+  assert.equal(parseGatewaySeriesGranularity(undefined), "daily");
+  assert.equal(parseGatewaySeriesGranularity("invalid"), "daily");
+  assert.equal(parseGatewaySeriesGranularity("daily"), "daily");
+  assert.equal(parseGatewaySeriesGranularity("monthly"), "monthly");
+  assert.equal(
+    serializeGatewaySeriesGranularityCookie("monthly", false),
+    `${GATEWAY_SERIES_GRANULARITY_COOKIE_NAME}=monthly; Path=/; Max-Age=${GATEWAY_AUTO_REFRESH_COOKIE_MAX_AGE}; SameSite=Lax`,
+  );
+  assert.equal(
+    serializeGatewaySeriesGranularityCookie("daily", true),
+    `${GATEWAY_SERIES_GRANULARITY_COOKIE_NAME}=daily; Path=/; Max-Age=${GATEWAY_AUTO_REFRESH_COOKIE_MAX_AGE}; SameSite=Lax; Secure`,
+  );
+
+  assert.equal(parseGatewaySeriesMetric(undefined), "usd");
+  assert.equal(parseGatewaySeriesMetric("invalid"), "usd");
+  for (const m of ["usd", "tokens", "requests"] as const) {
+    assert.equal(parseGatewaySeriesMetric(m), m);
+  }
+  assert.equal(
+    serializeGatewaySeriesMetricCookie("tokens", false),
+    `${GATEWAY_SERIES_METRIC_COOKIE_NAME}=tokens; Path=/; Max-Age=${GATEWAY_AUTO_REFRESH_COOKIE_MAX_AGE}; SameSite=Lax`,
+  );
+  assert.equal(
+    serializeGatewaySeriesMetricCookie("requests", true),
+    `${GATEWAY_SERIES_METRIC_COOKIE_NAME}=requests; Path=/; Max-Age=${GATEWAY_AUTO_REFRESH_COOKIE_MAX_AGE}; SameSite=Lax; Secure`,
   );
 });

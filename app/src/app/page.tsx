@@ -5,7 +5,13 @@ import { getConfig } from "@/lib/config";
 import * as backend from "@/lib/backend";
 import {
   GATEWAY_AUTO_REFRESH_COOKIE_NAME,
+  GATEWAY_RANGE_COOKIE_NAME,
+  GATEWAY_SERIES_GRANULARITY_COOKIE_NAME,
+  GATEWAY_SERIES_METRIC_COOKIE_NAME,
   parseGatewayAutoRefresh,
+  parseGatewayRange,
+  parseGatewaySeriesGranularity,
+  parseGatewaySeriesMetric,
   planIncludesGateway,
   windowSinceIso,
   type GatewayStatus,
@@ -23,8 +29,18 @@ export default async function AgentGatewayPage() {
   const membership = id.memberships.find((m) => m.enterpriseId === active);
   const caps = capabilitiesFor(id.permissions, membership?.role ?? "ROLE_MEMBER");
   const cfg = getConfig();
+  const cookieStore = await cookies();
   const initialAutoRefresh = parseGatewayAutoRefresh(
-    (await cookies()).get(GATEWAY_AUTO_REFRESH_COOKIE_NAME)?.value,
+    cookieStore.get(GATEWAY_AUTO_REFRESH_COOKIE_NAME)?.value,
+  );
+  const initialRange = parseGatewayRange(
+    cookieStore.get(GATEWAY_RANGE_COOKIE_NAME)?.value,
+  );
+  const initialSeriesGranularity = parseGatewaySeriesGranularity(
+    cookieStore.get(GATEWAY_SERIES_GRANULARITY_COOKIE_NAME)?.value,
+  );
+  const initialSeriesMetric = parseGatewaySeriesMetric(
+    cookieStore.get(GATEWAY_SERIES_METRIC_COOKIE_NAME)?.value,
   );
 
   const hasAnyGatewayRead =
@@ -116,10 +132,15 @@ export default async function AgentGatewayPage() {
 
   const [usage, usageSeries, policyList, budgets, eventPage, gatewayTokens, prices, apiKeys] = await Promise.all([
     caps.readGatewayEvents
-      ? backend.getGatewayUsage(token, { since: windowSinceIso("24h") }).catch(() => null)
+      ? backend
+          .getGatewayUsage(
+            token,
+            initialRange === "all" ? { allTime: true } : { since: windowSinceIso(initialRange) },
+          )
+          .catch(() => null)
       : Promise.resolve(null),
     caps.readGatewayEvents
-      ? backend.getGatewayUsageSeries(token, { granularity: "daily" }).catch(() => null)
+      ? backend.getGatewayUsageSeries(token, { granularity: initialSeriesGranularity }).catch(() => null)
       : Promise.resolve(null),
     caps.readGatewayPolicies
       ? backend.listGatewayPolicies(token).catch(() => ({
@@ -163,6 +184,9 @@ export default async function AgentGatewayPage() {
         initialUsage={usage}
         initialUsageSeries={usageSeries}
         initialAutoRefresh={initialAutoRefresh}
+        initialRange={initialRange}
+        initialSeriesGranularity={initialSeriesGranularity}
+        initialSeriesMetric={initialSeriesMetric}
         initialPolicies={policyList.policies}
         initialOperatorPolicies={policyList.operatorPolicies}
         initialBudgets={budgets}
