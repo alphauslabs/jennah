@@ -1,0 +1,35 @@
+# Proposal
+
+## Why
+
+Teams using Anthropic runtimes (Claude Platform Messages API and Claude Managed Agents server-side OTLP destinations, Claude Code client-side OTel logs, metrics, and traces, and generic Anthropic SDK or OpenTelemetry Collector GenAI spans) want Jennah (both self-hosted and Jennah Cloud) to act directly as an OpenTelemetry sink without requiring `agentgateway` inline proxying for every workload. Today Jennah's `OTLPReceiver` (`pkg/gateway/otlp.go`) only serves gRPC `TraceService`, requires `x-jennah-gateway-secret`, and drops any span missing `x-jennah-org-id`.
+
+## What Changes
+
+- **Multi-signal OTLP/gRPC and OTLP/HTTP ingestion:** Extend `OTLPReceiver` to implement OTLP `TraceService`, `LogsService`, and `MetricsService` over gRPC (`:8085` or `gateway.otlpAddr`) using the already-vendored `go.opentelemetry.io/proto/otlp v1.12.0` module (zero new Go dependencies). Add a shared OTLP/HTTP handler (`pkg/gateway/otlphttp.go`) serving `POST /v1/traces`, `POST /v1/logs`, and `POST /v1/metrics` (`application/x-protobuf` and `application/json`, with bounded `gzip` decompression up to 8 MiB) on both an optional direct `jennah` listener (`gateway.otlpHTTPAddr`) and `jennah-proxy` (forwarding to `-otlp-endpoint` over gRPC, returning `501 Not Implemented` when unset so HTTPS port 443 works out of the box for Claude Console and Claude Code).
+- **Standard OTLP bearer auth and token-derived enterprise attribution:** Extend `GatewayAuthenticator` (`pkg/gateway/auth.go`) to accept `Authorization: Bearer jennah_gw_...` alongside `x-jennah-gateway-secret`. When an incoming span, log record, or metric omits `x-jennah-org-id`, derive `EnterpriseID` from the authenticated `jennah_gw_` token (or optional `gateway.otlpSink.defaultEnterpriseID` for operator shared-secret or local self-hosted setups) and classify the item as a passive OTLP sink event. Keep strict cross-tenant rejection whenever an explicit org attribute disagrees with the token's enterprise.
+- **Anthropic and generic GenAI signal mapping:**
+  - **Traces:** Support Claude Platform spans (`anthropic.messages.create`, `anthropic.model_request`, `anthropic.tool_use`, and `anthropic.session.turn`), accept Claude Console health checks (`anthropic.test`) cleanly with `200 OK` without polluting `GatewayEvents` or `GatewayUsageDaily`, and ingest generic `gen_ai.*` spans from Anthropic SDKs and OpenTelemetry Collectors.
+  - **Logs/Events:** Support Claude Code structured events (`claude_code.api_request`, `claude_code.api_error`, `claude_code.api_refusal`, and tool result events) into `GatewayEvents` and `GatewayUsageDaily` with deterministic `(trace_id, span_id)` deduplication keys derived from `request_id` or `(session.id, event.sequence, event.name, timestamp)`, and route `claude_code.user_prompt` and lifecycle events to opt-in Dataset capture without inflating LLM request counts.
+  - **Metrics:** Accept `MetricsService` and `POST /v1/metrics` cleanly so `OTEL_METRICS_EXPORTER=otlp` never errors, avoid double-counting `claude_code.token.usage` and `claude_code.cost.usage` against `GatewayUsageDaily` or `GatewayBudgetUsage`, and persist productivity metrics (`lines_of_code.count`, `commit.count`, `pull_request.count`, `active_time.total`, `session.count`, and `code_edit_tool.decision`) into an opt-in enterprise Dataset table (`otel_metrics` by default) when configured.
+- **Layered landing and budget/gap isolation:** Record passive OTLP events into `GatewayEvents`, `GatewayUsageDaily`, and optional `S3AuditSink` with `AuthType` stamped (`otlp_anthropic`, `otlp_claude_code`, or `otlp`, fitting existing `STRING(32)` with zero DDL changes). Do not increment `GatewayBudgetUsage` (inline fail-closed budgets) by default (`gateway.otlpSink.countTowardBudgets: false`) and do not feed passive OTLP spans into `TelemetryGapTracker`, preventing budget double-counting and false telemetry-gap silencing. Support opt-in scrubbed Dataset capture (`gateway_traces` for content/bodies and `otel_metrics` for metrics) configured via headers (`x-jennah-capture-dataset` and `x-jennah-capture-bodies`), OTLP resource attributes (`jennah.capture_dataset` and `jennah.capture_bodies`), or operator defaults (`gateway.otlpSink`).
+- **Discovery, config, CLI, Console, and docs:** Add additive `gateway.otlpHTTPAddr`, `gateway.publicOTLPHTTPURL`, and `gateway.otlpSink` config fields, additive `GetGatewayStatusResponse.otlp_http_endpoint` (field 15) in `alphauslabs/jennah-api`, self-hosted deployment examples, Console setup guidance, and Anthropic OTel sink docs.
+- **Explicit non-goals:** Defer Agent Execution Memory routing (`MemoryService.AddStep`) to a Phase 2 opt-in change requiring explicit workspace mapping rules; do not build a general-purpose TSDB or query engine; do not perform inline policy or budget blocking on passive OTLP exports.
+
+## Capabilities
+
+### New Capabilities
+
+- `otlp-telemetry-sink`: Accepts Anthropic (Claude Platform server-side traces, Claude Code logs, metrics, and traces) and generic GenAI OpenTelemetry telemetry over OTLP/gRPC and OTLP/HTTP, attributing items to the authenticated enterprise, isolating passive telemetry from inline budgets and gap tracking, and optionally capturing scrubbed content and metrics into enterprise Datasets.
+
+### Modified Capabilities
+
+- `gateway-governance`: Extend `GatewayAuthenticator` to accept `Authorization: Bearer jennah_gw_...` alongside `x-jennah-gateway-secret`, allow OTLP ingestion to derive the enterprise from the gateway token when `x-jennah-org-id` is omitted while rejecting mismatched explicit org attributes, and expose `otlp_http_endpoint` discovery gated on authentication at startup.
+
+## Impact
+
+- **`alphauslabs/jennah-api`:** One additive protobuf field `otlp_http_endpoint = 15` on `GetGatewayStatusResponse` in `jennah/gateway/v1/gateway.proto` (plus regenerated `jennah-sdk-go`).
+- **`alphauslabs/jennah`:** `pkg/gateway/` (`auth.go`, `otlp.go`, new `otlp_logs.go`, `otlp_metrics.go`, `otlphttp.go`, and `capture.go`), `jennah/app/config.go`, `jennah/subcmds/run.go`, `jennah/services/gateway.go`, `jennah-proxy/` (`main.go`, `cors.go`, and new `otlphttp.go`), `deploy/postgres/`, `app/`, `jnh/`, and `docs/docs/`.
+- **Dependencies:** Zero new Go module dependencies (`go.opentelemetry.io/proto/otlp v1.12.0` is already in `go.mod`).
+- **Schema:** Zero DDL changes (`GatewayEvents`, `GatewayUsageDaily`, `GatewayBudgetUsage`, and `GatewayTokens` are reused as is; `AuthType` holds `"otlp_anthropic"`, `"otlp_claude_code"`, or `"otlp"` within existing `STRING(32)`). Fully `N / N-1` rolling-upgrade safe.
+- **Downstream `alphauslabs/jennah-enterprise` (Cloud overlay follow-up, out of scope for the OSS PR):** Pass `-otlp-endpoint 127.0.0.1:8085` to `jennah-proxy` in `startup-mig.sh`, set `gateway.publicOTLPHTTPURL: "https://jennah.alphaus.cloud"` in `config.yaml`, document Cloud OTLP sink setup in `docs-overlay/docs/agent-gateway-cloud.md`, and extend `openspec/specs/cloud-gateway/spec.md` with Cloud rate-limit and plan-grace scenarios.
