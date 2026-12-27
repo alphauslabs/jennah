@@ -548,6 +548,22 @@ func TestOTLPReceiverRecordsGatewayVersion(t *testing.T) {
 	advance(gatewayVersionWriteCooldown)
 	exportBatch(rawTok, "1.8.2")
 	waitWrite("ent-a|tok-1|1.8.2|err")
+	// SetTokenVersion emits on writes before returning the error to recordVersion,
+	// so wait for the failed-write goroutine to evict the cached entry.
+	evictKey := GatewayAuthResult{EnterpriseID: "ent-a", TokenID: "tok-1"}
+	evictDeadline := time.Now().Add(time.Second)
+	for {
+		rec.versionMu.Lock()
+		_, stillCached := rec.seenVersions.Peek(evictKey)
+		rec.versionMu.Unlock()
+		if !stillCached {
+			break
+		}
+		if time.Now().After(evictDeadline) {
+			t.Fatalf("timed out waiting for failed write to evict seenVersions entry for %+v", evictKey)
+		}
+		time.Sleep(time.Millisecond)
+	}
 
 	st.mu.Lock()
 	st.setVersionErr = nil
