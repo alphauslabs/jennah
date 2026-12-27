@@ -34,6 +34,10 @@ type memGatewayStore struct {
 	prices            map[string][]gatewaystore.Price
 	priceErr          error
 	priceCalls        int
+	tokens            []gatewaystore.GatewayToken
+	setVersionCalls   int
+	setVersionErr     error
+	onSetVersion      func(entID, tokenID, version string, err error)
 	onListPolicies    func()
 	onListBudgetDefs  func()
 	onListUsage       func()
@@ -210,19 +214,56 @@ func (m *memGatewayStore) SweepExpiredEvents(_ context.Context, _ time.Time) (in
 	return 0, nil
 }
 func (m *memGatewayStore) CreateToken(_ context.Context, tok gatewaystore.GatewayToken) (gatewaystore.GatewayToken, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.tokens = append(m.tokens, tok)
 	return tok, nil
 }
-func (m *memGatewayStore) ListTokens(_ context.Context, _ string, _ bool) ([]gatewaystore.GatewayToken, error) {
-	return nil, nil
+func (m *memGatewayStore) ListTokens(_ context.Context, entID string, includeRevoked bool) ([]gatewaystore.GatewayToken, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []gatewaystore.GatewayToken
+	for _, tok := range m.tokens {
+		if tok.EnterpriseID == entID && (includeRevoked || tok.RevokedAt.IsZero()) {
+			out = append(out, tok)
+		}
+	}
+	return out, nil
 }
 func (m *memGatewayStore) RevokeToken(_ context.Context, _, _ string) (bool, error) {
 	return false, nil
 }
-func (m *memGatewayStore) GetTokenByHash(_ context.Context, _ string) (gatewaystore.GatewayToken, error) {
+func (m *memGatewayStore) GetTokenByHash(_ context.Context, hash string) (gatewaystore.GatewayToken, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, tok := range m.tokens {
+		if tok.TokenHash == hash {
+			return tok, nil
+		}
+	}
 	return gatewaystore.GatewayToken{}, gatewaystore.ErrTokenNotFound
 }
 func (m *memGatewayStore) TouchToken(_ context.Context, _, _ string, _ time.Time) error {
 	return nil
+}
+func (m *memGatewayStore) SetTokenVersion(_ context.Context, entID, tokenID, version string) error {
+	m.mu.Lock()
+	m.setVersionCalls++
+	err := m.setVersionErr
+	cb := m.onSetVersion
+	if err == nil {
+		version = gatewaystore.NormalizeGatewayVersion(version)
+		for i := range m.tokens {
+			if m.tokens[i].EnterpriseID == entID && m.tokens[i].TokenID == tokenID && version != "" {
+				m.tokens[i].LastSeenVersion = version
+			}
+		}
+	}
+	m.mu.Unlock()
+	if cb != nil {
+		cb(entID, tokenID, version, err)
+	}
+	return err
 }
 
 func TestDynamicPolicyPrecedenceCacheAndFailClosed(t *testing.T) {

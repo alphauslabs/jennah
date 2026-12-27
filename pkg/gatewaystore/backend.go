@@ -201,15 +201,16 @@ type EventFilter struct {
 // (`jennah_gw_`). Only TokenHash (SHA-256 hex) is persisted; raw secrets are
 // never stored.
 type GatewayToken struct {
-	EnterpriseID string
-	TokenID      string
-	Name         string
-	TokenHash    string
-	Last4        string
-	CreatedBy    string
-	CreatedAt    time.Time
-	LastUsedAt   time.Time
-	RevokedAt    time.Time
+	EnterpriseID    string
+	TokenID         string
+	Name            string
+	TokenHash       string
+	Last4           string
+	CreatedBy       string
+	CreatedAt       time.Time
+	LastUsedAt      time.Time
+	RevokedAt       time.Time
+	LastSeenVersion string
 }
 
 // EventPage is one newest-first page returned by ListEvents.
@@ -646,6 +647,7 @@ type Backend interface {
 	RevokeToken(ctx context.Context, enterpriseID, tokenID string) (bool, error)
 	GetTokenByHash(ctx context.Context, tokenHash string) (GatewayToken, error)
 	TouchToken(ctx context.Context, enterpriseID, tokenID string, usedAt time.Time) error
+	SetTokenVersion(ctx context.Context, enterpriseID, tokenID, version string) error
 }
 
 // WindowStart returns the UTC start timestamp for period containing t.
@@ -802,6 +804,29 @@ func NormalizePageSize(n int) int {
 		return MaxListEventsPageSize
 	}
 	return n
+}
+
+// MaxGatewayVersionLen bounds the persisted length of a remote gateway's
+// reported service.version attribute in runes.
+const MaxGatewayVersionLen = 64
+
+// NormalizeGatewayVersion trims whitespace, rejects strings containing ASCII
+// control characters, and caps the result to MaxGatewayVersionLen runes.
+func NormalizeGatewayVersion(raw string) string {
+	v := strings.TrimSpace(raw)
+	if v == "" {
+		return ""
+	}
+	for _, r := range v {
+		if r < 0x20 || r == 0x7f {
+			return ""
+		}
+	}
+	runes := []rune(v)
+	if len(runes) > MaxGatewayVersionLen {
+		v = string(runes[:MaxGatewayVersionLen])
+	}
+	return v
 }
 
 // NormalizeStringSlice returns a non-nil copy of ss with trimmed non-empty items.

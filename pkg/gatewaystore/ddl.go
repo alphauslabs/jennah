@@ -132,16 +132,19 @@ var ControlPlaneDDL = []string{
 	) PRIMARY KEY (EnterpriseId, ChangedAt DESC, ChangeId DESC)`,
 
 	`CREATE TABLE IF NOT EXISTS GatewayTokens (
-		EnterpriseId STRING(64)  NOT NULL,
-		TokenId      STRING(128) NOT NULL,
-		Name         STRING(128) NOT NULL,
-		TokenHash    STRING(128) NOT NULL,
-		Last4        STRING(16)  NOT NULL,
-		CreatedBy    STRING(128),
-		CreatedAt    TIMESTAMP   NOT NULL,
-		LastUsedAt   TIMESTAMP,
-		RevokedAt    TIMESTAMP,
+		EnterpriseId    STRING(64)  NOT NULL,
+		TokenId         STRING(128) NOT NULL,
+		Name            STRING(128) NOT NULL,
+		TokenHash       STRING(128) NOT NULL,
+		Last4           STRING(16)  NOT NULL,
+		CreatedBy       STRING(128),
+		CreatedAt       TIMESTAMP   NOT NULL,
+		LastUsedAt      TIMESTAMP,
+		RevokedAt       TIMESTAMP,
+		LastSeenVersion STRING(64),
 	) PRIMARY KEY (EnterpriseId, TokenId)`,
+
+	`ALTER TABLE GatewayTokens ADD COLUMN IF NOT EXISTS LastSeenVersion STRING(64)`,
 
 	`CREATE UNIQUE INDEX IF NOT EXISTS GatewayTokensByHash
 		ON GatewayTokens (TokenHash)

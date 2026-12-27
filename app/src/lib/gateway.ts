@@ -66,6 +66,7 @@ export interface GatewayToken {
   createdAt: string;
   lastUsedAt: string;
   revokedAt: string;
+  lastSeenVersion: string;
 }
 
 // Minimal API key metadata used to label callers in gateway traffic views.
@@ -421,7 +422,16 @@ export function normalizeToken(raw: unknown): GatewayToken {
     createdAt: asStr(o.createdAt),
     lastUsedAt: asStr(o.lastUsedAt),
     revokedAt: asStr(o.revokedAt),
+    lastSeenVersion: asStr(o.lastSeenVersion),
   };
+}
+
+// formatGatewayVersion adds a leading "v" to semver-like release strings (such
+// as "1.8.1") while leaving git SHAs and already-prefixed strings unchanged.
+export function formatGatewayVersion(version: string): string {
+  const v = version.trim();
+  if (!v) return "";
+  return /^\d+\.\d+/.test(v) ? `v${v}` : v;
 }
 
 export function normalizeBudget(raw: unknown): GatewayBudget {

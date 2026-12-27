@@ -43,7 +43,7 @@ func (s *Store) CreateToken(ctx context.Context, tok gatewaystore.GatewayToken) 
 // ListTokens lists gateway tokens for enterpriseID newest first.
 func (s *Store) ListTokens(ctx context.Context, enterpriseID string, includeRevoked bool) ([]gatewaystore.GatewayToken, error) {
 	rows, err := s.pool.Query(ctx,
-		`SELECT token_id, name, token_hash, last4, created_by, created_at, last_used_at, revoked_at
+		`SELECT token_id, name, token_hash, last4, created_by, created_at, last_used_at, revoked_at, last_seen_version
 		 FROM gateway_tokens
 		 WHERE enterprise_id = $1
 		   AND ($2::boolean OR revoked_at IS NULL)
@@ -63,7 +63,7 @@ func (s *Store) ListTokens(ctx context.Context, enterpriseID string, includeRevo
 		)
 		if err := rows.Scan(
 			&tok.TokenID, &tok.Name, &tok.TokenHash, &tok.Last4, &tok.CreatedBy,
-			&tok.CreatedAt, &lastUsed, &revoked,
+			&tok.CreatedAt, &lastUsed, &revoked, &tok.LastSeenVersion,
 		); err != nil {
 			return nil, fmt.Errorf("gatewaystore/postgres: scan token: %w", err)
 		}
@@ -148,6 +148,24 @@ func (s *Store) TouchToken(ctx context.Context, enterpriseID, tokenID string, us
 		enterpriseID, tokenID, usedAt,
 	); err != nil {
 		return fmt.Errorf("gatewaystore/postgres: touch token: %w", err)
+	}
+	return nil
+}
+
+// SetTokenVersion updates last_seen_version for an enterprise's gateway token
+// when version is non-empty and differs from the stored value.
+func (s *Store) SetTokenVersion(ctx context.Context, enterpriseID, tokenID, version string) error {
+	version = gatewaystore.NormalizeGatewayVersion(version)
+	if version == "" {
+		return nil
+	}
+	if _, err := s.pool.Exec(ctx,
+		`UPDATE gateway_tokens
+		 SET last_seen_version = $3
+		 WHERE enterprise_id = $1 AND token_id = $2 AND last_seen_version IS DISTINCT FROM $3`,
+		enterpriseID, tokenID, version,
+	); err != nil {
+		return fmt.Errorf("gatewaystore/postgres: set token version: %w", err)
 	}
 	return nil
 }

@@ -1024,6 +1024,7 @@ var gatewayTokenView = view[*gatewaypb.GatewayToken]{
 			}
 			return "active"
 		}},
+		{name: "version", header: "VERSION", value: func(t *gatewaypb.GatewayToken) string { return dashIfEmpty(t.GetLastSeenVersion()) }},
 		{name: "createdAt", header: "CREATED", value: func(t *gatewaypb.GatewayToken) string { return dashIfEmpty(formatTimestamp(t.GetCreatedAt())) }},
 		{name: "lastUsedAt", header: "LAST USED", value: func(t *gatewaypb.GatewayToken) string { return dashIfEmpty(formatTimestamp(t.GetLastUsedAt())) }},
 	},

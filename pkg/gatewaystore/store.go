@@ -1542,7 +1542,7 @@ func (s *Store) CreateToken(ctx context.Context, tok GatewayToken) (GatewayToken
 // ListTokens lists gateway tokens for enterpriseID newest first.
 func (s *Store) ListTokens(ctx context.Context, enterpriseID string, includeRevoked bool) ([]GatewayToken, error) {
 	stmt := spanner.Statement{
-		SQL: `SELECT TokenId, Name, TokenHash, Last4, CreatedBy, CreatedAt, LastUsedAt, RevokedAt
+		SQL: `SELECT TokenId, Name, TokenHash, Last4, CreatedBy, CreatedAt, LastUsedAt, RevokedAt, LastSeenVersion
 		      FROM GatewayTokens
 		      WHERE EnterpriseId = @ent
 		        AND (@include_revoked OR RevokedAt IS NULL)
@@ -1565,18 +1565,19 @@ func (s *Store) ListTokens(ctx context.Context, enterpriseID string, includeRevo
 			return nil, fmt.Errorf("gatewaystore: list tokens: %w", err)
 		}
 		var (
-			tok               GatewayToken
-			createdBy         spanner.NullString
-			lastUsed, revoked spanner.NullTime
+			tok                        GatewayToken
+			createdBy, lastSeenVersion spanner.NullString
+			lastUsed, revoked          spanner.NullTime
 		)
 		if err := row.Columns(
 			&tok.TokenID, &tok.Name, &tok.TokenHash, &tok.Last4,
-			&createdBy, &tok.CreatedAt, &lastUsed, &revoked,
+			&createdBy, &tok.CreatedAt, &lastUsed, &revoked, &lastSeenVersion,
 		); err != nil {
 			return nil, fmt.Errorf("gatewaystore: scan token: %w", err)
 		}
 		tok.EnterpriseID = enterpriseID
 		tok.CreatedBy = createdBy.StringVal
+		tok.LastSeenVersion = lastSeenVersion.StringVal
 		tok.CreatedAt = tok.CreatedAt.UTC()
 		if lastUsed.Valid {
 			tok.LastUsedAt = lastUsed.Time.UTC()
@@ -1707,6 +1708,42 @@ func (s *Store) TouchToken(ctx context.Context, enterpriseID, tokenID string, us
 	})
 	if err != nil {
 		return fmt.Errorf("gatewaystore: touch token: %w", err)
+	}
+	return nil
+}
+
+// SetTokenVersion updates LastSeenVersion for an enterprise's gateway token
+// when version is non-empty and differs from the stored value.
+func (s *Store) SetTokenVersion(ctx context.Context, enterpriseID, tokenID, version string) error {
+	version = NormalizeGatewayVersion(version)
+	if version == "" {
+		return nil
+	}
+	_, err := s.client.ReadWriteTransaction(ctx, func(ctx context.Context, tx *spanner.ReadWriteTransaction) error {
+		row, err := tx.ReadRow(ctx, "GatewayTokens", spanner.Key{enterpriseID, tokenID}, []string{"LastSeenVersion"})
+		if spanner.ErrCode(err) == codes.NotFound {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		var cur spanner.NullString
+		if err := row.Columns(&cur); err != nil {
+			return err
+		}
+		if cur.Valid && cur.StringVal == version {
+			return nil
+		}
+		return tx.BufferWrite([]*spanner.Mutation{
+			spanner.UpdateMap("GatewayTokens", map[string]any{
+				"EnterpriseId":    enterpriseID,
+				"TokenId":         tokenID,
+				"LastSeenVersion": version,
+			}),
+		})
+	})
+	if err != nil {
+		return fmt.Errorf("gatewaystore: set token version: %w", err)
 	}
 	return nil
 }

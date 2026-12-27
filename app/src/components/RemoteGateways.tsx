@@ -7,6 +7,7 @@ import SecretDialog from "@/components/SecretDialog";
 import {
   GATEWAY_GUIDE_URL,
   GATEWAY_MODULES,
+  formatGatewayVersion,
   gatewayModuleURL,
   remoteGatewayHost,
   showRemoteGatewayGuide,
@@ -73,6 +74,7 @@ export default function RemoteGateways({
   const active = tokens.filter((t) => !t.revokedAt).length;
   const revokedCount = tokens.length - active;
   const visibleTokens = visibleGatewayTokens(tokens, showRevoked);
+  const hasVersion = visibleTokens.some((t) => Boolean(t.lastSeenVersion));
   const atLimit = maxTokens > 0 && active >= maxTokens;
   const { host, tls } = remoteGatewayHost(controlPlaneEndpoint);
 
@@ -229,6 +231,7 @@ export default function RemoteGateways({
                     <th>Name</th>
                     <th>Token</th>
                     <th>Status</th>
+                    {hasVersion && <th>Version</th>}
                     <th>Created</th>
                     <th>Last used</th>
                     {canRevoke && <th>Actions</th>}
@@ -244,6 +247,11 @@ export default function RemoteGateways({
                           {t.revokedAt ? "revoked" : "active"}
                         </span>
                       </td>
+                      {hasVersion && (
+                        <td style={{ whiteSpace: "nowrap" }}>
+                          {t.lastSeenVersion ? <code>{formatGatewayVersion(t.lastSeenVersion)}</code> : ""}
+                        </td>
+                      )}
                       <td style={{ whiteSpace: "nowrap" }}><LocalTime iso={t.createdAt} /></td>
                       <td style={{ whiteSpace: "nowrap" }}>{t.lastUsedAt ? <LocalTime iso={t.lastUsedAt} /> : "never"}</td>
                       {canRevoke && (

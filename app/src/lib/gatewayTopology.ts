@@ -24,6 +24,7 @@ export interface TopologyGatewayNode {
   isLocal: boolean;
   lastUsedAt: string;
   revokedAt: string;
+  lastSeenVersion: string;
   requestCount: number;
   allowedRequests: number;
   deniedRequests: number;
@@ -181,6 +182,7 @@ interface RawGatewayEntry {
   isLocal: boolean;
   lastUsedAt: string;
   revokedAt: string;
+  lastSeenVersion: string;
   usage: GatewayTokenUsage | undefined;
 }
 
@@ -195,6 +197,7 @@ function buildGatewayNode(entry: RawGatewayEntry, x: number, w: number, y: numbe
     isLocal: entry.isLocal,
     lastUsedAt: entry.lastUsedAt,
     revokedAt: entry.revokedAt,
+    lastSeenVersion: entry.lastSeenVersion,
     requestCount: u?.requestCount ?? 0,
     allowedRequests: u?.allowedRequests ?? 0,
     deniedRequests: u?.deniedRequests ?? 0,
@@ -342,6 +345,7 @@ export function buildGatewayTopology(input: GatewayTopologyInput): GatewayTopolo
       isLocal: false,
       lastUsedAt: t.lastUsedAt,
       revokedAt: t.revokedAt,
+      lastSeenVersion: t.lastSeenVersion,
       usage: u,
     };
   });
@@ -356,6 +360,7 @@ export function buildGatewayTopology(input: GatewayTopologyInput): GatewayTopolo
       isLocal: true,
       lastUsedAt: "",
       revokedAt: "",
+      lastSeenVersion: "",
       usage: localUsage,
     });
   }
@@ -384,6 +389,7 @@ export function buildGatewayTopology(input: GatewayTopologyInput): GatewayTopolo
           isLocal: false,
           lastUsedAt: "",
           revokedAt: "",
+          lastSeenVersion: "",
           usage: undefined,
         },
       ]

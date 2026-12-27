@@ -14,6 +14,7 @@ import (
 
 	"github.com/alphauslabs/jennah/pkg/dsstore"
 	"github.com/alphauslabs/jennah/pkg/gatewaystore"
+	"github.com/alphauslabs/jennah/pkg/token"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	coltracepb "go.opentelemetry.io/proto/otlp/collector/trace/v1"
 	commonpb "go.opentelemetry.io/proto/otlp/common/v1"
@@ -428,4 +429,136 @@ func intAttr(k string, v int64) *commonpb.KeyValue {
 
 func boolAttr(k string, v bool) *commonpb.KeyValue {
 	return &commonpb.KeyValue{Key: k, Value: &commonpb.AnyValue{Value: &commonpb.AnyValue_BoolValue{BoolValue: v}}}
+}
+
+func TestOTLPReceiverRecordsGatewayVersion(t *testing.T) {
+	st := newMemGatewayStore()
+	rawTok, hash, last4, err := token.GenerateGatewayToken()
+	if err != nil {
+		t.Fatalf("GenerateGatewayToken: %v", err)
+	}
+	st.tokens = []gatewaystore.GatewayToken{
+		{
+			EnterpriseID: "ent-a",
+			TokenID:      "tok-1",
+			Name:         "aws-prod",
+			TokenHash:    hash,
+			Last4:        last4,
+		},
+	}
+
+	writes := make(chan string, 8)
+	st.onSetVersion = func(entID, tokenID, version string, err error) {
+		status := "ok"
+		if err != nil {
+			status = "err"
+		}
+		writes <- entID + "|" + tokenID + "|" + version + "|" + status
+	}
+
+	var mu sync.Mutex
+	now := time.Date(2026, 12, 28, 0, 0, 0, 0, time.UTC)
+	clock := func() time.Time {
+		mu.Lock()
+		defer mu.Unlock()
+		return now
+	}
+	advance := func(d time.Duration) {
+		mu.Lock()
+		now = now.Add(d)
+		mu.Unlock()
+	}
+
+	auth := NewGatewayAuthenticator(GatewayAuthConfig{
+		SharedSecret: "shared-secret",
+		RequireAuth:  true,
+		Tokens:       st,
+		Now:          clock,
+	})
+	rec := NewOTLPReceiver(OTLPConfig{
+		Auth:  auth,
+		Store: st,
+		Now:   clock,
+	})
+
+	exportBatch := func(secret, version string) {
+		t.Helper()
+		var attrs []*commonpb.KeyValue
+		if version != "" {
+			attrs = append(attrs, strAttr("service.version", version))
+		}
+		ctx := metadata.NewIncomingContext(context.Background(), metadata.Pairs(HeaderGatewaySecret, secret))
+		if _, err := rec.Export(ctx, &coltracepb.ExportTraceServiceRequest{
+			ResourceSpans: []*tracepb.ResourceSpans{{
+				Resource: &resourcepb.Resource{Attributes: attrs},
+			}},
+		}); err != nil {
+			t.Fatalf("Export(%q): %v", version, err)
+		}
+	}
+
+	waitWrite := func(want string) {
+		t.Helper()
+		select {
+		case got := <-writes:
+			if got != want {
+				t.Fatalf("write = %q, want %q", got, want)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatalf("timed out waiting for write %q", want)
+		}
+	}
+	expectNoWrite := func(label string) {
+		t.Helper()
+		select {
+		case got := <-writes:
+			t.Fatalf("%s: unexpected write %q", label, got)
+		case <-time.After(50 * time.Millisecond):
+		}
+	}
+
+	// Shared-secret calls and missing service.version do not write.
+	exportBatch("shared-secret", "1.8.1")
+	exportBatch(rawTok, "")
+	expectNoWrite("shared secret or missing version")
+
+	// First token batch writes 1.8.1.
+	exportBatch(rawTok, "1.8.1")
+	waitWrite("ent-a|tok-1|1.8.1|ok")
+
+	// Repeated batch with same version does not write again, even after cooldown.
+	advance(2 * gatewayVersionWriteCooldown)
+	exportBatch(rawTok, "1.8.1")
+	expectNoWrite("same version repeat")
+
+	// Advance past the 1.8.1 cooldown so 1.9.0 writes immediately.
+	advance(gatewayVersionWriteCooldown / 2)
+	exportBatch(rawTok, "1.9.0")
+	waitWrite("ent-a|tok-1|1.9.0|ok")
+
+	// Changing back to 1.8.1 within cooldown is suppressed.
+	advance(5 * time.Second)
+	exportBatch(rawTok, "1.8.1")
+	expectNoWrite("within cooldown")
+
+	// After cooldown expires, failing write removes cache entry so next batch retries.
+	st.mu.Lock()
+	st.setVersionErr = errors.New("spanner unavailable")
+	st.mu.Unlock()
+	advance(gatewayVersionWriteCooldown)
+	exportBatch(rawTok, "1.8.2")
+	waitWrite("ent-a|tok-1|1.8.2|err")
+
+	st.mu.Lock()
+	st.setVersionErr = nil
+	st.mu.Unlock()
+	exportBatch(rawTok, "1.8.2")
+	waitWrite("ent-a|tok-1|1.8.2|ok")
+
+	st.mu.Lock()
+	gotVer := st.tokens[0].LastSeenVersion
+	st.mu.Unlock()
+	if gotVer != "1.8.2" {
+		t.Fatalf("stored LastSeenVersion = %q, want 1.8.2", gotVer)
+	}
 }

@@ -4,6 +4,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import LocalTime from "@/components/LocalTime";
 import {
   callerLabel,
+  formatGatewayVersion,
   formatTokenCount,
   formatUsdMicros,
   type GatewayApiKeyRef,
@@ -413,7 +414,7 @@ export default function GatewayTopology(props: Props) {
                   }
                 }}
               >
-                <title>{`${g.name}${g.last4 ? ` (...${g.last4})` : ""} - ${g.state}`}</title>
+                <title>{`${g.name}${g.last4 ? ` (...${g.last4})` : ""}${g.lastSeenVersion ? ` (${formatGatewayVersion(g.lastSeenVersion)})` : ""} - ${g.state}`}</title>
                 <rect x={g.x} y={g.y} width={g.w} height={g.h} rx={9} className="gw-topo-gw-rect" />
                 <circle
                   cx={g.x + 16}
@@ -538,6 +539,7 @@ export default function GatewayTopology(props: Props) {
               ) : selectedGw.isLocal ? (
                 <span className="muted" style={{ fontSize: 12.5 }}>shared secret / local</span>
               ) : null}
+              {selectedGw.lastSeenVersion && <code>{formatGatewayVersion(selectedGw.lastSeenVersion)}</code>}
               <span className={`gw-pill ${statePillClass(selectedGw.state)}`}>{selectedGw.state}</span>
             </div>
             <div className="gw-topo-detail-actions">

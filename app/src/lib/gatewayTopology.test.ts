@@ -16,6 +16,7 @@ function tok(id: string, name: string, opts: Partial<GatewayToken> = {}): Gatewa
     createdAt: "2026-12-01T00:00:00Z",
     lastUsedAt: "",
     revokedAt: "",
+    lastSeenVersion: "",
     ...opts,
   };
 }
@@ -219,6 +220,22 @@ test("buildGatewayTopology scales columns cleanly across widths", () => {
     assert.equal(layout.colX.targets, t.x);
     assert.ok(t.x + t.w <= layout.networkBox.x + layout.networkBox.w);
   }
+});
+
+test("buildGatewayTopology propagates lastSeenVersion on remote gateway nodes only", () => {
+  const layout = buildGatewayTopology({
+    ...BASE,
+    tokens: [
+      tok("tok-v", "aws-prod", { lastSeenVersion: "1.8.1" }),
+      tok("tok-none", "gcp-prod"),
+    ],
+    showRevoked: false,
+    byGateway: [usage("", { requestCount: 1, allowedRequests: 1 })],
+  });
+  const byId = new Map(layout.gateways.map((g) => [g.id, g]));
+  assert.equal(byId.get("gw:tok-v")?.lastSeenVersion, "1.8.1");
+  assert.equal(byId.get("gw:tok-none")?.lastSeenVersion, "");
+  assert.equal(byId.get("gw:local")?.lastSeenVersion, "");
 });
 
 test("helpers format compact request counts and truncate labels", () => {

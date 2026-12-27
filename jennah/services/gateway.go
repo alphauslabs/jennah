@@ -711,10 +711,11 @@ func (s *gatewayService) publishInvalidation(kind, enterpriseID, tokenID string)
 
 func gatewayTokenToProto(t gatewaystore.GatewayToken) *gatewaypb.GatewayToken {
 	out := &gatewaypb.GatewayToken{
-		TokenId:   t.TokenID,
-		Name:      t.Name,
-		Last4:     t.Last4,
-		CreatedBy: t.CreatedBy,
+		TokenId:         t.TokenID,
+		Name:            t.Name,
+		Last4:           t.Last4,
+		CreatedBy:       t.CreatedBy,
+		LastSeenVersion: t.LastSeenVersion,
 	}
 	if !t.CreatedAt.IsZero() {
 		out.CreatedAt = timestamppb.New(t.CreatedAt)

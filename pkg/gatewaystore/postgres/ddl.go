@@ -148,17 +148,20 @@ var ControlPlaneDDL = []string{
 	)`,
 
 	`CREATE TABLE IF NOT EXISTS gateway_tokens (
-		enterprise_id TEXT        NOT NULL,
-		token_id      TEXT        NOT NULL,
-		name          TEXT        NOT NULL,
-		token_hash    TEXT        NOT NULL,
-		last4         TEXT        NOT NULL DEFAULT '',
-		created_by    TEXT        NOT NULL DEFAULT '',
-		created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
-		last_used_at  TIMESTAMPTZ,
-		revoked_at    TIMESTAMPTZ,
+		enterprise_id     TEXT        NOT NULL,
+		token_id          TEXT        NOT NULL,
+		name              TEXT        NOT NULL,
+		token_hash        TEXT        NOT NULL,
+		last4             TEXT        NOT NULL DEFAULT '',
+		created_by        TEXT        NOT NULL DEFAULT '',
+		created_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
+		last_used_at      TIMESTAMPTZ,
+		revoked_at        TIMESTAMPTZ,
+		last_seen_version TEXT        NOT NULL DEFAULT '',
 		PRIMARY KEY (enterprise_id, token_id)
 	)`,
+
+	`ALTER TABLE gateway_tokens ADD COLUMN IF NOT EXISTS last_seen_version TEXT NOT NULL DEFAULT ''`,
 
 	`CREATE UNIQUE INDEX IF NOT EXISTS idx_gateway_tokens_hash
 		ON gateway_tokens (token_hash)`,

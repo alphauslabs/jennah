@@ -7,6 +7,7 @@ import { GetGatewayUsageRequestSchema } from "jennah-sdk-ts/gen/jennah/gateway/v
 import {
   approvalTermsToProto,
   emptyPriceForm,
+  formatGatewayVersion,
   formatHours,
   needsApprovers,
   normalizePolicy,
@@ -157,8 +158,14 @@ test("parseCommaPatterns and windowSinceIso handle edge cases", () => {
 test("gateway tokens, and the gateway an event came through, are normalized", () => {
   const t = normalizeToken({ tokenId: "t1", name: "aws-prod", last4: "wxyz", lastUsedAt: null, rawToken: "jennah_gw_x" });
   assert.deepEqual(t, {
-    tokenId: "t1", name: "aws-prod", last4: "wxyz", createdBy: "", createdAt: "", lastUsedAt: "", revokedAt: "",
+    tokenId: "t1", name: "aws-prod", last4: "wxyz", createdBy: "", createdAt: "", lastUsedAt: "", revokedAt: "", lastSeenVersion: "",
   });
+  assert.equal(normalizeToken({ tokenId: "t1", lastSeenVersion: "1.8.1" }).lastSeenVersion, "1.8.1");
+  assert.equal(formatGatewayVersion(""), "");
+  assert.equal(formatGatewayVersion("  "), "");
+  assert.equal(formatGatewayVersion("1.8.1"), "v1.8.1");
+  assert.equal(formatGatewayVersion("v1.8.1"), "v1.8.1");
+  assert.equal(formatGatewayVersion("abc1234"), "abc1234");
   assert.equal(normalizeEvent({ gatewayTokenId: "t1" }).gatewayTokenId, "t1");
   assert.equal(normalizeStatus({ controlPlaneEndpoint: "https://gw.example.com" }).controlPlaneEndpoint, "https://gw.example.com");
   assert.equal(gatewayName("t1", [t]), "aws-prod");

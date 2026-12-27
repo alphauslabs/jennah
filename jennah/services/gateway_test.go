@@ -357,6 +357,19 @@ func (f *fakeGatewayStore) TouchToken(_ context.Context, _, _ string, _ time.Tim
 	return nil
 }
 
+func (f *fakeGatewayStore) SetTokenVersion(_ context.Context, entID, tokenID, version string) error {
+	version = gatewaystore.NormalizeGatewayVersion(version)
+	if version == "" {
+		return nil
+	}
+	for i := range f.tokens {
+		if f.tokens[i].EnterpriseID == entID && f.tokens[i].TokenID == tokenID {
+			f.tokens[i].LastSeenVersion = version
+		}
+	}
+	return nil
+}
+
 type stubStatusEventMeter struct {
 	used   map[string]int64
 	paused map[string]bool
@@ -675,6 +688,12 @@ func TestGatewayServiceTokens(t *testing.T) {
 	}
 	if len(list(apiKey, false)) != 1 || len(list(other, true)) != 0 {
 		t.Fatal("tokens must be listed for their own enterprise only")
+	}
+	if err := st.SetTokenVersion(context.Background(), "ent-1", tok.GetTokenId(), "1.8.1"); err != nil {
+		t.Fatalf("SetTokenVersion: %v", err)
+	}
+	if got := list(apiKey, false); len(got) != 1 || got[0].GetLastSeenVersion() != "1.8.1" {
+		t.Fatalf("ListGatewayTokens LastSeenVersion = %v, want 1.8.1", got)
 	}
 
 	// Another enterprise cannot revoke it.

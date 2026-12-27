@@ -5,16 +5,28 @@ import (
 	"encoding/hex"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/alphauslabs/jennah/pkg/extension"
 	"github.com/alphauslabs/jennah/pkg/gatewaystore"
 	"github.com/golang/glog"
 	"github.com/google/uuid"
+	"github.com/hashicorp/golang-lru/simplelru"
 	coltracepb "go.opentelemetry.io/proto/otlp/collector/trace/v1"
 	commonpb "go.opentelemetry.io/proto/otlp/common/v1"
 	tracepb "go.opentelemetry.io/proto/otlp/trace/v1"
 )
+
+const (
+	gatewayVersionWriteCooldown = 30 * time.Second
+	gatewayVersionWriteTimeout  = 5 * time.Second
+)
+
+type cachedTokenVersion struct {
+	version   string
+	writtenAt time.Time
+}
 
 // OTLPConfig wires dependencies into OTLPReceiver.
 type OTLPConfig struct {
@@ -45,6 +57,9 @@ type OTLPConfig struct {
 type OTLPReceiver struct {
 	coltracepb.UnimplementedTraceServiceServer
 	cfg OTLPConfig
+
+	versionMu    sync.Mutex
+	seenVersions *simplelru.LRU // GatewayAuthResult -> cachedTokenVersion
 }
 
 var _ coltracepb.TraceServiceServer = (*OTLPReceiver)(nil)
@@ -63,7 +78,10 @@ func NewOTLPReceiver(cfg OTLPConfig) *OTLPReceiver {
 	if cfg.Auth == nil {
 		cfg.Auth = NewGatewayAuthenticator(GatewayAuthConfig{})
 	}
-	return &OTLPReceiver{cfg: cfg}
+	return &OTLPReceiver{
+		cfg:          cfg,
+		seenVersions: newGatewayTokenLRU(),
+	}
 }
 
 func (r *OTLPReceiver) retentionDays(ctx context.Context, enterpriseID string) int {
@@ -91,6 +109,11 @@ func (r *OTLPReceiver) Export(ctx context.Context, req *coltracepb.ExportTraceSe
 
 	for _, rs := range req.GetResourceSpans() {
 		resAttrs := attrsToMap(rs.GetResource().GetAttributes())
+		if gw.EnterpriseID != "" && gw.TokenID != "" {
+			if ver := gatewaystore.NormalizeGatewayVersion(firstString(resAttrs, "service.version")); ver != "" {
+				r.recordVersion(gw, ver)
+			}
+		}
 		for _, ss := range rs.GetScopeSpans() {
 			for _, sp := range ss.GetSpans() {
 				ev, captureBodies, promptText, respText, ok := r.parseSpan(ctx, resAttrs, sp)
@@ -188,6 +211,34 @@ func (r *OTLPReceiver) Export(ctx context.Context, req *coltracepb.ExportTraceSe
 		}
 	}
 	return resp, nil
+}
+
+func (r *OTLPReceiver) recordVersion(gw GatewayAuthResult, version string) {
+	now := r.cfg.Now()
+	r.versionMu.Lock()
+	if v, ok := r.seenVersions.Get(gw); ok {
+		prev := v.(cachedTokenVersion)
+		if prev.version == version || now.Sub(prev.writtenAt) < gatewayVersionWriteCooldown {
+			r.versionMu.Unlock()
+			return
+		}
+	}
+	entry := cachedTokenVersion{version: version, writtenAt: now}
+	r.seenVersions.Add(gw, entry)
+	r.versionMu.Unlock()
+
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), gatewayVersionWriteTimeout)
+		defer cancel()
+		if err := r.cfg.Store.SetTokenVersion(ctx, gw.EnterpriseID, gw.TokenID, version); err != nil {
+			glog.Warningf("gateway otlp: record version %q for token %s failed: %v", version, gw.TokenID, err)
+			r.versionMu.Lock()
+			if cur, ok := r.seenVersions.Peek(gw); ok && cur.(cachedTokenVersion) == entry {
+				r.seenVersions.Remove(gw)
+			}
+			r.versionMu.Unlock()
+		}
+	}()
 }
 
 func isLLMSpan(ev gatewaystore.Event) bool {

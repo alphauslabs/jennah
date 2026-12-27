@@ -670,6 +670,56 @@ func testTokens(t *testing.T, env Env) {
 		t.Fatalf("after TouchToken, LastUsedAt = %v, want %v (err=%v)", touched.LastUsedAt, usedAt, err)
 	}
 
+	// SetTokenVersion records last seen agentgateway version for matching enterprise only.
+	findToken := func(toks []gatewaystore.GatewayToken, id string) (gatewaystore.GatewayToken, bool) {
+		for _, tok := range toks {
+			if tok.TokenID == id {
+				return tok, true
+			}
+		}
+		return gatewaystore.GatewayToken{}, false
+	}
+	initialList, err := st.ListTokens(ctx, "ent-a", false)
+	if err != nil {
+		t.Fatalf("ListTokens before SetTokenVersion: %v", err)
+	}
+	if tok, ok := findToken(initialList, "gw-1"); !ok || tok.LastSeenVersion != "" {
+		t.Fatalf("initial gw-1 LastSeenVersion = %q (ok=%v), want empty", tok.LastSeenVersion, ok)
+	}
+	if err := st.SetTokenVersion(ctx, "ent-b", "gw-1", "1.8.1"); err != nil {
+		t.Fatalf("cross-tenant SetTokenVersion: %v", err)
+	}
+	afterCross, err := st.ListTokens(ctx, "ent-a", false)
+	if err != nil {
+		t.Fatalf("ListTokens after cross-tenant SetTokenVersion: %v", err)
+	}
+	if tok, ok := findToken(afterCross, "gw-1"); !ok || tok.LastSeenVersion != "" {
+		t.Fatalf("cross-tenant SetTokenVersion mutated LastSeenVersion: %+v (ok=%v)", tok, ok)
+	}
+	if err := st.SetTokenVersion(ctx, "ent-a", "gw-1", "1.8.1"); err != nil {
+		t.Fatalf("SetTokenVersion 1.8.1: %v", err)
+	}
+	afterV1, err := st.ListTokens(ctx, "ent-a", false)
+	if err != nil {
+		t.Fatalf("ListTokens after 1.8.1: %v", err)
+	}
+	if tok, ok := findToken(afterV1, "gw-1"); !ok || tok.LastSeenVersion != "1.8.1" {
+		t.Fatalf("after SetTokenVersion 1.8.1, got %+v (ok=%v)", tok, ok)
+	}
+	if err := st.SetTokenVersion(ctx, "ent-a", "gw-1", "1.9.0"); err != nil {
+		t.Fatalf("SetTokenVersion 1.9.0: %v", err)
+	}
+	if err := st.SetTokenVersion(ctx, "ent-a", "gw-1", "   "); err != nil {
+		t.Fatalf("SetTokenVersion empty: %v", err)
+	}
+	afterBlank, err := st.ListTokens(ctx, "ent-a", false)
+	if err != nil {
+		t.Fatalf("ListTokens after blank SetTokenVersion: %v", err)
+	}
+	if tok, ok := findToken(afterBlank, "gw-1"); !ok || tok.LastSeenVersion != "1.9.0" {
+		t.Fatalf("after blank SetTokenVersion, got %+v (ok=%v), want 1.9.0", tok, ok)
+	}
+
 	// Cross-enterprise RevokeToken must not revoke ent-a's token.
 	revWrong, err := st.RevokeToken(ctx, "ent-b", "gw-1")
 	if err != nil || revWrong {
