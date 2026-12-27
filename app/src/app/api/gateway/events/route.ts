@@ -12,6 +12,8 @@ export async function GET(req: NextRequest) {
 
   const sp = req.nextUrl.searchParams;
   const pageSize = Number(sp.get("pageSize") ?? "50") || 50;
+  const freshParam = sp.get("fresh")?.trim().toLowerCase();
+  const bypassCache = freshParam === "1" || freshParam === "true";
   try {
     const page = await backend.listGatewayEvents(token, {
       pageSize,
@@ -23,6 +25,7 @@ export async function GET(req: NextRequest) {
       gatewayTokenId: sp.get("gatewayTokenId")?.trim() || undefined,
       since: sp.get("since")?.trim() || undefined,
       until: sp.get("until")?.trim() || undefined,
+      bypassCache,
     });
     return NextResponse.json(page);
   } catch (e) {

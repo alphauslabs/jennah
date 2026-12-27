@@ -36,8 +36,8 @@ func GatewayCmd() *cobra.Command {
 	return cmd
 }
 
-func (c *apiClient) getGatewayStatus(ctx context.Context, accessToken string, out *gatewaypb.GetGatewayStatusResponse) (int, error) {
-	return c.authedProto(ctx, http.MethodGet, "/v1/gateway/status", accessToken, nil, out)
+func (c *apiClient) getGatewayStatus(ctx context.Context, accessToken string, q url.Values, out *gatewaypb.GetGatewayStatusResponse) (int, error) {
+	return c.authedProto(ctx, http.MethodGet, withQuery("/v1/gateway/status", q), accessToken, nil, out)
 }
 
 func (c *apiClient) listGatewayPolicies(ctx context.Context, accessToken string, out *gatewaypb.ListGatewayPoliciesResponse) (int, error) {
@@ -93,11 +93,16 @@ func (c *apiClient) revokeGatewayToken(ctx context.Context, accessToken, id stri
 }
 
 func gatewayStatusCmd() *cobra.Command {
-	return &cobra.Command{
+	var fresh bool
+	cmd := &cobra.Command{
 		Use:   "status",
 		Short: "Show deployment gateway governance status and defaults",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			q := url.Values{}
+			if fresh {
+				q.Set("bypassCache", "true")
+			}
 			ctx := cmd.Context()
 			cl, creds, err := session()
 			if err != nil {
@@ -105,13 +110,15 @@ func gatewayStatusCmd() *cobra.Command {
 			}
 			var out gatewaypb.GetGatewayStatusResponse
 			if err := withRefresh(ctx, cl, creds, func(tok string) (int, error) {
-				return cl.getGatewayStatus(ctx, tok, &out)
+				return cl.getGatewayStatus(ctx, tok, q, &out)
 			}); err != nil {
 				return err
 			}
 			return printRecord(gatewayStatusView, &out, &out)
 		},
 	}
+	cmd.Flags().BoolVar(&fresh, "fresh", false, "bypass server read cache and read directly from the database")
+	return cmd
 }
 
 func gatewayPoliciesCmd() *cobra.Command {
@@ -529,7 +536,7 @@ func gatewayTokensListCmd() *cobra.Command {
 			var footer string
 			var st gatewaypb.GetGatewayStatusResponse
 			if err := withRefresh(ctx, cl, creds, func(tok string) (int, error) {
-				return cl.getGatewayStatus(ctx, tok, &st)
+				return cl.getGatewayStatus(ctx, tok, nil, &st)
 			}); err == nil && st.GetMaxGatewayTokens() > 0 {
 				footer = fmt.Sprintf("Active gateway tokens: %s that your plan allows. Revoking one frees its place.", gatewayTokenCount(&st))
 			}
@@ -651,6 +658,7 @@ func gatewayEventsCmd() *cobra.Command {
 		gatewayID string
 		since     string
 		until     string
+		fresh     bool
 	)
 	cmd := &cobra.Command{
 		Use:   "events",
@@ -698,6 +706,9 @@ func gatewayEventsCmd() *cobra.Command {
 				}
 				q.Set("until", t.Format(time.RFC3339Nano))
 			}
+			if fresh {
+				q.Set("bypassCache", "true")
+			}
 
 			ctx := cmd.Context()
 			cl, creds, err := session()
@@ -728,12 +739,13 @@ func gatewayEventsCmd() *cobra.Command {
 	f.StringVar(&gatewayID, "gateway", "", "filter by gateway token ID (see: jnh gateway tokens list)")
 	f.StringVar(&since, "since", "", "inclusive start time (duration like 24h, 7d, or RFC3339)")
 	f.StringVar(&until, "until", "", "exclusive end time (duration or RFC3339)")
+	f.BoolVar(&fresh, "fresh", false, "bypass server read cache and read directly from the database")
 	return cmd
 }
 
 func gatewayUsageCmd() *cobra.Command {
 	var since, until, model, keyID string
-	var allTime, daily, monthly bool
+	var allTime, daily, monthly, fresh bool
 	cmd := &cobra.Command{
 		Use:   "usage",
 		Short: "Show aggregated gateway request, token, and USD spend totals or time series",
@@ -776,6 +788,9 @@ func gatewayUsageCmd() *cobra.Command {
 				if v := strings.TrimSpace(keyID); v != "" {
 					q.Set("keyId", v)
 				}
+				if fresh {
+					q.Set("bypassCache", "true")
+				}
 				ctx := cmd.Context()
 				cl, creds, err := session()
 				if err != nil {
@@ -812,6 +827,9 @@ func gatewayUsageCmd() *cobra.Command {
 					q.Set("until", t.Format(time.RFC3339Nano))
 				}
 			}
+			if fresh {
+				q.Set("bypassCache", "true")
+			}
 			ctx := cmd.Context()
 			cl, creds, err := session()
 			if err != nil {
@@ -834,6 +852,7 @@ func gatewayUsageCmd() *cobra.Command {
 	f.StringVar(&keyID, "key-id", "", "filter --daily or --monthly series by exact API key ID")
 	f.StringVar(&since, "since", "24h", "inclusive start time (duration like 24h, 7d, 30d, or RFC3339)")
 	f.StringVar(&until, "until", "", "exclusive end time (default now)")
+	f.BoolVar(&fresh, "fresh", false, "bypass server read cache and read directly from the database")
 	return cmd
 }
 

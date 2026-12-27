@@ -1049,3 +1049,142 @@ func TestGatewayUsageSeries(t *testing.T) {
 		t.Fatalf("unknown granularity code = %v, want InvalidArgument", status.Code(err))
 	}
 }
+
+func TestGatewayDashboardReadCacheAndBypass(t *testing.T) {
+	st := newFakeGatewayStore()
+	now := time.Now().UTC().Truncate(time.Minute)
+	st.events = []gatewaystore.Event{
+		{
+			EnterpriseID: "ent-1", EventID: "e1", OccurredAt: now.Add(-1 * time.Minute),
+			KeyID: "k-1", Model: "gpt-4o", Outcome: gatewaystore.OutcomeAllow,
+			InputTokens: 100, OutputTokens: 50, USDMicros: 500,
+		},
+		{
+			EnterpriseID: "ent-1", EventID: "e2", OccurredAt: now.Add(-2 * time.Minute),
+			KeyID: "k-1", Model: "gpt-4o", Outcome: gatewaystore.OutcomeAllow,
+			InputTokens: 200, OutputTokens: 50, USDMicros: 700,
+		},
+	}
+	appdata := &app.Data{
+		Config: app.Config{Gateway: &app.GatewayConfig{
+			Enabled:                 true,
+			DashboardUsageCacheTTL:  "60s",
+			DashboardEventsCacheTTL: "15s",
+			TokenCacheTTL:           "30s",
+		}},
+		GatewayStore: st,
+	}
+	svc := NewGateway(context.Background(), appdata)
+	ctx := authctx.With(context.Background(), &authctx.Identity{UserID: "u-1", EnterpriseID: "ent-1"})
+
+	// GetGatewayUsage: miss then hit, then bypass sees new event and warms cache.
+	req := &gatewaypb.GetGatewayUsageRequest{
+		Since: timestamppb.New(now.Add(-1 * time.Hour)),
+		Until: timestamppb.New(now),
+	}
+	u1, err := svc.GetGatewayUsage(ctx, req)
+	if err != nil || u1.GetFromCache() || u1.GetCachedAt() == nil || u1.GetTotalRequests() != 2 {
+		t.Fatalf("u1 = (req=%d, fromCache=%v, cachedAt=%v, err=%v)", u1.GetTotalRequests(), u1.GetFromCache(), u1.GetCachedAt(), err)
+	}
+	st.events = append(st.events, gatewaystore.Event{
+		EnterpriseID: "ent-1", EventID: "e3", OccurredAt: now.Add(-3 * time.Minute),
+		KeyID: "k-1", Model: "gpt-4o", Outcome: gatewaystore.OutcomeAllow,
+		InputTokens: 100, OutputTokens: 50, USDMicros: 300,
+	})
+	u2, err := svc.GetGatewayUsage(ctx, req)
+	if err != nil || !u2.GetFromCache() || u2.GetTotalRequests() != 2 || !u2.GetCachedAt().AsTime().Equal(u1.GetCachedAt().AsTime()) {
+		t.Fatalf("u2 expected cached 2, got (req=%d, fromCache=%v, err=%v)", u2.GetTotalRequests(), u2.GetFromCache(), err)
+	}
+	u3, err := svc.GetGatewayUsage(ctx, &gatewaypb.GetGatewayUsageRequest{
+		Since:       req.GetSince(),
+		Until:       req.GetUntil(),
+		BypassCache: true,
+	})
+	if err != nil || u3.GetFromCache() || u3.GetTotalRequests() != 3 {
+		t.Fatalf("u3 expected fresh 3, got (req=%d, fromCache=%v, err=%v)", u3.GetTotalRequests(), u3.GetFromCache(), err)
+	}
+	u4, err := svc.GetGatewayUsage(ctx, req)
+	if err != nil || !u4.GetFromCache() || u4.GetTotalRequests() != 3 {
+		t.Fatalf("u4 expected post-refresh cached 3, got (req=%d, fromCache=%v, err=%v)", u4.GetTotalRequests(), u4.GetFromCache(), err)
+	}
+
+	// GetGatewayUsageSeries: miss then hit then bypass.
+	s1, err := svc.GetGatewayUsageSeries(ctx, &gatewaypb.GetGatewayUsageSeriesRequest{})
+	if err != nil || s1.GetFromCache() || s1.GetCachedAt() == nil {
+		t.Fatalf("s1 = (fromCache=%v, cachedAt=%v, err=%v)", s1.GetFromCache(), s1.GetCachedAt(), err)
+	}
+	s2, err := svc.GetGatewayUsageSeries(ctx, &gatewaypb.GetGatewayUsageSeriesRequest{})
+	if err != nil || !s2.GetFromCache() {
+		t.Fatalf("s2 expected cached hit, got (fromCache=%v, err=%v)", s2.GetFromCache(), err)
+	}
+	s3, err := svc.GetGatewayUsageSeries(ctx, &gatewaypb.GetGatewayUsageSeriesRequest{BypassCache: true})
+	if err != nil || s3.GetFromCache() {
+		t.Fatalf("s3 expected fresh, got (fromCache=%v, err=%v)", s3.GetFromCache(), err)
+	}
+
+	// ListGatewayEvents: page 1 cached, page 2 (non-empty page_token) skips LRU.
+	p1, err := svc.ListGatewayEvents(ctx, &gatewaypb.ListGatewayEventsRequest{PageSize: 1})
+	if err != nil || p1.GetFromCache() {
+		t.Fatalf("p1 = (fromCache=%v, err=%v)", p1.GetFromCache(), err)
+	}
+	p1Hit, err := svc.ListGatewayEvents(ctx, &gatewaypb.ListGatewayEventsRequest{PageSize: 1})
+	if err != nil || !p1Hit.GetFromCache() {
+		t.Fatalf("p1Hit expected cached hit, got (fromCache=%v, err=%v)", p1Hit.GetFromCache(), err)
+	}
+	p2, err := svc.ListGatewayEvents(ctx, &gatewaypb.ListGatewayEventsRequest{PageSize: 1, PageToken: "cursor-page-2"})
+	if err != nil || p2.GetFromCache() {
+		t.Fatalf("p2 expected non-cached paginated read, got (fromCache=%v, err=%v)", p2.GetFromCache(), err)
+	}
+	p2Again, err := svc.ListGatewayEvents(ctx, &gatewaypb.ListGatewayEventsRequest{PageSize: 1, PageToken: "cursor-page-2"})
+	if err != nil || p2Again.GetFromCache() {
+		t.Fatalf("p2Again expected non-cached paginated read, got (fromCache=%v, err=%v)", p2Again.GetFromCache(), err)
+	}
+	p1Fresh, err := svc.ListGatewayEvents(ctx, &gatewaypb.ListGatewayEventsRequest{PageSize: 1, BypassCache: true})
+	if err != nil || p1Fresh.GetFromCache() {
+		t.Fatalf("p1Fresh expected fresh read, got (fromCache=%v, err=%v)", p1Fresh.GetFromCache(), err)
+	}
+
+	// GetGatewayStatus: active token count cached, invalidated on create/revoke and peer callback.
+	st1, err := svc.GetGatewayStatus(ctx, &gatewaypb.GetGatewayStatusRequest{})
+	if err != nil || st1.GetFromCache() || st1.GetActiveGatewayTokens() != 0 {
+		t.Fatalf("st1 = (active=%d, fromCache=%v, err=%v)", st1.GetActiveGatewayTokens(), st1.GetFromCache(), err)
+	}
+	st2, err := svc.GetGatewayStatus(ctx, &gatewaypb.GetGatewayStatusRequest{})
+	if err != nil || !st2.GetFromCache() || st2.GetActiveGatewayTokens() != 0 {
+		t.Fatalf("st2 = (active=%d, fromCache=%v, err=%v)", st2.GetActiveGatewayTokens(), st2.GetFromCache(), err)
+	}
+	created, err := svc.CreateGatewayToken(ctx, &gatewaypb.CreateGatewayTokenRequest{Name: "gw-a"})
+	if err != nil {
+		t.Fatalf("CreateGatewayToken: %v", err)
+	}
+	st3, err := svc.GetGatewayStatus(ctx, &gatewaypb.GetGatewayStatusRequest{})
+	if err != nil || st3.GetFromCache() || st3.GetActiveGatewayTokens() != 1 {
+		t.Fatalf("st3 after create = (active=%d, fromCache=%v, err=%v)", st3.GetActiveGatewayTokens(), st3.GetFromCache(), err)
+	}
+	if appdata.GatewayTokenCountInvalidator == nil {
+		t.Fatal("expected GatewayTokenCountInvalidator to be registered")
+	}
+	appdata.GatewayTokenCountInvalidator("ent-1")
+	st4, err := svc.GetGatewayStatus(ctx, &gatewaypb.GetGatewayStatusRequest{})
+	if err != nil || st4.GetFromCache() || st4.GetActiveGatewayTokens() != 1 {
+		t.Fatalf("st4 after peer invalidation = (active=%d, fromCache=%v, err=%v)", st4.GetActiveGatewayTokens(), st4.GetFromCache(), err)
+	}
+	if _, err := svc.RevokeGatewayToken(ctx, &gatewaypb.RevokeGatewayTokenRequest{TokenId: created.GetToken().GetTokenId()}); err != nil {
+		t.Fatalf("RevokeGatewayToken: %v", err)
+	}
+	st5, err := svc.GetGatewayStatus(ctx, &gatewaypb.GetGatewayStatusRequest{})
+	if err != nil || st5.GetFromCache() || st5.GetActiveGatewayTokens() != 0 {
+		t.Fatalf("st5 after revoke = (active=%d, fromCache=%v, err=%v)", st5.GetActiveGatewayTokens(), st5.GetFromCache(), err)
+	}
+
+	// Management CRUD stays strong (immediately observes direct writes).
+	if _, err := st.UpsertPolicy(ctx, gatewaystore.Policy{
+		EnterpriseID: "ent-1", PolicyID: "p-strong", Priority: 1, Enabled: true, Effect: gatewaystore.EffectAllow,
+	}); err != nil {
+		t.Fatalf("UpsertPolicy: %v", err)
+	}
+	pols, err := svc.ListGatewayPolicies(ctx, &gatewaypb.ListGatewayPoliciesRequest{})
+	if err != nil || len(pols.GetPolicies()) != 1 || pols.GetPolicies()[0].GetPolicyId() != "p-strong" {
+		t.Fatalf("ListGatewayPolicies = (%v, %v)", pols, err)
+	}
+}

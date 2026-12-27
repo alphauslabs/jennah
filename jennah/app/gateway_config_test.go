@@ -241,17 +241,21 @@ func TestResolveGatewayCacheTTLs(t *testing.T) {
 	if got.PolicyCacheTTL != 5*time.Second ||
 		got.ConfigCacheTTL != 60*time.Second ||
 		got.PriceCacheTTL != 60*time.Second ||
-		got.TokenCacheTTL != 30*time.Second {
-		t.Fatalf("default TTLs = policy:%v config:%v price:%v token:%v, want 5s/60s/60s/30s",
-			got.PolicyCacheTTL, got.ConfigCacheTTL, got.PriceCacheTTL, got.TokenCacheTTL)
+		got.TokenCacheTTL != 30*time.Second ||
+		got.DashboardUsageCacheTTL != 60*time.Second ||
+		got.DashboardEventsCacheTTL != 15*time.Second {
+		t.Fatalf("default TTLs = policy:%v config:%v price:%v token:%v dashUsage:%v dashEvents:%v, want 5s/60s/60s/30s/60s/15s",
+			got.PolicyCacheTTL, got.ConfigCacheTTL, got.PriceCacheTTL, got.TokenCacheTTL, got.DashboardUsageCacheTTL, got.DashboardEventsCacheTTL)
 	}
 
 	custom, err := (&Config{Gateway: &GatewayConfig{
-		Enabled:        true,
-		PolicyCacheTTL: "10s",
-		ConfigCacheTTL: "2m",
-		PriceCacheTTL:  "90s",
-		TokenCacheTTL:  "45s",
+		Enabled:                 true,
+		PolicyCacheTTL:          "10s",
+		ConfigCacheTTL:          "2m",
+		PriceCacheTTL:           "90s",
+		TokenCacheTTL:           "45s",
+		DashboardUsageCacheTTL:  "2m",
+		DashboardEventsCacheTTL: "30s",
 	}}).ResolveGateway()
 	if err != nil {
 		t.Fatalf("ResolveGateway custom: %v", err)
@@ -259,17 +263,40 @@ func TestResolveGatewayCacheTTLs(t *testing.T) {
 	if custom.PolicyCacheTTL != 10*time.Second ||
 		custom.ConfigCacheTTL != 2*time.Minute ||
 		custom.PriceCacheTTL != 90*time.Second ||
-		custom.TokenCacheTTL != 45*time.Second {
+		custom.TokenCacheTTL != 45*time.Second ||
+		custom.DashboardUsageCacheTTL != 2*time.Minute ||
+		custom.DashboardEventsCacheTTL != 30*time.Second {
 		t.Fatalf("custom TTLs mismatch: %+v", custom)
 	}
 
+	disabled, err := (&Config{Gateway: &GatewayConfig{
+		Enabled:                 true,
+		DashboardUsageCacheTTL:  "0s",
+		DashboardEventsCacheTTL: "0s",
+	}}).ResolveGateway()
+	if err != nil {
+		t.Fatalf("ResolveGateway disabled dashboard caches: %v", err)
+	}
+	if disabled.DashboardUsageCacheTTL != 0 || disabled.DashboardEventsCacheTTL != 0 {
+		t.Fatalf("expected 0s dashboard TTLs, got usage=%v events=%v",
+			disabled.DashboardUsageCacheTTL, disabled.DashboardEventsCacheTTL)
+	}
+
 	for name, gc := range map[string]*GatewayConfig{
-		"bad configCacheTTL": {Enabled: true, ConfigCacheTTL: "0s"},
-		"bad priceCacheTTL":  {Enabled: true, PriceCacheTTL: "nope"},
-		"bad tokenCacheTTL":  {Enabled: true, TokenCacheTTL: "-5s"},
+		"bad configCacheTTL":          {Enabled: true, ConfigCacheTTL: "0s"},
+		"bad priceCacheTTL":           {Enabled: true, PriceCacheTTL: "nope"},
+		"bad tokenCacheTTL":           {Enabled: true, TokenCacheTTL: "-5s"},
+		"neg dashboardUsageCacheTTL":  {Enabled: true, DashboardUsageCacheTTL: "-1s"},
+		"bad dashboardUsageCacheTTL":  {Enabled: true, DashboardUsageCacheTTL: "nope"},
+		"neg dashboardEventsCacheTTL": {Enabled: true, DashboardEventsCacheTTL: "-1s"},
+		"bad dashboardEventsCacheTTL": {Enabled: true, DashboardEventsCacheTTL: "nope"},
 	} {
 		if _, err := (&Config{Gateway: gc}).ResolveGateway(); err == nil {
 			t.Errorf("%s: expected validation error", name)
+		} else if strings.Contains(name, "dashboardUsageCacheTTL") && !strings.Contains(err.Error(), "gateway.dashboardUsageCacheTTL") {
+			t.Errorf("%s: err = %v, want key name", name, err)
+		} else if strings.Contains(name, "dashboardEventsCacheTTL") && !strings.Contains(err.Error(), "gateway.dashboardEventsCacheTTL") {
+			t.Errorf("%s: err = %v, want key name", name, err)
 		}
 	}
 }

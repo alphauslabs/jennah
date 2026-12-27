@@ -602,3 +602,22 @@ test("showUsageAxisLabel anchors on the newest bucket and avoids trailing label 
     }
   }
 });
+
+test("windowSinceIso floors rolling windows to the UTC minute and normalizers carry cache metadata", () => {
+  const a = new Date("2026-12-28T12:34:05.123Z");
+  const b = new Date("2026-12-28T12:34:59.999Z");
+  assert.equal(windowSinceIso("24h", a), "2026-12-27T12:34:00.000Z");
+  assert.equal(windowSinceIso("24h", a), windowSinceIso("24h", b));
+
+  const u = normalizeUsage({ totalRequests: "5", fromCache: true, cachedAt: "2026-12-28T12:34:00Z" });
+  assert.equal(u.fromCache, true);
+  assert.equal(u.cachedAt, "2026-12-28T12:34:00Z");
+
+  const s = normalizeUsageSeries({ granularity: "DAILY", fromCache: true, cachedAt: "2026-12-28T12:34:00Z" });
+  assert.equal(s.fromCache, true);
+  assert.equal(s.cachedAt, "2026-12-28T12:34:00Z");
+
+  const st = normalizeStatus({ enabled: true, fromCache: true, cachedAt: "2026-12-28T12:34:00Z" });
+  assert.equal(st.fromCache, true);
+  assert.equal(st.cachedAt, "2026-12-28T12:34:00Z");
+});

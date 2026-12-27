@@ -2864,9 +2864,14 @@ export type {
   GatewayUsage,
 };
 
-export async function getGatewayStatus(accessToken: string): Promise<GatewayStatus> {
+export async function getGatewayStatus(
+  accessToken: string,
+  opts: { bypassCache?: boolean } = {},
+): Promise<GatewayStatus> {
+  const body: Record<string, unknown> = {};
+  if (opts.bypassCache) body.bypassCache = true;
   return normalizeStatus(
-    await rpc(accessToken, "gateway", "getGatewayStatus", {}, "gateway status failed", "reason"),
+    await rpc(accessToken, "gateway", "getGatewayStatus", body, "gateway status failed", "reason"),
   );
 }
 
@@ -3091,6 +3096,7 @@ export interface ListGatewayEventsInput {
   gatewayTokenId?: string;
   since?: string;
   until?: string;
+  bypassCache?: boolean;
 }
 
 export async function listGatewayEvents(
@@ -3107,6 +3113,7 @@ export async function listGatewayEvents(
   if (input.gatewayTokenId) body.gatewayTokenId = input.gatewayTokenId;
   if (input.since) body.since = input.since;
   if (input.until) body.until = input.until;
+  if (input.bypassCache) body.bypassCache = true;
 
   const j = await rpc(
     accessToken,
@@ -3119,12 +3126,14 @@ export async function listGatewayEvents(
   return {
     events: Array.isArray(j["events"]) ? j["events"].map(normalizeEvent) : [],
     nextPageToken: typeof j["nextPageToken"] === "string" ? j["nextPageToken"] : "",
+    fromCache: j["fromCache"] === true,
+    cachedAt: typeof j["cachedAt"] === "string" ? j["cachedAt"] : "",
   };
 }
 
 export async function getGatewayUsage(
   accessToken: string,
-  opts: { since?: string; until?: string; allTime?: boolean } = {},
+  opts: { since?: string; until?: string; allTime?: boolean; bypassCache?: boolean } = {},
 ): Promise<GatewayUsage> {
   const body: Record<string, unknown> = {};
   if (opts.allTime) {
@@ -3133,6 +3142,7 @@ export async function getGatewayUsage(
     if (opts.since) body.since = opts.since;
     if (opts.until) body.until = opts.until;
   }
+  if (opts.bypassCache) body.bypassCache = true;
   return normalizeUsage(
     await rpc(accessToken, "gateway", "getGatewayUsage", body, "get gateway usage failed", "reason"),
   );
@@ -3140,7 +3150,7 @@ export async function getGatewayUsage(
 
 export async function getGatewayUsageSeries(
   accessToken: string,
-  opts: { granularity?: GatewayUsageGranularity; since?: string; until?: string; model?: string; keyId?: string } = {},
+  opts: { granularity?: GatewayUsageGranularity; since?: string; until?: string; model?: string; keyId?: string; bypassCache?: boolean } = {},
 ): Promise<GatewayUsageSeries> {
   const body: Record<string, unknown> = {
     granularity:
@@ -3152,6 +3162,7 @@ export async function getGatewayUsageSeries(
   if (opts.until) body.until = opts.until;
   if (opts.model) body.model = opts.model;
   if (opts.keyId) body.keyId = opts.keyId;
+  if (opts.bypassCache) body.bypassCache = true;
   return normalizeUsageSeries(
     await rpc(accessToken, "gateway", "getGatewayUsageSeries", body, "get gateway usage series failed", "reason"),
   );

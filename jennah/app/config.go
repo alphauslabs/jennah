@@ -236,6 +236,13 @@ type GatewayConfig struct {
 	// TokenCacheTTL bounds how long resolved jennah_gw_ tokens stay cached on
 	// each node (Go duration, default "30s").
 	TokenCacheTTL string `yaml:"tokenCacheTTL"`
+	// DashboardUsageCacheTTL bounds how long GetGatewayUsage and
+	// GetGatewayUsageSeries responses stay cached per node (Go duration, default
+	// "60s"; "0s" disables caching).
+	DashboardUsageCacheTTL string `yaml:"dashboardUsageCacheTTL"`
+	// DashboardEventsCacheTTL bounds how long page-1 ListGatewayEvents responses
+	// stay cached per node (Go duration, default "15s"; "0s" disables caching).
+	DashboardEventsCacheTTL string `yaml:"dashboardEventsCacheTTL"`
 	// BudgetHighWaterRatio is the budget utilization threshold in (0, 1] at or
 	// above which OTLP ingestion triggers peer "usage" invalidations and ext_authz
 	// bypasses bounded-staleness usage reads. Nil defaults to 0.8.
@@ -374,6 +381,8 @@ type ResolvedGatewayConfig struct {
 	ConfigCacheTTL             time.Duration
 	PriceCacheTTL              time.Duration
 	TokenCacheTTL              time.Duration
+	DashboardUsageCacheTTL     time.Duration
+	DashboardEventsCacheTTL    time.Duration
 	BudgetHighWaterRatio       float64
 	BudgetInvalidationDebounce time.Duration
 	TelemetryGapWindow         time.Duration
@@ -510,6 +519,22 @@ func (c *Config) ResolveGateway() (ResolvedGatewayConfig, error) {
 			return ResolvedGatewayConfig{}, fmt.Errorf("gateway.tokenCacheTTL %q must be a positive Go duration", raw)
 		}
 		tokenCacheTTL = d
+	}
+	dashboardUsageCacheTTL := 60 * time.Second
+	if raw := strings.TrimSpace(g.DashboardUsageCacheTTL); raw != "" {
+		d, err := time.ParseDuration(raw)
+		if err != nil || d < 0 {
+			return ResolvedGatewayConfig{}, fmt.Errorf("gateway.dashboardUsageCacheTTL %q must be a non-negative Go duration", raw)
+		}
+		dashboardUsageCacheTTL = d
+	}
+	dashboardEventsCacheTTL := 15 * time.Second
+	if raw := strings.TrimSpace(g.DashboardEventsCacheTTL); raw != "" {
+		d, err := time.ParseDuration(raw)
+		if err != nil || d < 0 {
+			return ResolvedGatewayConfig{}, fmt.Errorf("gateway.dashboardEventsCacheTTL %q must be a non-negative Go duration", raw)
+		}
+		dashboardEventsCacheTTL = d
 	}
 	budgetHighWaterRatio := 0.8
 	if g.BudgetHighWaterRatio != nil {
@@ -672,6 +697,8 @@ func (c *Config) ResolveGateway() (ResolvedGatewayConfig, error) {
 		ConfigCacheTTL:             configCacheTTL,
 		PriceCacheTTL:              priceCacheTTL,
 		TokenCacheTTL:              tokenCacheTTL,
+		DashboardUsageCacheTTL:     dashboardUsageCacheTTL,
+		DashboardEventsCacheTTL:    dashboardEventsCacheTTL,
 		BudgetHighWaterRatio:       budgetHighWaterRatio,
 		BudgetInvalidationDebounce: budgetInvalidationDebounce,
 		TelemetryGapWindow:         telemetryGapWindow,

@@ -209,6 +209,9 @@ func doBroadcastGatewayInvalidate(appdata *app.Data, e *cloudevents.Event) ([]by
 		if appdata.GatewayAuth != nil {
 			appdata.GatewayAuth.InvalidateToken(inv.EnterpriseID, inv.TokenID)
 		}
+		if appdata.GatewayTokenCountInvalidator != nil {
+			appdata.GatewayTokenCountInvalidator(inv.EnterpriseID)
+		}
 	case GatewayInvalidateUsage:
 		if inv.EnterpriseID == "" {
 			glog.Errorf("gatewaycache: usage invalidation missing enterpriseId: %+v", inv)

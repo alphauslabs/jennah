@@ -75,7 +75,8 @@ export default function AgentGateway(props: Props) {
         : "connect";
 
   const [tab, setTab] = useState<Tab>(defaultTab);
-  const [autoRefresh, setAutoRefresh] = useState(true);
+  const [autoRefresh, setAutoRefresh] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [lastRefreshed, setLastRefreshed] = useState<string>("");
   const [pagedEvents, setPagedEvents] = useState(false);
   const [range, setRange] = useState<GatewayWindowRange>("24h");
@@ -135,11 +136,13 @@ export default function AgentGateway(props: Props) {
   const [bgtSaving, setBgtSaving] = useState(false);
   const [bgtError, setBgtError] = useState("");
 
-  const refreshLive = useCallback(async () => {
+  const refreshLive = useCallback(async (opts?: { fresh?: boolean }) => {
+    const fresh = opts?.fresh === true;
     const tasks: Promise<void>[] = [];
     if (tab === "overview" && props.canReadEvents) {
+      const usageQs = gatewayUsageQueryString(range);
       tasks.push(
-        fetch(`/api/gateway/usage?${gatewayUsageQueryString(range)}`)
+        fetch(`/api/gateway/usage?${usageQs}${fresh ? "&fresh=1" : ""}`)
           .then(async (res) => {
             if (res.ok) setUsage((await res.json()) as GatewayUsage);
           })
@@ -147,7 +150,7 @@ export default function AgentGateway(props: Props) {
       );
       if (!seriesUnsupported) {
         tasks.push(
-          fetch(`/api/gateway/usage/series?granularity=${seriesGranularity}`)
+          fetch(`/api/gateway/usage/series?granularity=${seriesGranularity}${fresh ? "&fresh=1" : ""}`)
             .then(async (res) => {
               if (res.status === 501) {
                 setSeriesUnsupported(true);
@@ -166,6 +169,7 @@ export default function AgentGateway(props: Props) {
         if (filterModel.trim()) qs.set("model", filterModel.trim());
         if (filterKeyId.trim()) qs.set("keyId", filterKeyId.trim());
         if (filterGateway) qs.set("gatewayTokenId", filterGateway);
+        if (fresh) qs.set("fresh", "1");
         tasks.push(
           fetch(`/api/gateway/events?${qs.toString()}`)
             .then(async (res) => {
@@ -191,8 +195,13 @@ export default function AgentGateway(props: Props) {
       );
     }
     if (tasks.length > 0) {
-      await Promise.all(tasks);
-      setLastRefreshed(fmtTimeLocal(new Date()));
+      if (fresh) setRefreshing(true);
+      try {
+        await Promise.all(tasks);
+        setLastRefreshed(fmtTimeLocal(new Date()));
+      } finally {
+        if (fresh) setRefreshing(false);
+      }
     }
   }, [tab, range, seriesGranularity, seriesUnsupported, pagedEvents, filterOutcome, filterModel, filterKeyId, filterGateway, props.canReadEvents, props.canReadBudgets]);
 
@@ -202,11 +211,11 @@ export default function AgentGateway(props: Props) {
 
     const tick = () => {
       if (typeof document !== "undefined" && document.hidden) return;
-      void refreshLive();
+      void refreshLive({ fresh: false });
     };
-    const id = setInterval(tick, 10_000);
+    const id = setInterval(tick, 30_000);
     const onVis = () => {
-      if (!document.hidden) void refreshLive();
+      if (!document.hidden) void refreshLive({ fresh: false });
     };
     document.addEventListener("visibilitychange", onVis);
     return () => {
@@ -660,23 +669,27 @@ const client = new Anthropic({
               )}
             </div>
             <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
-              {lastRefreshed && (
-                <span className="muted" style={{ fontSize: 12 }}>
-                  Updated {lastRefreshed}
-                </span>
-              )}
+              {(() => {
+                const snapshotTime = usage?.cachedAt ? fmtTimeLocal(new Date(usage.cachedAt)) : lastRefreshed;
+                if (!snapshotTime) return null;
+                return (
+                  <span className="muted" style={{ fontSize: 12 }}>
+                    Updated {snapshotTime}{usage?.fromCache ? " (cached)" : ""}
+                  </span>
+                );
+              })()}
               <button
                 type="button"
                 className={`btn small${autoRefresh ? " is-on" : ""}`}
                 onClick={() => setAutoRefresh((v) => !v)}
               >
-                Auto-refresh: {autoRefresh ? "10s" : "off"}
+                Auto-refresh: {autoRefresh ? "30s" : "off"}
               </button>
               <button
                 type="button"
                 className="btn small"
-                disabled={usageLoading || eventsLoading}
-                onClick={() => void refreshLive()}
+                disabled={refreshing || usageLoading || eventsLoading || seriesLoading}
+                onClick={() => void refreshLive({ fresh: true })}
               >
                 Refresh
               </button>

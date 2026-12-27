@@ -698,8 +698,19 @@ func budgetUsageMutations(ctx context.Context, tx *spanner.ReadWriteTransaction,
 	return muts, nil
 }
 
-// ListEvents returns newest-first gateway audit events matching filter.
+// ListEvents returns newest-first gateway audit events matching filter using a
+// strong read.
 func (s *Store) ListEvents(ctx context.Context, enterpriseID string, filter EventFilter) (EventPage, error) {
+	return s.listEvents(ctx, s.readTxn(readStrong), enterpriseID, filter)
+}
+
+// ListEventsHot returns newest-first gateway audit events matching filter,
+// using bounded staleness when configured.
+func (s *Store) ListEventsHot(ctx context.Context, enterpriseID string, filter EventFilter) (EventPage, error) {
+	return s.listEvents(ctx, s.readTxn(readWeak), enterpriseID, filter)
+}
+
+func (s *Store) listEvents(ctx context.Context, ro *spanner.ReadOnlyTransaction, enterpriseID string, filter EventFilter) (EventPage, error) {
 	pageSize := NormalizePageSize(filter.PageSize)
 	curTS, curID, err := DecodeEventCursor(filter.PageToken)
 	if err != nil {
@@ -740,7 +751,7 @@ func (s *Store) ListEvents(ctx context.Context, enterpriseID string, filter Even
 		Params: params,
 	}
 
-	iter := s.client.Single().Query(ctx, stmt)
+	iter := ro.Query(ctx, stmt)
 	defer iter.Stop()
 
 	var events []Event
@@ -804,8 +815,19 @@ func (s *Store) ListEvents(ctx context.Context, enterpriseID string, filter Even
 	return EventPage{Events: events, NextPageToken: nextToken}, nil
 }
 
-// GetUsage aggregates request, token, and USD micro totals across [since, until).
+// GetUsage aggregates request, token, and USD micro totals across [since, until)
+// using a strong read.
 func (s *Store) GetUsage(ctx context.Context, enterpriseID string, since, until time.Time) (UsageSummary, error) {
+	return s.getUsage(ctx, s.readTxn(readStrong), enterpriseID, since, until)
+}
+
+// GetUsageHot aggregates request, token, and USD micro totals across
+// [since, until), using bounded staleness when configured.
+func (s *Store) GetUsageHot(ctx context.Context, enterpriseID string, since, until time.Time) (UsageSummary, error) {
+	return s.getUsage(ctx, s.readTxn(readWeak), enterpriseID, since, until)
+}
+
+func (s *Store) getUsage(ctx context.Context, ro *spanner.ReadOnlyTransaction, enterpriseID string, since, until time.Time) (UsageSummary, error) {
 	if until.IsZero() {
 		until = s.now()
 	} else {
@@ -833,7 +855,7 @@ func (s *Store) GetUsage(ctx context.Context, enterpriseID string, since, until 
 			"admission": AdmissionReasonPrefix,
 		},
 	}
-	iter := s.client.Single().Query(ctx, stmt)
+	iter := ro.Query(ctx, stmt)
 	defer iter.Stop()
 
 	byModel := map[string]*ModelUsage{}
@@ -1022,6 +1044,16 @@ func dailyUsageMutation(ctx context.Context, tx *spanner.ReadWriteTransaction, e
 // GetUsageAllTime aggregates every row for enterpriseID from GatewayUsageDaily
 // using strong reads.
 func (s *Store) GetUsageAllTime(ctx context.Context, enterpriseID string) (UsageSummary, error) {
+	return s.getUsageAllTime(ctx, s.readTxn(readStrong), enterpriseID)
+}
+
+// GetUsageAllTimeHot aggregates every row for enterpriseID from
+// GatewayUsageDaily, using bounded staleness when configured.
+func (s *Store) GetUsageAllTimeHot(ctx context.Context, enterpriseID string) (UsageSummary, error) {
+	return s.getUsageAllTime(ctx, s.readTxn(readWeak), enterpriseID)
+}
+
+func (s *Store) getUsageAllTime(ctx context.Context, ro *spanner.ReadOnlyTransaction, enterpriseID string) (UsageSummary, error) {
 	out := UsageSummary{Until: s.now()}
 	stmt := spanner.Statement{
 		SQL: `SELECT Day, Model, KeyId, TotalRequests, AllowedRequests, DeniedRequests, ErrorRequests,
@@ -1030,7 +1062,7 @@ func (s *Store) GetUsageAllTime(ctx context.Context, enterpriseID string) (Usage
 		      WHERE EnterpriseId = @ent`,
 		Params: map[string]any{"ent": enterpriseID},
 	}
-	iter := s.client.Single().Query(ctx, stmt)
+	iter := ro.Query(ctx, stmt)
 	defer iter.Stop()
 
 	byModel := map[string]*ModelUsage{}
@@ -1118,6 +1150,17 @@ func (s *Store) GetUsageAllTime(ctx context.Context, enterpriseID string) (Usage
 // GetUsageSeries aggregates GatewayUsageDaily rows into contiguous zero-filled
 // UTC daily or monthly buckets using strong reads.
 func (s *Store) GetUsageSeries(ctx context.Context, enterpriseID string, q UsageSeriesQuery) (UsageSeries, error) {
+	return s.getUsageSeries(ctx, s.readTxn(readStrong), enterpriseID, q)
+}
+
+// GetUsageSeriesHot aggregates GatewayUsageDaily rows into contiguous
+// zero-filled UTC daily or monthly buckets, using bounded staleness when
+// configured.
+func (s *Store) GetUsageSeriesHot(ctx context.Context, enterpriseID string, q UsageSeriesQuery) (UsageSeries, error) {
+	return s.getUsageSeries(ctx, s.readTxn(readWeak), enterpriseID, q)
+}
+
+func (s *Store) getUsageSeries(ctx context.Context, ro *spanner.ReadOnlyTransaction, enterpriseID string, q UsageSeriesQuery) (UsageSeries, error) {
 	nq, err := NormalizeUsageSeriesQuery(q, s.now())
 	if err != nil {
 		return UsageSeries{}, err
@@ -1144,7 +1187,7 @@ func (s *Store) GetUsageSeries(ctx context.Context, enterpriseID string, q Usage
 		      WHERE ` + strings.Join(conds, " AND "),
 		Params: params,
 	}
-	iter := s.client.Single().Query(ctx, stmt)
+	iter := ro.Query(ctx, stmt)
 	defer iter.Stop()
 
 	period := PeriodDaily
@@ -1588,6 +1631,32 @@ func (s *Store) ListTokens(ctx context.Context, enterpriseID string, includeRevo
 		out = append(out, tok)
 	}
 	return out, nil
+}
+
+// ListActiveTokenCountHot returns the number of active (non-revoked) gateway
+// tokens for enterpriseID using bounded staleness when configured.
+func (s *Store) ListActiveTokenCountHot(ctx context.Context, enterpriseID string) (int32, error) {
+	stmt := spanner.Statement{
+		SQL: `SELECT COUNT(*)
+		      FROM GatewayTokens
+		      WHERE EnterpriseId = @ent
+		        AND RevokedAt IS NULL`,
+		Params: map[string]any{"ent": enterpriseID},
+	}
+	iter := s.readTxn(readWeak).Query(ctx, stmt)
+	defer iter.Stop()
+	row, err := iter.Next()
+	if err == iterator.Done {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, fmt.Errorf("gatewaystore: count active tokens: %w", err)
+	}
+	var n int64
+	if err := row.Columns(&n); err != nil {
+		return 0, fmt.Errorf("gatewaystore: scan active token count: %w", err)
+	}
+	return int32(n), nil
 }
 
 // RevokeToken marks an active gateway token revoked. Returns false if missing

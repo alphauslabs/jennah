@@ -21,9 +21,11 @@ export async function GET(req: NextRequest) {
   const until = sp.get("until")?.trim() || undefined;
   const model = sp.get("model")?.trim() || undefined;
   const keyId = sp.get("keyId")?.trim() || undefined;
+  const freshParam = sp.get("fresh")?.trim().toLowerCase();
+  const bypassCache = freshParam === "1" || freshParam === "true";
 
   try {
-    const series = await backend.getGatewayUsageSeries(token, { granularity, since, until, model, keyId });
+    const series = await backend.getGatewayUsageSeries(token, { granularity, since, until, model, keyId, bypassCache });
     return NextResponse.json(series);
   } catch (e) {
     if (e instanceof backend.BackendError) {

@@ -12,6 +12,7 @@ import (
 
 	gatewaypb "github.com/alphauslabs/jennah-sdk-go/jennah/gateway/v1"
 	"github.com/alphauslabs/jennah/jnh/params"
+	"github.com/spf13/cobra"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
@@ -412,5 +413,63 @@ func TestGatewayUsageSeriesCLI(t *testing.T) {
 	}
 	if calls != before {
 		t.Fatal("conflicting series flags hit the server")
+	}
+}
+
+func TestGatewayFreshFlag(t *testing.T) {
+	var gotPath, gotQuery string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		gotQuery = r.URL.RawQuery
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	defer srv.Close()
+	t.Setenv("JENNAH_API_KEY", "jennah_sk_l_test")
+	restore := setEndpoint(t, srv.URL)
+	defer restore()
+
+	execCmd := func(cmd *cobra.Command, args ...string) {
+		t.Helper()
+		resetPresentation(t)
+		pres.format = FormatJSON
+		cmd.SetArgs(args)
+		var err error
+		_ = captureStdout(t, func() { err = cmd.Execute() })
+		if err != nil {
+			t.Fatalf("%s %v failed: %v", cmd.Name(), args, err)
+		}
+	}
+
+	execCmd(gatewayStatusCmd())
+	if gotPath != "/v1/gateway/status" || strings.Contains(gotQuery, "bypassCache=") {
+		t.Fatalf("status default = path:%q query:%q", gotPath, gotQuery)
+	}
+	execCmd(gatewayStatusCmd(), "--fresh")
+	if gotPath != "/v1/gateway/status" || !strings.Contains(gotQuery, "bypassCache=true") {
+		t.Fatalf("status --fresh = path:%q query:%q", gotPath, gotQuery)
+	}
+
+	execCmd(gatewayEventsCmd())
+	if gotPath != "/v1/gateway/events" || strings.Contains(gotQuery, "bypassCache=") {
+		t.Fatalf("events default = path:%q query:%q", gotPath, gotQuery)
+	}
+	execCmd(gatewayEventsCmd(), "--fresh")
+	if gotPath != "/v1/gateway/events" || !strings.Contains(gotQuery, "bypassCache=true") {
+		t.Fatalf("events --fresh = path:%q query:%q", gotPath, gotQuery)
+	}
+
+	execCmd(gatewayUsageCmd())
+	if gotPath != "/v1/gateway/usage" || strings.Contains(gotQuery, "bypassCache=") {
+		t.Fatalf("usage default = path:%q query:%q", gotPath, gotQuery)
+	}
+	execCmd(gatewayUsageCmd(), "--fresh")
+	if gotPath != "/v1/gateway/usage" || !strings.Contains(gotQuery, "bypassCache=true") {
+		t.Fatalf("usage --fresh = path:%q query:%q", gotPath, gotQuery)
+	}
+
+	execCmd(gatewayUsageCmd(), "--daily", "--fresh")
+	if gotPath != "/v1/gateway/usage/series" || !strings.Contains(gotQuery, "bypassCache=true") {
+		t.Fatalf("usage --daily --fresh = path:%q query:%q", gotPath, gotQuery)
 	}
 }

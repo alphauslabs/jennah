@@ -54,6 +54,8 @@ export interface GatewayStatus {
   monthlyGatewayEventsLimit: number;
   monthlyGatewayEventsUsed: number;
   auditStoragePaused: boolean;
+  fromCache?: boolean;
+  cachedAt?: string;
 }
 
 // A remote gateway's credential, as metadata. revokedAt and lastUsedAt are ""
@@ -188,6 +190,8 @@ export interface GatewayUsage {
   byModel: GatewayModelUsage[];
   byKey: GatewayKeyUsage[];
   byGateway: GatewayTokenUsage[];
+  fromCache?: boolean;
+  cachedAt?: string;
 }
 
 // Rates are micro-USD per 1M tokens. cachedInputMicros and cacheWriteInputMicros
@@ -243,6 +247,8 @@ export interface GatewayPolicyList {
 export interface GatewayEventPage {
   events: GatewayEvent[];
   nextPageToken: string;
+  fromCache?: boolean;
+  cachedAt?: string;
 }
 
 function asObj(v: unknown): Record<string, unknown> {
@@ -400,6 +406,8 @@ export function normalizeStatus(raw: unknown): GatewayStatus {
     monthlyGatewayEventsLimit: asNum(o.monthlyGatewayEventsLimit),
     monthlyGatewayEventsUsed: asNum(o.monthlyGatewayEventsUsed),
     auditStoragePaused: asBool(o.auditStoragePaused),
+    fromCache: asBool(o.fromCache),
+    cachedAt: asStr(o.cachedAt),
   };
 }
 
@@ -648,6 +656,8 @@ export function normalizeUsage(raw: unknown): GatewayUsage {
     byModel,
     byKey,
     byGateway,
+    fromCache: asBool(o.fromCache),
+    cachedAt: asStr(o.cachedAt),
   };
 }
 
@@ -880,7 +890,8 @@ export function parseCommaPatterns(raw: string): string[] {
 
 export function windowSinceIso(range: Exclude<GatewayWindowRange, "all">, now: Date = new Date()): string {
   const hours = range === "90d" ? 90 * 24 : range === "30d" ? 30 * 24 : range === "7d" ? 7 * 24 : 24;
-  return new Date(now.getTime() - hours * 3600 * 1000).toISOString();
+  const flooredMs = Math.floor(now.getTime() / 60_000) * 60_000;
+  return new Date(flooredMs - hours * 3600 * 1000).toISOString();
 }
 
 export function gatewayWindowLabel(range: GatewayWindowRange): string {
@@ -928,6 +939,8 @@ export interface GatewayUsageSeries {
   since: string;
   until: string;
   buckets: GatewayUsageBucket[];
+  fromCache?: boolean;
+  cachedAt?: string;
 }
 
 export function normalizeUsageGranularity(v: unknown): GatewayUsageGranularity {
@@ -962,6 +975,8 @@ export function normalizeUsageSeries(raw: unknown): GatewayUsageSeries {
     since: asStr(o.since),
     until: asStr(o.until),
     buckets,
+    fromCache: asBool(o.fromCache),
+    cachedAt: asStr(o.cachedAt),
   };
 }
 

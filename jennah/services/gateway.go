@@ -22,14 +22,39 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
+// dashboardHotReader is optionally implemented by *gatewaystore.Store to serve
+// dashboard cache misses and paginated event reads with bounded staleness.
+type dashboardHotReader interface {
+	GetUsageHot(ctx context.Context, enterpriseID string, since, until time.Time) (gatewaystore.UsageSummary, error)
+	GetUsageAllTimeHot(ctx context.Context, enterpriseID string) (gatewaystore.UsageSummary, error)
+	GetUsageSeriesHot(ctx context.Context, enterpriseID string, q gatewaystore.UsageSeriesQuery) (gatewaystore.UsageSeries, error)
+	ListEventsHot(ctx context.Context, enterpriseID string, filter gatewaystore.EventFilter) (gatewaystore.EventPage, error)
+	ListActiveTokenCountHot(ctx context.Context, enterpriseID string) (int32, error)
+}
+
 type gatewayService struct {
 	gatewaypb.UnimplementedGatewayServiceServer
-	appdata *app.Data
+	appdata   *app.Data
+	readCache *gatewayReadCache
 }
 
 // NewGateway constructs the gRPC GatewayService implementation.
 func NewGateway(_ context.Context, appdata *app.Data) gatewaypb.GatewayServiceServer {
-	return &gatewayService{appdata: appdata}
+	s := &gatewayService{appdata: appdata}
+	cfg := s.resolvedConfig()
+	usageTTL := cfg.DashboardUsageCacheTTL
+	eventsTTL := cfg.DashboardEventsCacheTTL
+	tokenTTL := cfg.TokenCacheTTL
+	if appdata == nil {
+		usageTTL = 60 * time.Second
+		eventsTTL = 15 * time.Second
+		tokenTTL = 30 * time.Second
+	}
+	s.readCache = newGatewayReadCache(usageTTL, eventsTTL, tokenTTL, nil)
+	if appdata != nil {
+		appdata.GatewayTokenCountInvalidator = s.readCache.InvalidateTokenCount
+	}
+	return s
 }
 
 func (s *gatewayService) requireStore() (gatewaystore.Backend, error) {
@@ -91,12 +116,12 @@ func callerIdentity(ctx context.Context) (*authctx.Identity, error) {
 	return id, nil
 }
 
-func (s *gatewayService) GetGatewayStatus(ctx context.Context, _ *gatewaypb.GetGatewayStatusRequest) (*gatewaypb.GetGatewayStatusResponse, error) {
+func (s *gatewayService) GetGatewayStatus(ctx context.Context, in *gatewaypb.GetGatewayStatusRequest) (*gatewaypb.GetGatewayStatusResponse, error) {
 	id, err := callerIdentity(ctx)
 	if err != nil {
 		return nil, err
 	}
-	maxTokens, activeTokens := s.gatewayTokenCounts(ctx, id.EnterpriseID)
+	maxTokens, activeTokens, fromCache, cachedAt := s.gatewayTokenCounts(ctx, id.EnterpriseID, in.GetBypassCache())
 	cfg := s.resolvedConfig()
 	retentionDays := cfg.EventRetentionDays
 	var monthlyEventsLimit, monthlyEventsUsed int64
@@ -130,7 +155,7 @@ func (s *gatewayService) GetGatewayStatus(ctx context.Context, _ *gatewaypb.GetG
 	if cfg.Policy.DefaultEffect == gateway.EffectDeny {
 		defEffect = gatewaypb.GatewayEffect_GATEWAY_EFFECT_DENY
 	}
-	return &gatewaypb.GetGatewayStatusResponse{
+	resp := &gatewaypb.GetGatewayStatusResponse{
 		Enabled:                   cfg.Enabled,
 		OtlpEnabled:               s.appdata != nil && s.appdata.GatewayOTLPEnabled,
 		DefaultEffect:             defEffect,
@@ -145,7 +170,12 @@ func (s *gatewayService) GetGatewayStatus(ctx context.Context, _ *gatewaypb.GetG
 		MonthlyGatewayEventsLimit: monthlyEventsLimit,
 		MonthlyGatewayEventsUsed:  monthlyEventsUsed,
 		AuditStoragePaused:        auditStoragePaused,
-	}, nil
+		FromCache:                 fromCache,
+	}
+	if !cachedAt.IsZero() {
+		resp.CachedAt = timestamppb.New(cachedAt)
+	}
+	return resp, nil
 }
 
 // unmetered reports a self-hosted server, which has no plans and so no plan
@@ -153,9 +183,10 @@ func (s *gatewayService) GetGatewayStatus(ctx context.Context, _ *gatewaypb.GetG
 func (s *gatewayService) unmetered() bool { return s.appdata != nil && s.appdata.Unmetered }
 
 // gatewayTokenCounts returns the caller's plan limit on active gateway tokens (0
-// when none applies) and how many the enterprise has. A failed count is logged
-// and shown as 0: the status page must not fail over a count.
-func (s *gatewayService) gatewayTokenCounts(ctx context.Context, enterpriseID string) (max, active int32) {
+// when none applies), how many the enterprise has, and cache freshness metadata.
+// A failed count is logged and shown as 0: the status page must not fail over a
+// count.
+func (s *gatewayService) gatewayTokenCounts(ctx context.Context, enterpriseID string, bypass bool) (max, active int32, fromCache bool, cachedAt time.Time) {
 	if st, ok := entitlements.From(ctx); ok && !s.unmetered() {
 		if m := st.Ent().MaxGatewayTokens; m > 0 {
 			max = int32(m)
@@ -163,14 +194,25 @@ func (s *gatewayService) gatewayTokenCounts(ctx context.Context, enterpriseID st
 	}
 	store, err := s.requireStore()
 	if err != nil {
-		return max, 0
+		return max, 0, false, time.Time{}
 	}
-	rows, err := store.ListTokens(ctx, enterpriseID, false)
+	active, fromCache, cachedAt, err = s.readCache.tokenCount.GetOrLoad(ctx, enterpriseID, bypass, func(loadCtx context.Context) (int32, error) {
+		if !bypass {
+			if hr, ok := store.(dashboardHotReader); ok {
+				return hr.ListActiveTokenCountHot(loadCtx, enterpriseID)
+			}
+		}
+		rows, err := store.ListTokens(loadCtx, enterpriseID, false)
+		if err != nil {
+			return 0, err
+		}
+		return int32(len(rows)), nil
+	})
 	if err != nil {
 		glog.Warningf("GetGatewayStatus: enterprise=%s: count tokens: %v", enterpriseID, err)
-		return max, 0
+		return max, 0, false, time.Time{}
 	}
-	return max, int32(len(rows))
+	return max, active, fromCache, cachedAt
 }
 
 func (s *gatewayService) ListGatewayPolicies(ctx context.Context, _ *gatewaypb.ListGatewayPoliciesRequest) (*gatewaypb.ListGatewayPoliciesResponse, error) {
@@ -413,18 +455,53 @@ func (s *gatewayService) ListGatewayEvents(ctx context.Context, in *gatewaypb.Li
 	if in.GetUntil() != nil {
 		f.Until = in.GetUntil().AsTime().UTC()
 	}
-	page, err := st.ListEvents(ctx, id.EnterpriseID, f)
+	bypass := in.GetBypassCache()
+	loadEvents := func(loadCtx context.Context) (*gatewaypb.ListGatewayEventsResponse, error) {
+		var (
+			page gatewaystore.EventPage
+			lerr error
+		)
+		if !bypass {
+			if hr, ok := st.(dashboardHotReader); ok {
+				page, lerr = hr.ListEventsHot(loadCtx, id.EnterpriseID, f)
+			} else {
+				page, lerr = st.ListEvents(loadCtx, id.EnterpriseID, f)
+			}
+		} else {
+			page, lerr = st.ListEvents(loadCtx, id.EnterpriseID, f)
+		}
+		if lerr != nil {
+			return nil, mapGatewayStoreErr(lerr)
+		}
+		out := make([]*gatewaypb.GatewayEvent, 0, len(page.Events))
+		for _, ev := range page.Events {
+			out = append(out, eventToProto(ev))
+		}
+		return &gatewaypb.ListGatewayEventsResponse{
+			Events:        out,
+			NextPageToken: page.NextPageToken,
+		}, nil
+	}
+
+	// Paginated calls (non-empty page_token) skip the page-1 LRU cache.
+	if f.PageToken != "" {
+		resp, err := loadEvents(ctx)
+		if err != nil {
+			return nil, err
+		}
+		resp.FromCache = false
+		resp.CachedAt = timestamppb.New(s.readCache.now())
+		return resp, nil
+	}
+
+	cacheKey := eventsCacheKey(id.EnterpriseID, f)
+	resp, fromCache, cachedAt, err := s.readCache.events.GetOrLoad(ctx, cacheKey, bypass, loadEvents)
 	if err != nil {
-		return nil, mapGatewayStoreErr(err)
+		return nil, err
 	}
-	out := make([]*gatewaypb.GatewayEvent, 0, len(page.Events))
-	for _, ev := range page.Events {
-		out = append(out, eventToProto(ev))
-	}
-	return &gatewaypb.ListGatewayEventsResponse{
-		Events:        out,
-		NextPageToken: page.NextPageToken,
-	}, nil
+	resp.FromCache = fromCache
+	resp.CachedAt = timestamppb.New(cachedAt)
+	return resp, nil
 }
 
 func (s *gatewayService) GetGatewayUsage(ctx context.Context, in *gatewaypb.GetGatewayUsageRequest) (*gatewaypb.GetGatewayUsageResponse, error) {
@@ -436,94 +513,127 @@ func (s *gatewayService) GetGatewayUsage(ctx context.Context, in *gatewaypb.GetG
 	if err != nil {
 		return nil, err
 	}
-	var sum gatewaystore.UsageSummary
-	if in.GetAllTime() {
+	allTime := in.GetAllTime()
+	var since, until time.Time
+	if allTime {
 		if in.GetSince() != nil || in.GetUntil() != nil {
 			return nil, status.Error(codes.InvalidArgument, "all_time cannot be combined with since or until")
 		}
-		sum, err = st.GetUsageAllTime(ctx, id.EnterpriseID)
 	} else {
-		var since, until time.Time
 		if in.GetSince() != nil {
 			since = in.GetSince().AsTime().UTC()
 		}
 		if in.GetUntil() != nil {
 			until = in.GetUntil().AsTime().UTC()
 		}
-		sum, err = st.GetUsage(ctx, id.EnterpriseID, since, until)
 	}
+	bypass := in.GetBypassCache()
+	cacheKey := usageCacheKey(id.EnterpriseID, allTime, since, until, s.readCache.now())
+	resp, fromCache, cachedAt, err := s.readCache.usage.GetOrLoad(ctx, cacheKey, bypass, func(loadCtx context.Context) (*gatewaypb.GetGatewayUsageResponse, error) {
+		var (
+			sum  gatewaystore.UsageSummary
+			lerr error
+		)
+		if allTime {
+			if !bypass {
+				if hr, ok := st.(dashboardHotReader); ok {
+					sum, lerr = hr.GetUsageAllTimeHot(loadCtx, id.EnterpriseID)
+				} else {
+					sum, lerr = st.GetUsageAllTime(loadCtx, id.EnterpriseID)
+				}
+			} else {
+				sum, lerr = st.GetUsageAllTime(loadCtx, id.EnterpriseID)
+			}
+		} else {
+			if !bypass {
+				if hr, ok := st.(dashboardHotReader); ok {
+					sum, lerr = hr.GetUsageHot(loadCtx, id.EnterpriseID, since, until)
+				} else {
+					sum, lerr = st.GetUsage(loadCtx, id.EnterpriseID, since, until)
+				}
+			} else {
+				sum, lerr = st.GetUsage(loadCtx, id.EnterpriseID, since, until)
+			}
+		}
+		if lerr != nil {
+			return nil, mapGatewayStoreErr(lerr)
+		}
+		byModel := make([]*gatewaypb.GatewayModelUsage, 0, len(sum.ByModel))
+		for _, m := range sum.ByModel {
+			byModel = append(byModel, &gatewaypb.GatewayModelUsage{
+				Model:            m.Model,
+				RequestCount:     m.RequestCount,
+				InputTokens:      m.InputTokens,
+				OutputTokens:     m.OutputTokens,
+				CachedTokens:     m.CachedTokens,
+				CacheWriteTokens: m.CacheWriteTokens,
+				UsdMicros:        m.USDMicros,
+				HasUnpriced:      m.HasUnpriced,
+			})
+		}
+		byKey := make([]*gatewaypb.GatewayKeyUsage, 0, len(sum.ByKey))
+		for _, k := range sum.ByKey {
+			byKey = append(byKey, &gatewaypb.GatewayKeyUsage{
+				KeyId:            k.KeyID,
+				RequestCount:     k.RequestCount,
+				TotalTokens:      k.TotalTokens,
+				UsdMicros:        k.USDMicros,
+				InputTokens:      k.InputTokens,
+				OutputTokens:     k.OutputTokens,
+				CachedTokens:     k.CachedTokens,
+				CacheWriteTokens: k.CacheWriteTokens,
+				HasUnpriced:      k.HasUnpriced,
+			})
+		}
+		byGateway := make([]*gatewaypb.GatewayTokenUsage, 0, len(sum.ByGateway))
+		for _, g := range sum.ByGateway {
+			byGateway = append(byGateway, &gatewaypb.GatewayTokenUsage{
+				GatewayTokenId:   g.GatewayTokenID,
+				RequestCount:     g.RequestCount,
+				AllowedRequests:  g.AllowedRequests,
+				DeniedRequests:   g.DeniedRequests,
+				ErrorRequests:    g.ErrorRequests,
+				InputTokens:      g.InputTokens,
+				OutputTokens:     g.OutputTokens,
+				CachedTokens:     g.CachedTokens,
+				CacheWriteTokens: g.CacheWriteTokens,
+				TotalTokens:      g.TotalTokens,
+				UsdMicros:        g.USDMicros,
+				HasUnpriced:      g.HasUnpriced,
+				Models:           g.Models,
+				McpTools:         g.MCPTools,
+				KeyIds:           g.KeyIDs,
+			})
+		}
+		out := &gatewaypb.GetGatewayUsageResponse{
+			TotalRequests:    sum.TotalRequests,
+			AllowedRequests:  sum.AllowedRequests,
+			DeniedRequests:   sum.DeniedRequests,
+			ErrorRequests:    sum.ErrorRequests,
+			InputTokens:      sum.InputTokens,
+			OutputTokens:     sum.OutputTokens,
+			CachedTokens:     sum.CachedTokens,
+			CacheWriteTokens: sum.CacheWriteTokens,
+			TotalTokens:      sum.TotalTokens,
+			UsdMicros:        sum.USDMicros,
+			UnpricedRequests: sum.UnpricedRequests,
+			ByModel:          byModel,
+			ByKey:            byKey,
+			ByGateway:        byGateway,
+		}
+		if !sum.Since.IsZero() {
+			out.Since = timestamppb.New(sum.Since)
+		}
+		if !sum.Until.IsZero() {
+			out.Until = timestamppb.New(sum.Until)
+		}
+		return out, nil
+	})
 	if err != nil {
-		return nil, mapGatewayStoreErr(err)
+		return nil, err
 	}
-	byModel := make([]*gatewaypb.GatewayModelUsage, 0, len(sum.ByModel))
-	for _, m := range sum.ByModel {
-		byModel = append(byModel, &gatewaypb.GatewayModelUsage{
-			Model:            m.Model,
-			RequestCount:     m.RequestCount,
-			InputTokens:      m.InputTokens,
-			OutputTokens:     m.OutputTokens,
-			CachedTokens:     m.CachedTokens,
-			CacheWriteTokens: m.CacheWriteTokens,
-			UsdMicros:        m.USDMicros,
-			HasUnpriced:      m.HasUnpriced,
-		})
-	}
-	byKey := make([]*gatewaypb.GatewayKeyUsage, 0, len(sum.ByKey))
-	for _, k := range sum.ByKey {
-		byKey = append(byKey, &gatewaypb.GatewayKeyUsage{
-			KeyId:            k.KeyID,
-			RequestCount:     k.RequestCount,
-			TotalTokens:      k.TotalTokens,
-			UsdMicros:        k.USDMicros,
-			InputTokens:      k.InputTokens,
-			OutputTokens:     k.OutputTokens,
-			CachedTokens:     k.CachedTokens,
-			CacheWriteTokens: k.CacheWriteTokens,
-			HasUnpriced:      k.HasUnpriced,
-		})
-	}
-	byGateway := make([]*gatewaypb.GatewayTokenUsage, 0, len(sum.ByGateway))
-	for _, g := range sum.ByGateway {
-		byGateway = append(byGateway, &gatewaypb.GatewayTokenUsage{
-			GatewayTokenId:   g.GatewayTokenID,
-			RequestCount:     g.RequestCount,
-			AllowedRequests:  g.AllowedRequests,
-			DeniedRequests:   g.DeniedRequests,
-			ErrorRequests:    g.ErrorRequests,
-			InputTokens:      g.InputTokens,
-			OutputTokens:     g.OutputTokens,
-			CachedTokens:     g.CachedTokens,
-			CacheWriteTokens: g.CacheWriteTokens,
-			TotalTokens:      g.TotalTokens,
-			UsdMicros:        g.USDMicros,
-			HasUnpriced:      g.HasUnpriced,
-			Models:           g.Models,
-			McpTools:         g.MCPTools,
-			KeyIds:           g.KeyIDs,
-		})
-	}
-	resp := &gatewaypb.GetGatewayUsageResponse{
-		TotalRequests:    sum.TotalRequests,
-		AllowedRequests:  sum.AllowedRequests,
-		DeniedRequests:   sum.DeniedRequests,
-		ErrorRequests:    sum.ErrorRequests,
-		InputTokens:      sum.InputTokens,
-		OutputTokens:     sum.OutputTokens,
-		CachedTokens:     sum.CachedTokens,
-		CacheWriteTokens: sum.CacheWriteTokens,
-		TotalTokens:      sum.TotalTokens,
-		UsdMicros:        sum.USDMicros,
-		UnpricedRequests: sum.UnpricedRequests,
-		ByModel:          byModel,
-		ByKey:            byKey,
-		ByGateway:        byGateway,
-	}
-	if !sum.Since.IsZero() {
-		resp.Since = timestamppb.New(sum.Since)
-	}
-	if !sum.Until.IsZero() {
-		resp.Until = timestamppb.New(sum.Until)
-	}
+	resp.FromCache = fromCache
+	resp.CachedAt = timestamppb.New(cachedAt)
 	return resp, nil
 }
 
@@ -556,39 +666,62 @@ func (s *gatewayService) GetGatewayUsageSeries(ctx context.Context, in *gatewayp
 	if in.GetUntil() != nil {
 		until = in.GetUntil().AsTime().UTC()
 	}
-	series, err := st.GetUsageSeries(ctx, id.EnterpriseID, gatewaystore.UsageSeriesQuery{
+	q := gatewaystore.UsageSeriesQuery{
 		Granularity: gran,
 		Since:       since,
 		Until:       until,
 		Model:       in.GetModel(),
 		KeyID:       in.GetKeyId(),
+	}
+	bypass := in.GetBypassCache()
+	cacheKey := usageSeriesCacheKey(id.EnterpriseID, gran, since, until, q.Model, q.KeyID, s.readCache.now())
+	resp, fromCache, cachedAt, err := s.readCache.series.GetOrLoad(ctx, cacheKey, bypass, func(loadCtx context.Context) (*gatewaypb.GetGatewayUsageSeriesResponse, error) {
+		var (
+			series gatewaystore.UsageSeries
+			lerr   error
+		)
+		if !bypass {
+			if hr, ok := st.(dashboardHotReader); ok {
+				series, lerr = hr.GetUsageSeriesHot(loadCtx, id.EnterpriseID, q)
+			} else {
+				series, lerr = st.GetUsageSeries(loadCtx, id.EnterpriseID, q)
+			}
+		} else {
+			series, lerr = st.GetUsageSeries(loadCtx, id.EnterpriseID, q)
+		}
+		if lerr != nil {
+			return nil, mapGatewayStoreErr(lerr)
+		}
+		buckets := make([]*gatewaypb.GatewayUsageBucket, 0, len(series.Buckets))
+		for _, b := range series.Buckets {
+			buckets = append(buckets, &gatewaypb.GatewayUsageBucket{
+				BucketStart:      timestamppb.New(b.BucketStart),
+				TotalRequests:    b.TotalRequests,
+				AllowedRequests:  b.AllowedRequests,
+				DeniedRequests:   b.DeniedRequests,
+				ErrorRequests:    b.ErrorRequests,
+				UnpricedRequests: b.UnpricedRequests,
+				InputTokens:      b.InputTokens,
+				OutputTokens:     b.OutputTokens,
+				CachedTokens:     b.CachedTokens,
+				CacheWriteTokens: b.CacheWriteTokens,
+				TotalTokens:      b.TotalTokens,
+				UsdMicros:        b.USDMicros,
+			})
+		}
+		return &gatewaypb.GetGatewayUsageSeriesResponse{
+			Granularity: pbGran,
+			Since:       timestamppb.New(series.Since),
+			Until:       timestamppb.New(series.Until),
+			Buckets:     buckets,
+		}, nil
 	})
 	if err != nil {
-		return nil, mapGatewayStoreErr(err)
+		return nil, err
 	}
-	buckets := make([]*gatewaypb.GatewayUsageBucket, 0, len(series.Buckets))
-	for _, b := range series.Buckets {
-		buckets = append(buckets, &gatewaypb.GatewayUsageBucket{
-			BucketStart:      timestamppb.New(b.BucketStart),
-			TotalRequests:    b.TotalRequests,
-			AllowedRequests:  b.AllowedRequests,
-			DeniedRequests:   b.DeniedRequests,
-			ErrorRequests:    b.ErrorRequests,
-			UnpricedRequests: b.UnpricedRequests,
-			InputTokens:      b.InputTokens,
-			OutputTokens:     b.OutputTokens,
-			CachedTokens:     b.CachedTokens,
-			CacheWriteTokens: b.CacheWriteTokens,
-			TotalTokens:      b.TotalTokens,
-			UsdMicros:        b.USDMicros,
-		})
-	}
-	return &gatewaypb.GetGatewayUsageSeriesResponse{
-		Granularity: pbGran,
-		Since:       timestamppb.New(series.Since),
-		Until:       timestamppb.New(series.Until),
-		Buckets:     buckets,
-	}, nil
+	resp.FromCache = fromCache
+	resp.CachedAt = timestamppb.New(cachedAt)
+	return resp, nil
 }
 
 // CreateGatewayToken mints a token for one remote agentgateway. The raw token is
@@ -626,6 +759,7 @@ func (s *gatewayService) CreateGatewayToken(ctx context.Context, in *gatewaypb.C
 	if err != nil {
 		return nil, mapGatewayStoreErr(err)
 	}
+	s.readCache.InvalidateTokenCount(id.EnterpriseID)
 	glog.Infof("CreateGatewayToken: enterprise=%s token=%s by=%s", id.EnterpriseID, saved.TokenID, id.UserID)
 	return &gatewaypb.CreateGatewayTokenResponse{Token: gatewayTokenToProto(saved), RawToken: raw}, nil
 }
@@ -694,6 +828,7 @@ func (s *gatewayService) invalidateConfig(enterpriseID string) {
 }
 
 func (s *gatewayService) invalidateToken(enterpriseID, tokenID string) {
+	s.readCache.InvalidateTokenCount(enterpriseID)
 	if s.appdata == nil {
 		return
 	}

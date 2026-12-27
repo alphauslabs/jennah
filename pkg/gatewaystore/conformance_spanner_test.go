@@ -183,6 +183,21 @@ func TestSpannerHotReadsAndConfirmOnMiss(t *testing.T) {
 	if _, err := st.ListPricesHot(ctx, "ent-hot"); err != nil {
 		t.Fatalf("ListPricesHot: %v", err)
 	}
+	if _, err := st.ListEventsHot(ctx, "ent-hot", gatewaystore.EventFilter{PageSize: 10}); err != nil {
+		t.Fatalf("ListEventsHot: %v", err)
+	}
+	if _, err := st.GetUsageHot(ctx, "ent-hot", time.Now().UTC().Add(-24*time.Hour), time.Now().UTC()); err != nil {
+		t.Fatalf("GetUsageHot: %v", err)
+	}
+	if _, err := st.GetUsageAllTimeHot(ctx, "ent-hot"); err != nil {
+		t.Fatalf("GetUsageAllTimeHot: %v", err)
+	}
+	if _, err := st.GetUsageSeriesHot(ctx, "ent-hot", gatewaystore.UsageSeriesQuery{Granularity: gatewaystore.GranularityDaily}); err != nil {
+		t.Fatalf("GetUsageSeriesHot: %v", err)
+	}
+	if cnt, err := st.ListActiveTokenCountHot(ctx, "ent-hot"); err != nil || cnt != 1 {
+		t.Fatalf("ListActiveTokenCountHot = (%d, %v), want (1, nil)", cnt, err)
+	}
 
 	// Confirm-on-miss guarantees a newly created token is found immediately.
 	gotTok, err := st.GetTokenByHash(ctx, tok.TokenHash)

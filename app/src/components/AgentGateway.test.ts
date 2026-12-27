@@ -63,3 +63,13 @@ test("GatewayUsageChart renders between KPI grid and Top callers and degrades on
   assert.match(CODE, /res\.status === 501/);
   assert.match(CODE, /setUsageSeries\(null\)/);
 });
+
+test("AgentGateway defaults auto-refresh off, polls at 30s, and forces fresh reads on Refresh", () => {
+  assert.match(CODE, /useState\(false\)/, "autoRefresh must default to false");
+  assert.match(CODE, /setInterval\(tick,\s*30_000\)/, "autoRefresh must poll every 30s");
+  assert.match(CODE, /Auto-refresh: \{autoRefresh \? "30s" : "off"\}/);
+  assert.match(CODE, /onClick=\{\(\) => void refreshLive\(\{ fresh: true \}\)\}/);
+  assert.match(CODE, /disabled=\{refreshing \|\| usageLoading \|\| eventsLoading \|\| seriesLoading\}/);
+  assert.match(CODE, /usage\?\.cachedAt/);
+  assert.match(CODE, /usage\?\.fromCache \? " \(cached\)" : ""/);
+});

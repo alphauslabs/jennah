@@ -809,9 +809,11 @@ jnh gateway budgets set prod-daily-usd --scope enterprise \
   --period daily --max-usd 50.00
 jnh gateway budgets list
 
-# Inspect attributed traffic and spend
+# Inspect attributed traffic and spend (add --fresh to bypass per-node read cache)
 jnh gateway events --limit 20
 jnh gateway usage --since 24h
+jnh gateway usage --since 24h --fresh
+jnh gateway status --fresh
 
 # Inspect lifetime totals retained past eventRetentionDays
 jnh gateway usage --all
@@ -822,3 +824,14 @@ jnh gateway usage --monthly --model gpt-4o --key-id key_123
 ```
 
 In the Web Console (**Agent gateway** on `/`), the overview window selector includes `24h`, `7d`, `30d`, `90d`, and `All`. Selecting `All` queries the persistent daily usage rollup table (`GatewayUsageDaily` / `gateway_usage_daily`) for lifetime KPIs and titles the breakdown **Top models (all time)** and **Top callers (all time)**. Below the KPI cards, **Usage over time** plots independent **Daily** (30 UTC days) and **Monthly** (12 UTC months) bar charts across **USD**, **Tokens**, and **Requests**. On the CLI, `--all`, `--daily`, and `--monthly` are mutually exclusive, and `--model` / `--key-id` apply to `--daily` or `--monthly`.
+
+### Dashboard read caching and on-demand refresh
+
+To keep Cloud Spanner read load predictable across open console tabs and CLI polls, `GetGatewayUsage`, `GetGatewayUsageSeries`, page-1 `ListGatewayEvents`, and `GetGatewayStatus` active token counts are cached per node in bounded in-process LRU caches (no cluster broadcasts are emitted for dashboard snapshots). Cache misses use bounded staleness when `controlPlane.cache.readMaxStaleness` is configured.
+
+- **`gateway.dashboardUsageCacheTTL`** (default `"60s"`): TTL for `GetGatewayUsage` and `GetGatewayUsageSeries`. Set to `"0s"` to disable caching.
+- **`gateway.dashboardEventsCacheTTL`** (default `"15s"`): TTL for page-1 `ListGatewayEvents`. Paginated reads with a non-empty `page_token` always skip the LRU cache. Set to `"0s"` to disable caching.
+- **Active token counts on `GetGatewayStatus`** reuse `gateway.tokenCacheTTL` (default `"30s"`) and invalidate on token create, revoke, and peer `"token"` invalidation broadcasts.
+- **Console refresh:** Auto-refresh is off by default (30 seconds when enabled, reading cached data). Clicking **Refresh** bypasses the cache (`bypass_cache = true`), performs a strong database read, and updates the cached snapshot. The header displays the snapshot `cachedAt` time and labels cached snapshots as `(cached)`.
+- **CLI refresh:** Pass `--fresh` to `jnh gateway status`, `jnh gateway events`, or `jnh gateway usage` to bypass the cache and read strongly from the database.
+- **Management CRUD RPCs:** `ListGatewayPolicies`, `ListGatewayBudgets`, `ListGatewayPrices`, `ResolveGatewayPrice`, and `ListGatewayTokens` always read strongly from the database.

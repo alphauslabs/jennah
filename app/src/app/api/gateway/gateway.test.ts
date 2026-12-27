@@ -40,3 +40,11 @@ test("gateway usage series BFF route validates granularity and maps unimplemente
   assert.match(src, /getGatewayUsageSeries/);
   assert.match(src, /status:\s*501/);
 });
+
+test("gateway dashboard BFF routes forward fresh=1 to bypassCache", () => {
+  for (const rel of ["usage/route.ts", "usage/series/route.ts", "events/route.ts"]) {
+    const src = fs.readFileSync(path.join(import.meta.dirname, rel), "utf8");
+    assert.match(src, /sp\.get\("fresh"\)/, `${rel} must parse fresh query param`);
+    assert.match(src, /bypassCache/, `${rel} must forward bypassCache`);
+  }
+});

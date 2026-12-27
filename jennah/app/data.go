@@ -189,6 +189,10 @@ type Data struct {
 	// invalidation. Nil when cluster broadcasting is not wired.
 	GatewayInvalidatePublisher func(kind, enterpriseID, tokenID string)
 
+	// GatewayTokenCountInvalidator optionally drops the cached active gateway
+	// token count for one enterprise when a token is revoked on a peer node.
+	GatewayTokenCountInvalidator func(enterpriseID string)
+
 	// GatewayOTLPEnabled and GatewayBodyRedaction report the active OTLP
 	// receiver and redact.Scrubber status for GetGatewayStatus.
 	GatewayOTLPEnabled   bool
