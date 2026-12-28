@@ -144,7 +144,7 @@ test("buildGatewayTopology classifies active, idle, never, revoked, and local ga
 });
 
 test("buildGatewayTopology sorts, filters, caps gateways, and overflows callers/targets", () => {
-  const tokens = Array.from({ length: 12 }, (_, i) =>
+  const tokens = Array.from({ length: 54 }, (_, i) =>
     tok(`tok-${String(i).padStart(4, "0")}`, `gw-${String(i).padStart(2, "0")}`),
   );
   const byGateway = [
@@ -152,7 +152,7 @@ test("buildGatewayTopology sorts, filters, caps gateways, and overflows callers/
       requestCount: 500,
       usdMicros: 2_000_000,
       keyIds: Array.from({ length: 11 }, (_, i) => `key-${i}`),
-      models: Array.from({ length: 13 }, (_, i) => `model-${String(i).padStart(2, "0")}`),
+      models: Array.from({ length: 103 }, (_, i) => `model-${String(i).padStart(3, "0")}`),
     }),
   ];
 
@@ -162,9 +162,9 @@ test("buildGatewayTopology sorts, filters, caps gateways, and overflows callers/
     showRevoked: false,
     byGateway,
   });
-  assert.equal(layout.gateways.length, 8);
+  assert.equal(layout.gateways.length, 50);
   assert.equal(layout.hiddenGateways, 4);
-  assert.equal(layout.totalGateways, 12);
+  assert.equal(layout.totalGateways, 54);
   assert.equal(layout.gateways[0].tokenId, "tok-0005");
   assert.equal(layout.callers.at(-1)?.kind, "overflow");
   assert.equal(layout.callers.at(-1)?.label, "+3 more callers");
@@ -280,7 +280,12 @@ test("buildGatewayTopology splits inline gateways and passive OTLP sinks with so
   assert.equal(layout.controlPlane.hasInlineGateways, true);
   assert.equal(layout.controlPlane.hasOtlpSinks, true);
   assert.ok(layout.controlPlane.inlineTrunkPath.length > 0);
-  assert.ok(layout.controlPlane.otlpTrunkPath.length > 0);
+  const netBottom = layout.networkBox.y + layout.networkBox.h;
+  assert.equal(
+    layout.controlPlane.otlpTrunkPath,
+    `M ${layout.controlPlane.otlpArrowX} ${otlp.cy} L ${layout.controlPlane.otlpArrowX} ${netBottom}`,
+  );
+  assert.equal(layout.controlPlane.otlpArrowTopY, netBottom);
 
   const edgeToModel = layout.targetEdges.filter((e) => e.endpointId === "model:claude-sonnet-4");
   assert.equal(edgeToModel.length, 2);

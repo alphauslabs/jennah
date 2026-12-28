@@ -156,9 +156,9 @@ const GW_GAP = 12;
 const TARGET_H = 32;
 const TARGET_GAP = 10;
 
-const DEFAULT_MAX_GATEWAYS = 8;
+const DEFAULT_MAX_GATEWAYS = 50;
 const MAX_CALLERS = 8;
-const MAX_TARGETS = 10;
+const MAX_TARGETS = 100;
 
 const LOCAL_GW_ID = "gw:local";
 
@@ -646,11 +646,11 @@ export function buildGatewayTopology(input: GatewayTopologyInput): GatewayTopolo
     const channelRailY = netBottom + 10;
     inlineTrunkPath = `M ${trunkX} ${inlineLast.y + GW_H} L ${trunkX} ${inlineExitY} L ${bypassX} ${inlineExitY} L ${bypassX} ${channelRailY} L ${authArrowX} ${channelRailY}`;
 
-    const otlpLast = otlpNodes[otlpNodes.length - 1];
-    otlpTrunkPath = `M ${trunkX} ${otlpLast.y + GW_H} L ${trunkX} ${channelRailY} L ${otlpArrowX} ${channelRailY}`;
+    const otlpFirst = otlpNodes[0];
+    otlpTrunkPath = `M ${otlpArrowX} ${otlpFirst.cy} L ${otlpArrowX} ${netBottom}`;
   } else if (hasOtlpSinks) {
-    const otlpLast = otlpNodes[otlpNodes.length - 1];
-    otlpTrunkPath = `M ${trunkX} ${otlpLast.y + GW_H} L ${trunkX} ${netBottom}`;
+    const otlpFirst = otlpNodes[0];
+    otlpTrunkPath = `M ${otlpArrowX} ${otlpFirst.cy} L ${otlpArrowX} ${netBottom}`;
   }
 
   const controlPlane: TopologyControlPlane = {
@@ -679,7 +679,7 @@ export function buildGatewayTopology(input: GatewayTopologyInput): GatewayTopolo
     authArrowTopY: showDualChannel ? netBottom + 10 : netBottom,
     authArrowBottomY: cpY - 2,
     otlpArrowX,
-    otlpArrowTopY: hasInlineGateways && !hasOtlpSinks ? netBottom + 2 : (hasInlineGateways ? netBottom + 10 : netBottom),
+    otlpArrowTopY: hasInlineGateways && !hasOtlpSinks ? netBottom + 2 : netBottom,
     otlpArrowBottomY: hasInlineGateways && !hasOtlpSinks ? cpY - 10 : cpY - 2,
   };
 
