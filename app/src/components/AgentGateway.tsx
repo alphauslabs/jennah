@@ -1226,7 +1226,7 @@ const client = new Anthropic({
                     {operatorPolicies.map((p) => (
                       <tr key={p.policyId}>
                         <td>
-                          <code>{p.policyId}</code>{" "}
+                          {p.policyId}{" "}
                           <span className="gw-pill gw-pill-operator">Operator guardrail</span>
                         </td>
                         <td>
@@ -1272,7 +1272,7 @@ const client = new Anthropic({
                       <tr key={p.policyId}>
                         <td>{p.priority}</td>
                         <td>
-                          <code>{p.policyId}</code>
+                          <div>{p.policyId}</div>
                           {p.description && <div className="muted" style={{ fontSize: 12 }}>{p.description}</div>}
                         </td>
                         <td>
