@@ -792,8 +792,8 @@ export default function GatewayTopology(props: Props) {
               </div>
               <div className="gw-topo-detail-lists">
                 <div>
-                  <span className="gw-topo-detail-label">Callers ({selectedGw.keyIds.length})</span>
-                  {selectedGw.keyIds.length === 0 ? (
+                  <span className="gw-topo-detail-label">Callers ({selectedGw.keyIds.length + selectedGw.actors.length})</span>
+                  {selectedGw.keyIds.length === 0 && selectedGw.actors.length === 0 ? (
                     <span className="gw-topo-detail-val">-</span>
                   ) : (
                     <div className="gw-topo-chip-list">
@@ -803,10 +803,21 @@ export default function GatewayTopology(props: Props) {
                         const isRevoked = Boolean(ref?.revokedAt);
                         return (
                           <span
-                            key={keyId}
+                            key={`key:${keyId}`}
                             className={`gw-topo-chip${isRevoked ? " muted" : ""}`}
                           >
                             {isRevoked ? `${label} (revoked)` : label}
+                          </span>
+                        );
+                      })}
+                      {selectedGw.actors.map((actor) => {
+                        const label = callerLabel({ keyId: "", actorId: actor.actorId, authType: actor.authType }, props.apiKeys);
+                        return (
+                          <span
+                            key={`actor:${actor.authType}:${actor.actorId}`}
+                            className="gw-topo-chip"
+                          >
+                            {label}
                           </span>
                         );
                       })}

@@ -151,7 +151,7 @@ func runReconcileUsage(ctx context.Context, st gatewaystore.Backend, opts gatewa
 	if res.DryRun {
 		mode = "DRY RUN"
 	}
-	fmt.Fprintf(out, "[%s] Range %s to %s: enterprises=%d days_checked=%d days_changed=%d rows_deleted=%d rows_upserted=%d\n",
+	fmt.Fprintf(out, "[%s] Range %s to %s: enterprises=%d days_checked=%d days_changed=%d rows_deleted=%d rows_upserted=%d actor_rows_deleted=%d actor_rows_upserted=%d\n",
 		mode,
 		res.SinceDay.Format("2006-01-02"),
 		res.UntilDay.Format("2006-01-02"),
@@ -160,13 +160,17 @@ func runReconcileUsage(ctx context.Context, st gatewaystore.Backend, opts gatewa
 		res.DaysChanged,
 		res.RowsDeleted,
 		res.RowsUpserted,
+		res.ActorRowsDeleted,
+		res.ActorRowsUpserted,
 	)
 	for _, d := range res.Diffs {
-		fmt.Fprintf(out, "  %s %s: deleted=%d upserted=%d d_total=%+d d_allowed=%+d d_denied=%+d d_error=%+d d_unpriced=%+d d_in=%+d d_out=%+d d_cached=%+d d_tokens=%+d d_usd_micros=%+d\n",
+		fmt.Fprintf(out, "  %s %s: deleted=%d upserted=%d actor_deleted=%d actor_upserted=%d d_total=%+d d_allowed=%+d d_denied=%+d d_error=%+d d_unpriced=%+d d_in=%+d d_out=%+d d_cached=%+d d_tokens=%+d d_usd_micros=%+d\n",
 			d.EnterpriseID,
 			d.Day.Format("2006-01-02"),
 			d.RowsDeleted,
 			d.RowsUpserted,
+			d.ActorRowsDeleted,
+			d.ActorRowsUpserted,
 			d.DeltaTotalRequests,
 			d.DeltaAllowed,
 			d.DeltaDenied,

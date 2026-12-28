@@ -7,6 +7,11 @@ import "github.com/alphauslabs/jennah/pkg/schemachk"
 // a test in jennah/subcmds keeps it in agreement with the statements.
 var ControlPlaneInventory = schemachk.Inventory{
 	Tables: []schemachk.Table{
+		{Name: "GatewayActorUsageDaily", Columns: []string{
+			"ActorId", "AllowedRequests", "AuthType", "CacheWriteTokens", "CachedTokens", "Day",
+			"DeniedRequests", "EnterpriseId", "ErrorRequests", "InputTokens", "OutputTokens",
+			"TotalRequests", "TotalTokens", "UnpricedRequests", "UpdatedAt", "UsdMicros",
+		}},
 		{Name: "GatewayBudgetUsage", Columns: []string{
 			"CacheWriteTokens", "CachedTokens", "EnterpriseId", "InputTokens", "OutputTokens", "Period",
 			"RequestCount", "ScopeId", "ScopeKind", "TotalTokens", "UpdatedAt",

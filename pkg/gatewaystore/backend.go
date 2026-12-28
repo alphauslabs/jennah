@@ -262,6 +262,28 @@ type KeyUsage struct {
 	HasUnpriced      bool
 }
 
+// ActorUsage summarizes gateway usage for one non-API-key actor (empty KeyID,
+// non-empty ActorID) in a time window.
+type ActorUsage struct {
+	ActorID          string
+	AuthType         string
+	RequestCount     int64
+	InputTokens      int64
+	OutputTokens     int64
+	CachedTokens     int64
+	CacheWriteTokens int64
+	TotalTokens      int64
+	USDMicros        int64
+	HasUnpriced      bool
+}
+
+// TokenActorRef identifies one distinct non-API-key actor observed through a
+// gateway token.
+type TokenActorRef struct {
+	ActorID  string
+	AuthType string
+}
+
 // GatewayTokenUsage summarizes gateway usage and observed topology links for
 // one remote gateway token (or empty string for local / shared-secret calls)
 // in a bounded time window.
@@ -281,10 +303,12 @@ type GatewayTokenUsage struct {
 	Models           []string
 	MCPTools         []string
 	KeyIDs           []string
+	Actors           []TokenActorRef
 }
 
 // GatewayUsageAccumulator aggregates per-gateway counters and distinct observed
-// models, MCP tools, and caller API key IDs across bounded event scans.
+// models, MCP tools, caller API key IDs, and non-API-key actor refs across
+// bounded event scans.
 type GatewayUsageAccumulator struct {
 	entries map[string]*gatewayTokenUsageAcc
 }
@@ -294,13 +318,14 @@ type gatewayTokenUsageAcc struct {
 	models   map[string]struct{}
 	mcpTools map[string]struct{}
 	keyIDs   map[string]struct{}
+	actors   map[TokenActorRef]struct{}
 }
 
 // Add folds one non-admission gateway event into the accumulator.
 func (a *GatewayUsageAccumulator) Add(
 	tokenID string,
 	outcome Outcome,
-	model, mcpTool, keyID string,
+	model, mcpTool, keyID, actorID, authType string,
 	inTok, outTok, cachedTok, cacheWriteTok, usdMicros int64,
 	pricingStatus PricingStatus,
 ) {
@@ -314,6 +339,7 @@ func (a *GatewayUsageAccumulator) Add(
 			models:   map[string]struct{}{},
 			mcpTools: map[string]struct{}{},
 			keyIDs:   map[string]struct{}{},
+			actors:   map[TokenActorRef]struct{}{},
 		}
 		a.entries[tokenID] = acc
 	}
@@ -343,6 +369,8 @@ func (a *GatewayUsageAccumulator) Add(
 	}
 	if keyID != "" {
 		acc.keyIDs[keyID] = struct{}{}
+	} else if actorID != "" {
+		acc.actors[TokenActorRef{ActorID: actorID, AuthType: authType}] = struct{}{}
 	}
 }
 
@@ -358,6 +386,7 @@ func (a *GatewayUsageAccumulator) Sorted() []GatewayTokenUsage {
 		u.Models = sortedSetKeys(acc.models)
 		u.MCPTools = sortedSetKeys(acc.mcpTools)
 		u.KeyIDs = sortedSetKeys(acc.keyIDs)
+		u.Actors = sortedActorRefs(acc.actors)
 		out = append(out, u)
 	}
 	sort.Slice(out, func(i, j int) bool {
@@ -384,6 +413,23 @@ func sortedSetKeys(set map[string]struct{}) []string {
 	return out
 }
 
+func sortedActorRefs(set map[TokenActorRef]struct{}) []TokenActorRef {
+	if len(set) == 0 {
+		return nil
+	}
+	out := make([]TokenActorRef, 0, len(set))
+	for ref := range set {
+		out = append(out, ref)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].ActorID != out[j].ActorID {
+			return out[i].ActorID < out[j].ActorID
+		}
+		return out[i].AuthType < out[j].AuthType
+	})
+	return out
+}
+
 // UsageSummary aggregates request counts, tokens, and USD spend over a window.
 type UsageSummary struct {
 	Since            time.Time
@@ -401,6 +447,7 @@ type UsageSummary struct {
 	UnpricedRequests int64
 	ByModel          []ModelUsage
 	ByKey            []KeyUsage
+	ByActor          []ActorUsage
 	ByGateway        []GatewayTokenUsage
 }
 
@@ -559,6 +606,8 @@ type ReconcileUsageDayDiff struct {
 	Day                   time.Time
 	RowsDeleted           int
 	RowsUpserted          int
+	ActorRowsDeleted      int
+	ActorRowsUpserted     int
 	DeltaTotalRequests    int64
 	DeltaAllowed          int64
 	DeltaDenied           int64
@@ -574,15 +623,17 @@ type ReconcileUsageDayDiff struct {
 
 // ReconcileUsageResult reports the outcome of ReconcileUsageDays.
 type ReconcileUsageResult struct {
-	SinceDay     time.Time
-	UntilDay     time.Time
-	DryRun       bool
-	Enterprises  int
-	DaysChecked  int
-	DaysChanged  int
-	RowsDeleted  int
-	RowsUpserted int
-	Diffs        []ReconcileUsageDayDiff
+	SinceDay          time.Time
+	UntilDay          time.Time
+	DryRun            bool
+	Enterprises       int
+	DaysChecked       int
+	DaysChanged       int
+	RowsDeleted       int
+	RowsUpserted      int
+	ActorRowsDeleted  int
+	ActorRowsUpserted int
+	Diffs             []ReconcileUsageDayDiff
 }
 
 // IsAdmissionOnlyAllow reports whether ev is an ext_authz approval admission

@@ -201,6 +201,7 @@ func (f *fakeGatewayStore) ListEvents(_ context.Context, entID string, filter ga
 func (f *fakeGatewayStore) GetUsage(_ context.Context, entID string, since, until time.Time) (gatewaystore.UsageSummary, error) {
 	sum := gatewaystore.UsageSummary{Since: since, Until: until}
 	byKey := map[string]*gatewaystore.KeyUsage{}
+	byActor := map[string]*gatewaystore.ActorUsage{}
 	var byGateway gatewaystore.GatewayUsageAccumulator
 	for _, ev := range f.events {
 		if ev.EnterpriseID != entID {
@@ -218,6 +219,8 @@ func (f *fakeGatewayStore) GetUsage(_ context.Context, entID string, since, unti
 			ev.Model,
 			ev.MCPTool,
 			ev.KeyID,
+			ev.ActorID,
+			ev.AuthType,
 			ev.InputTokens,
 			ev.OutputTokens,
 			ev.CachedTokens,
@@ -240,10 +243,30 @@ func (f *fakeGatewayStore) GetUsage(_ context.Context, entID string, since, unti
 			if ev.PricingStatus == gatewaystore.PricingUnpriced {
 				ku.HasUnpriced = true
 			}
+		} else if ev.ActorID != "" {
+			ak := ev.AuthType + "\x00" + ev.ActorID
+			au := byActor[ak]
+			if au == nil {
+				au = &gatewaystore.ActorUsage{ActorID: ev.ActorID, AuthType: ev.AuthType}
+				byActor[ak] = au
+			}
+			au.RequestCount++
+			au.InputTokens += ev.InputTokens
+			au.OutputTokens += ev.OutputTokens
+			au.CachedTokens += ev.CachedTokens
+			au.CacheWriteTokens += ev.CacheWriteTokens
+			au.TotalTokens += ev.InputTokens + ev.OutputTokens
+			au.USDMicros += ev.USDMicros
+			if ev.PricingStatus == gatewaystore.PricingUnpriced {
+				au.HasUnpriced = true
+			}
 		}
 	}
 	for _, ku := range byKey {
 		sum.ByKey = append(sum.ByKey, *ku)
+	}
+	for _, au := range byActor {
+		sum.ByActor = append(sum.ByActor, *au)
 	}
 	sum.ByGateway = byGateway.Sorted()
 	return sum, nil
@@ -628,6 +651,43 @@ func TestGatewayServiceCRUDAndAPIKeyRefusal(t *testing.T) {
 	}
 	if len(gu.GetModels()) != 1 || gu.GetModels()[0] != "gpt-4o-mini" || len(gu.GetMcpTools()) != 1 || gu.GetMcpTools()[0] != "list_agents" || len(gu.GetKeyIds()) != 1 || gu.GetKeyIds()[0] != "key-1" {
 		t.Fatalf("GetGatewayUsage byGateway[0] topology lists = %+v", gu)
+	}
+
+	// Passive OTLP actor event populates by_actor and by_gateway[].actors without touching by_key.
+	_, _ = st.RecordEvent(context.Background(), gatewaystore.Event{
+		EnterpriseID:   "ent-1",
+		EventID:        "ev-actor",
+		OccurredAt:     time.Now().UTC(),
+		ActorID:        "alice@example.com",
+		AuthType:       "otlp_claude_code",
+		GatewayTokenID: "tok-otlp",
+		Model:          "claude-sonnet",
+		Outcome:        gatewaystore.OutcomeAllow,
+		InputTokens:    300,
+		OutputTokens:   100,
+		USDMicros:      200,
+		PricingStatus:  gatewaystore.PricingPriced,
+	}, false)
+	usageWithActor, err := svc.GetGatewayUsage(adminCtx, &gatewaypb.GetGatewayUsageRequest{BypassCache: true})
+	if err != nil {
+		t.Fatalf("GetGatewayUsage with actor: %v", err)
+	}
+	if len(usageWithActor.GetByActor()) != 1 ||
+		usageWithActor.GetByActor()[0].GetActorId() != "alice@example.com" ||
+		usageWithActor.GetByActor()[0].GetAuthType() != "otlp_claude_code" ||
+		usageWithActor.GetByActor()[0].GetUsdMicros() != 200 {
+		t.Fatalf("GetGatewayUsage byActor = %+v", usageWithActor.GetByActor())
+	}
+	foundOtlpActor := false
+	for _, g := range usageWithActor.GetByGateway() {
+		if g.GetGatewayTokenId() == "tok-otlp" && len(g.GetKeyIds()) == 0 &&
+			len(g.GetActors()) == 1 && g.GetActors()[0].GetActorId() == "alice@example.com" &&
+			g.GetActors()[0].GetAuthType() == "otlp_claude_code" {
+			foundOtlpActor = true
+		}
+	}
+	if !foundOtlpActor {
+		t.Fatalf("missing tok-otlp actor ref in byGateway: %+v", usageWithActor.GetByGateway())
 	}
 }
 
@@ -1025,6 +1085,7 @@ func TestGatewayGetUsageAllTime(t *testing.T) {
 			USDMicros:        250000,
 			ByModel:          []gatewaystore.ModelUsage{{Model: "claude-sonnet", RequestCount: 42, USDMicros: 250000, HasUnpriced: true}},
 			ByKey:            []gatewaystore.KeyUsage{{KeyID: "k-1", RequestCount: 42, InputTokens: 10000, OutputTokens: 5000, CachedTokens: 1200, TotalTokens: 15000, USDMicros: 250000, HasUnpriced: true}},
+			ByActor:          []gatewaystore.ActorUsage{{ActorID: "alice@example.com", AuthType: "otlp_claude_code", RequestCount: 5, InputTokens: 1000, OutputTokens: 500, TotalTokens: 1500, USDMicros: 40000, HasUnpriced: false}},
 		},
 		"ent-empty": {
 			Until: until,
@@ -1046,8 +1107,10 @@ func TestGatewayGetUsageAllTime(t *testing.T) {
 		t.Fatalf("unexpected totals: %+v", resp)
 	}
 	if len(resp.GetByModel()) != 1 || !resp.GetByModel()[0].GetHasUnpriced() ||
-		len(resp.GetByKey()) != 1 || !resp.GetByKey()[0].GetHasUnpriced() {
-		t.Fatalf("unexpected breakdowns: model=%+v key=%+v", resp.GetByModel(), resp.GetByKey())
+		len(resp.GetByKey()) != 1 || !resp.GetByKey()[0].GetHasUnpriced() ||
+		len(resp.GetByActor()) != 1 || resp.GetByActor()[0].GetActorId() != "alice@example.com" ||
+		resp.GetByActor()[0].GetAuthType() != "otlp_claude_code" {
+		t.Fatalf("unexpected breakdowns: model=%+v key=%+v actor=%+v", resp.GetByModel(), resp.GetByKey(), resp.GetByActor())
 	}
 	if resp.GetSince() == nil || resp.GetSince().AsTime().Year() != 2026 {
 		t.Fatalf("unexpected since: %v", resp.GetSince())

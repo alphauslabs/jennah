@@ -10,6 +10,7 @@ import {
   type GatewayApiKeyRef,
   type GatewayEffect,
   type GatewayToken,
+  type GatewayTokenActorRef,
   type GatewayTokenKind,
   type GatewayTokenUsage,
 } from "./gateway";
@@ -37,6 +38,7 @@ export interface TopologyGatewayNode {
   models: string[];
   mcpTools: string[];
   keyIds: string[];
+  actors: GatewayTokenActorRef[];
   x: number;
   y: number;
   w: number;
@@ -234,6 +236,7 @@ function buildGatewayNode(entry: RawGatewayEntry, x: number, w: number, y: numbe
     models: u?.models ?? [],
     mcpTools: u?.mcpTools ?? [],
     keyIds: u?.keyIds ?? [],
+    actors: u?.actors ?? [],
     x,
     y,
     w,
@@ -583,6 +586,23 @@ export function buildGatewayTopology(input: GatewayTopologyInput): GatewayTopolo
             kind: "caller",
             label,
             revoked: Boolean(ref?.revokedAt),
+            gatewayIds: new Set(),
+          };
+          callerMap.set(id, ep);
+        }
+        ep.gatewayIds.add(g.id);
+      }
+      for (const actor of u.actors ?? []) {
+        if (!actor.actorId) continue;
+        const id = `caller:actor:${actor.authType}:${actor.actorId}`;
+        let ep = callerMap.get(id);
+        if (!ep) {
+          const label = callerLabel({ keyId: "", actorId: actor.actorId, authType: actor.authType }, input.apiKeys);
+          ep = {
+            id,
+            kind: "caller",
+            label,
+            revoked: false,
             gatewayIds: new Set(),
           };
           callerMap.set(id, ep);

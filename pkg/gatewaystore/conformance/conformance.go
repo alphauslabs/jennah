@@ -855,8 +855,8 @@ func testUsageAllTimeAndReconcile(t *testing.T, env Env) {
 		},
 		{
 			EnterpriseID: "ent-all", EventID: "d1-allow", OccurredAt: day1,
-			TraceID: "tr-1", SpanID: "sp-1", KeyID: "k1", Model: "claude-sonnet",
-			Outcome: gatewaystore.OutcomeAllow, InputTokens: 1000, OutputTokens: 500,
+			TraceID: "tr-1", SpanID: "sp-1", KeyID: "k1", ActorID: "ignored-actor", AuthType: "api_key",
+			Model: "claude-sonnet", Outcome: gatewaystore.OutcomeAllow, InputTokens: 1000, OutputTokens: 500,
 			CachedTokens: 200, USDMicros: 10500, PricingStatus: gatewaystore.PricingPriced,
 		},
 		{
@@ -873,6 +873,14 @@ func testUsageAllTimeAndReconcile(t *testing.T, env Env) {
 			EnterpriseID: "ent-all", EventID: "d1-err", OccurredAt: day1.Add(3 * time.Minute),
 			KeyID: "k1", Model: "claude-sonnet", Outcome: gatewaystore.OutcomeError,
 			HTTPStatus: 502, PricingStatus: gatewaystore.PricingNotApplicable,
+		},
+		// Passive OTLP actor-only event (empty KeyID, non-empty ActorID) lands in ByActor and actor rollup.
+		{
+			EnterpriseID: "ent-all", EventID: "d1-otlp-actor", OccurredAt: day1.Add(5 * time.Minute),
+			TraceID: "tr-actor-1", SpanID: "sp-actor-1", ActorID: "alice@example.com", AuthType: "otlp_claude_code",
+			GatewayTokenID: "tok-otlp", Model: "claude-sonnet", Outcome: gatewaystore.OutcomeAllow,
+			InputTokens: 300, OutputTokens: 100, CachedTokens: 40, CacheWriteTokens: 20, USDMicros: 2000,
+			PricingStatus: gatewaystore.PricingPriced,
 		},
 		// Admission-only allow row must be excluded from rollups.
 		{
@@ -902,6 +910,38 @@ func testUsageAllTimeAndReconcile(t *testing.T, env Env) {
 	}, false); err != nil || ins {
 		t.Fatalf("duplicate trace/span RecordEvent = (%v, %v), want (false, nil)", ins, err)
 	}
+	// Duplicate actor event retry must not double-count actor rollups.
+	if ins, err := st.RecordEvent(ctx, gatewaystore.Event{
+		EnterpriseID: "ent-all", EventID: "d1-otlp-actor-retry", OccurredAt: day1.Add(5 * time.Minute),
+		TraceID: "tr-actor-1", SpanID: "sp-actor-1", ActorID: "alice@example.com", AuthType: "otlp_claude_code",
+		GatewayTokenID: "tok-otlp", Model: "claude-sonnet", Outcome: gatewaystore.OutcomeAllow,
+		InputTokens: 300, OutputTokens: 100, CachedTokens: 40, CacheWriteTokens: 20, USDMicros: 2000,
+		PricingStatus: gatewaystore.PricingPriced,
+	}, false); err != nil || ins {
+		t.Fatalf("duplicate actor trace/span RecordEvent = (%v, %v), want (false, nil)", ins, err)
+	}
+
+	// Bounded GetUsage exposes disjoint ByActor and per-gateway Actors.
+	bounded, err := st.GetUsage(ctx, "ent-all", day1, day1.Add(time.Hour))
+	if err != nil {
+		t.Fatalf("GetUsage bounded: %v", err)
+	}
+	if len(bounded.ByActor) != 1 || bounded.ByActor[0].ActorID != "alice@example.com" ||
+		bounded.ByActor[0].AuthType != "otlp_claude_code" || bounded.ByActor[0].USDMicros != 2000 {
+		t.Fatalf("bounded ByActor = %+v", bounded.ByActor)
+	}
+	foundOtlpGw := false
+	for _, g := range bounded.ByGateway {
+		if g.GatewayTokenID == "tok-otlp" {
+			foundOtlpGw = true
+			if len(g.KeyIDs) != 0 || len(g.Actors) != 1 || g.Actors[0].ActorID != "alice@example.com" || g.Actors[0].AuthType != "otlp_claude_code" {
+				t.Fatalf("tok-otlp gateway refs = %+v", g)
+			}
+		}
+	}
+	if !foundOtlpGw {
+		t.Fatalf("tok-otlp missing from bounded ByGateway: %+v", bounded.ByGateway)
+	}
 
 	// Paused audit storage: RecordBudgetUsage increments rollup counters without inserting an event.
 	if err := st.RecordBudgetUsage(ctx, gatewaystore.Event{
@@ -925,10 +965,10 @@ func testUsageAllTimeAndReconcile(t *testing.T, env Env) {
 	if !all.Since.Equal(wantSince) {
 		t.Fatalf("Since = %v, want %v", all.Since, wantSince)
 	}
-	if all.TotalRequests != 6 || all.AllowedRequests != 4 || all.DeniedRequests != 1 || all.ErrorRequests != 1 || all.UnpricedRequests != 2 {
+	if all.TotalRequests != 7 || all.AllowedRequests != 5 || all.DeniedRequests != 1 || all.ErrorRequests != 1 || all.UnpricedRequests != 2 {
 		t.Fatalf("counts = %+v", all)
 	}
-	if all.InputTokens != 2100 || all.OutputTokens != 900 || all.CachedTokens != 270 || all.TotalTokens != 3000 || all.USDMicros != 13500 {
+	if all.InputTokens != 2400 || all.OutputTokens != 1000 || all.CachedTokens != 310 || all.CacheWriteTokens != 20 || all.TotalTokens != 3400 || all.USDMicros != 15500 {
 		t.Fatalf("totals = %+v", all)
 	}
 	if len(all.ByModel) != 2 || all.ByModel[0].Model != "claude-sonnet" || all.ByModel[0].HasUnpriced ||
@@ -938,6 +978,11 @@ func testUsageAllTimeAndReconcile(t *testing.T, env Env) {
 	if len(all.ByKey) != 2 || all.ByKey[0].KeyID != "k1" || !all.ByKey[0].HasUnpriced ||
 		all.ByKey[1].KeyID != "k2" || !all.ByKey[1].HasUnpriced {
 		t.Fatalf("ByKey = %+v", all.ByKey)
+	}
+	if len(all.ByActor) != 1 || all.ByActor[0].ActorID != "alice@example.com" ||
+		all.ByActor[0].AuthType != "otlp_claude_code" || all.ByActor[0].TotalTokens != 400 ||
+		all.ByActor[0].CacheWriteTokens != 20 || all.ByActor[0].USDMicros != 2000 {
+		t.Fatalf("all-time ByActor = %+v", all.ByActor)
 	}
 
 	// Dry-run reconcile on day2 (which has paused-storage rollup with no raw event)
@@ -955,7 +1000,7 @@ func testUsageAllTimeAndReconcile(t *testing.T, env Env) {
 		t.Fatalf("dryRes = %+v, want 1 checked / 1 changed / 1 row deleted", dryRes)
 	}
 	afterDry, err := st.GetUsageAllTime(ctx, "ent-all")
-	if err != nil || afterDry.TotalRequests != 6 {
+	if err != nil || afterDry.TotalRequests != 7 {
 		t.Fatalf("dry-run mutated rollup: %+v, err=%v", afterDry, err)
 	}
 
@@ -989,8 +1034,8 @@ func testUsageAllTimeAndReconcile(t *testing.T, env Env) {
 	if err != nil {
 		t.Fatalf("GetUsageAllTime after day2 reconcile: %v", err)
 	}
-	if afterD2.TotalRequests != 5 || !afterD2.Since.Equal(wantSince) {
-		t.Fatalf("after day2 reconcile = %+v, want 5 requests preserving dayOld", afterD2)
+	if afterD2.TotalRequests != 6 || !afterD2.Since.Equal(wantSince) {
+		t.Fatalf("after day2 reconcile = %+v, want 6 requests preserving dayOld", afterD2)
 	}
 
 	// Re-running day2 reconcile is idempotent.

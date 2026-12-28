@@ -29,6 +29,7 @@ import {
   gatewayName,
   isPassiveOtlpEvent,
   mergeObservedCallers,
+  mergeTopCallers,
   normalizeBudget,
   normalizeEvent,
   normalizeStatus,
@@ -660,12 +661,14 @@ test("normalizeUsage normalizes byGateway entries and defaults to empty array", 
     models: ["claude-sonnet-4"],
     mcpTools: ["deploy_release"],
     keyIds: ["k1"],
+    actors: [],
   });
   assert.equal(usage.byGateway[1].gatewayTokenId, "");
   assert.equal(usage.byGateway[1].deniedRequests, 1);
   assert.deepEqual(usage.byGateway[1].models, ["gpt-5"]);
   assert.deepEqual(usage.byGateway[1].mcpTools, []);
   assert.deepEqual(usage.byGateway[1].keyIds, []);
+  assert.deepEqual(usage.byGateway[1].actors, []);
 });
 
 test("showUsageAxisLabel anchors on the newest bucket and avoids trailing label collisions", () => {
@@ -802,4 +805,46 @@ test("token kind normalization, OTLP status limits, passive detection, and separ
     eventTotalTokens({ inputTokens: 50, outputTokens: 100, cachedTokens: 2000, cacheWriteTokens: 500 }),
     2650,
   );
+});
+
+test("normalizeUsage parses byActor and byGateway actors, mergeTopCallers ranks both, and mergeObservedCallers seeds actors", () => {
+  const usage = normalizeUsage({
+    byKey: [
+      { keyId: "k-1", requestCount: 10, inputTokens: 1000, outputTokens: 500, totalTokens: 1500, usdMicros: 2000, hasUnpriced: false },
+    ],
+    byActor: [
+      { actorId: "alice@example.com", authType: "otlp_claude_code", requestCount: 4, inputTokens: 400, outputTokens: 200, cacheWriteTokens: 50, totalTokens: 600, usdMicros: 5000, hasUnpriced: true },
+      { actorId: "8d0ee8fd-e6c6-41c7-a94f-cdebc61a3dc9", authType: "jwt", requestCount: 1, inputTokens: 100, outputTokens: 50, totalTokens: 150, usdMicros: 2000, hasUnpriced: false },
+    ],
+    byGateway: [
+      {
+        gatewayTokenId: "tok-otlp",
+        requestCount: 4,
+        actors: [
+          { actorId: "alice@example.com", authType: "otlp_claude_code" },
+          { actorId: "", authType: "otlp" },
+        ],
+      },
+    ],
+  });
+
+  assert.equal(usage.byActor.length, 2);
+  assert.equal(usage.byActor[0].cacheWriteTokens, 50);
+  assert.deepEqual(usage.byGateway[0].actors, [{ actorId: "alice@example.com", authType: "otlp_claude_code" }]);
+
+  const apiKeys = [{ keyId: "k-1", label: "prod-key", createdAt: "", revokedAt: "2026-12-20T00:00:00Z" }];
+  const merged = mergeTopCallers(usage.byKey, usage.byActor, apiKeys);
+  assert.deepEqual(
+    merged.map((r) => ({ id: r.id, label: r.label, isOtlp: r.isOtlp, revoked: r.revoked })),
+    [
+      { id: "actor:otlp_claude_code:alice@example.com", label: "otlp_claude_code:alice@example.com", isOtlp: true, revoked: false },
+      { id: "key:k-1", label: "prod-key", isOtlp: false, revoked: true },
+      { id: "actor:jwt:8d0ee8fd-e6c6-41c7-a94f-cdebc61a3dc9", label: "jwt:8d0ee8fd", isOtlp: false, revoked: false },
+    ],
+  );
+
+  const observed = mergeObservedCallers(new Map(), [], usage.byKey, usage.byActor);
+  assert.ok(observed.has("key:k-1"));
+  assert.equal(observed.get("actor:alice@example.com")?.authType, "otlp_claude_code");
+  assert.equal(observed.get("actor:8d0ee8fd-e6c6-41c7-a94f-cdebc61a3dc9")?.authType, "jwt");
 });

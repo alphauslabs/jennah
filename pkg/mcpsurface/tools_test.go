@@ -508,9 +508,11 @@ func TestGatewayUsageAndEvents(t *testing.T) {
 	b := newFake()
 	now := timestamppb.Now()
 	keys := make([]*gatewaypb.GatewayKeyUsage, 0, 25)
+	actors := make([]*gatewaypb.GatewayActorUsage, 0, 25)
 	models := make([]*gatewaypb.GatewayModelUsage, 0, 25)
 	for i := range 25 {
 		keys = append(keys, &gatewaypb.GatewayKeyUsage{KeyId: fmt.Sprintf("k-%d", i), UsdMicros: 1_000_000})
+		actors = append(actors, &gatewaypb.GatewayActorUsage{ActorId: fmt.Sprintf("user-%d@example.com", i), AuthType: "otlp_claude_code", UsdMicros: 250_000})
 		models = append(models, &gatewaypb.GatewayModelUsage{Model: fmt.Sprintf("m-%d", i), UsdMicros: 500_000})
 	}
 	b.gatewayUsage = &gatewaypb.GetGatewayUsageResponse{
@@ -527,6 +529,7 @@ func TestGatewayUsageAndEvents(t *testing.T) {
 		TotalTokens:      8000,
 		UsdMicros:        12_345_678,
 		ByKey:            keys,
+		ByActor:          actors,
 		ByModel:          models,
 	}
 	b.gatewayEvents = &gatewaypb.ListGatewayEventsResponse{
@@ -570,17 +573,20 @@ func TestGatewayUsageAndEvents(t *testing.T) {
 	if req0.GetAllTime() || req0.GetSince() != nil || req0.GetUntil() != nil {
 		t.Fatalf("default usage req should leave bounds unset: %v", req0)
 	}
-	if defUsage.USD != "$12.3457" || len(defUsage.ByKey) != 20 || !defUsage.MoreKeys || len(defUsage.ByModel) != 20 || !defUsage.MoreModels {
+	if defUsage.USD != "$12.3457" || len(defUsage.ByKey) != 20 || !defUsage.MoreKeys ||
+		len(defUsage.ByActor) != 20 || !defUsage.MoreActors ||
+		len(defUsage.ByModel) != 20 || !defUsage.MoreModels {
 		t.Fatalf("default usage = %+v", defUsage)
 	}
-	if defUsage.ByKey[0].USD != "$1.0000" || defUsage.ByModel[0].USD != "$0.5000" {
-		t.Fatalf("usage breakdown USD formatting wrong: %+v / %+v", defUsage.ByKey[0], defUsage.ByModel[0])
+	if defUsage.ByKey[0].USD != "$1.0000" || defUsage.ByActor[0].USD != "$0.2500" || defUsage.ByModel[0].USD != "$0.5000" {
+		t.Fatalf("usage breakdown USD formatting wrong: %+v / %+v / %+v", defUsage.ByKey[0], defUsage.ByActor[0], defUsage.ByModel[0])
 	}
 
 	// allTime usage query forwards all_time=true.
 	var allUsage GetGatewayUsageOutput
 	call(t, cs, ToolGetGatewayUsage, map[string]any{"allTime": true, "top": 500}, &allUsage)
-	if !b.gatewayUsageReqs[1].GetAllTime() || !allUsage.AllTime || allUsage.MoreKeys || len(allUsage.ByKey) != 25 {
+	if !b.gatewayUsageReqs[1].GetAllTime() || !allUsage.AllTime || allUsage.MoreKeys || len(allUsage.ByKey) != 25 ||
+		allUsage.MoreActors || len(allUsage.ByActor) != 25 {
 		t.Fatalf("allTime usage = %+v, req = %v", allUsage, b.gatewayUsageReqs[1])
 	}
 

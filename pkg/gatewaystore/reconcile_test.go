@@ -109,3 +109,29 @@ func TestDiffUsageDay(t *testing.T) {
 		}
 	})
 }
+
+func TestDiffActorUsageDay(t *testing.T) {
+	ak1 := actorUsageKey{actorID: "alice@example.com", authType: "otlp_claude_code"}
+	ak2 := actorUsageKey{actorID: "bob@example.com", authType: "otlp_claude_code"}
+	r1 := dailyUsageRow{total: 2, allowed: 2, inTok: 100, outTok: 50, totalTok: 150, usd: 400}
+	r2 := dailyUsageRow{total: 3, allowed: 3, inTok: 150, outTok: 60, totalTok: 210, usd: 600}
+
+	if del, up, ch := diffActorUsageDay(nil, nil); ch || del != 0 || up != 0 {
+		t.Fatalf("empty = (%d, %d, %v), want (0, 0, false)", del, up, ch)
+	}
+	if del, up, ch := diffActorUsageDay(map[actorUsageKey]*dailyUsageRow{ak1: &r1}, map[actorUsageKey]dailyUsageRow{ak1: r1}); ch || del != 0 || up != 0 {
+		t.Fatalf("identical = (%d, %d, %v), want (0, 0, false)", del, up, ch)
+	}
+	if del, up, ch := diffActorUsageDay(map[actorUsageKey]*dailyUsageRow{ak1: &r1}, nil); !ch || del != 0 || up != 1 {
+		t.Fatalf("insert = (%d, %d, %v), want (0, 1, true)", del, up, ch)
+	}
+	if del, up, ch := diffActorUsageDay(nil, map[actorUsageKey]dailyUsageRow{ak2: r2}); !ch || del != 1 || up != 0 {
+		t.Fatalf("delete = (%d, %d, %v), want (1, 0, true)", del, up, ch)
+	}
+	if del, up, ch := diffActorUsageDay(
+		map[actorUsageKey]*dailyUsageRow{ak1: &r2},
+		map[actorUsageKey]dailyUsageRow{ak1: r1, ak2: r2},
+	); !ch || del != 1 || up != 1 {
+		t.Fatalf("update+delete = (%d, %d, %v), want (1, 1, true)", del, up, ch)
+	}
+}

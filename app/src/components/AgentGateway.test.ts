@@ -9,32 +9,33 @@ const SRC = readFileSync(new URL("./AgentGateway.tsx", import.meta.url), "utf8")
 const CODE = SRC.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
 const CSS = readFileSync(new URL("../app/globals.css", import.meta.url), "utf8");
 
-test("Top callers renders directly above Top models using usage.byKey", () => {
-  const callersGate = CODE.indexOf("usage && usage.byKey.length > 0");
+test("Top callers renders directly above Top models merging byKey and byActor", () => {
+  const callersGate = CODE.indexOf("usage && (usage.byKey.length > 0 || usage.byActor.length > 0)");
   const callersHeading = CODE.indexOf("<h2>Top callers ({gatewayWindowHeadingLabel(range)})</h2>");
   const modelsGate = CODE.indexOf("usage && usage.byModel.length > 0");
   const modelsHeading = CODE.indexOf("<h2>Top models ({gatewayWindowHeadingLabel(range)})</h2>");
 
-  assert.ok(callersGate > 0, "Top callers must be gated on usage && usage.byKey.length > 0");
+  assert.ok(callersGate > 0, "Top callers must be gated on usage && (usage.byKey.length > 0 || usage.byActor.length > 0)");
   assert.ok(callersHeading > callersGate, "Top callers heading must be inside its gate");
   assert.ok(modelsGate > callersHeading, "Top callers must render before Top models");
   assert.ok(modelsHeading > modelsGate, "Top models heading must be inside its gate");
 
   const section = CODE.slice(callersGate, modelsGate);
-  assert.match(section, /usage\.byKey\.slice\(0,\s*10\)/);
-  assert.match(section, /callerLabel\(\{\s*keyId:\s*k\.keyId,\s*actorId:\s*"",\s*authType:\s*"api_key"\s*\},\s*apiKeys\)/);
+  assert.match(section, /mergeTopCallers\(usage\.byKey,\s*usage\.byActor,\s*apiKeys\)\.slice\(0,\s*10\)/);
+  assert.match(section, /row\.isOtlp/);
+  assert.match(section, /OTLP/);
   assert.match(section, /revoked/);
   assert.match(section, /<th>Caller<\/th>/);
   assert.match(section, /<th>Requests<\/th>/);
   assert.match(section, /<th>Input tokens<\/th>/);
   assert.match(section, /<th>Output tokens<\/th>/);
   assert.match(section, /<th>Estimated USD<\/th>/);
-  assert.match(section, /k\.hasUnpriced/);
+  assert.match(section, /row\.hasUnpriced/);
   assert.match(section, /unpriced/);
 });
 
 test("Top callers and Top models share fixed breakdown column widths", () => {
-  const callersGate = CODE.indexOf("usage && usage.byKey.length > 0");
+  const callersGate = CODE.indexOf("usage && (usage.byKey.length > 0 || usage.byActor.length > 0)");
   const modelsGate = CODE.indexOf("usage && usage.byModel.length > 0");
   const trafficHeading = CODE.indexOf("<h2>Recent traffic</h2>");
 
@@ -53,7 +54,7 @@ test("GatewayUsageChart renders between KPI grid and Top callers and degrades on
   const kpiIdx = CODE.indexOf('className="gw-kpi-grid"');
   const chartGate = CODE.indexOf("{usageSeries && (");
   const chartIdx = CODE.indexOf("<GatewayUsageChart");
-  const callersGate = CODE.indexOf("usage && usage.byKey.length > 0");
+  const callersGate = CODE.indexOf("usage && (usage.byKey.length > 0 || usage.byActor.length > 0)");
 
   assert.ok(kpiIdx > 0, "KPI grid must exist");
   assert.ok(chartGate > kpiIdx, "usage chart gate must render after KPI grid");
@@ -106,8 +107,8 @@ test("AgentGateway refreshes API keys live with 403 latch, retains observed call
   assert.match(CODE, /apiKeysForbiddenRef = useRef\(false\)/);
   assert.match(CODE, /fetch\("\/api\/apikeys"\)/);
   assert.match(CODE, /res\.status === 403[\s\S]*apiKeysForbiddenRef\.current = true/);
-  assert.match(CODE, /mergeObservedCallers\(new Map\(\), props\.initialEvents, props\.initialUsage\?\.byKey \?\? \[\]\)/);
-  assert.match(CODE, /setObservedCallers\(\(prev\) => mergeObservedCallers\(prev, events, usage\?\.byKey \?\? \[\]\)\)/);
+  assert.match(CODE, /mergeObservedCallers\(new Map\(\), props\.initialEvents, props\.initialUsage\?\.byKey \?\? \[\], props\.initialUsage\?\.byActor \?\? \[\]\)/);
+  assert.match(CODE, /setObservedCallers\(\(prev\) => mergeObservedCallers\(prev, events, usage\?\.byKey \?\? \[\], usage\?\.byActor \?\? \[\]\)\)/);
   assert.match(CODE, /buildCallerFilterOptions\(observedCallers\.values\(\), apiKeys\)/);
   assert.match(CODE, /hasCallerOptions \?/);
   assert.match(CODE, /<optgroup label="Observed callers">/);

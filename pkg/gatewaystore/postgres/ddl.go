@@ -191,4 +191,26 @@ var ControlPlaneDDL = []string{
 	)`,
 
 	`ALTER TABLE gateway_usage_daily ADD COLUMN IF NOT EXISTS cache_write_tokens BIGINT NOT NULL DEFAULT 0`,
+
+	// Persistent daily-bucketed rollup for non-API-key callers (empty key_id,
+	// non-empty actor_id), with no TTL sweep.
+	`CREATE TABLE IF NOT EXISTS gateway_actor_usage_daily (
+		enterprise_id      TEXT        NOT NULL,
+		day                DATE        NOT NULL,
+		actor_id           TEXT        NOT NULL DEFAULT '',
+		auth_type          TEXT        NOT NULL DEFAULT '',
+		total_requests     BIGINT      NOT NULL DEFAULT 0,
+		allowed_requests   BIGINT      NOT NULL DEFAULT 0,
+		denied_requests    BIGINT      NOT NULL DEFAULT 0,
+		error_requests     BIGINT      NOT NULL DEFAULT 0,
+		unpriced_requests  BIGINT      NOT NULL DEFAULT 0,
+		input_tokens       BIGINT      NOT NULL DEFAULT 0,
+		output_tokens      BIGINT      NOT NULL DEFAULT 0,
+		cached_tokens      BIGINT      NOT NULL DEFAULT 0,
+		cache_write_tokens BIGINT      NOT NULL DEFAULT 0,
+		total_tokens       BIGINT      NOT NULL DEFAULT 0,
+		usd_micros         BIGINT      NOT NULL DEFAULT 0,
+		updated_at         TIMESTAMPTZ NOT NULL DEFAULT now(),
+		PRIMARY KEY (enterprise_id, day, actor_id, auth_type)
+	)`,
 }

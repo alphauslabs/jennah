@@ -39,6 +39,7 @@ function usage(id: string, opts: Partial<GatewayTokenUsage> = {}): GatewayTokenU
     models: [],
     mcpTools: [],
     keyIds: [],
+    actors: [],
     ...opts,
   };
 }
@@ -371,6 +372,34 @@ test("buildGatewayTopology collapses >3 MCP tools into one clickable summary nod
   assert.equal(fewMcpTools.targets.length, 5);
   assert.equal(fewMcpTools.targets.find((t) => t.id === "target:mcp-summary"), undefined);
   assert.ok(fewMcpTools.targets.some((t) => t.label === "mcp:tool-a"));
+});
+
+test("buildGatewayTopology renders passive OTLP actors in the CALLERS column", () => {
+  const layout = buildGatewayTopology({
+    ...BASE,
+    tokens: [tok("tok-otlp", "anthropic-otlp", { kind: "otlp" })],
+    showRevoked: false,
+    byGateway: [
+      usage("tok-otlp", {
+        requestCount: 12,
+        allowedRequests: 12,
+        models: ["claude-opus-4-6"],
+        keyIds: [],
+        actors: [{ actorId: "alice@example.com", authType: "otlp_claude_code" }],
+      }),
+    ],
+  });
+  const caller = layout.callers.find((c) => c.id === "caller:actor:otlp_claude_code:alice@example.com");
+  assert.ok(caller, "expected passive OTLP actor caller node");
+  assert.equal(caller.label, "otlp_claude_code:alice@example.com");
+  assert.deepEqual(caller.gatewayIds, ["gw:tok-otlp"]);
+  assert.ok(
+    layout.callerEdges.some(
+      (e) => e.endpointId === caller.id && e.gatewayId === "gw:tok-otlp",
+    ),
+    "expected edge connecting actor caller node to OTLP sink",
+  );
+  assert.deepEqual(layout.gateways[0].actors, [{ actorId: "alice@example.com", authType: "otlp_claude_code" }]);
 });
 
 test("helpers format compact request counts and truncate labels", () => {

@@ -603,8 +603,30 @@ func (s *gatewayService) GetGatewayUsage(ctx context.Context, in *gatewaypb.GetG
 				HasUnpriced:      k.HasUnpriced,
 			})
 		}
+		byActor := make([]*gatewaypb.GatewayActorUsage, 0, len(sum.ByActor))
+		for _, a := range sum.ByActor {
+			byActor = append(byActor, &gatewaypb.GatewayActorUsage{
+				ActorId:          a.ActorID,
+				AuthType:         a.AuthType,
+				RequestCount:     a.RequestCount,
+				TotalTokens:      a.TotalTokens,
+				UsdMicros:        a.USDMicros,
+				InputTokens:      a.InputTokens,
+				OutputTokens:     a.OutputTokens,
+				CachedTokens:     a.CachedTokens,
+				CacheWriteTokens: a.CacheWriteTokens,
+				HasUnpriced:      a.HasUnpriced,
+			})
+		}
 		byGateway := make([]*gatewaypb.GatewayTokenUsage, 0, len(sum.ByGateway))
 		for _, g := range sum.ByGateway {
+			actors := make([]*gatewaypb.GatewayTokenActorRef, 0, len(g.Actors))
+			for _, ref := range g.Actors {
+				actors = append(actors, &gatewaypb.GatewayTokenActorRef{
+					ActorId:  ref.ActorID,
+					AuthType: ref.AuthType,
+				})
+			}
 			byGateway = append(byGateway, &gatewaypb.GatewayTokenUsage{
 				GatewayTokenId:   g.GatewayTokenID,
 				RequestCount:     g.RequestCount,
@@ -621,6 +643,7 @@ func (s *gatewayService) GetGatewayUsage(ctx context.Context, in *gatewaypb.GetG
 				Models:           g.Models,
 				McpTools:         g.MCPTools,
 				KeyIds:           g.KeyIDs,
+				Actors:           actors,
 			})
 		}
 		out := &gatewaypb.GetGatewayUsageResponse{
@@ -637,6 +660,7 @@ func (s *gatewayService) GetGatewayUsage(ctx context.Context, in *gatewaypb.GetG
 			UnpricedRequests: sum.UnpricedRequests,
 			ByModel:          byModel,
 			ByKey:            byKey,
+			ByActor:          byActor,
 			ByGateway:        byGateway,
 		}
 		if !sum.Since.IsZero() {

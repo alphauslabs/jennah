@@ -76,6 +76,11 @@ func (s *Store) RecordEvent(ctx context.Context, ev gatewaystore.Event, incremen
 		if err := incrementDailyUsageTx(ctx, tx, ev, now, false); err != nil {
 			return false, err
 		}
+		if ev.KeyID == "" && ev.ActorID != "" {
+			if err := incrementDailyActorUsageTx(ctx, tx, ev, now, false); err != nil {
+				return false, err
+			}
+		}
 	}
 
 	if err := tx.Commit(ctx); err != nil {
@@ -108,6 +113,11 @@ func (s *Store) RecordBudgetUsage(ctx context.Context, ev gatewaystore.Event) er
 	}
 	if err := incrementDailyUsageTx(ctx, tx, ev, now, true); err != nil {
 		return err
+	}
+	if ev.KeyID == "" && ev.ActorID != "" {
+		if err := incrementDailyActorUsageTx(ctx, tx, ev, now, true); err != nil {
+			return err
+		}
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("gatewaystore/postgres: commit record budget usage: %w", err)
@@ -254,7 +264,7 @@ func (s *Store) GetUsage(ctx context.Context, enterpriseID string, since, until 
 
 	out := gatewaystore.UsageSummary{Since: since, Until: until}
 	rows, err := s.pool.Query(ctx,
-		`SELECT outcome, model, mcp_tool, key_id, gateway_token_id, input_tokens, output_tokens, cached_tokens, cache_write_tokens, usd_micros, pricing_status
+		`SELECT outcome, model, mcp_tool, key_id, actor_id, auth_type, gateway_token_id, input_tokens, output_tokens, cached_tokens, cache_write_tokens, usd_micros, pricing_status
 		 FROM gateway_events
 		 WHERE enterprise_id = $1
 		   AND occurred_at >= $2
@@ -269,14 +279,15 @@ func (s *Store) GetUsage(ctx context.Context, enterpriseID string, since, until 
 
 	byModel := map[string]*gatewaystore.ModelUsage{}
 	byKey := map[string]*gatewaystore.KeyUsage{}
+	byActor := map[actorUsageKey]*gatewaystore.ActorUsage{}
 	var byGateway gatewaystore.GatewayUsageAccumulator
 
 	for rows.Next() {
 		var (
-			outcome, model, mcpTool, keyID, gwTok, pricingStatus string
-			inTok, outTok, cTok, cwTok, usdMicros                int64
+			outcome, model, mcpTool, keyID, actorID, authType, gwTok, pricingStatus string
+			inTok, outTok, cTok, cwTok, usdMicros                                   int64
 		)
-		if err := rows.Scan(&outcome, &model, &mcpTool, &keyID, &gwTok, &inTok, &outTok, &cTok, &cwTok, &usdMicros, &pricingStatus); err != nil {
+		if err := rows.Scan(&outcome, &model, &mcpTool, &keyID, &actorID, &authType, &gwTok, &inTok, &outTok, &cTok, &cwTok, &usdMicros, &pricingStatus); err != nil {
 			return gatewaystore.UsageSummary{}, fmt.Errorf("gatewaystore/postgres: scan usage row: %w", err)
 		}
 		out.TotalRequests++
@@ -303,6 +314,8 @@ func (s *Store) GetUsage(ctx context.Context, enterpriseID string, since, until 
 			model,
 			mcpTool,
 			keyID,
+			actorID,
+			authType,
 			inTok,
 			outTok,
 			cTok,
@@ -344,6 +357,23 @@ func (s *Store) GetUsage(ctx context.Context, enterpriseID string, since, until 
 			if gatewaystore.PricingStatus(pricingStatus) == gatewaystore.PricingUnpriced {
 				ku.HasUnpriced = true
 			}
+		} else if actorID != "" {
+			ak := actorUsageKey{actorID: actorID, authType: authType}
+			au := byActor[ak]
+			if au == nil {
+				au = &gatewaystore.ActorUsage{ActorID: ak.actorID, AuthType: ak.authType}
+				byActor[ak] = au
+			}
+			au.RequestCount++
+			au.InputTokens += inTok
+			au.OutputTokens += outTok
+			au.CachedTokens += cTok
+			au.CacheWriteTokens += cwTok
+			au.TotalTokens += inTok + outTok
+			au.USDMicros += usdMicros
+			if gatewaystore.PricingStatus(pricingStatus) == gatewaystore.PricingUnpriced {
+				au.HasUnpriced = true
+			}
 		}
 	}
 	if err := rows.Err(); err != nil {
@@ -378,6 +408,7 @@ func (s *Store) GetUsage(ctx context.Context, enterpriseID string, since, until 
 		return out.ByKey[i].KeyID < out.ByKey[j].KeyID
 	})
 
+	out.ByActor = sortedActorUsage(byActor)
 	out.ByGateway = byGateway.Sorted()
 	return out, nil
 }
@@ -385,6 +416,31 @@ func (s *Store) GetUsage(ctx context.Context, enterpriseID string, since, until 
 type dailyUsageKey struct {
 	model string
 	keyID string
+}
+
+type actorUsageKey struct {
+	actorID  string
+	authType string
+}
+
+func sortedActorUsage(m map[actorUsageKey]*gatewaystore.ActorUsage) []gatewaystore.ActorUsage {
+	out := make([]gatewaystore.ActorUsage, 0, len(m))
+	for _, v := range m {
+		out = append(out, *v)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].USDMicros != out[j].USDMicros {
+			return out[i].USDMicros > out[j].USDMicros
+		}
+		if out[i].TotalTokens != out[j].TotalTokens {
+			return out[i].TotalTokens > out[j].TotalTokens
+		}
+		if out[i].ActorID != out[j].ActorID {
+			return out[i].ActorID < out[j].ActorID
+		}
+		return out[i].AuthType < out[j].AuthType
+	})
+	return out
 }
 
 type dailyUsageRow struct {
@@ -474,10 +530,65 @@ func incrementDailyUsageTx(ctx context.Context, tx pgx.Tx, ev gatewaystore.Event
 	return nil
 }
 
-// GetUsageAllTime aggregates every row for enterpriseID from gateway_usage_daily.
+func incrementDailyActorUsageTx(ctx context.Context, tx pgx.Tx, ev gatewaystore.Event, now time.Time, forceAllow bool) error {
+	var allowed, denied, errReq, unpriced int64
+	if forceAllow {
+		allowed = 1
+	} else {
+		switch ev.Outcome {
+		case gatewaystore.OutcomeAllow:
+			allowed = 1
+		case gatewaystore.OutcomeDeny:
+			denied = 1
+		case gatewaystore.OutcomeError:
+			errReq = 1
+		}
+	}
+	if ev.PricingStatus == gatewaystore.PricingUnpriced {
+		unpriced = 1
+	}
+	day := gatewaystore.WindowStart(ev.OccurredAt, gatewaystore.PeriodDaily)
+	totalTok := ev.InputTokens + ev.OutputTokens
+	if _, err := tx.Exec(ctx,
+		`INSERT INTO gateway_actor_usage_daily (
+			enterprise_id, day, actor_id, auth_type,
+			total_requests, allowed_requests, denied_requests, error_requests, unpriced_requests,
+			input_tokens, output_tokens, cached_tokens, cache_write_tokens, total_tokens, usd_micros, updated_at
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
+		ON CONFLICT (enterprise_id, day, actor_id, auth_type)
+		DO UPDATE SET
+			total_requests     = gateway_actor_usage_daily.total_requests     + EXCLUDED.total_requests,
+			allowed_requests   = gateway_actor_usage_daily.allowed_requests   + EXCLUDED.allowed_requests,
+			denied_requests    = gateway_actor_usage_daily.denied_requests    + EXCLUDED.denied_requests,
+			error_requests     = gateway_actor_usage_daily.error_requests     + EXCLUDED.error_requests,
+			unpriced_requests  = gateway_actor_usage_daily.unpriced_requests  + EXCLUDED.unpriced_requests,
+			input_tokens       = gateway_actor_usage_daily.input_tokens       + EXCLUDED.input_tokens,
+			output_tokens      = gateway_actor_usage_daily.output_tokens      + EXCLUDED.output_tokens,
+			cached_tokens      = gateway_actor_usage_daily.cached_tokens      + EXCLUDED.cached_tokens,
+			cache_write_tokens = gateway_actor_usage_daily.cache_write_tokens + EXCLUDED.cache_write_tokens,
+			total_tokens       = gateway_actor_usage_daily.total_tokens       + EXCLUDED.total_tokens,
+			usd_micros         = gateway_actor_usage_daily.usd_micros         + EXCLUDED.usd_micros,
+			updated_at         = EXCLUDED.updated_at`,
+		ev.EnterpriseID, day, ev.ActorID, ev.AuthType,
+		int64(1), allowed, denied, errReq, unpriced,
+		ev.InputTokens, ev.OutputTokens, ev.CachedTokens, ev.CacheWriteTokens, totalTok, ev.USDMicros, now,
+	); err != nil {
+		return fmt.Errorf("gatewaystore/postgres: increment daily actor usage: %w", err)
+	}
+	return nil
+}
+
+// GetUsageAllTime aggregates every row for enterpriseID from gateway_usage_daily
+// and gateway_actor_usage_daily inside a single read-only snapshot.
 func (s *Store) GetUsageAllTime(ctx context.Context, enterpriseID string) (gatewaystore.UsageSummary, error) {
+	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
+	if err != nil {
+		return gatewaystore.UsageSummary{}, fmt.Errorf("gatewaystore/postgres: begin get usage all time: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
 	out := gatewaystore.UsageSummary{Until: s.now()}
-	rows, err := s.pool.Query(ctx,
+	rows, err := tx.Query(ctx,
 		`SELECT day, model, key_id,
 		        total_requests, allowed_requests, denied_requests, error_requests, unpriced_requests,
 		        input_tokens, output_tokens, cached_tokens, cache_write_tokens, total_tokens, usd_micros
@@ -488,7 +599,6 @@ func (s *Store) GetUsageAllTime(ctx context.Context, enterpriseID string) (gatew
 	if err != nil {
 		return gatewaystore.UsageSummary{}, fmt.Errorf("gatewaystore/postgres: get usage all time: %w", err)
 	}
-	defer rows.Close()
 
 	byModel := map[string]*gatewaystore.ModelUsage{}
 	byKey := map[string]*gatewaystore.KeyUsage{}
@@ -558,7 +668,52 @@ func (s *Store) GetUsageAllTime(ctx context.Context, enterpriseID string) (gatew
 		}
 	}
 	if err := rows.Err(); err != nil {
+		rows.Close()
 		return gatewaystore.UsageSummary{}, fmt.Errorf("gatewaystore/postgres: get usage all time rows: %w", err)
+	}
+	rows.Close()
+
+	actorRows, err := tx.Query(ctx,
+		`SELECT actor_id, auth_type,
+		        total_requests, unpriced_requests,
+		        input_tokens, output_tokens, cached_tokens, cache_write_tokens, total_tokens, usd_micros
+		 FROM gateway_actor_usage_daily
+		 WHERE enterprise_id = $1`,
+		enterpriseID,
+	)
+	if err != nil {
+		return gatewaystore.UsageSummary{}, fmt.Errorf("gatewaystore/postgres: get actor usage all time: %w", err)
+	}
+	defer actorRows.Close()
+
+	byActor := map[actorUsageKey]*gatewaystore.ActorUsage{}
+	for actorRows.Next() {
+		var (
+			ak                                              actorUsageKey
+			total, unpriced, inTok, outTok, cTok, cwTok, tt int64
+			usd                                             int64
+		)
+		if err := actorRows.Scan(&ak.actorID, &ak.authType, &total, &unpriced, &inTok, &outTok, &cTok, &cwTok, &tt, &usd); err != nil {
+			return gatewaystore.UsageSummary{}, fmt.Errorf("gatewaystore/postgres: scan actor daily usage row: %w", err)
+		}
+		au := byActor[ak]
+		if au == nil {
+			au = &gatewaystore.ActorUsage{ActorID: ak.actorID, AuthType: ak.authType}
+			byActor[ak] = au
+		}
+		au.RequestCount += total
+		au.InputTokens += inTok
+		au.OutputTokens += outTok
+		au.CachedTokens += cTok
+		au.CacheWriteTokens += cwTok
+		au.TotalTokens += tt
+		au.USDMicros += usd
+		if unpriced > 0 {
+			au.HasUnpriced = true
+		}
+	}
+	if err := actorRows.Err(); err != nil {
+		return gatewaystore.UsageSummary{}, fmt.Errorf("gatewaystore/postgres: get actor usage all time rows: %w", err)
 	}
 
 	out.ByModel = make([]gatewaystore.ModelUsage, 0, len(byModel))
@@ -589,6 +744,7 @@ func (s *Store) GetUsageAllTime(ctx context.Context, enterpriseID string) (gatew
 		return out.ByKey[i].KeyID < out.ByKey[j].KeyID
 	})
 
+	out.ByActor = sortedActorUsage(byActor)
 	return out, nil
 }
 
@@ -680,13 +836,17 @@ func (s *Store) ReconcileUsageDays(ctx context.Context, opts gatewaystore.Reconc
 	now := s.now()
 
 	for _, ent := range ents {
-		wantByDay, haveByDay, err := s.scanUsageRange(ctx, ent, sinceDay, untilDay)
+		wantByDay, haveByDay, wantActorByDay, haveActorByDay, err := s.scanUsageRange(ctx, ent, sinceDay, untilDay)
 		if err != nil {
 			return gatewaystore.ReconcileUsageResult{}, err
 		}
 		for day := sinceDay; !day.After(untilDay); day = day.AddDate(0, 0, 1) {
 			res.DaysChecked++
-			diff, changed := diffUsageDay(ent, day, wantByDay[day], haveByDay[day])
+			diff, usageChanged := diffUsageDay(ent, day, wantByDay[day], haveByDay[day])
+			actorDel, actorUp, actorChanged := diffActorUsageDay(wantActorByDay[day], haveActorByDay[day])
+			diff.ActorRowsDeleted = actorDel
+			diff.ActorRowsUpserted = actorUp
+			changed := usageChanged || actorChanged
 			if !changed {
 				continue
 			}
@@ -702,10 +862,35 @@ func (s *Store) ReconcileUsageDays(ctx context.Context, opts gatewaystore.Reconc
 			res.DaysChanged++
 			res.RowsDeleted += diff.RowsDeleted
 			res.RowsUpserted += diff.RowsUpserted
+			res.ActorRowsDeleted += diff.ActorRowsDeleted
+			res.ActorRowsUpserted += diff.ActorRowsUpserted
 			res.Diffs = append(res.Diffs, diff)
 		}
 	}
 	return res, nil
+}
+
+func diffActorUsageDay(want map[actorUsageKey]*dailyUsageRow, have map[actorUsageKey]dailyUsageRow) (deleted, upserted int, changed bool) {
+	for k, cur := range have {
+		w, ok := want[k]
+		if !ok {
+			changed = true
+			deleted++
+			continue
+		}
+		if cur != *w {
+			changed = true
+			upserted++
+		}
+	}
+	for k := range want {
+		if _, ok := have[k]; ok {
+			continue
+		}
+		changed = true
+		upserted++
+	}
+	return deleted, upserted, changed
 }
 
 func diffUsageDay(ent string, day time.Time, want map[dailyUsageKey]*dailyUsageRow, have map[dailyUsageKey]dailyUsageRow) (gatewaystore.ReconcileUsageDayDiff, bool) {
@@ -767,16 +952,23 @@ func diffUsageDay(ent string, day time.Time, want map[dailyUsageKey]*dailyUsageR
 	return diff, changed
 }
 
-func (s *Store) scanUsageRange(ctx context.Context, ent string, sinceDay, untilDay time.Time) (map[time.Time]map[dailyUsageKey]*dailyUsageRow, map[time.Time]map[dailyUsageKey]dailyUsageRow, error) {
+func (s *Store) scanUsageRange(ctx context.Context, ent string, sinceDay, untilDay time.Time) (
+	map[time.Time]map[dailyUsageKey]*dailyUsageRow,
+	map[time.Time]map[dailyUsageKey]dailyUsageRow,
+	map[time.Time]map[actorUsageKey]*dailyUsageRow,
+	map[time.Time]map[actorUsageKey]dailyUsageRow,
+	error,
+) {
 	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
 	if err != nil {
-		return nil, nil, fmt.Errorf("gatewaystore/postgres: begin scan usage range: %w", err)
+		return nil, nil, nil, nil, fmt.Errorf("gatewaystore/postgres: begin scan usage range: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
 	wantByDay := map[time.Time]map[dailyUsageKey]*dailyUsageRow{}
+	wantActorByDay := map[time.Time]map[actorUsageKey]*dailyUsageRow{}
 	evRows, err := tx.Query(ctx,
-		`SELECT occurred_at, outcome, model, key_id, input_tokens, output_tokens, cached_tokens, cache_write_tokens, usd_micros, pricing_status
+		`SELECT occurred_at, outcome, model, key_id, actor_id, auth_type, input_tokens, output_tokens, cached_tokens, cache_write_tokens, usd_micros, pricing_status
 		 FROM gateway_events
 		 WHERE enterprise_id = $1
 		   AND occurred_at >= $2
@@ -785,17 +977,17 @@ func (s *Store) scanUsageRange(ctx context.Context, ent string, sinceDay, untilD
 		ent, sinceDay, untilDay.AddDate(0, 0, 1), gatewaystore.AdmissionReasonPrefix,
 	)
 	if err != nil {
-		return nil, nil, fmt.Errorf("gatewaystore/postgres: query events for reconcile: %w", err)
+		return nil, nil, nil, nil, fmt.Errorf("gatewaystore/postgres: query events for reconcile: %w", err)
 	}
 	for evRows.Next() {
 		var (
-			occurredAt                           time.Time
-			outcome, model, keyID, pricingStatus string
-			ev                                   gatewaystore.Event
+			occurredAt                                              time.Time
+			outcome, model, keyID, actorID, authType, pricingStatus string
+			ev                                                      gatewaystore.Event
 		)
-		if err := evRows.Scan(&occurredAt, &outcome, &model, &keyID, &ev.InputTokens, &ev.OutputTokens, &ev.CachedTokens, &ev.CacheWriteTokens, &ev.USDMicros, &pricingStatus); err != nil {
+		if err := evRows.Scan(&occurredAt, &outcome, &model, &keyID, &actorID, &authType, &ev.InputTokens, &ev.OutputTokens, &ev.CachedTokens, &ev.CacheWriteTokens, &ev.USDMicros, &pricingStatus); err != nil {
 			evRows.Close()
-			return nil, nil, err
+			return nil, nil, nil, nil, err
 		}
 		ev.Outcome = gatewaystore.Outcome(outcome)
 		ev.PricingStatus = gatewaystore.PricingStatus(pricingStatus)
@@ -812,10 +1004,24 @@ func (s *Store) scanUsageRange(ctx context.Context, ent string, sinceDay, untilD
 			dayMap[k] = acc
 		}
 		addEventToDailyRow(acc, ev, false)
+		if keyID == "" && actorID != "" {
+			aDayMap := wantActorByDay[day]
+			if aDayMap == nil {
+				aDayMap = map[actorUsageKey]*dailyUsageRow{}
+				wantActorByDay[day] = aDayMap
+			}
+			ak := actorUsageKey{actorID: actorID, authType: authType}
+			aAcc := aDayMap[ak]
+			if aAcc == nil {
+				aAcc = &dailyUsageRow{}
+				aDayMap[ak] = aAcc
+			}
+			addEventToDailyRow(aAcc, ev, false)
+		}
 	}
 	if err := evRows.Err(); err != nil {
 		evRows.Close()
-		return nil, nil, err
+		return nil, nil, nil, nil, err
 	}
 	evRows.Close()
 
@@ -829,7 +1035,7 @@ func (s *Store) scanUsageRange(ctx context.Context, ent string, sinceDay, untilD
 		ent, sinceDay, untilDay,
 	)
 	if err != nil {
-		return nil, nil, fmt.Errorf("gatewaystore/postgres: query daily usage for reconcile: %w", err)
+		return nil, nil, nil, nil, fmt.Errorf("gatewaystore/postgres: query daily usage for reconcile: %w", err)
 	}
 	for duRows.Next() {
 		var (
@@ -843,7 +1049,7 @@ func (s *Store) scanUsageRange(ctx context.Context, ent string, sinceDay, untilD
 			&r.inTok, &r.outTok, &r.cTok, &r.cwTok, &r.totalTok, &r.usd,
 		); err != nil {
 			duRows.Close()
-			return nil, nil, err
+			return nil, nil, nil, nil, err
 		}
 		day := gatewaystore.WindowStart(dayCol, gatewaystore.PeriodDaily)
 		dayMap := haveByDay[day]
@@ -855,11 +1061,51 @@ func (s *Store) scanUsageRange(ctx context.Context, ent string, sinceDay, untilD
 	}
 	if err := duRows.Err(); err != nil {
 		duRows.Close()
-		return nil, nil, err
+		return nil, nil, nil, nil, err
 	}
 	duRows.Close()
 
-	return wantByDay, haveByDay, nil
+	haveActorByDay := map[time.Time]map[actorUsageKey]dailyUsageRow{}
+	auRows, err := tx.Query(ctx,
+		`SELECT day, actor_id, auth_type,
+		        total_requests, allowed_requests, denied_requests, error_requests, unpriced_requests,
+		        input_tokens, output_tokens, cached_tokens, cache_write_tokens, total_tokens, usd_micros
+		 FROM gateway_actor_usage_daily
+		 WHERE enterprise_id = $1 AND day >= $2 AND day <= $3`,
+		ent, sinceDay, untilDay,
+	)
+	if err != nil {
+		return nil, nil, nil, nil, fmt.Errorf("gatewaystore/postgres: query actor daily usage for reconcile: %w", err)
+	}
+	for auRows.Next() {
+		var (
+			dayCol time.Time
+			ak     actorUsageKey
+			r      dailyUsageRow
+		)
+		if err := auRows.Scan(
+			&dayCol, &ak.actorID, &ak.authType,
+			&r.total, &r.allowed, &r.denied, &r.errReq, &r.unpriced,
+			&r.inTok, &r.outTok, &r.cTok, &r.cwTok, &r.totalTok, &r.usd,
+		); err != nil {
+			auRows.Close()
+			return nil, nil, nil, nil, err
+		}
+		day := gatewaystore.WindowStart(dayCol, gatewaystore.PeriodDaily)
+		dayMap := haveActorByDay[day]
+		if dayMap == nil {
+			dayMap = map[actorUsageKey]dailyUsageRow{}
+			haveActorByDay[day] = dayMap
+		}
+		dayMap[ak] = r
+	}
+	if err := auRows.Err(); err != nil {
+		auRows.Close()
+		return nil, nil, nil, nil, err
+	}
+	auRows.Close()
+
+	return wantByDay, haveByDay, wantActorByDay, haveActorByDay, nil
 }
 
 func (s *Store) listUsageEnterprises(ctx context.Context, sinceDay, untilDay time.Time) ([]string, error) {
@@ -869,6 +1115,9 @@ func (s *Store) listUsageEnterprises(ctx context.Context, sinceDay, untilDay tim
 			WHERE occurred_at >= $1 AND occurred_at < $2
 			UNION
 			SELECT enterprise_id FROM gateway_usage_daily
+			WHERE day >= $3 AND day <= $4
+			UNION
+			SELECT enterprise_id FROM gateway_actor_usage_daily
 			WHERE day >= $3 AND day <= $4
 		 ) t
 		 WHERE enterprise_id <> ''
@@ -902,8 +1151,9 @@ func (s *Store) reconcileUsageDay(ctx context.Context, ent string, day, now time
 	defer func() { _ = tx.Rollback(ctx) }()
 
 	want := map[dailyUsageKey]*dailyUsageRow{}
+	wantActor := map[actorUsageKey]*dailyUsageRow{}
 	evRows, err := tx.Query(ctx,
-		`SELECT outcome, model, key_id, input_tokens, output_tokens, cached_tokens, cache_write_tokens, usd_micros, pricing_status
+		`SELECT outcome, model, key_id, actor_id, auth_type, input_tokens, output_tokens, cached_tokens, cache_write_tokens, usd_micros, pricing_status
 		 FROM gateway_events
 		 WHERE enterprise_id = $1
 		   AND occurred_at >= $2
@@ -916,10 +1166,10 @@ func (s *Store) reconcileUsageDay(ctx context.Context, ent string, day, now time
 	}
 	for evRows.Next() {
 		var (
-			outcome, model, keyID, pricingStatus string
-			ev                                   gatewaystore.Event
+			outcome, model, keyID, actorID, authType, pricingStatus string
+			ev                                                      gatewaystore.Event
 		)
-		if err := evRows.Scan(&outcome, &model, &keyID, &ev.InputTokens, &ev.OutputTokens, &ev.CachedTokens, &ev.CacheWriteTokens, &ev.USDMicros, &pricingStatus); err != nil {
+		if err := evRows.Scan(&outcome, &model, &keyID, &actorID, &authType, &ev.InputTokens, &ev.OutputTokens, &ev.CachedTokens, &ev.CacheWriteTokens, &ev.USDMicros, &pricingStatus); err != nil {
 			evRows.Close()
 			return gatewaystore.ReconcileUsageDayDiff{}, false, err
 		}
@@ -932,6 +1182,15 @@ func (s *Store) reconcileUsageDay(ctx context.Context, ent string, day, now time
 			want[k] = acc
 		}
 		addEventToDailyRow(acc, ev, false)
+		if keyID == "" && actorID != "" {
+			ak := actorUsageKey{actorID: actorID, authType: authType}
+			aAcc := wantActor[ak]
+			if aAcc == nil {
+				aAcc = &dailyUsageRow{}
+				wantActor[ak] = aAcc
+			}
+			addEventToDailyRow(aAcc, ev, false)
+		}
 	}
 	if err := evRows.Err(); err != nil {
 		evRows.Close()
@@ -971,6 +1230,39 @@ func (s *Store) reconcileUsageDay(ctx context.Context, ent string, day, now time
 		return gatewaystore.ReconcileUsageDayDiff{}, false, err
 	}
 	duRows.Close()
+
+	haveActor := map[actorUsageKey]dailyUsageRow{}
+	auRows, err := tx.Query(ctx,
+		`SELECT actor_id, auth_type,
+		        total_requests, allowed_requests, denied_requests, error_requests, unpriced_requests,
+		        input_tokens, output_tokens, cached_tokens, cache_write_tokens, total_tokens, usd_micros
+		 FROM gateway_actor_usage_daily
+		 WHERE enterprise_id = $1 AND day = $2`,
+		ent, day,
+	)
+	if err != nil {
+		return gatewaystore.ReconcileUsageDayDiff{}, false, fmt.Errorf("gatewaystore/postgres: query actor daily usage for reconcile: %w", err)
+	}
+	for auRows.Next() {
+		var (
+			ak actorUsageKey
+			r  dailyUsageRow
+		)
+		if err := auRows.Scan(
+			&ak.actorID, &ak.authType,
+			&r.total, &r.allowed, &r.denied, &r.errReq, &r.unpriced,
+			&r.inTok, &r.outTok, &r.cTok, &r.cwTok, &r.totalTok, &r.usd,
+		); err != nil {
+			auRows.Close()
+			return gatewaystore.ReconcileUsageDayDiff{}, false, err
+		}
+		haveActor[ak] = r
+	}
+	if err := auRows.Err(); err != nil {
+		auRows.Close()
+		return gatewaystore.ReconcileUsageDayDiff{}, false, err
+	}
+	auRows.Close()
 
 	diff := gatewaystore.ReconcileUsageDayDiff{EnterpriseID: ent, Day: day}
 	changed := false
@@ -1080,6 +1372,84 @@ func (s *Store) reconcileUsageDay(ctx context.Context, ent string, day, now time
 				usd_micros         = EXCLUDED.usd_micros,
 				updated_at         = EXCLUDED.updated_at`,
 			ent, day, k.model, k.keyID,
+			w.total, w.allowed, w.denied, w.errReq, w.unpriced,
+			w.inTok, w.outTok, w.cTok, w.cwTok, w.totalTok, w.usd, now,
+		); err != nil {
+			return gatewaystore.ReconcileUsageDayDiff{}, false, err
+		}
+	}
+
+	for ak, cur := range haveActor {
+		w, ok := wantActor[ak]
+		if !ok {
+			changed = true
+			diff.ActorRowsDeleted++
+			if _, err := tx.Exec(ctx,
+				`DELETE FROM gateway_actor_usage_daily WHERE enterprise_id = $1 AND day = $2 AND actor_id = $3 AND auth_type = $4`,
+				ent, day, ak.actorID, ak.authType,
+			); err != nil {
+				return gatewaystore.ReconcileUsageDayDiff{}, false, err
+			}
+			continue
+		}
+		if cur != *w {
+			changed = true
+			diff.ActorRowsUpserted++
+			if _, err := tx.Exec(ctx,
+				`INSERT INTO gateway_actor_usage_daily (
+					enterprise_id, day, actor_id, auth_type,
+					total_requests, allowed_requests, denied_requests, error_requests, unpriced_requests,
+					input_tokens, output_tokens, cached_tokens, cache_write_tokens, total_tokens, usd_micros, updated_at
+				) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
+				ON CONFLICT (enterprise_id, day, actor_id, auth_type)
+				DO UPDATE SET
+					total_requests     = EXCLUDED.total_requests,
+					allowed_requests   = EXCLUDED.allowed_requests,
+					denied_requests    = EXCLUDED.denied_requests,
+					error_requests     = EXCLUDED.error_requests,
+					unpriced_requests  = EXCLUDED.unpriced_requests,
+					input_tokens       = EXCLUDED.input_tokens,
+					output_tokens      = EXCLUDED.output_tokens,
+					cached_tokens      = EXCLUDED.cached_tokens,
+					cache_write_tokens = EXCLUDED.cache_write_tokens,
+					total_tokens       = EXCLUDED.total_tokens,
+					usd_micros         = EXCLUDED.usd_micros,
+					updated_at         = EXCLUDED.updated_at`,
+				ent, day, ak.actorID, ak.authType,
+				w.total, w.allowed, w.denied, w.errReq, w.unpriced,
+				w.inTok, w.outTok, w.cTok, w.cwTok, w.totalTok, w.usd, now,
+			); err != nil {
+				return gatewaystore.ReconcileUsageDayDiff{}, false, err
+			}
+		}
+	}
+	for ak, w := range wantActor {
+		if _, ok := haveActor[ak]; ok {
+			continue
+		}
+		changed = true
+		diff.ActorRowsUpserted++
+		if _, err := tx.Exec(ctx,
+			`INSERT INTO gateway_actor_usage_daily (
+				enterprise_id, day, actor_id, auth_type,
+				total_requests, allowed_requests, denied_requests, error_requests, unpriced_requests,
+				input_tokens, output_tokens, cached_tokens, cache_write_tokens, total_tokens, usd_micros, updated_at
+			) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
+			ON CONFLICT (enterprise_id, day, actor_id, auth_type)
+			DO UPDATE SET
+				total_requests     = EXCLUDED.total_requests,
+				allowed_requests   = EXCLUDED.allowed_requests,
+				denied_requests    = EXCLUDED.denied_requests,
+				error_requests     = EXCLUDED.error_requests,
+				unpriced_requests  = EXCLUDED.unpriced_requests,
+				input_tokens       = EXCLUDED.input_tokens,
+				output_tokens      = EXCLUDED.output_tokens,
+				cached_tokens      = EXCLUDED.cached_tokens,
+				cache_write_tokens = EXCLUDED.cache_write_tokens,
+				total_tokens       = EXCLUDED.total_tokens,
+				usd_micros         = EXCLUDED.usd_micros,
+				updated_at         = EXCLUDED.updated_at`,
+			ent, day, ak.actorID, ak.authType,
 			w.total, w.allowed, w.denied, w.errReq, w.unpriced,
 			w.inTok, w.outTok, w.cTok, w.cwTok, w.totalTok, w.usd, now,
 		); err != nil {

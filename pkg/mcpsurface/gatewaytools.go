@@ -508,7 +508,7 @@ type GetGatewayUsageInput struct {
 	AllTime bool   `json:"allTime,omitempty" jsonschema:"return all-time rollup totals instead of a bounded window; cannot be combined with since or until"`
 	Since   string `json:"since,omitempty" jsonschema:"start of window as an RFC 3339 timestamp; defaults to the backend 24-hour window when omitted"`
 	Until   string `json:"until,omitempty" jsonschema:"end of window as an RFC 3339 timestamp"`
-	Top     int    `json:"top,omitempty" jsonschema:"maximum entries returned in byKey and byModel; defaults to 20, capped at 100"`
+	Top     int    `json:"top,omitempty" jsonschema:"maximum entries returned in byKey, byActor, and byModel; defaults to 20, capped at 100"`
 }
 
 type GatewayKeyUsageInfo struct {
@@ -521,6 +521,20 @@ type GatewayKeyUsageInfo struct {
 	USDMicros    int64  `json:"usdMicros"`
 	USD          string `json:"usd"`
 	HasUnpriced  bool   `json:"hasUnpriced"`
+}
+
+type GatewayActorUsageInfo struct {
+	ActorID          string `json:"actorId"`
+	AuthType         string `json:"authType"`
+	RequestCount     int64  `json:"requestCount"`
+	InputTokens      int64  `json:"inputTokens"`
+	OutputTokens     int64  `json:"outputTokens"`
+	CachedTokens     int64  `json:"cachedTokens"`
+	CacheWriteTokens int64  `json:"cacheWriteTokens"`
+	TotalTokens      int64  `json:"totalTokens"`
+	USDMicros        int64  `json:"usdMicros"`
+	USD              string `json:"usd"`
+	HasUnpriced      bool   `json:"hasUnpriced"`
 }
 
 type GatewayModelUsageInfo struct {
@@ -551,6 +565,8 @@ type GetGatewayUsageOutput struct {
 	USD              string                  `json:"usd"`
 	ByKey            []GatewayKeyUsageInfo   `json:"byKey"`
 	MoreKeys         bool                    `json:"moreKeys,omitempty"`
+	ByActor          []GatewayActorUsageInfo `json:"byActor"`
+	MoreActors       bool                    `json:"moreActors,omitempty"`
 	ByModel          []GatewayModelUsageInfo `json:"byModel"`
 	MoreModels       bool                    `json:"moreModels,omitempty"`
 }
@@ -598,6 +614,7 @@ func (s *surface) getGatewayUsage(ctx context.Context, _ *mcp.CallToolRequest, i
 		USDMicros:        r.GetUsdMicros(),
 		USD:              formatUSDMicros(r.GetUsdMicros()),
 		ByKey:            []GatewayKeyUsageInfo{},
+		ByActor:          []GatewayActorUsageInfo{},
 		ByModel:          []GatewayModelUsageInfo{},
 	}
 	keys := r.GetByKey()
@@ -616,6 +633,26 @@ func (s *surface) getGatewayUsage(ctx context.Context, _ *mcp.CallToolRequest, i
 			USDMicros:    k.GetUsdMicros(),
 			USD:          formatUSDMicros(k.GetUsdMicros()),
 			HasUnpriced:  k.GetHasUnpriced(),
+		})
+	}
+	actors := r.GetByActor()
+	if len(actors) > top {
+		out.MoreActors = true
+		actors = actors[:top]
+	}
+	for _, a := range actors {
+		out.ByActor = append(out.ByActor, GatewayActorUsageInfo{
+			ActorID:          a.GetActorId(),
+			AuthType:         a.GetAuthType(),
+			RequestCount:     a.GetRequestCount(),
+			InputTokens:      a.GetInputTokens(),
+			OutputTokens:     a.GetOutputTokens(),
+			CachedTokens:     a.GetCachedTokens(),
+			CacheWriteTokens: a.GetCacheWriteTokens(),
+			TotalTokens:      a.GetTotalTokens(),
+			USDMicros:        a.GetUsdMicros(),
+			USD:              formatUSDMicros(a.GetUsdMicros()),
+			HasUnpriced:      a.GetHasUnpriced(),
 		})
 	}
 	models := r.GetByModel()

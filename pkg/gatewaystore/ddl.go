@@ -174,4 +174,25 @@ var ControlPlaneDDL = []string{
 	) PRIMARY KEY (EnterpriseId, Day, Model, KeyId)`,
 
 	`ALTER TABLE GatewayUsageDaily ADD COLUMN IF NOT EXISTS CacheWriteTokens INT64`,
+
+	// Persistent daily-bucketed rollup for non-API-key callers (empty KeyId,
+	// non-empty ActorId), with no row deletion policy or TTL.
+	`CREATE TABLE IF NOT EXISTS GatewayActorUsageDaily (
+		EnterpriseId     STRING(64)  NOT NULL,
+		Day              TIMESTAMP   NOT NULL,
+		ActorId          STRING(128) NOT NULL,
+		AuthType         STRING(32)  NOT NULL,
+		TotalRequests    INT64       NOT NULL,
+		AllowedRequests  INT64       NOT NULL,
+		DeniedRequests   INT64       NOT NULL,
+		ErrorRequests    INT64       NOT NULL,
+		UnpricedRequests INT64       NOT NULL,
+		InputTokens      INT64       NOT NULL,
+		OutputTokens     INT64       NOT NULL,
+		CachedTokens     INT64       NOT NULL,
+		CacheWriteTokens INT64       NOT NULL,
+		TotalTokens      INT64       NOT NULL,
+		UsdMicros        INT64       NOT NULL,
+		UpdatedAt        TIMESTAMP   NOT NULL,
+	) PRIMARY KEY (EnterpriseId, Day, ActorId, AuthType)`,
 }

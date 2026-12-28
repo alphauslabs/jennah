@@ -163,6 +163,43 @@ export interface GatewayKeyUsage {
   hasUnpriced: boolean;
 }
 
+export interface GatewayActorUsage {
+  actorId: string;
+  authType: string;
+  requestCount: number;
+  inputTokens: number;
+  outputTokens: number;
+  cachedTokens: number;
+  cacheWriteTokens: number;
+  totalTokens: number;
+  usdMicros: number;
+  hasUnpriced: boolean;
+}
+
+export interface GatewayTokenActorRef {
+  actorId: string;
+  authType: string;
+}
+
+export interface TopCallerRow {
+  id: string;
+  kind: "key" | "actor";
+  keyId: string;
+  actorId: string;
+  authType: string;
+  label: string;
+  isOtlp: boolean;
+  revoked: boolean;
+  requestCount: number;
+  inputTokens: number;
+  outputTokens: number;
+  cachedTokens: number;
+  cacheWriteTokens: number;
+  totalTokens: number;
+  usdMicros: number;
+  hasUnpriced: boolean;
+}
+
 export interface GatewayTokenUsage {
   gatewayTokenId: string;
   requestCount: number;
@@ -179,6 +216,7 @@ export interface GatewayTokenUsage {
   models: string[];
   mcpTools: string[];
   keyIds: string[];
+  actors: GatewayTokenActorRef[];
 }
 
 export interface GatewayUsage {
@@ -197,6 +235,7 @@ export interface GatewayUsage {
   unpricedRequests: number;
   byModel: GatewayModelUsage[];
   byKey: GatewayKeyUsage[];
+  byActor: GatewayActorUsage[];
   byGateway: GatewayTokenUsage[];
   fromCache?: boolean;
   cachedAt?: string;
@@ -640,9 +679,34 @@ export function normalizeUsage(raw: unknown): GatewayUsage {
         };
       })
     : [];
+  const byActor: GatewayActorUsage[] = Array.isArray(o.byActor)
+    ? o.byActor.map((item) => {
+        const a = asObj(item);
+        return {
+          actorId: asStr(a.actorId),
+          authType: asStr(a.authType),
+          requestCount: asNum(a.requestCount),
+          inputTokens: asNum(a.inputTokens),
+          outputTokens: asNum(a.outputTokens),
+          cachedTokens: asNum(a.cachedTokens),
+          cacheWriteTokens: asNum(a.cacheWriteTokens),
+          totalTokens: asNum(a.totalTokens),
+          usdMicros: asNum(a.usdMicros),
+          hasUnpriced: asBool(a.hasUnpriced),
+        };
+      })
+    : [];
   const byGateway: GatewayTokenUsage[] = Array.isArray(o.byGateway)
     ? o.byGateway.map((item) => {
         const g = asObj(item);
+        const actors: GatewayTokenActorRef[] = Array.isArray(g.actors)
+          ? g.actors
+              .map((ref) => {
+                const r = asObj(ref);
+                return { actorId: asStr(r.actorId), authType: asStr(r.authType) };
+              })
+              .filter((r) => Boolean(r.actorId))
+          : [];
         return {
           gatewayTokenId: asStr(g.gatewayTokenId),
           requestCount: asNum(g.requestCount),
@@ -659,6 +723,7 @@ export function normalizeUsage(raw: unknown): GatewayUsage {
           models: asStrList(g.models),
           mcpTools: asStrList(g.mcpTools),
           keyIds: asStrList(g.keyIds),
+          actors,
         };
       })
     : [];
@@ -678,6 +743,7 @@ export function normalizeUsage(raw: unknown): GatewayUsage {
     unpricedRequests: asNum(o.unpricedRequests),
     byModel,
     byKey,
+    byActor,
     byGateway,
     fromCache: asBool(o.fromCache),
     cachedAt: asStr(o.cachedAt),
@@ -784,10 +850,67 @@ export function parseCallerFilterValue(raw: string): ParsedCallerFilter {
   return { keyId: trimmed };
 }
 
+// mergeTopCallers merges disjoint API-key and non-API-key actor usage rows
+// into one ranked list sorted by USD DESC, totalTokens DESC, and label ASC.
+export function mergeTopCallers(
+  byKey: readonly GatewayKeyUsage[],
+  byActor: readonly GatewayActorUsage[],
+  apiKeys: readonly GatewayApiKeyRef[],
+): TopCallerRow[] {
+  const rows: TopCallerRow[] = [];
+  for (const k of byKey) {
+    rows.push({
+      id: `key:${k.keyId}`,
+      kind: "key",
+      keyId: k.keyId,
+      actorId: "",
+      authType: "api_key",
+      label: callerLabel({ keyId: k.keyId, actorId: "", authType: "api_key" }, apiKeys),
+      isOtlp: false,
+      revoked: Boolean(apiKeys.find((a) => a.keyId === k.keyId)?.revokedAt),
+      requestCount: k.requestCount,
+      inputTokens: k.inputTokens,
+      outputTokens: k.outputTokens,
+      cachedTokens: k.cachedTokens,
+      cacheWriteTokens: k.cacheWriteTokens,
+      totalTokens: k.totalTokens,
+      usdMicros: k.usdMicros,
+      hasUnpriced: k.hasUnpriced,
+    });
+  }
+  for (const a of byActor) {
+    rows.push({
+      id: `actor:${a.authType}:${a.actorId}`,
+      kind: "actor",
+      keyId: "",
+      actorId: a.actorId,
+      authType: a.authType,
+      label: callerLabel({ keyId: "", actorId: a.actorId, authType: a.authType }, apiKeys),
+      isOtlp: a.authType.trim().toLowerCase().startsWith("otlp"),
+      revoked: false,
+      requestCount: a.requestCount,
+      inputTokens: a.inputTokens,
+      outputTokens: a.outputTokens,
+      cachedTokens: a.cachedTokens,
+      cacheWriteTokens: a.cacheWriteTokens,
+      totalTokens: a.totalTokens,
+      usdMicros: a.usdMicros,
+      hasUnpriced: a.hasUnpriced,
+    });
+  }
+  rows.sort((a, b) => {
+    if (a.usdMicros !== b.usdMicros) return b.usdMicros - a.usdMicros;
+    if (a.totalTokens !== b.totalTokens) return b.totalTokens - a.totalTokens;
+    return a.label.localeCompare(b.label) || a.id.localeCompare(b.id);
+  });
+  return rows;
+}
+
 export function mergeObservedCallers(
   prev: ReadonlyMap<string, ObservedCaller>,
   events: readonly Pick<GatewayEvent, "keyId" | "actorId" | "authType">[],
   byKey: readonly Pick<GatewayKeyUsage, "keyId">[] = [],
+  byActor: readonly Pick<GatewayActorUsage, "actorId" | "authType">[] = [],
 ): Map<string, ObservedCaller> {
   let next: Map<string, ObservedCaller> | null = null;
   const ensure = () => {
@@ -817,6 +940,17 @@ export function mergeObservedCallers(
     const value = `key:${k.keyId}`;
     if (!(next ?? prev).has(value)) {
       ensure().set(value, { value, keyId: k.keyId, actorId: "", authType: "api_key" });
+    }
+  }
+
+  for (const a of byActor) {
+    if (!a.actorId) continue;
+    const value = `actor:${a.actorId}`;
+    const existing = (next ?? prev).get(value);
+    if (!existing) {
+      ensure().set(value, { value, keyId: "", actorId: a.actorId, authType: a.authType });
+    } else if (!existing.authType && a.authType) {
+      ensure().set(value, { ...existing, authType: a.authType });
     }
   }
 

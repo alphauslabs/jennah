@@ -21,6 +21,7 @@ import {
   gatewayWindowLabel,
   isPassiveOtlpEvent,
   mergeObservedCallers,
+  mergeTopCallers,
   needsApprovers,
   parseCallerFilterValue,
   parseCommaPatterns,
@@ -119,10 +120,10 @@ export default function AgentGateway(props: Props) {
   const [apiKeys, setApiKeys] = useState<GatewayApiKeyRef[]>(props.initialApiKeys);
   const apiKeysForbiddenRef = useRef(false);
   const [observedCallers, setObservedCallers] = useState<Map<string, ObservedCaller>>(() =>
-    mergeObservedCallers(new Map(), props.initialEvents, props.initialUsage?.byKey ?? []),
+    mergeObservedCallers(new Map(), props.initialEvents, props.initialUsage?.byKey ?? [], props.initialUsage?.byActor ?? []),
   );
   useEffect(() => {
-    setObservedCallers((prev) => mergeObservedCallers(prev, events, usage?.byKey ?? []));
+    setObservedCallers((prev) => mergeObservedCallers(prev, events, usage?.byKey ?? [], usage?.byActor ?? []));
   }, [events, usage]);
   const callerOptions = useMemo(
     () => buildCallerFilterOptions(observedCallers.values(), apiKeys),
@@ -815,7 +816,7 @@ const client = new Anthropic({
             />
           )}
 
-          {usage && usage.byKey.length > 0 && (
+          {usage && (usage.byKey.length > 0 || usage.byActor.length > 0) && (
             <section className="card">
               <h2>Top callers ({gatewayWindowHeadingLabel(range)})</h2>
               <div className="gw-table-wrap">
@@ -830,32 +831,34 @@ const client = new Anthropic({
                     </tr>
                   </thead>
                   <tbody>
-                    {usage.byKey.slice(0, 10).map((k, idx) => {
-                      const revoked = Boolean(apiKeys.find((a) => a.keyId === k.keyId)?.revokedAt);
-                      return (
-                        <tr key={k.keyId || idx}>
-                          <td title={k.keyId || undefined}>
-                            {callerLabel({ keyId: k.keyId, actorId: "", authType: "api_key" }, apiKeys)}
-                            {revoked && (
-                              <span className="gw-pill gw-pill-muted" style={{ marginLeft: 6 }}>
-                                revoked
-                              </span>
-                            )}
-                          </td>
-                          <td>{k.requestCount.toLocaleString("en-US")}</td>
-                          <td>{formatTokenCount(k.inputTokens)}</td>
-                          <td>{formatTokenCount(k.outputTokens)}</td>
-                          <td>
-                            {formatUsdMicros(k.usdMicros)}
-                            {k.hasUnpriced && (
-                              <span className="gw-pill gw-pill-muted" style={{ marginLeft: 6 }}>
-                                unpriced
-                              </span>
-                            )}
-                          </td>
-                        </tr>
-                      );
-                    })}
+                    {mergeTopCallers(usage.byKey, usage.byActor, apiKeys).slice(0, 10).map((row) => (
+                      <tr key={row.id}>
+                        <td title={row.keyId || row.actorId || undefined}>
+                          {row.label}
+                          {row.isOtlp && (
+                            <span className="gw-pill gw-pill-muted" style={{ marginLeft: 6 }}>
+                              OTLP
+                            </span>
+                          )}
+                          {row.revoked && (
+                            <span className="gw-pill gw-pill-muted" style={{ marginLeft: 6 }}>
+                              revoked
+                            </span>
+                          )}
+                        </td>
+                        <td>{row.requestCount.toLocaleString("en-US")}</td>
+                        <td>{formatTokenCount(row.inputTokens)}</td>
+                        <td>{formatTokenCount(row.outputTokens)}</td>
+                        <td>
+                          {formatUsdMicros(row.usdMicros)}
+                          {row.hasUnpriced && (
+                            <span className="gw-pill gw-pill-muted" style={{ marginLeft: 6 }}>
+                              unpriced
+                            </span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
                   </tbody>
                 </table>
               </div>

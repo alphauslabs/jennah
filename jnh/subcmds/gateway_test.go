@@ -290,7 +290,7 @@ func TestGatewayUsageAllTime(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls++
 		gotQuery = r.URL.RawQuery
-		fmt.Fprint(w, `{"totalRequests":"7","allowedRequests":"6","deniedRequests":"1","totalTokens":"900","usdMicros":"12345"}`)
+		fmt.Fprint(w, `{"totalRequests":"7","allowedRequests":"6","deniedRequests":"1","totalTokens":"900","usdMicros":"12345","byActor":[{"actorId":"alice@example.com","authType":"otlp_claude_code","requestCount":"2","totalTokens":"400","usdMicros":"5000"}]}`)
 	}))
 	defer srv.Close()
 
@@ -340,6 +340,28 @@ func TestGatewayUsageAllTime(t *testing.T) {
 	}
 	if strings.Contains(gotQuery, "allTime") || !strings.Contains(gotQuery, "since=") {
 		t.Errorf("default query = %q, want since= without allTime", gotQuery)
+	}
+
+	resetPresentation(t)
+	pres.format = FormatJSON
+	t.Setenv("JENNAH_API_KEY", "jennah_sk_l_test")
+	saved := params.Endpoint
+	params.Endpoint = srv.URL
+	t.Cleanup(func() { params.Endpoint = saved })
+	var jsonErr error
+	jsonOut := captureStdout(t, func() {
+		cmd := GatewayCmd()
+		cmd.SetArgs([]string{"usage", "--all"})
+		cmd.SetOut(io.Discard)
+		cmd.SetErr(io.Discard)
+		cmd.SilenceUsage, cmd.SilenceErrors = true, true
+		jsonErr = cmd.Execute()
+	})
+	if jsonErr != nil {
+		t.Fatalf("usage --all json: %v", jsonErr)
+	}
+	if !strings.Contains(jsonOut, `"byActor"`) || !strings.Contains(jsonOut, `"alice@example.com"`) {
+		t.Errorf("json output missing byActor: %s", jsonOut)
 	}
 }
 
