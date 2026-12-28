@@ -1262,21 +1262,200 @@ func (s *Store) ReconcileUsageDays(ctx context.Context, opts ReconcileUsageOptio
 	now := s.now()
 
 	for _, ent := range ents {
+		wantByDay, haveByDay, err := s.scanUsageRange(ctx, ent, sinceDay, untilDay)
+		if err != nil {
+			return ReconcileUsageResult{}, err
+		}
 		for day := sinceDay; !day.After(untilDay); day = day.AddDate(0, 0, 1) {
 			res.DaysChecked++
-			diff, changed, err := s.reconcileUsageDay(ctx, ent, day, now, opts.DryRun)
-			if err != nil {
-				return ReconcileUsageResult{}, err
+			diff, changed := diffUsageDay(ent, day, wantByDay[day], haveByDay[day])
+			if !changed {
+				continue
 			}
-			if changed {
-				res.DaysChanged++
-				res.RowsDeleted += diff.RowsDeleted
-				res.RowsUpserted += diff.RowsUpserted
-				res.Diffs = append(res.Diffs, diff)
+			if !opts.DryRun {
+				diff, changed, err = s.reconcileUsageDay(ctx, ent, day, now)
+				if err != nil {
+					return ReconcileUsageResult{}, err
+				}
+				if !changed {
+					continue
+				}
 			}
+			res.DaysChanged++
+			res.RowsDeleted += diff.RowsDeleted
+			res.RowsUpserted += diff.RowsUpserted
+			res.Diffs = append(res.Diffs, diff)
 		}
 	}
 	return res, nil
+}
+
+func diffUsageDay(ent string, day time.Time, want map[dailyUsageKey]*dailyUsageRow, have map[dailyUsageKey]dailyUsageRow) (ReconcileUsageDayDiff, bool) {
+	diff := ReconcileUsageDayDiff{EnterpriseID: ent, Day: day}
+	changed := false
+
+	for k, cur := range have {
+		w, ok := want[k]
+		if !ok {
+			changed = true
+			diff.RowsDeleted++
+			diff.DeltaTotalRequests -= cur.total
+			diff.DeltaAllowed -= cur.allowed
+			diff.DeltaDenied -= cur.denied
+			diff.DeltaError -= cur.errReq
+			diff.DeltaUnpriced -= cur.unpriced
+			diff.DeltaInputTokens -= cur.inTok
+			diff.DeltaOutputTokens -= cur.outTok
+			diff.DeltaCachedTokens -= cur.cTok
+			diff.DeltaCacheWriteTokens -= cur.cwTok
+			diff.DeltaTotalTokens -= cur.totalTok
+			diff.DeltaUSDMicros -= cur.usd
+			continue
+		}
+		if cur != *w {
+			changed = true
+			diff.RowsUpserted++
+			diff.DeltaTotalRequests += w.total - cur.total
+			diff.DeltaAllowed += w.allowed - cur.allowed
+			diff.DeltaDenied += w.denied - cur.denied
+			diff.DeltaError += w.errReq - cur.errReq
+			diff.DeltaUnpriced += w.unpriced - cur.unpriced
+			diff.DeltaInputTokens += w.inTok - cur.inTok
+			diff.DeltaOutputTokens += w.outTok - cur.outTok
+			diff.DeltaCachedTokens += w.cTok - cur.cTok
+			diff.DeltaCacheWriteTokens += w.cwTok - cur.cwTok
+			diff.DeltaTotalTokens += w.totalTok - cur.totalTok
+			diff.DeltaUSDMicros += w.usd - cur.usd
+		}
+	}
+	for k, w := range want {
+		if _, ok := have[k]; ok {
+			continue
+		}
+		changed = true
+		diff.RowsUpserted++
+		diff.DeltaTotalRequests += w.total
+		diff.DeltaAllowed += w.allowed
+		diff.DeltaDenied += w.denied
+		diff.DeltaError += w.errReq
+		diff.DeltaUnpriced += w.unpriced
+		diff.DeltaInputTokens += w.inTok
+		diff.DeltaOutputTokens += w.outTok
+		diff.DeltaCachedTokens += w.cTok
+		diff.DeltaCacheWriteTokens += w.cwTok
+		diff.DeltaTotalTokens += w.totalTok
+		diff.DeltaUSDMicros += w.usd
+	}
+	return diff, changed
+}
+
+func (s *Store) scanUsageRange(ctx context.Context, ent string, sinceDay, untilDay time.Time) (map[time.Time]map[dailyUsageKey]*dailyUsageRow, map[time.Time]map[dailyUsageKey]dailyUsageRow, error) {
+	ro := s.client.ReadOnlyTransaction().WithBeginTransactionOption(spanner.InlinedBeginTransaction)
+	defer ro.Close()
+
+	wantByDay := map[time.Time]map[dailyUsageKey]*dailyUsageRow{}
+	evStmt := spanner.Statement{
+		SQL: `SELECT OccurredAt, Outcome, Model, KeyId, InputTokens, OutputTokens, CachedTokens, CacheWriteTokens, UsdMicros, PricingStatus
+		      FROM GatewayEvents
+		      WHERE EnterpriseId = @ent
+		        AND OccurredAt >= @since
+		        AND OccurredAt < @until
+		        AND NOT (Outcome = 'allow' AND STARTS_WITH(IFNULL(Reason, ''), @admission))`,
+		Params: map[string]any{
+			"ent":       ent,
+			"since":     sinceDay,
+			"until":     untilDay.AddDate(0, 0, 1),
+			"admission": AdmissionReasonPrefix,
+		},
+	}
+	evIter := ro.Query(ctx, evStmt)
+	for {
+		row, err := evIter.Next()
+		if err == iterator.Done {
+			break
+		}
+		if err != nil {
+			evIter.Stop()
+			return nil, nil, fmt.Errorf("gatewaystore: scan events for reconcile %s: %w", ent, err)
+		}
+		var (
+			occurredAt             time.Time
+			outcome, pricingStatus string
+			model, keyID           spanner.NullString
+			cwTok                  spanner.NullInt64
+			ev                     Event
+		)
+		if err := row.Columns(&occurredAt, &outcome, &model, &keyID, &ev.InputTokens, &ev.OutputTokens, &ev.CachedTokens, &cwTok, &ev.USDMicros, &pricingStatus); err != nil {
+			evIter.Stop()
+			return nil, nil, fmt.Errorf("gatewaystore: scan event row for reconcile %s: %w", ent, err)
+		}
+		ev.CacheWriteTokens = cwTok.Int64
+		ev.Outcome = Outcome(outcome)
+		ev.PricingStatus = PricingStatus(pricingStatus)
+		day := WindowStart(occurredAt, PeriodDaily)
+		dayMap := wantByDay[day]
+		if dayMap == nil {
+			dayMap = map[dailyUsageKey]*dailyUsageRow{}
+			wantByDay[day] = dayMap
+		}
+		k := dailyUsageKey{model: model.StringVal, keyID: keyID.StringVal}
+		acc := dayMap[k]
+		if acc == nil {
+			acc = &dailyUsageRow{}
+			dayMap[k] = acc
+		}
+		addEventToDailyRow(acc, ev, false)
+	}
+	evIter.Stop()
+
+	haveByDay := map[time.Time]map[dailyUsageKey]dailyUsageRow{}
+	duStmt := spanner.Statement{
+		SQL: `SELECT Day, Model, KeyId, TotalRequests, AllowedRequests, DeniedRequests, ErrorRequests,
+		             UnpricedRequests, InputTokens, OutputTokens, CachedTokens, CacheWriteTokens, TotalTokens, UsdMicros
+		      FROM GatewayUsageDaily
+		      WHERE EnterpriseId = @ent AND Day >= @since AND Day <= @until`,
+		Params: map[string]any{
+			"ent":   ent,
+			"since": sinceDay,
+			"until": untilDay,
+		},
+	}
+	duIter := ro.Query(ctx, duStmt)
+	for {
+		row, err := duIter.Next()
+		if err == iterator.Done {
+			break
+		}
+		if err != nil {
+			duIter.Stop()
+			return nil, nil, fmt.Errorf("gatewaystore: scan daily usage for reconcile %s: %w", ent, err)
+		}
+		var (
+			dayCol time.Time
+			k      dailyUsageKey
+			r      dailyUsageRow
+			cwTok  spanner.NullInt64
+		)
+		if err := row.Columns(
+			&dayCol, &k.model, &k.keyID,
+			&r.total, &r.allowed, &r.denied, &r.errReq, &r.unpriced,
+			&r.inTok, &r.outTok, &r.cTok, &cwTok, &r.totalTok, &r.usd,
+		); err != nil {
+			duIter.Stop()
+			return nil, nil, fmt.Errorf("gatewaystore: scan daily usage row for reconcile %s: %w", ent, err)
+		}
+		r.cwTok = cwTok.Int64
+		day := WindowStart(dayCol, PeriodDaily)
+		dayMap := haveByDay[day]
+		if dayMap == nil {
+			dayMap = map[dailyUsageKey]dailyUsageRow{}
+			haveByDay[day] = dayMap
+		}
+		dayMap[k] = r
+	}
+	duIter.Stop()
+
+	return wantByDay, haveByDay, nil
 }
 
 func (s *Store) listUsageEnterprises(ctx context.Context, sinceDay, untilDay time.Time) ([]string, error) {
@@ -1347,7 +1526,7 @@ func (s *Store) listUsageEnterprises(ctx context.Context, sinceDay, untilDay tim
 	return ents, nil
 }
 
-func (s *Store) reconcileUsageDay(ctx context.Context, ent string, day, now time.Time, dryRun bool) (ReconcileUsageDayDiff, bool, error) {
+func (s *Store) reconcileUsageDay(ctx context.Context, ent string, day, now time.Time) (ReconcileUsageDayDiff, bool, error) {
 	var (
 		diff    ReconcileUsageDayDiff
 		changed bool
@@ -1533,7 +1712,7 @@ func (s *Store) reconcileUsageDay(ctx context.Context, ent string, day, now time
 				"UpdatedAt":        now,
 			}))
 		}
-		if dryRun || len(muts) == 0 {
+		if len(muts) == 0 {
 			return nil
 		}
 		return tx.BufferWrite(muts)

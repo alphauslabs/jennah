@@ -680,21 +680,186 @@ func (s *Store) ReconcileUsageDays(ctx context.Context, opts gatewaystore.Reconc
 	now := s.now()
 
 	for _, ent := range ents {
+		wantByDay, haveByDay, err := s.scanUsageRange(ctx, ent, sinceDay, untilDay)
+		if err != nil {
+			return gatewaystore.ReconcileUsageResult{}, err
+		}
 		for day := sinceDay; !day.After(untilDay); day = day.AddDate(0, 0, 1) {
 			res.DaysChecked++
-			diff, changed, err := s.reconcileUsageDay(ctx, ent, day, now, opts.DryRun)
-			if err != nil {
-				return gatewaystore.ReconcileUsageResult{}, err
+			diff, changed := diffUsageDay(ent, day, wantByDay[day], haveByDay[day])
+			if !changed {
+				continue
 			}
-			if changed {
-				res.DaysChanged++
-				res.RowsDeleted += diff.RowsDeleted
-				res.RowsUpserted += diff.RowsUpserted
-				res.Diffs = append(res.Diffs, diff)
+			if !opts.DryRun {
+				diff, changed, err = s.reconcileUsageDay(ctx, ent, day, now)
+				if err != nil {
+					return gatewaystore.ReconcileUsageResult{}, err
+				}
+				if !changed {
+					continue
+				}
 			}
+			res.DaysChanged++
+			res.RowsDeleted += diff.RowsDeleted
+			res.RowsUpserted += diff.RowsUpserted
+			res.Diffs = append(res.Diffs, diff)
 		}
 	}
 	return res, nil
+}
+
+func diffUsageDay(ent string, day time.Time, want map[dailyUsageKey]*dailyUsageRow, have map[dailyUsageKey]dailyUsageRow) (gatewaystore.ReconcileUsageDayDiff, bool) {
+	diff := gatewaystore.ReconcileUsageDayDiff{EnterpriseID: ent, Day: day}
+	changed := false
+
+	for k, cur := range have {
+		w, ok := want[k]
+		if !ok {
+			changed = true
+			diff.RowsDeleted++
+			diff.DeltaTotalRequests -= cur.total
+			diff.DeltaAllowed -= cur.allowed
+			diff.DeltaDenied -= cur.denied
+			diff.DeltaError -= cur.errReq
+			diff.DeltaUnpriced -= cur.unpriced
+			diff.DeltaInputTokens -= cur.inTok
+			diff.DeltaOutputTokens -= cur.outTok
+			diff.DeltaCachedTokens -= cur.cTok
+			diff.DeltaCacheWriteTokens -= cur.cwTok
+			diff.DeltaTotalTokens -= cur.totalTok
+			diff.DeltaUSDMicros -= cur.usd
+			continue
+		}
+		if cur != *w {
+			changed = true
+			diff.RowsUpserted++
+			diff.DeltaTotalRequests += w.total - cur.total
+			diff.DeltaAllowed += w.allowed - cur.allowed
+			diff.DeltaDenied += w.denied - cur.denied
+			diff.DeltaError += w.errReq - cur.errReq
+			diff.DeltaUnpriced += w.unpriced - cur.unpriced
+			diff.DeltaInputTokens += w.inTok - cur.inTok
+			diff.DeltaOutputTokens += w.outTok - cur.outTok
+			diff.DeltaCachedTokens += w.cTok - cur.cTok
+			diff.DeltaCacheWriteTokens += w.cwTok - cur.cwTok
+			diff.DeltaTotalTokens += w.totalTok - cur.totalTok
+			diff.DeltaUSDMicros += w.usd - cur.usd
+		}
+	}
+	for k, w := range want {
+		if _, ok := have[k]; ok {
+			continue
+		}
+		changed = true
+		diff.RowsUpserted++
+		diff.DeltaTotalRequests += w.total
+		diff.DeltaAllowed += w.allowed
+		diff.DeltaDenied += w.denied
+		diff.DeltaError += w.errReq
+		diff.DeltaUnpriced += w.unpriced
+		diff.DeltaInputTokens += w.inTok
+		diff.DeltaOutputTokens += w.outTok
+		diff.DeltaCachedTokens += w.cTok
+		diff.DeltaCacheWriteTokens += w.cwTok
+		diff.DeltaTotalTokens += w.totalTok
+		diff.DeltaUSDMicros += w.usd
+	}
+	return diff, changed
+}
+
+func (s *Store) scanUsageRange(ctx context.Context, ent string, sinceDay, untilDay time.Time) (map[time.Time]map[dailyUsageKey]*dailyUsageRow, map[time.Time]map[dailyUsageKey]dailyUsageRow, error) {
+	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
+	if err != nil {
+		return nil, nil, fmt.Errorf("gatewaystore/postgres: begin scan usage range: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	wantByDay := map[time.Time]map[dailyUsageKey]*dailyUsageRow{}
+	evRows, err := tx.Query(ctx,
+		`SELECT occurred_at, outcome, model, key_id, input_tokens, output_tokens, cached_tokens, cache_write_tokens, usd_micros, pricing_status
+		 FROM gateway_events
+		 WHERE enterprise_id = $1
+		   AND occurred_at >= $2
+		   AND occurred_at < $3
+		   AND NOT (outcome = 'allow' AND left(coalesce(reason, ''), length($4)) = $4)`,
+		ent, sinceDay, untilDay.AddDate(0, 0, 1), gatewaystore.AdmissionReasonPrefix,
+	)
+	if err != nil {
+		return nil, nil, fmt.Errorf("gatewaystore/postgres: query events for reconcile: %w", err)
+	}
+	for evRows.Next() {
+		var (
+			occurredAt                           time.Time
+			outcome, model, keyID, pricingStatus string
+			ev                                   gatewaystore.Event
+		)
+		if err := evRows.Scan(&occurredAt, &outcome, &model, &keyID, &ev.InputTokens, &ev.OutputTokens, &ev.CachedTokens, &ev.CacheWriteTokens, &ev.USDMicros, &pricingStatus); err != nil {
+			evRows.Close()
+			return nil, nil, err
+		}
+		ev.Outcome = gatewaystore.Outcome(outcome)
+		ev.PricingStatus = gatewaystore.PricingStatus(pricingStatus)
+		day := gatewaystore.WindowStart(occurredAt, gatewaystore.PeriodDaily)
+		dayMap := wantByDay[day]
+		if dayMap == nil {
+			dayMap = map[dailyUsageKey]*dailyUsageRow{}
+			wantByDay[day] = dayMap
+		}
+		k := dailyUsageKey{model: model, keyID: keyID}
+		acc := dayMap[k]
+		if acc == nil {
+			acc = &dailyUsageRow{}
+			dayMap[k] = acc
+		}
+		addEventToDailyRow(acc, ev, false)
+	}
+	if err := evRows.Err(); err != nil {
+		evRows.Close()
+		return nil, nil, err
+	}
+	evRows.Close()
+
+	haveByDay := map[time.Time]map[dailyUsageKey]dailyUsageRow{}
+	duRows, err := tx.Query(ctx,
+		`SELECT day, model, key_id,
+		        total_requests, allowed_requests, denied_requests, error_requests, unpriced_requests,
+		        input_tokens, output_tokens, cached_tokens, cache_write_tokens, total_tokens, usd_micros
+		 FROM gateway_usage_daily
+		 WHERE enterprise_id = $1 AND day >= $2 AND day <= $3`,
+		ent, sinceDay, untilDay,
+	)
+	if err != nil {
+		return nil, nil, fmt.Errorf("gatewaystore/postgres: query daily usage for reconcile: %w", err)
+	}
+	for duRows.Next() {
+		var (
+			dayCol time.Time
+			k      dailyUsageKey
+			r      dailyUsageRow
+		)
+		if err := duRows.Scan(
+			&dayCol, &k.model, &k.keyID,
+			&r.total, &r.allowed, &r.denied, &r.errReq, &r.unpriced,
+			&r.inTok, &r.outTok, &r.cTok, &r.cwTok, &r.totalTok, &r.usd,
+		); err != nil {
+			duRows.Close()
+			return nil, nil, err
+		}
+		day := gatewaystore.WindowStart(dayCol, gatewaystore.PeriodDaily)
+		dayMap := haveByDay[day]
+		if dayMap == nil {
+			dayMap = map[dailyUsageKey]dailyUsageRow{}
+			haveByDay[day] = dayMap
+		}
+		dayMap[k] = r
+	}
+	if err := duRows.Err(); err != nil {
+		duRows.Close()
+		return nil, nil, err
+	}
+	duRows.Close()
+
+	return wantByDay, haveByDay, nil
 }
 
 func (s *Store) listUsageEnterprises(ctx context.Context, sinceDay, untilDay time.Time) ([]string, error) {
@@ -729,7 +894,7 @@ func (s *Store) listUsageEnterprises(ctx context.Context, sinceDay, untilDay tim
 	return ents, nil
 }
 
-func (s *Store) reconcileUsageDay(ctx context.Context, ent string, day, now time.Time, dryRun bool) (gatewaystore.ReconcileUsageDayDiff, bool, error) {
+func (s *Store) reconcileUsageDay(ctx context.Context, ent string, day, now time.Time) (gatewaystore.ReconcileUsageDayDiff, bool, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return gatewaystore.ReconcileUsageDayDiff{}, false, fmt.Errorf("gatewaystore/postgres: begin reconcile usage: %w", err)
@@ -826,13 +991,11 @@ func (s *Store) reconcileUsageDay(ctx context.Context, ent string, day, now time
 			diff.DeltaCacheWriteTokens -= cur.cwTok
 			diff.DeltaTotalTokens -= cur.totalTok
 			diff.DeltaUSDMicros -= cur.usd
-			if !dryRun {
-				if _, err := tx.Exec(ctx,
-					`DELETE FROM gateway_usage_daily WHERE enterprise_id = $1 AND day = $2 AND model = $3 AND key_id = $4`,
-					ent, day, k.model, k.keyID,
-				); err != nil {
-					return gatewaystore.ReconcileUsageDayDiff{}, false, err
-				}
+			if _, err := tx.Exec(ctx,
+				`DELETE FROM gateway_usage_daily WHERE enterprise_id = $1 AND day = $2 AND model = $3 AND key_id = $4`,
+				ent, day, k.model, k.keyID,
+			); err != nil {
+				return gatewaystore.ReconcileUsageDayDiff{}, false, err
 			}
 			continue
 		}
@@ -850,55 +1013,6 @@ func (s *Store) reconcileUsageDay(ctx context.Context, ent string, day, now time
 			diff.DeltaCacheWriteTokens += w.cwTok - cur.cwTok
 			diff.DeltaTotalTokens += w.totalTok - cur.totalTok
 			diff.DeltaUSDMicros += w.usd - cur.usd
-			if !dryRun {
-				if _, err := tx.Exec(ctx,
-					`INSERT INTO gateway_usage_daily (
-						enterprise_id, day, model, key_id,
-						total_requests, allowed_requests, denied_requests, error_requests, unpriced_requests,
-						input_tokens, output_tokens, cached_tokens, cache_write_tokens, total_tokens, usd_micros, updated_at
-					) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
-					ON CONFLICT (enterprise_id, day, model, key_id)
-					DO UPDATE SET
-						total_requests     = EXCLUDED.total_requests,
-						allowed_requests   = EXCLUDED.allowed_requests,
-						denied_requests    = EXCLUDED.denied_requests,
-						error_requests     = EXCLUDED.error_requests,
-						unpriced_requests  = EXCLUDED.unpriced_requests,
-						input_tokens       = EXCLUDED.input_tokens,
-						output_tokens      = EXCLUDED.output_tokens,
-						cached_tokens      = EXCLUDED.cached_tokens,
-						cache_write_tokens = EXCLUDED.cache_write_tokens,
-						total_tokens       = EXCLUDED.total_tokens,
-						usd_micros         = EXCLUDED.usd_micros,
-						updated_at         = EXCLUDED.updated_at`,
-					ent, day, k.model, k.keyID,
-					w.total, w.allowed, w.denied, w.errReq, w.unpriced,
-					w.inTok, w.outTok, w.cTok, w.cwTok, w.totalTok, w.usd, now,
-				); err != nil {
-					return gatewaystore.ReconcileUsageDayDiff{}, false, err
-				}
-			}
-		}
-	}
-
-	for k, w := range want {
-		if _, ok := have[k]; ok {
-			continue
-		}
-		changed = true
-		diff.RowsUpserted++
-		diff.DeltaTotalRequests += w.total
-		diff.DeltaAllowed += w.allowed
-		diff.DeltaDenied += w.denied
-		diff.DeltaError += w.errReq
-		diff.DeltaUnpriced += w.unpriced
-		diff.DeltaInputTokens += w.inTok
-		diff.DeltaOutputTokens += w.outTok
-		diff.DeltaCachedTokens += w.cTok
-		diff.DeltaCacheWriteTokens += w.cwTok
-		diff.DeltaTotalTokens += w.totalTok
-		diff.DeltaUSDMicros += w.usd
-		if !dryRun {
 			if _, err := tx.Exec(ctx,
 				`INSERT INTO gateway_usage_daily (
 					enterprise_id, day, model, key_id,
@@ -928,7 +1042,52 @@ func (s *Store) reconcileUsageDay(ctx context.Context, ent string, day, now time
 		}
 	}
 
-	if !dryRun && changed {
+	for k, w := range want {
+		if _, ok := have[k]; ok {
+			continue
+		}
+		changed = true
+		diff.RowsUpserted++
+		diff.DeltaTotalRequests += w.total
+		diff.DeltaAllowed += w.allowed
+		diff.DeltaDenied += w.denied
+		diff.DeltaError += w.errReq
+		diff.DeltaUnpriced += w.unpriced
+		diff.DeltaInputTokens += w.inTok
+		diff.DeltaOutputTokens += w.outTok
+		diff.DeltaCachedTokens += w.cTok
+		diff.DeltaCacheWriteTokens += w.cwTok
+		diff.DeltaTotalTokens += w.totalTok
+		diff.DeltaUSDMicros += w.usd
+		if _, err := tx.Exec(ctx,
+			`INSERT INTO gateway_usage_daily (
+				enterprise_id, day, model, key_id,
+				total_requests, allowed_requests, denied_requests, error_requests, unpriced_requests,
+				input_tokens, output_tokens, cached_tokens, cache_write_tokens, total_tokens, usd_micros, updated_at
+			) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
+			ON CONFLICT (enterprise_id, day, model, key_id)
+			DO UPDATE SET
+				total_requests     = EXCLUDED.total_requests,
+				allowed_requests   = EXCLUDED.allowed_requests,
+				denied_requests    = EXCLUDED.denied_requests,
+				error_requests     = EXCLUDED.error_requests,
+				unpriced_requests  = EXCLUDED.unpriced_requests,
+				input_tokens       = EXCLUDED.input_tokens,
+				output_tokens      = EXCLUDED.output_tokens,
+				cached_tokens      = EXCLUDED.cached_tokens,
+				cache_write_tokens = EXCLUDED.cache_write_tokens,
+				total_tokens       = EXCLUDED.total_tokens,
+				usd_micros         = EXCLUDED.usd_micros,
+				updated_at         = EXCLUDED.updated_at`,
+			ent, day, k.model, k.keyID,
+			w.total, w.allowed, w.denied, w.errReq, w.unpriced,
+			w.inTok, w.outTok, w.cTok, w.cwTok, w.totalTok, w.usd, now,
+		); err != nil {
+			return gatewaystore.ReconcileUsageDayDiff{}, false, err
+		}
+	}
+
+	if changed {
 		if err := tx.Commit(ctx); err != nil {
 			return gatewaystore.ReconcileUsageDayDiff{}, false, fmt.Errorf("gatewaystore/postgres: commit reconcile usage: %w", err)
 		}
