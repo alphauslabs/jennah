@@ -666,7 +666,7 @@ export function buildGatewayTopology(input: GatewayTopologyInput): GatewayTopolo
   const hasInlineGateways = inlineEntries.length > 0;
   const hasOtlpSinks = otlpEntries.length > 0;
 
-  const OTLP_BOTH_GAP = 36;
+  const OTLP_BOTH_GAP = 56;
   const OTLP_ONLY_HEADER = 20;
   const inlineColH = stackHeight(inlineEntries.length, GW_H, GW_GAP);
   const otlpColH = stackHeight(otlpEntries.length, GW_H, GW_GAP);
@@ -690,16 +690,12 @@ export function buildGatewayTopology(input: GatewayTopologyInput): GatewayTopolo
   const inlineNodes: TopologyGatewayNode[] = inlineEntries.map((entry, idx) =>
     buildGatewayNode(entry, gwX, gwW, gwStartY + idx * (GW_H + GW_GAP)),
   );
-  const otlpGroupHeaderY = hasOtlpSinks
-    ? hasInlineGateways
-      ? gwStartY + inlineColH + 24
-      : gwStartY + 11
-    : null;
   const otlpStartY = hasOtlpSinks
     ? hasInlineGateways
       ? gwStartY + inlineColH + OTLP_BOTH_GAP
       : gwStartY + OTLP_ONLY_HEADER
     : null;
+  const otlpGroupHeaderY = otlpStartY === null ? null : otlpStartY - 9;
   const otlpNodes: TopologyGatewayNode[] = otlpStartY === null
     ? []
     : otlpEntries.map((entry, idx) =>

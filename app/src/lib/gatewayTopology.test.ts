@@ -277,8 +277,16 @@ test("buildGatewayTopology splits inline gateways and passive OTLP sinks with so
   assert.equal(gw.lastSeenVersion, "1.8.1");
   assert.equal(otlp.kind, "otlp");
   assert.equal(otlp.lastSeenVersion, "");
-  assert.ok(otlp.y >= gw.y + gw.h + 30, "OTLP group sits below inline gateways with heading gap");
+  assert.ok(otlp.y >= gw.y + gw.h + 50, "OTLP group sits below inline gateways with heading gap");
   assert.ok(layout.otlpGroupHeaderY !== null);
+  assert.ok(
+    otlp.y - layout.otlpGroupHeaderY <= 12,
+    "OTLP heading stays anchored closely above the first OTLP box",
+  );
+  assert.ok(
+    layout.otlpGroupHeaderY - (gw.y + gw.h + 10) >= 30,
+    "OTLP heading sits well below the ext_authz bypass exit line",
+  );
   assert.equal(layout.controlPlane.activeTokens, 1);
   assert.equal(layout.controlPlane.activeOtlpTokens, 1);
   assert.equal(layout.controlPlane.maxOtlpTokens, 15);
