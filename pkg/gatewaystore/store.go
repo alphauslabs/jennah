@@ -1124,37 +1124,32 @@ func dailyActorUsageMutation(ctx context.Context, tx *spanner.ReadWriteTransacti
 	}), nil
 }
 
-func (s *Store) readSnapshotTxn(m readMode) *spanner.ReadOnlyTransaction {
-	ro := s.client.ReadOnlyTransaction().WithBeginTransactionOption(spanner.InlinedBeginTransaction)
-	if m == readWeak && s.readMaxStaleness > 0 {
-		ro = ro.WithTimestampBound(spanner.ExactStaleness(s.readMaxStaleness))
-	}
-	return ro
-}
-
 // GetUsageAllTime aggregates every row for enterpriseID from GatewayUsageDaily
-// and GatewayActorUsageDaily inside one strong read-only snapshot.
+// and GatewayActorUsageDaily using one strong single-statement snapshot.
 func (s *Store) GetUsageAllTime(ctx context.Context, enterpriseID string) (UsageSummary, error) {
-	ro := s.readSnapshotTxn(readStrong)
-	defer ro.Close()
-	return s.getUsageAllTime(ctx, ro, enterpriseID)
+	return s.getUsageAllTime(ctx, s.readTxn(readStrong), enterpriseID)
 }
 
 // GetUsageAllTimeHot aggregates every row for enterpriseID from
-// GatewayUsageDaily and GatewayActorUsageDaily inside one read-only snapshot,
-// using bounded staleness when configured.
+// GatewayUsageDaily and GatewayActorUsageDaily using one single-statement
+// snapshot with bounded staleness when configured.
 func (s *Store) GetUsageAllTimeHot(ctx context.Context, enterpriseID string) (UsageSummary, error) {
-	ro := s.readSnapshotTxn(readWeak)
-	defer ro.Close()
-	return s.getUsageAllTime(ctx, ro, enterpriseID)
+	return s.getUsageAllTime(ctx, s.readTxn(readWeak), enterpriseID)
 }
 
 func (s *Store) getUsageAllTime(ctx context.Context, ro *spanner.ReadOnlyTransaction, enterpriseID string) (UsageSummary, error) {
 	out := UsageSummary{Until: s.now()}
 	stmt := spanner.Statement{
-		SQL: `SELECT Day, Model, KeyId, TotalRequests, AllowedRequests, DeniedRequests, ErrorRequests,
-		             UnpricedRequests, InputTokens, OutputTokens, CachedTokens, CacheWriteTokens, TotalTokens, UsdMicros
+		SQL: `SELECT 0 AS Kind, Day, Model, KeyId, '' AS ActorId, '' AS AuthType,
+		             TotalRequests, AllowedRequests, DeniedRequests, ErrorRequests, UnpricedRequests,
+		             InputTokens, OutputTokens, CachedTokens, CacheWriteTokens, TotalTokens, UsdMicros
 		      FROM GatewayUsageDaily
+		      WHERE EnterpriseId = @ent
+		      UNION ALL
+		      SELECT 1 AS Kind, Day, '' AS Model, '' AS KeyId, ActorId, AuthType,
+		             TotalRequests, AllowedRequests, DeniedRequests, ErrorRequests, UnpricedRequests,
+		             InputTokens, OutputTokens, CachedTokens, CacheWriteTokens, TotalTokens, UsdMicros
+		      FROM GatewayActorUsageDaily
 		      WHERE EnterpriseId = @ent`,
 		Params: map[string]any{"ent": enterpriseID},
 	}
@@ -1163,6 +1158,7 @@ func (s *Store) getUsageAllTime(ctx context.Context, ro *spanner.ReadOnlyTransac
 
 	byModel := map[string]*ModelUsage{}
 	byKey := map[string]*KeyUsage{}
+	byActor := map[actorUsageKey]*ActorUsage{}
 
 	for {
 		row, err := iter.Next()
@@ -1173,19 +1169,40 @@ func (s *Store) getUsageAllTime(ctx context.Context, ro *spanner.ReadOnlyTransac
 			return UsageSummary{}, fmt.Errorf("gatewaystore: get usage all time: %w", err)
 		}
 		var (
-			day          time.Time
-			model, keyID string
-			r            dailyUsageRow
-			cwTok        spanner.NullInt64
+			kind                            int64
+			day                             time.Time
+			model, keyID, actorID, authType string
+			r                               dailyUsageRow
+			cwTok                           spanner.NullInt64
 		)
 		if err := row.Columns(
-			&day, &model, &keyID,
+			&kind, &day, &model, &keyID, &actorID, &authType,
 			&r.total, &r.allowed, &r.denied, &r.errReq, &r.unpriced,
 			&r.inTok, &r.outTok, &r.cTok, &cwTok, &r.totalTok, &r.usd,
 		); err != nil {
 			return UsageSummary{}, fmt.Errorf("gatewaystore: scan daily usage row: %w", err)
 		}
 		r.cwTok = cwTok.Int64
+		if kind == 1 {
+			ak := actorUsageKey{actorID: actorID, authType: authType}
+			au := byActor[ak]
+			if au == nil {
+				au = &ActorUsage{ActorID: ak.actorID, AuthType: ak.authType}
+				byActor[ak] = au
+			}
+			au.RequestCount += r.total
+			au.InputTokens += r.inTok
+			au.OutputTokens += r.outTok
+			au.CachedTokens += r.cTok
+			au.CacheWriteTokens += r.cwTok
+			au.TotalTokens += r.totalTok
+			au.USDMicros += r.usd
+			if r.unpriced > 0 {
+				au.HasUnpriced = true
+			}
+			continue
+		}
+
 		day = day.UTC()
 		if out.Since.IsZero() || day.Before(out.Since) {
 			out.Since = day
@@ -1240,53 +1257,6 @@ func (s *Store) getUsageAllTime(ctx context.Context, ro *spanner.ReadOnlyTransac
 
 	out.ByModel = sortedModelUsage(byModel)
 	out.ByKey = sortedKeyUsage(byKey)
-	iter.Stop()
-
-	// Read actor rollups on the same ReadOnlyTransaction so both tables share
-	// one snapshot timestamp even under bounded staleness.
-	actorStmt := spanner.Statement{
-		SQL: `SELECT ActorId, AuthType, TotalRequests, UnpricedRequests,
-		             InputTokens, OutputTokens, CachedTokens, CacheWriteTokens, TotalTokens, UsdMicros
-		      FROM GatewayActorUsageDaily
-		      WHERE EnterpriseId = @ent`,
-		Params: map[string]any{"ent": enterpriseID},
-	}
-	actorIter := ro.Query(ctx, actorStmt)
-	defer actorIter.Stop()
-
-	byActor := map[actorUsageKey]*ActorUsage{}
-	for {
-		row, err := actorIter.Next()
-		if err == iterator.Done {
-			break
-		}
-		if err != nil {
-			return UsageSummary{}, fmt.Errorf("gatewaystore: get actor usage all time: %w", err)
-		}
-		var (
-			ak                                              actorUsageKey
-			total, unpriced, inTok, outTok, cTok, cwTok, tt int64
-			usd                                             int64
-		)
-		if err := row.Columns(&ak.actorID, &ak.authType, &total, &unpriced, &inTok, &outTok, &cTok, &cwTok, &tt, &usd); err != nil {
-			return UsageSummary{}, fmt.Errorf("gatewaystore: scan actor daily usage row: %w", err)
-		}
-		au := byActor[ak]
-		if au == nil {
-			au = &ActorUsage{ActorID: ak.actorID, AuthType: ak.authType}
-			byActor[ak] = au
-		}
-		au.RequestCount += total
-		au.InputTokens += inTok
-		au.OutputTokens += outTok
-		au.CachedTokens += cTok
-		au.CacheWriteTokens += cwTok
-		au.TotalTokens += tt
-		au.USDMicros += usd
-		if unpriced > 0 {
-			au.HasUnpriced = true
-		}
-	}
 	out.ByActor = sortedActorUsage(byActor)
 	return out, nil
 }
