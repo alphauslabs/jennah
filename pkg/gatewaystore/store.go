@@ -1124,16 +1124,29 @@ func dailyActorUsageMutation(ctx context.Context, tx *spanner.ReadWriteTransacti
 	}), nil
 }
 
+func (s *Store) readSnapshotTxn(m readMode) *spanner.ReadOnlyTransaction {
+	ro := s.client.ReadOnlyTransaction().WithBeginTransactionOption(spanner.InlinedBeginTransaction)
+	if m == readWeak && s.readMaxStaleness > 0 {
+		ro = ro.WithTimestampBound(spanner.ExactStaleness(s.readMaxStaleness))
+	}
+	return ro
+}
+
 // GetUsageAllTime aggregates every row for enterpriseID from GatewayUsageDaily
-// and GatewayActorUsageDaily using strong reads.
+// and GatewayActorUsageDaily inside one strong read-only snapshot.
 func (s *Store) GetUsageAllTime(ctx context.Context, enterpriseID string) (UsageSummary, error) {
-	return s.getUsageAllTime(ctx, s.readTxn(readStrong), enterpriseID)
+	ro := s.readSnapshotTxn(readStrong)
+	defer ro.Close()
+	return s.getUsageAllTime(ctx, ro, enterpriseID)
 }
 
 // GetUsageAllTimeHot aggregates every row for enterpriseID from
-// GatewayUsageDaily, using bounded staleness when configured.
+// GatewayUsageDaily and GatewayActorUsageDaily inside one read-only snapshot,
+// using bounded staleness when configured.
 func (s *Store) GetUsageAllTimeHot(ctx context.Context, enterpriseID string) (UsageSummary, error) {
-	return s.getUsageAllTime(ctx, s.readTxn(readWeak), enterpriseID)
+	ro := s.readSnapshotTxn(readWeak)
+	defer ro.Close()
+	return s.getUsageAllTime(ctx, ro, enterpriseID)
 }
 
 func (s *Store) getUsageAllTime(ctx context.Context, ro *spanner.ReadOnlyTransaction, enterpriseID string) (UsageSummary, error) {
