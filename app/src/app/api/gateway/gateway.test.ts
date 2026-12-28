@@ -49,3 +49,15 @@ test("gateway dashboard BFF routes forward fresh=1 to bypassCache", () => {
     assert.match(src, /bypassCache/, `${rel} must forward bypassCache`);
   }
 });
+
+test("gateway usage and series BFF routes forward month and caller filter params", () => {
+  const usageSrc = fs.readFileSync(path.join(import.meta.dirname, "usage/route.ts"), "utf8");
+  assert.match(usageSrc, /sp\.get\("month"\)/);
+  assert.match(usageSrc, /invalid_month/);
+  assert.match(usageSrc, /status === 400/);
+
+  const seriesSrc = fs.readFileSync(path.join(import.meta.dirname, "usage/series/route.ts"), "utf8");
+  for (const name of ["actorId", "userId", "keyIds", "actorIds"]) {
+    assert.match(seriesSrc, new RegExp(`"${name}"`), `series route must parse ${name}`);
+  }
+});

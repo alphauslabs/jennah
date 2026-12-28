@@ -962,6 +962,7 @@ func (s *Store) getUsage(ctx context.Context, ro *spanner.ReadOnlyTransaction, e
 			ku.TotalTokens += inTok + outTok
 			ku.USDMicros += usdMicros
 			if PricingStatus(pricingStatus) == PricingUnpriced {
+				ku.UnpricedRequests++
 				ku.HasUnpriced = true
 			}
 		} else if a := actorID.StringVal; a != "" {
@@ -979,6 +980,7 @@ func (s *Store) getUsage(ctx context.Context, ro *spanner.ReadOnlyTransaction, e
 			au.TotalTokens += inTok + outTok
 			au.USDMicros += usdMicros
 			if PricingStatus(pricingStatus) == PricingUnpriced {
+				au.UnpricedRequests++
 				au.HasUnpriced = true
 			}
 		}
@@ -1127,20 +1129,38 @@ func dailyActorUsageMutation(ctx context.Context, tx *spanner.ReadWriteTransacti
 // GetUsageAllTime aggregates every row for enterpriseID from GatewayUsageDaily
 // and GatewayActorUsageDaily using one strong single-statement snapshot.
 func (s *Store) GetUsageAllTime(ctx context.Context, enterpriseID string) (UsageSummary, error) {
-	return s.getUsageAllTime(ctx, s.readTxn(readStrong), enterpriseID)
+	return s.getUsageFromDaily(ctx, s.readTxn(readStrong), enterpriseID, time.Time{}, time.Time{}, true)
 }
 
 // GetUsageAllTimeHot aggregates every row for enterpriseID from
 // GatewayUsageDaily and GatewayActorUsageDaily using one single-statement
 // snapshot with bounded staleness when configured.
 func (s *Store) GetUsageAllTimeHot(ctx context.Context, enterpriseID string) (UsageSummary, error) {
-	return s.getUsageAllTime(ctx, s.readTxn(readWeak), enterpriseID)
+	return s.getUsageFromDaily(ctx, s.readTxn(readWeak), enterpriseID, time.Time{}, time.Time{}, true)
 }
 
-func (s *Store) getUsageAllTime(ctx context.Context, ro *spanner.ReadOnlyTransaction, enterpriseID string) (UsageSummary, error) {
-	out := UsageSummary{Until: s.now()}
-	stmt := spanner.Statement{
-		SQL: `SELECT 0 AS Kind, Day, Model, KeyId, '' AS ActorId, '' AS AuthType,
+// GetUsageDailyRange aggregates UTC day rows in [since, until) from
+// GatewayUsageDaily and GatewayActorUsageDaily using one strong single-statement
+// snapshot. When until is zero, it defaults to tomorrow UTC midnight so today's
+// in-progress UTC day is included.
+func (s *Store) GetUsageDailyRange(ctx context.Context, enterpriseID string, since, until time.Time) (UsageSummary, error) {
+	return s.getUsageFromDaily(ctx, s.readTxn(readStrong), enterpriseID, since, until, false)
+}
+
+// GetUsageDailyRangeHot aggregates UTC day rows in [since, until) from
+// GatewayUsageDaily and GatewayActorUsageDaily using bounded staleness when
+// configured.
+func (s *Store) GetUsageDailyRangeHot(ctx context.Context, enterpriseID string, since, until time.Time) (UsageSummary, error) {
+	return s.getUsageFromDaily(ctx, s.readTxn(readWeak), enterpriseID, since, until, false)
+}
+
+func (s *Store) getUsageFromDaily(ctx context.Context, ro *spanner.ReadOnlyTransaction, enterpriseID string, since, until time.Time, allTime bool) (UsageSummary, error) {
+	now := s.now().UTC()
+	out := UsageSummary{Until: now}
+	params := map[string]any{"ent": enterpriseID}
+	var sqlText string
+	if allTime {
+		sqlText = `SELECT 0 AS Kind, Day, Model, KeyId, '' AS ActorId, '' AS AuthType,
 		             TotalRequests, AllowedRequests, DeniedRequests, ErrorRequests, UnpricedRequests,
 		             InputTokens, OutputTokens, CachedTokens, CacheWriteTokens, TotalTokens, UsdMicros
 		      FROM GatewayUsageDaily
@@ -1150,9 +1170,39 @@ func (s *Store) getUsageAllTime(ctx context.Context, ro *spanner.ReadOnlyTransac
 		             TotalRequests, AllowedRequests, DeniedRequests, ErrorRequests, UnpricedRequests,
 		             InputTokens, OutputTokens, CachedTokens, CacheWriteTokens, TotalTokens, UsdMicros
 		      FROM GatewayActorUsageDaily
-		      WHERE EnterpriseId = @ent`,
-		Params: map[string]any{"ent": enterpriseID},
+		      WHERE EnterpriseId = @ent`
+	} else {
+		if since.IsZero() {
+			return UsageSummary{}, fmt.Errorf("%w: since is required for daily range usage", ErrInvalidRule)
+		}
+		sinceDay := WindowStart(since, PeriodDaily)
+		var untilDay time.Time
+		if until.IsZero() {
+			untilDay = WindowStart(now, PeriodDaily).AddDate(0, 0, 1)
+			out.Until = now
+		} else {
+			untilDay = WindowStart(until, PeriodDaily)
+			out.Until = untilDay
+		}
+		if !sinceDay.Before(untilDay) {
+			return UsageSummary{}, fmt.Errorf("%w: since must be before until", ErrInvalidRule)
+		}
+		out.Since = sinceDay
+		params["since"] = sinceDay
+		params["until"] = untilDay
+		sqlText = `SELECT 0 AS Kind, Day, Model, KeyId, '' AS ActorId, '' AS AuthType,
+		             TotalRequests, AllowedRequests, DeniedRequests, ErrorRequests, UnpricedRequests,
+		             InputTokens, OutputTokens, CachedTokens, CacheWriteTokens, TotalTokens, UsdMicros
+		      FROM GatewayUsageDaily
+		      WHERE EnterpriseId = @ent AND Day >= @since AND Day < @until
+		      UNION ALL
+		      SELECT 1 AS Kind, Day, '' AS Model, '' AS KeyId, ActorId, AuthType,
+		             TotalRequests, AllowedRequests, DeniedRequests, ErrorRequests, UnpricedRequests,
+		             InputTokens, OutputTokens, CachedTokens, CacheWriteTokens, TotalTokens, UsdMicros
+		      FROM GatewayActorUsageDaily
+		      WHERE EnterpriseId = @ent AND Day >= @since AND Day < @until`
 	}
+	stmt := spanner.Statement{SQL: sqlText, Params: params}
 	iter := ro.Query(ctx, stmt)
 	defer iter.Stop()
 
@@ -1166,7 +1216,7 @@ func (s *Store) getUsageAllTime(ctx context.Context, ro *spanner.ReadOnlyTransac
 			break
 		}
 		if err != nil {
-			return UsageSummary{}, fmt.Errorf("gatewaystore: get usage all time: %w", err)
+			return UsageSummary{}, fmt.Errorf("gatewaystore: get usage daily: %w", err)
 		}
 		var (
 			kind                            int64
@@ -1197,6 +1247,7 @@ func (s *Store) getUsageAllTime(ctx context.Context, ro *spanner.ReadOnlyTransac
 			au.CacheWriteTokens += r.cwTok
 			au.TotalTokens += r.totalTok
 			au.USDMicros += r.usd
+			au.UnpricedRequests += r.unpriced
 			if r.unpriced > 0 {
 				au.HasUnpriced = true
 			}
@@ -1204,7 +1255,7 @@ func (s *Store) getUsageAllTime(ctx context.Context, ro *spanner.ReadOnlyTransac
 		}
 
 		day = day.UTC()
-		if out.Since.IsZero() || day.Before(out.Since) {
+		if allTime && (out.Since.IsZero() || day.Before(out.Since)) {
 			out.Since = day
 		}
 		out.TotalRequests += r.total
@@ -1249,6 +1300,7 @@ func (s *Store) getUsageAllTime(ctx context.Context, ro *spanner.ReadOnlyTransac
 			ku.CacheWriteTokens += r.cwTok
 			ku.TotalTokens += r.totalTok
 			ku.USDMicros += r.usd
+			ku.UnpricedRequests += r.unpriced
 			if r.unpriced > 0 {
 				ku.HasUnpriced = true
 			}
@@ -1261,15 +1313,57 @@ func (s *Store) getUsageAllTime(ctx context.Context, ro *spanner.ReadOnlyTransac
 	return out, nil
 }
 
-// GetUsageSeries aggregates GatewayUsageDaily rows into contiguous zero-filled
-// UTC daily or monthly buckets using strong reads.
+// GetEarliestUsageMonth returns the earliest recorded UTC rollup month
+// ("YYYY-MM") across GatewayUsageDaily and GatewayActorUsageDaily using a
+// strong read, or "" when no rows exist.
+func (s *Store) GetEarliestUsageMonth(ctx context.Context, enterpriseID string) (string, error) {
+	return s.getEarliestUsageMonth(ctx, s.readTxn(readStrong), enterpriseID)
+}
+
+// GetEarliestUsageMonthHot returns the earliest recorded UTC rollup month
+// ("YYYY-MM") across GatewayUsageDaily and GatewayActorUsageDaily using bounded
+// staleness when configured, or "" when no rows exist.
+func (s *Store) GetEarliestUsageMonthHot(ctx context.Context, enterpriseID string) (string, error) {
+	return s.getEarliestUsageMonth(ctx, s.readTxn(readWeak), enterpriseID)
+}
+
+func (s *Store) getEarliestUsageMonth(ctx context.Context, ro *spanner.ReadOnlyTransaction, enterpriseID string) (string, error) {
+	stmt := spanner.Statement{
+		SQL: `SELECT MIN(Day) FROM (
+		        SELECT MIN(Day) AS Day FROM GatewayUsageDaily WHERE EnterpriseId = @ent
+		        UNION ALL
+		        SELECT MIN(Day) AS Day FROM GatewayActorUsageDaily WHERE EnterpriseId = @ent
+		      )`,
+		Params: map[string]any{"ent": enterpriseID},
+	}
+	iter := ro.Query(ctx, stmt)
+	defer iter.Stop()
+	row, err := iter.Next()
+	if err == iterator.Done {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("gatewaystore: get earliest usage month: %w", err)
+	}
+	var minDay spanner.NullTime
+	if err := row.Columns(&minDay); err != nil {
+		return "", fmt.Errorf("gatewaystore: scan earliest usage month: %w", err)
+	}
+	if !minDay.Valid {
+		return "", nil
+	}
+	return minDay.Time.UTC().Format("2006-01"), nil
+}
+
+// GetUsageSeries aggregates GatewayUsageDaily and/or GatewayActorUsageDaily
+// rows into contiguous zero-filled UTC daily or monthly buckets using strong reads.
 func (s *Store) GetUsageSeries(ctx context.Context, enterpriseID string, q UsageSeriesQuery) (UsageSeries, error) {
 	return s.getUsageSeries(ctx, s.readTxn(readStrong), enterpriseID, q)
 }
 
-// GetUsageSeriesHot aggregates GatewayUsageDaily rows into contiguous
-// zero-filled UTC daily or monthly buckets, using bounded staleness when
-// configured.
+// GetUsageSeriesHot aggregates GatewayUsageDaily and/or GatewayActorUsageDaily
+// rows into contiguous zero-filled UTC daily or monthly buckets, using bounded
+// staleness when configured.
 func (s *Store) GetUsageSeriesHot(ctx context.Context, enterpriseID string, q UsageSeriesQuery) (UsageSeries, error) {
 	return s.getUsageSeries(ctx, s.readTxn(readWeak), enterpriseID, q)
 }
@@ -1279,28 +1373,50 @@ func (s *Store) getUsageSeries(ctx context.Context, ro *spanner.ReadOnlyTransact
 	if err != nil {
 		return UsageSeries{}, err
 	}
-	var conds []string
 	params := map[string]any{
 		"ent":   enterpriseID,
 		"since": nq.Since,
 		"until": nq.Until,
 	}
-	conds = append(conds, "EnterpriseId = @ent", "Day >= @since", "Day < @until")
-	if nq.Model != "" {
-		conds = append(conds, "Model = @model")
-		params["model"] = nq.Model
+	var sqlText string
+	switch {
+	case len(nq.ActorIDs) == 0:
+		conds := []string{"EnterpriseId = @ent", "Day >= @since", "Day < @until"}
+		if nq.Model != "" {
+			conds = append(conds, "Model = @model")
+			params["model"] = nq.Model
+		}
+		if len(nq.KeyIDs) > 0 {
+			conds = append(conds, "KeyId IN UNNEST(@keyIDs)")
+			params["keyIDs"] = nq.KeyIDs
+		}
+		sqlText = `SELECT Day, TotalRequests, AllowedRequests, DeniedRequests, ErrorRequests,
+		                  UnpricedRequests, InputTokens, OutputTokens, CachedTokens, CacheWriteTokens, TotalTokens, UsdMicros
+		           FROM GatewayUsageDaily
+		           WHERE ` + strings.Join(conds, " AND ")
+	case len(nq.KeyIDs) == 0:
+		params["actorIDs"] = nq.ActorIDs
+		sqlText = `SELECT Day, TotalRequests, AllowedRequests, DeniedRequests, ErrorRequests,
+		                  UnpricedRequests, InputTokens, OutputTokens, CachedTokens, CacheWriteTokens, TotalTokens, UsdMicros
+		           FROM GatewayActorUsageDaily
+		           WHERE EnterpriseId = @ent AND Day >= @since AND Day < @until
+		             AND LOWER(ActorId) IN UNNEST(@actorIDs)`
+	default:
+		params["keyIDs"] = nq.KeyIDs
+		params["actorIDs"] = nq.ActorIDs
+		sqlText = `SELECT Day, TotalRequests, AllowedRequests, DeniedRequests, ErrorRequests,
+		                  UnpricedRequests, InputTokens, OutputTokens, CachedTokens, CacheWriteTokens, TotalTokens, UsdMicros
+		           FROM GatewayUsageDaily
+		           WHERE EnterpriseId = @ent AND Day >= @since AND Day < @until
+		             AND KeyId IN UNNEST(@keyIDs)
+		           UNION ALL
+		           SELECT Day, TotalRequests, AllowedRequests, DeniedRequests, ErrorRequests,
+		                  UnpricedRequests, InputTokens, OutputTokens, CachedTokens, CacheWriteTokens, TotalTokens, UsdMicros
+		           FROM GatewayActorUsageDaily
+		           WHERE EnterpriseId = @ent AND Day >= @since AND Day < @until
+		             AND LOWER(ActorId) IN UNNEST(@actorIDs)`
 	}
-	if nq.KeyID != "" {
-		conds = append(conds, "KeyId = @keyID")
-		params["keyID"] = nq.KeyID
-	}
-	stmt := spanner.Statement{
-		SQL: `SELECT Day, TotalRequests, AllowedRequests, DeniedRequests, ErrorRequests,
-		             UnpricedRequests, InputTokens, OutputTokens, CachedTokens, CacheWriteTokens, TotalTokens, UsdMicros
-		      FROM GatewayUsageDaily
-		      WHERE ` + strings.Join(conds, " AND "),
-		Params: params,
-	}
+	stmt := spanner.Statement{SQL: sqlText, Params: params}
 	iter := ro.Query(ctx, stmt)
 	defer iter.Stop()
 

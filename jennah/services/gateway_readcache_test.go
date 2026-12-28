@@ -223,27 +223,58 @@ func TestDashboardCacheKeyNormalization(t *testing.T) {
 	t2 := time.Date(2026, 12, 28, 12, 34, 59, 0, time.UTC)
 	t3 := time.Date(2026, 12, 28, 12, 35, 0, 0, time.UTC)
 
-	if k1, k2 := usageCacheKey("ent", false, time.Time{}, time.Time{}, t1),
-		usageCacheKey("ent", false, time.Time{}, time.Time{}, t2); k1 != k2 {
+	if k1, k2 := usageCacheKey("ent", false, "", time.Time{}, time.Time{}, t1),
+		usageCacheKey("ent", false, "", time.Time{}, time.Time{}, t2); k1 != k2 {
 		t.Fatalf("same-minute keys differ: %q vs %q", k1, k2)
 	}
-	if k1, k3 := usageCacheKey("ent", false, time.Time{}, time.Time{}, t1),
-		usageCacheKey("ent", false, time.Time{}, time.Time{}, t3); k1 == k3 {
+	if k1, k3 := usageCacheKey("ent", false, "", time.Time{}, time.Time{}, t1),
+		usageCacheKey("ent", false, "", time.Time{}, time.Time{}, t3); k1 == k3 {
 		t.Fatalf("different-minute keys equal: %q", k1)
 	}
-	if ka, kb := usageCacheKey("ent", true, time.Time{}, time.Time{}, t1),
-		usageCacheKey("ent", true, time.Time{}, time.Time{}, t3); ka != kb {
+	if ka, kb := usageCacheKey("ent", true, "", time.Time{}, time.Time{}, t1),
+		usageCacheKey("ent", true, "", time.Time{}, time.Time{}, t3); ka != kb {
 		t.Fatalf("all-time keys should ignore clock: %q vs %q", ka, kb)
 	}
+	// Month keys isolate distinct months and ignore clock.
+	km1 := usageCacheKey("ent", false, "2026-11", time.Time{}, time.Time{}, t1)
+	km2 := usageCacheKey("ent", false, "2026-11", time.Time{}, time.Time{}, t3)
+	km3 := usageCacheKey("ent", false, "2026-10", time.Time{}, time.Time{}, t1)
+	ka := usageCacheKey("ent", true, "", time.Time{}, time.Time{}, t1)
+	if km1 != km2 || km1 == km3 || km1 == ka {
+		t.Fatalf("month keys incorrect: m1=%q m2=%q m3=%q all=%q", km1, km2, km3, ka)
+	}
+	// Closed bounded UTC-day windows remain stable across minute boundaries.
+	cs := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
+	cu := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	if c1, c2 := usageCacheKey("ent", false, "", cs, cu, t1),
+		usageCacheKey("ent", false, "", cs, cu, t3); c1 != c2 {
+		t.Fatalf("closed bounded keys changed across minutes: %q vs %q", c1, c2)
+	}
 
-	sk1 := usageSeriesCacheKey("ent", gatewaystore.GranularityDaily, time.Time{}, time.Time{}, "gpt-4o", "", t1)
-	sk2 := usageSeriesCacheKey("ent", gatewaystore.GranularityDaily, time.Time{}, time.Time{}, "gpt-4o", "", t3)
+	sk1 := usageSeriesCacheKey("ent", gatewaystore.GranularityDaily, time.Time{}, time.Time{}, "gpt-4o", "", nil, nil, t1)
+	sk2 := usageSeriesCacheKey("ent", gatewaystore.GranularityDaily, time.Time{}, time.Time{}, "gpt-4o", "", nil, nil, t3)
 	if sk1 != sk2 {
 		t.Fatalf("same-day series keys differ: %q vs %q", sk1, sk2)
 	}
-	sk3 := usageSeriesCacheKey("ent", gatewaystore.GranularityDaily, time.Time{}, time.Time{}, "claude", "", t1)
+	sk3 := usageSeriesCacheKey("ent", gatewaystore.GranularityDaily, time.Time{}, time.Time{}, "claude", "", nil, nil, t1)
 	if sk1 == sk3 {
 		t.Fatalf("different-model series keys equal: %q", sk1)
+	}
+	// Actor/key lists canonicalize order, case (actors), and duplicates.
+	sa1 := usageSeriesCacheKey("ent", gatewaystore.GranularityMonthly, time.Time{}, time.Time{}, "", "", []string{"k2", "k1"}, []string{"Bob@Example.com", "alice@example.com"}, t1)
+	sa2 := usageSeriesCacheKey("ent", gatewaystore.GranularityMonthly, time.Time{}, time.Time{}, "", "", []string{"k1", "k2", "k1"}, []string{"alice@example.com", "bob@example.com"}, t1)
+	sa3 := usageSeriesCacheKey("ent", gatewaystore.GranularityMonthly, time.Time{}, time.Time{}, "", "u-1", nil, nil, t1)
+	if sa1 != sa2 {
+		t.Fatalf("canonical series keys differ: %q vs %q", sa1, sa2)
+	}
+	if sa1 == sa3 {
+		t.Fatalf("user_id key collided with explicit caller lists: %q", sa1)
+	}
+	// Length-prefixed encoding prevents delimiter collisions.
+	sc1 := usageSeriesCacheKey("ent", gatewaystore.GranularityDaily, time.Time{}, time.Time{}, "", "", []string{"a,b"}, nil, t1)
+	sc2 := usageSeriesCacheKey("ent", gatewaystore.GranularityDaily, time.Time{}, time.Time{}, "", "", []string{"a", "b"}, nil, t1)
+	if sc1 == sc2 {
+		t.Fatalf("delimiter collision between single key and split keys: %q", sc1)
 	}
 
 	ek1 := eventsCacheKey("ent", gatewaystore.EventFilter{PageSize: 50, Since: t1})

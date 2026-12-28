@@ -505,10 +505,47 @@ func (s *surface) resolveGatewayPrice(ctx context.Context, _ *mcp.CallToolReques
 // --- usage ------------------------------------------------------------------
 
 type GetGatewayUsageInput struct {
-	AllTime bool   `json:"allTime,omitempty" jsonschema:"return all-time rollup totals instead of a bounded window; cannot be combined with since or until"`
+	AllTime bool   `json:"allTime,omitempty" jsonschema:"return all-time rollup totals instead of a bounded window; cannot be combined with month, since, or until"`
+	Month   string `json:"month,omitempty" jsonschema:"return rollup totals for one UTC calendar month (YYYY-MM); cannot be combined with allTime, since, or until"`
 	Since   string `json:"since,omitempty" jsonschema:"start of window as an RFC 3339 timestamp; defaults to the backend 24-hour window when omitted"`
 	Until   string `json:"until,omitempty" jsonschema:"end of window as an RFC 3339 timestamp"`
-	Top     int    `json:"top,omitempty" jsonschema:"maximum entries returned in byKey, byActor, and byModel; defaults to 20, capped at 100"`
+	Top     int    `json:"top,omitempty" jsonschema:"maximum entries returned in byKey, byActor, byUser, and byModel; defaults to 20, capped at 100"`
+}
+
+type GatewayUserUsageSourceInfo struct {
+	Kind             string `json:"kind"`
+	KeyID            string `json:"keyId,omitempty"`
+	KeyLabel         string `json:"keyLabel,omitempty"`
+	KeyRevoked       bool   `json:"keyRevoked,omitempty"`
+	ActorID          string `json:"actorId,omitempty"`
+	AuthType         string `json:"authType,omitempty"`
+	RequestCount     int64  `json:"requestCount"`
+	InputTokens      int64  `json:"inputTokens"`
+	OutputTokens     int64  `json:"outputTokens"`
+	CachedTokens     int64  `json:"cachedTokens"`
+	CacheWriteTokens int64  `json:"cacheWriteTokens"`
+	TotalTokens      int64  `json:"totalTokens"`
+	USDMicros        int64  `json:"usdMicros"`
+	USD              string `json:"usd"`
+	HasUnpriced      bool   `json:"hasUnpriced"`
+}
+
+type GatewayUserUsageInfo struct {
+	UserKey          string                       `json:"userKey"`
+	UserID           string                       `json:"userId,omitempty"`
+	DisplayName      string                       `json:"displayName"`
+	Kind             string                       `json:"kind"`
+	RequestCount     int64                        `json:"requestCount"`
+	InputTokens      int64                        `json:"inputTokens"`
+	OutputTokens     int64                        `json:"outputTokens"`
+	CachedTokens     int64                        `json:"cachedTokens"`
+	CacheWriteTokens int64                        `json:"cacheWriteTokens"`
+	TotalTokens      int64                        `json:"totalTokens"`
+	USDMicros        int64                        `json:"usdMicros"`
+	USD              string                       `json:"usd"`
+	UnpricedRequests int64                        `json:"unpricedRequests"`
+	HasUnpriced      bool                         `json:"hasUnpriced"`
+	Sources          []GatewayUserUsageSourceInfo `json:"sources"`
 }
 
 type GatewayKeyUsageInfo struct {
@@ -567,11 +604,18 @@ type GetGatewayUsageOutput struct {
 	MoreKeys         bool                    `json:"moreKeys,omitempty"`
 	ByActor          []GatewayActorUsageInfo `json:"byActor"`
 	MoreActors       bool                    `json:"moreActors,omitempty"`
+	ByUser           []GatewayUserUsageInfo  `json:"byUser"`
+	MoreUsers        bool                    `json:"moreUsers,omitempty"`
 	ByModel          []GatewayModelUsageInfo `json:"byModel"`
 	MoreModels       bool                    `json:"moreModels,omitempty"`
+	EarliestMonth    string                  `json:"earliestMonth,omitempty"`
 }
 
 func (s *surface) getGatewayUsage(ctx context.Context, _ *mcp.CallToolRequest, in GetGatewayUsageInput) (*mcp.CallToolResult, GetGatewayUsageOutput, error) {
+	month := strings.TrimSpace(in.Month)
+	if month != "" && (in.AllTime || strings.TrimSpace(in.Since) != "" || strings.TrimSpace(in.Until) != "") {
+		return nil, GetGatewayUsageOutput{}, fmt.Errorf("month cannot be combined with allTime, since, or until")
+	}
 	if in.AllTime && (strings.TrimSpace(in.Since) != "" || strings.TrimSpace(in.Until) != "") {
 		return nil, GetGatewayUsageOutput{}, fmt.Errorf("allTime cannot be combined with since or until")
 	}
@@ -592,6 +636,7 @@ func (s *surface) getGatewayUsage(ctx context.Context, _ *mcp.CallToolRequest, i
 	}
 	r, err := s.b.GetGatewayUsage(ctx, &gatewaypb.GetGatewayUsageRequest{
 		AllTime: in.AllTime,
+		Month:   month,
 		Since:   since,
 		Until:   until,
 	})
@@ -615,7 +660,9 @@ func (s *surface) getGatewayUsage(ctx context.Context, _ *mcp.CallToolRequest, i
 		USD:              formatUSDMicros(r.GetUsdMicros()),
 		ByKey:            []GatewayKeyUsageInfo{},
 		ByActor:          []GatewayActorUsageInfo{},
+		ByUser:           []GatewayUserUsageInfo{},
 		ByModel:          []GatewayModelUsageInfo{},
+		EarliestMonth:    r.GetEarliestMonth(),
 	}
 	keys := r.GetByKey()
 	if len(keys) > top {
@@ -653,6 +700,50 @@ func (s *surface) getGatewayUsage(ctx context.Context, _ *mcp.CallToolRequest, i
 			USDMicros:        a.GetUsdMicros(),
 			USD:              formatUSDMicros(a.GetUsdMicros()),
 			HasUnpriced:      a.GetHasUnpriced(),
+		})
+	}
+	users := r.GetByUser()
+	if len(users) > top {
+		out.MoreUsers = true
+		users = users[:top]
+	}
+	for _, u := range users {
+		srcs := make([]GatewayUserUsageSourceInfo, 0, len(u.GetSources()))
+		for _, src := range u.GetSources() {
+			srcs = append(srcs, GatewayUserUsageSourceInfo{
+				Kind:             src.GetKind(),
+				KeyID:            src.GetKeyId(),
+				KeyLabel:         src.GetKeyLabel(),
+				KeyRevoked:       src.GetKeyRevoked(),
+				ActorID:          src.GetActorId(),
+				AuthType:         src.GetAuthType(),
+				RequestCount:     src.GetRequestCount(),
+				InputTokens:      src.GetInputTokens(),
+				OutputTokens:     src.GetOutputTokens(),
+				CachedTokens:     src.GetCachedTokens(),
+				CacheWriteTokens: src.GetCacheWriteTokens(),
+				TotalTokens:      src.GetTotalTokens(),
+				USDMicros:        src.GetUsdMicros(),
+				USD:              formatUSDMicros(src.GetUsdMicros()),
+				HasUnpriced:      src.GetHasUnpriced(),
+			})
+		}
+		out.ByUser = append(out.ByUser, GatewayUserUsageInfo{
+			UserKey:          u.GetUserKey(),
+			UserID:           u.GetUserId(),
+			DisplayName:      u.GetDisplayName(),
+			Kind:             u.GetKind(),
+			RequestCount:     u.GetRequestCount(),
+			InputTokens:      u.GetInputTokens(),
+			OutputTokens:     u.GetOutputTokens(),
+			CachedTokens:     u.GetCachedTokens(),
+			CacheWriteTokens: u.GetCacheWriteTokens(),
+			TotalTokens:      u.GetTotalTokens(),
+			USDMicros:        u.GetUsdMicros(),
+			USD:              formatUSDMicros(u.GetUsdMicros()),
+			UnpricedRequests: u.GetUnpricedRequests(),
+			HasUnpriced:      u.GetHasUnpriced(),
+			Sources:          srcs,
 		})
 	}
 	models := r.GetByModel()

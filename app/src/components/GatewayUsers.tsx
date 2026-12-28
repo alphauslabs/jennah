@@ -1,0 +1,682 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import GatewayRangePicker from "@/components/GatewayRangePicker";
+import GatewayUsageChart from "@/components/GatewayUsageChart";
+import {
+  buildUserUsageCsv,
+  fallbackUsersFromCallers,
+  formatTokenCount,
+  formatUsdMicros,
+  gatewayWindowHeadingLabel,
+  mergeTopCallers,
+  monthOptionsFromEarliest,
+  todayUtcDate,
+  type GatewayApiKeyRef,
+  type GatewayCustomRange,
+  type GatewayUsage,
+  type GatewayUsageGranularity,
+  type GatewayUsageSeries,
+  type GatewayUserUsage,
+  type GatewayWindowRange,
+} from "@/lib/gateway";
+
+type ViewMode = "users" | "callers";
+type SortCol = "usd" | "requests" | "input" | "output" | "cache" | "pct" | "name";
+type SortDir = "asc" | "desc";
+
+const PAGE_SIZE = 50;
+
+function userKindLabel(kind: GatewayUserUsage["kind"]): string {
+  switch (kind) {
+    case "member":
+      return "member";
+    case "former_member":
+      return "former member";
+    case "external_actor":
+      return "external";
+    case "unattributed_key":
+      return "api key";
+  }
+}
+
+interface Props {
+  usage: GatewayUsage | null;
+  usageLoading: boolean;
+  apiKeys: GatewayApiKeyRef[];
+  range: GatewayWindowRange;
+  customRange?: GatewayCustomRange;
+  selectedMonth: string;
+  onRangeChange: (r: GatewayWindowRange, c?: GatewayCustomRange) => void;
+  onMonthChange: (month: string) => void;
+  onInspectTraffic?: (callerValue: string) => void;
+}
+
+export default function GatewayUsers({
+  usage,
+  usageLoading,
+  apiKeys,
+  range,
+  customRange,
+  selectedMonth,
+  onRangeChange,
+  onMonthChange,
+  onInspectTraffic,
+}: Props) {
+  const [view, setView] = useState<ViewMode>("users");
+  const [search, setSearch] = useState("");
+  const [sortCol, setSortCol] = useState<SortCol>("usd");
+  const [sortDir, setSortDir] = useState<SortDir>("desc");
+  const [page, setPage] = useState(0);
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
+  const [drawerUser, setDrawerUser] = useState<GatewayUserUsage | null>(null);
+  const [allTimeUsage, setAllTimeUsage] = useState<GatewayUsage | null>(null);
+  const [drawerSeries, setDrawerSeries] = useState<GatewayUsageSeries | null>(null);
+  const [drawerGran, setDrawerGran] = useState<GatewayUsageGranularity>("monthly");
+  const [drawerSeriesLoading, setDrawerSeriesLoading] = useState(false);
+  const [drawerSeriesUnavailable, setDrawerSeriesUnavailable] = useState(false);
+
+  const curMonth = todayUtcDate().slice(0, 7);
+  const monthOptions = useMemo(
+    () => monthOptionsFromEarliest(usage?.earliestMonth ?? ""),
+    [usage?.earliestMonth],
+  );
+  const minDate = usage?.earliestMonth ? `${usage.earliestMonth}-01` : undefined;
+
+  const userRows = useMemo<GatewayUserUsage[]>(() => {
+    if (!usage) return [];
+    if (usage.byUser.length > 0) return usage.byUser;
+    return fallbackUsersFromCallers(usage.byKey, usage.byActor, apiKeys);
+  }, [usage, apiKeys]);
+
+  const callerRows = useMemo(() => {
+    if (!usage) return [];
+    return mergeTopCallers(usage.byKey, usage.byActor, apiKeys);
+  }, [usage, apiKeys]);
+
+  const totalUsd = usage?.usdMicros ?? 0;
+
+  const filteredUsers = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    const list = q
+      ? userRows.filter((u) => {
+          if (u.displayName.toLowerCase().includes(q)) return true;
+          if (u.userId.toLowerCase().includes(q)) return true;
+          return u.sources.some(
+            (s) =>
+              s.keyId.toLowerCase().includes(q) ||
+              s.keyLabel.toLowerCase().includes(q) ||
+              s.actorId.toLowerCase().includes(q),
+          );
+        })
+      : userRows.slice();
+    list.sort((a, b) => {
+      let cmp = 0;
+      switch (sortCol) {
+        case "usd":
+        case "pct":
+          cmp = a.usdMicros - b.usdMicros;
+          break;
+        case "requests":
+          cmp = a.requestCount - b.requestCount;
+          break;
+        case "input":
+          cmp = a.inputTokens - b.inputTokens;
+          break;
+        case "output":
+          cmp = a.outputTokens - b.outputTokens;
+          break;
+        case "cache":
+          cmp = a.cachedTokens + a.cacheWriteTokens - (b.cachedTokens + b.cacheWriteTokens);
+          break;
+        case "name":
+          cmp = a.displayName.localeCompare(b.displayName);
+          break;
+      }
+      if (cmp === 0) cmp = b.totalTokens - a.totalTokens;
+      return sortDir === "asc" ? cmp : -cmp;
+    });
+    return list;
+  }, [userRows, search, sortCol, sortDir]);
+
+  const filteredCallers = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    const list = q
+      ? callerRows.filter(
+          (r) =>
+            r.label.toLowerCase().includes(q) ||
+            r.keyId.toLowerCase().includes(q) ||
+            r.actorId.toLowerCase().includes(q),
+        )
+      : callerRows.slice();
+    list.sort((a, b) => {
+      let cmp = 0;
+      switch (sortCol) {
+        case "usd":
+        case "pct":
+          cmp = a.usdMicros - b.usdMicros;
+          break;
+        case "requests":
+          cmp = a.requestCount - b.requestCount;
+          break;
+        case "input":
+          cmp = a.inputTokens - b.inputTokens;
+          break;
+        case "output":
+          cmp = a.outputTokens - b.outputTokens;
+          break;
+        case "cache":
+          cmp = a.cachedTokens + a.cacheWriteTokens - (b.cachedTokens + b.cacheWriteTokens);
+          break;
+        case "name":
+          cmp = a.label.localeCompare(b.label);
+          break;
+      }
+      if (cmp === 0) cmp = b.totalTokens - a.totalTokens;
+      return sortDir === "asc" ? cmp : -cmp;
+    });
+    return list;
+  }, [callerRows, search, sortCol, sortDir]);
+
+  const activeCount = view === "users" ? filteredUsers.length : filteredCallers.length;
+  const pageCount = Math.max(1, Math.ceil(activeCount / PAGE_SIZE));
+  const safePage = Math.min(page, pageCount - 1);
+  const pageUsers = filteredUsers.slice(safePage * PAGE_SIZE, (safePage + 1) * PAGE_SIZE);
+  const pageCallers = filteredCallers.slice(safePage * PAGE_SIZE, (safePage + 1) * PAGE_SIZE);
+
+  useEffect(() => {
+    if (!drawerUser) return;
+    if (range === "all" && !selectedMonth && usage) {
+      setAllTimeUsage(usage);
+    } else if (!allTimeUsage) {
+      fetch("/api/gateway/usage?allTime=true")
+        .then(async (res) => {
+          if (res.ok) setAllTimeUsage((await res.json()) as GatewayUsage);
+        })
+        .catch(() => {});
+    }
+  }, [drawerUser, range, selectedMonth, usage, allTimeUsage]);
+
+  useEffect(() => {
+    if (!drawerUser) {
+      setDrawerSeries(null);
+      setDrawerSeriesUnavailable(false);
+      return;
+    }
+    const qs = new URLSearchParams();
+    qs.set("granularity", drawerGran);
+    if ((drawerUser.kind === "member" || drawerUser.kind === "former_member") && drawerUser.userId) {
+      qs.set("userId", drawerUser.userId);
+    } else {
+      const kIds = drawerUser.sources.filter((s) => s.kind === "api_key" && s.keyId).map((s) => s.keyId);
+      const aIds = drawerUser.sources.filter((s) => s.kind === "actor" && s.actorId).map((s) => s.actorId);
+      if (kIds.length > 0) qs.set("keyIds", kIds.join(","));
+      if (aIds.length > 0) qs.set("actorIds", aIds.join(","));
+    }
+    let cancelled = false;
+    setDrawerSeriesLoading(true);
+    setDrawerSeriesUnavailable(false);
+    fetch(`/api/gateway/usage/series?${qs.toString()}`)
+      .then(async (res) => {
+        if (cancelled) return;
+        if (res.status === 400 || res.status === 501) {
+          setDrawerSeriesUnavailable(true);
+          setDrawerSeries(null);
+        } else if (res.ok) {
+          setDrawerSeries((await res.json()) as GatewayUsageSeries);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setDrawerSeriesLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [drawerUser, drawerGran]);
+
+  useEffect(() => {
+    if (!drawerUser) return;
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape") setDrawerUser(null);
+    }
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [drawerUser]);
+
+  function toggleSort(col: SortCol) {
+    if (sortCol === col) {
+      setSortDir((d) => (d === "desc" ? "asc" : "desc"));
+    } else {
+      setSortCol(col);
+      setSortDir(col === "name" ? "asc" : "desc");
+    }
+    setPage(0);
+  }
+
+  function sortIndicator(col: SortCol): string {
+    if (sortCol !== col) return "";
+    return sortDir === "asc" ? " ▲" : " ▼";
+  }
+
+  function toggleExpand(key: string) {
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  }
+
+  function exportCsv() {
+    const csv = buildUserUsageCsv(filteredUsers, totalUsd);
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    const suffix = selectedMonth || range;
+    a.download = `jennah-gateway-users-${suffix}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  const periodLabel = selectedMonth
+    ? `${selectedMonth} UTC${selectedMonth === curMonth ? " (in progress)" : ""}`
+    : gatewayWindowHeadingLabel(range, customRange);
+
+  const drawerAllTimeRow = drawerUser && allTimeUsage
+    ? (allTimeUsage.byUser.length > 0
+        ? allTimeUsage.byUser
+        : fallbackUsersFromCallers(allTimeUsage.byKey, allTimeUsage.byActor, apiKeys)
+      ).find((u) => u.userKey === drawerUser.userKey) ?? null
+    : null;
+
+  const singleCallerFilter = drawerUser && drawerUser.sources.length === 1
+    ? drawerUser.sources[0].kind === "api_key"
+      ? `k:${drawerUser.sources[0].keyId}`
+      : `a:${drawerUser.sources[0].actorId}`
+    : "";
+
+  return (
+    <div>
+      <section className="card">
+        <div className="gw-users-bar">
+          <div>
+            <h2 style={{ marginBottom: 2 }}>Users ({periodLabel})</h2>
+            <span className="muted" style={{ fontSize: 12.5 }}>
+              {usageLoading ? "Updating..." : `${activeCount.toLocaleString("en-US")} ${view === "users" ? "user" : "caller"}${activeCount === 1 ? "" : "s"}`}
+            </span>
+          </div>
+
+          <div className="gw-users-controls">
+            <GatewayRangePicker
+              range={range}
+              custom={customRange}
+              disabled={usageLoading}
+              minDate={minDate}
+              onChange={(r, c) => {
+                setPage(0);
+                onRangeChange(r, c);
+              }}
+            />
+            <select
+              className="input gw-users-select"
+              aria-label="Select UTC month"
+              value={selectedMonth}
+              disabled={usageLoading}
+              onChange={(e) => {
+                setPage(0);
+                onMonthChange(e.target.value);
+              }}
+            >
+              <option value="">By month...</option>
+              {monthOptions.map((m) => (
+                <option key={m} value={m}>
+                  {m} UTC{m === curMonth ? " (in progress)" : ""}
+                </option>
+              ))}
+            </select>
+            <div className="gw-chart-toggle" role="group" aria-label="Grouping mode">
+              <button
+                type="button"
+                className={`btn small${view === "users" ? " is-on" : ""}`}
+                onClick={() => {
+                  setView("users");
+                  setPage(0);
+                }}
+              >
+                By user
+              </button>
+              <button
+                type="button"
+                className={`btn small${view === "callers" ? " is-on" : ""}`}
+                onClick={() => {
+                  setView("callers");
+                  setPage(0);
+                }}
+              >
+                By caller
+              </button>
+            </div>
+            <input
+              type="search"
+              className="input gw-users-search"
+              placeholder="Search user, key, or actor"
+              value={search}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setPage(0);
+              }}
+            />
+            {view === "users" && (
+              <button type="button" className="btn small" onClick={exportCsv} disabled={filteredUsers.length === 0}>
+                Export CSV
+              </button>
+            )}
+          </div>
+        </div>
+
+        <div className="gw-table-wrap">
+          <table className="gw-table">
+            <thead>
+              <tr>
+                <th>
+                  <button type="button" className="gw-sort-btn" onClick={() => toggleSort("name")}>
+                    {view === "users" ? "User" : "Caller"}{sortIndicator("name")}
+                  </button>
+                </th>
+                <th>{view === "users" ? "Sources" : "Type"}</th>
+                <th>
+                  <button type="button" className="gw-sort-btn" onClick={() => toggleSort("requests")}>
+                    Requests{sortIndicator("requests")}
+                  </button>
+                </th>
+                <th>
+                  <button type="button" className="gw-sort-btn" onClick={() => toggleSort("input")}>
+                    Input{sortIndicator("input")}
+                  </button>
+                </th>
+                <th>
+                  <button type="button" className="gw-sort-btn" onClick={() => toggleSort("output")}>
+                    Output{sortIndicator("output")}
+                  </button>
+                </th>
+                <th>
+                  <button type="button" className="gw-sort-btn" onClick={() => toggleSort("cache")}>
+                    Cache{sortIndicator("cache")}
+                  </button>
+                </th>
+                <th>
+                  <button type="button" className="gw-sort-btn" onClick={() => toggleSort("pct")}>
+                    % spend{sortIndicator("pct")}
+                  </button>
+                </th>
+                <th>
+                  <button type="button" className="gw-sort-btn" onClick={() => toggleSort("usd")}>
+                    Estimated USD{sortIndicator("usd")}
+                  </button>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {view === "users" ? (
+                pageUsers.length === 0 ? (
+                  <tr>
+                    <td colSpan={8} className="muted">
+                      No user usage recorded in this window.
+                    </td>
+                  </tr>
+                ) : (
+                  pageUsers.flatMap((u) => {
+                    const isOpen = expanded.has(u.userKey);
+                    const pct = totalUsd > 0 ? `${((u.usdMicros / totalUsd) * 100).toFixed(1)}%` : "0.0%";
+                    const rows = [
+                      <tr key={u.userKey}>
+                        <td>
+                          <button
+                            type="button"
+                            className="gw-expand-btn"
+                            aria-expanded={isOpen}
+                            aria-label={isOpen ? `Collapse ${u.displayName}` : `Expand ${u.displayName}`}
+                            onClick={() => toggleExpand(u.userKey)}
+                          >
+                            {isOpen ? "▾" : "▸"}
+                          </button>{" "}
+                          <button
+                            type="button"
+                            className="gw-link-btn"
+                            onClick={() => setDrawerUser(u)}
+                          >
+                            {u.displayName}
+                          </button>{" "}
+                          <span className="gw-pill gw-pill-muted">{userKindLabel(u.kind)}</span>
+                        </td>
+                        <td>{u.sources.length}</td>
+                        <td>{u.requestCount.toLocaleString("en-US")}</td>
+                        <td>{formatTokenCount(u.inputTokens)}</td>
+                        <td>{formatTokenCount(u.outputTokens)}</td>
+                        <td>{formatTokenCount(u.cachedTokens + u.cacheWriteTokens)}</td>
+                        <td>{pct}</td>
+                        <td>
+                          {formatUsdMicros(u.usdMicros)}
+                          {u.hasUnpriced && (
+                            <span className="gw-pill gw-pill-muted" style={{ marginLeft: 6 }}>
+                              unpriced
+                            </span>
+                          )}
+                        </td>
+                      </tr>,
+                    ];
+                    if (isOpen) {
+                      for (let i = 0; i < u.sources.length; i++) {
+                        const s = u.sources[i];
+                        const sPct = totalUsd > 0 ? `${((s.usdMicros / totalUsd) * 100).toFixed(1)}%` : "0.0%";
+                        rows.push(
+                          <tr key={`${u.userKey}:src:${i}`} className="gw-source-row">
+                            <td style={{ paddingLeft: 32 }}>
+                              {s.kind === "api_key" ? (
+                                <>
+                                  {s.keyLabel || s.keyId}{" "}
+                                  <span className="gw-pill gw-pill-muted">API key</span>
+                                  {s.keyRevoked && (
+                                    <span className="gw-pill gw-pill-muted" style={{ marginLeft: 4 }}>
+                                      revoked
+                                    </span>
+                                  )}
+                                </>
+                              ) : (
+                                <>
+                                  {s.actorId}{" "}
+                                  <span className="gw-pill gw-pill-muted">{s.authType || "actor"}</span>
+                                </>
+                              )}
+                            </td>
+                            <td className="muted">{s.kind === "api_key" ? "key" : "actor"}</td>
+                            <td>{s.requestCount.toLocaleString("en-US")}</td>
+                            <td>{formatTokenCount(s.inputTokens)}</td>
+                            <td>{formatTokenCount(s.outputTokens)}</td>
+                            <td>{formatTokenCount(s.cachedTokens + s.cacheWriteTokens)}</td>
+                            <td>{sPct}</td>
+                            <td>{formatUsdMicros(s.usdMicros)}</td>
+                          </tr>,
+                        );
+                      }
+                    }
+                    return rows;
+                  })
+                )
+              ) : pageCallers.length === 0 ? (
+                <tr>
+                  <td colSpan={8} className="muted">
+                    No caller usage recorded in this window.
+                  </td>
+                </tr>
+              ) : (
+                pageCallers.map((r) => {
+                  const pct = totalUsd > 0 ? `${((r.usdMicros / totalUsd) * 100).toFixed(1)}%` : "0.0%";
+                  return (
+                    <tr key={r.id}>
+                      <td title={r.keyId || r.actorId || undefined}>
+                        {r.label}
+                        {r.revoked && (
+                          <span className="gw-pill gw-pill-muted" style={{ marginLeft: 6 }}>
+                            revoked
+                          </span>
+                        )}
+                      </td>
+                      <td>
+                        <span className="gw-pill gw-pill-muted">{r.isOtlp ? "OTLP" : r.kind === "key" ? "API key" : r.authType || "actor"}</span>
+                      </td>
+                      <td>{r.requestCount.toLocaleString("en-US")}</td>
+                      <td>{formatTokenCount(r.inputTokens)}</td>
+                      <td>{formatTokenCount(r.outputTokens)}</td>
+                      <td>{formatTokenCount(r.cachedTokens + r.cacheWriteTokens)}</td>
+                      <td>{pct}</td>
+                      <td>
+                        {formatUsdMicros(r.usdMicros)}
+                        {r.hasUnpriced && (
+                          <span className="gw-pill gw-pill-muted" style={{ marginLeft: 6 }}>
+                            unpriced
+                          </span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+            {usage && (
+              <tfoot>
+                <tr className="gw-totals-row">
+                  <td><strong>Period total</strong></td>
+                  <td />
+                  <td><strong>{usage.totalRequests.toLocaleString("en-US")}</strong></td>
+                  <td><strong>{formatTokenCount(usage.inputTokens)}</strong></td>
+                  <td><strong>{formatTokenCount(usage.outputTokens)}</strong></td>
+                  <td><strong>{formatTokenCount(usage.cachedTokens + usage.cacheWriteTokens)}</strong></td>
+                  <td><strong>100.0%</strong></td>
+                  <td><strong>{formatUsdMicros(usage.usdMicros)}</strong></td>
+                </tr>
+              </tfoot>
+            )}
+          </table>
+        </div>
+
+        {pageCount > 1 && (
+          <div className="gw-users-pager">
+            <button
+              type="button"
+              className="btn small"
+              disabled={safePage === 0}
+              onClick={() => setPage((p) => Math.max(0, p - 1))}
+            >
+              Previous
+            </button>
+            <span className="muted" style={{ fontSize: 12.5 }}>
+              Page {safePage + 1} of {pageCount}
+            </span>
+            <button
+              type="button"
+              className="btn small"
+              disabled={safePage >= pageCount - 1}
+              onClick={() => setPage((p) => Math.min(pageCount - 1, p + 1))}
+            >
+              Next
+            </button>
+          </div>
+        )}
+      </section>
+
+      {drawerUser && (
+        <div
+          className="gw-users-drawer-backdrop"
+          role="presentation"
+          onClick={() => setDrawerUser(null)}
+        >
+          <aside
+            className="gw-users-drawer"
+            role="dialog"
+            aria-label={`Usage details for ${drawerUser.displayName}`}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="gw-users-drawer-head">
+              <div>
+                <h2 style={{ marginBottom: 2 }}>{drawerUser.displayName}</h2>
+                <span className="gw-pill gw-pill-muted">{userKindLabel(drawerUser.kind)}</span>
+              </div>
+              <button type="button" className="btn small" onClick={() => setDrawerUser(null)}>
+                Close
+              </button>
+            </div>
+
+            <div className="gw-kpi-grid" style={{ marginTop: 12 }}>
+              <div className="gw-kpi">
+                <div className="gw-kpi-label">Selected period</div>
+                <div className="gw-kpi-value">{formatUsdMicros(drawerUser.usdMicros)}</div>
+                <div className="gw-kpi-sub">
+                  {drawerUser.requestCount.toLocaleString("en-US")} req &middot; {formatTokenCount(drawerUser.totalTokens)} tok
+                </div>
+              </div>
+              <div className="gw-kpi">
+                <div className="gw-kpi-label">All time</div>
+                <div className="gw-kpi-value">
+                  {drawerAllTimeRow ? formatUsdMicros(drawerAllTimeRow.usdMicros) : "..."}
+                </div>
+                <div className="gw-kpi-sub">
+                  {drawerAllTimeRow
+                    ? `${drawerAllTimeRow.requestCount.toLocaleString("en-US")} req · ${formatTokenCount(drawerAllTimeRow.totalTokens)} tok`
+                    : "Loading..."}
+                </div>
+              </div>
+            </div>
+
+            {!drawerSeriesUnavailable && drawerSeries && (
+              <div style={{ marginTop: 12 }}>
+                <GatewayUsageChart
+                  series={drawerSeries}
+                  granularity={drawerGran}
+                  loading={drawerSeriesLoading}
+                  compact
+                  onGranularityChange={setDrawerGran}
+                />
+              </div>
+            )}
+
+            <h3 style={{ fontSize: 13.5, marginTop: 16, marginBottom: 6 }}>
+              Contributing sources ({drawerUser.sources.length})
+            </h3>
+            <ul className="gw-drawer-sources">
+              {drawerUser.sources.map((s, i) => (
+                <li key={i}>
+                  <span>
+                    {s.kind === "api_key"
+                      ? `${s.keyLabel || s.keyId}${s.keyRevoked ? " (revoked)" : ""}`
+                      : `${s.actorId} (${s.authType || "actor"})`}
+                  </span>
+                  <span className="muted">
+                    {s.requestCount.toLocaleString("en-US")} req &middot; {formatUsdMicros(s.usdMicros)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+
+            {singleCallerFilter && onInspectTraffic && (
+              <div style={{ marginTop: 12 }}>
+                <button
+                  type="button"
+                  className="btn small"
+                  onClick={() => {
+                    setDrawerUser(null);
+                    onInspectTraffic(singleCallerFilter);
+                  }}
+                >
+                  View recent traffic
+                </button>
+              </div>
+            )}
+          </aside>
+        </div>
+      )}
+    </div>
+  );
+}

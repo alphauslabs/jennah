@@ -772,21 +772,45 @@ func gatewayEventsCmd() *cobra.Command {
 }
 
 func gatewayUsageCmd() *cobra.Command {
-	var since, until, model, keyID string
-	var allTime, daily, monthly, fresh bool
+	var since, until, model, keyID, actorID, userID, month, rangePreset string
+	var allTime, daily, monthly, byUser, fresh bool
 	cmd := &cobra.Command{
 		Use:   "usage",
 		Short: "Show aggregated gateway request, token, and USD spend totals or time series",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			sinceChanged := cmd.Flags().Changed("since")
+			untilChanged := cmd.Flags().Changed("until")
+			month = strings.TrimSpace(month)
+			rangePreset = strings.TrimSpace(rangePreset)
+			actorID = strings.TrimSpace(actorID)
+			userID = strings.TrimSpace(userID)
+			model = strings.TrimSpace(model)
+			keyID = strings.TrimSpace(keyID)
+
 			if daily && monthly {
 				return refuse(ReasonConflictingFlags, "--daily and --monthly are mutually exclusive")
 			}
 			if (daily || monthly) && allTime {
 				return refuse(ReasonConflictingFlags, "--all cannot be combined with --daily or --monthly")
 			}
-			if !daily && !monthly && (strings.TrimSpace(model) != "" || strings.TrimSpace(keyID) != "") {
-				return refuse(ReasonConflictingFlags, "--model and --key-id apply only with --daily or --monthly")
+			if (daily || monthly) && byUser {
+				return refuse(ReasonConflictingFlags, "--by-user cannot be combined with --daily or --monthly")
+			}
+			if month != "" && (allTime || rangePreset != "" || sinceChanged || untilChanged || daily || monthly) {
+				return refuse(ReasonConflictingFlags, "--month cannot be combined with --all, --range, --since, --until, --daily, or --monthly")
+			}
+			if rangePreset != "" && (allTime || month != "" || sinceChanged || untilChanged || daily || monthly) {
+				return refuse(ReasonConflictingFlags, "--range cannot be combined with --all, --month, --since, --until, --daily, or --monthly")
+			}
+			if !daily && !monthly && (model != "" || keyID != "" || actorID != "" || userID != "") {
+				return refuse(ReasonConflictingFlags, "--model, --key-id, --actor-id, and --user apply only with --daily or --monthly")
+			}
+			if userID != "" && (keyID != "" || actorID != "") {
+				return refuse(ReasonConflictingFlags, "--user cannot be combined with --key-id or --actor-id")
+			}
+			if model != "" && (actorID != "" || userID != "") {
+				return refuse(ReasonConflictingFlags, "--model cannot be combined with --actor-id or --user")
 			}
 			if daily || monthly {
 				q := url.Values{}
@@ -796,25 +820,31 @@ func gatewayUsageCmd() *cobra.Command {
 				}
 				q.Set("granularity", gran.String())
 				now := time.Now().UTC()
-				if cmd.Flags().Changed("since") && strings.TrimSpace(since) != "" {
+				if sinceChanged && strings.TrimSpace(since) != "" {
 					t, err := parseGatewayTimeFlag("--since", since, now)
 					if err != nil {
 						return err
 					}
 					q.Set("since", t.Format(time.RFC3339Nano))
 				}
-				if cmd.Flags().Changed("until") && strings.TrimSpace(until) != "" {
+				if untilChanged && strings.TrimSpace(until) != "" {
 					t, err := parseGatewayTimeFlag("--until", until, now)
 					if err != nil {
 						return err
 					}
 					q.Set("until", t.Format(time.RFC3339Nano))
 				}
-				if v := strings.TrimSpace(model); v != "" {
-					q.Set("model", v)
+				if model != "" {
+					q.Set("model", model)
 				}
-				if v := strings.TrimSpace(keyID); v != "" {
-					q.Set("keyId", v)
+				if keyID != "" {
+					q.Set("keyId", keyID)
+				}
+				if actorID != "" {
+					q.Set("actorId", actorID)
+				}
+				if userID != "" {
+					q.Set("userId", userID)
 				}
 				if fresh {
 					q.Set("bypassCache", "true")
@@ -833,13 +863,31 @@ func gatewayUsageCmd() *cobra.Command {
 				return printListing(gatewayUsageBucketView(gran), out.GetBuckets(), &out, listNotes{})
 			}
 			q := url.Values{}
-			if allTime {
-				if cmd.Flags().Changed("since") || cmd.Flags().Changed("until") {
+			now := time.Now().UTC()
+			switch {
+			case month != "":
+				q.Set("month", month)
+			case rangePreset != "":
+				rs, ru, rAll, err := resolveGatewayRangePreset(rangePreset, now)
+				if err != nil {
+					return err
+				}
+				if rAll {
+					q.Set("allTime", "true")
+				} else {
+					if !rs.IsZero() {
+						q.Set("since", rs.Format(time.RFC3339Nano))
+					}
+					if !ru.IsZero() {
+						q.Set("until", ru.Format(time.RFC3339Nano))
+					}
+				}
+			case allTime:
+				if sinceChanged || untilChanged {
 					return refuse(ReasonConflictingFlags, "--all cannot be combined with --since or --until")
 				}
 				q.Set("allTime", "true")
-			} else {
-				now := time.Now().UTC()
+			default:
 				if since != "" {
 					t, err := parseGatewayTimeFlag("--since", since, now)
 					if err != nil {
@@ -869,19 +917,46 @@ func gatewayUsageCmd() *cobra.Command {
 			}); err != nil {
 				return err
 			}
+			if byUser {
+				return printListing(gatewayUserUsageView, out.GetByUser(), &out, listNotes{})
+			}
 			return printRecord(gatewayUsageView, &out, &out)
 		},
 	}
 	f := cmd.Flags()
-	f.BoolVar(&allTime, "all", false, "show lifetime totals across all recorded UTC days (mutually exclusive with --since, --until, --daily, and --monthly)")
+	f.BoolVar(&allTime, "all", false, "show lifetime totals across all recorded UTC days (mutually exclusive with --since, --until, --month, --range, --daily, and --monthly)")
+	f.StringVar(&month, "month", "", "show totals for one UTC calendar month (YYYY-MM); mutually exclusive with --all, --range, --since, --until, --daily, and --monthly")
+	f.StringVar(&rangePreset, "range", "", "preset UTC range: 24h, mtd, last-month, last-3m, or all (mutually exclusive with --all, --month, --since, --until, --daily, and --monthly)")
+	f.BoolVar(&byUser, "by-user", false, "show per-user usage roll-ups (mutually exclusive with --daily and --monthly)")
 	f.BoolVar(&daily, "daily", false, "show daily UTC usage series (default last 30 UTC days)")
 	f.BoolVar(&monthly, "monthly", false, "show monthly UTC usage series (default last 12 UTC months)")
 	f.StringVar(&model, "model", "", "filter --daily or --monthly series by exact model name")
 	f.StringVar(&keyID, "key-id", "", "filter --daily or --monthly series by exact API key ID")
-	f.StringVar(&since, "since", "24h", "inclusive start time (duration like 24h, 7d, 30d, or RFC3339)")
-	f.StringVar(&until, "until", "", "exclusive end time (default now)")
+	f.StringVar(&actorID, "actor-id", "", "filter --daily or --monthly series by caller actor ID (case-insensitive)")
+	f.StringVar(&userID, "user", "", "filter --daily or --monthly series by enterprise member user ID")
+	f.StringVar(&since, "since", "24h", "inclusive start time (duration like 24h, 7d, 30d, bare UTC date YYYY-MM-DD, or RFC3339)")
+	f.StringVar(&until, "until", "", "exclusive end time (bare UTC date YYYY-MM-DD, RFC3339, duration, or default now)")
 	f.BoolVar(&fresh, "fresh", false, "bypass server read cache and read directly from the database")
 	return cmd
+}
+
+func resolveGatewayRangePreset(raw string, now time.Time) (since, until time.Time, allTime bool, err error) {
+	u := now.UTC()
+	curMonth := time.Date(u.Year(), u.Month(), 1, 0, 0, 0, 0, time.UTC)
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "24h":
+		return u.Add(-24 * time.Hour), time.Time{}, false, nil
+	case "mtd":
+		return curMonth, time.Time{}, false, nil
+	case "last-month":
+		return curMonth.AddDate(0, -1, 0), curMonth, false, nil
+	case "last-3m":
+		return curMonth.AddDate(0, -2, 0), time.Time{}, false, nil
+	case "all":
+		return time.Time{}, time.Time{}, true, nil
+	default:
+		return time.Time{}, time.Time{}, false, fmt.Errorf("--range %q must be one of: 24h, mtd, last-month, last-3m, all", raw)
+	}
 }
 
 func parseGatewayEffectFlag(raw string) (gatewaypb.GatewayEffect, error) {
@@ -932,6 +1007,11 @@ func parseGatewayOutcomeFlag(raw string) (gatewaypb.GatewayOutcome, error) {
 
 func parseGatewayTimeFlag(flag, raw string, now time.Time) (time.Time, error) {
 	s := strings.TrimSpace(raw)
+	if len(s) == 10 && s[4] == '-' && s[7] == '-' {
+		if t, err := time.Parse("2006-01-02", s); err == nil {
+			return t.UTC(), nil
+		}
+	}
 	if t, err := time.Parse(time.RFC3339, s); err == nil {
 		return t.UTC(), nil
 	}
@@ -943,7 +1023,7 @@ func parseGatewayTimeFlag(flag, raw string, now time.Time) (time.Time, error) {
 	if d, err := time.ParseDuration(s); err == nil && d > 0 {
 		return now.Add(-d), nil
 	}
-	return time.Time{}, fmt.Errorf("%s %q must be a positive duration (e.g. 24h, 7d) or RFC3339 timestamp", flag, raw)
+	return time.Time{}, fmt.Errorf("%s %q must be a positive duration (e.g. 24h, 7d), bare UTC date (YYYY-MM-DD), or RFC3339 timestamp", flag, raw)
 }
 
 func formatUSDMicros(micros int64) string {
@@ -1160,6 +1240,23 @@ var gatewayUsageView = view[*gatewaypb.GetGatewayUsageResponse]{
 		{name: "unpricedRequests", header: "UNPRICED", value: func(r *gatewaypb.GetGatewayUsageResponse) string {
 			return strconv.FormatInt(r.GetUnpricedRequests(), 10)
 		}},
+	},
+}
+
+var gatewayUserUsageView = view[*gatewaypb.GatewayUserUsage]{
+	id: "userKey",
+	cols: []column[*gatewaypb.GatewayUserUsage]{
+		{name: "displayName", header: "USER", value: func(u *gatewaypb.GatewayUserUsage) string { return dashIfEmpty(u.GetDisplayName()) }},
+		{name: "kind", header: "KIND", value: func(u *gatewaypb.GatewayUserUsage) string { return dashIfEmpty(u.GetKind()) }},
+		{name: "sources", header: "SOURCES", value: func(u *gatewaypb.GatewayUserUsage) string { return strconv.Itoa(len(u.GetSources())) }},
+		{name: "requestCount", header: "REQUESTS", value: func(u *gatewaypb.GatewayUserUsage) string { return strconv.FormatInt(u.GetRequestCount(), 10) }},
+		{name: "totalTokens", header: "TOKENS", value: func(u *gatewaypb.GatewayUserUsage) string { return strconv.FormatInt(u.GetTotalTokens(), 10) }},
+		{name: "usd", header: "USD", value: func(u *gatewaypb.GatewayUserUsage) string { return formatUSDMicros(u.GetUsdMicros()) }},
+		{name: "inputTokens", header: "INPUT", value: func(u *gatewaypb.GatewayUserUsage) string { return strconv.FormatInt(u.GetInputTokens(), 10) }},
+		{name: "outputTokens", header: "OUTPUT", value: func(u *gatewaypb.GatewayUserUsage) string { return strconv.FormatInt(u.GetOutputTokens(), 10) }},
+		{name: "cachedTokens", header: "CACHED", value: func(u *gatewaypb.GatewayUserUsage) string { return strconv.FormatInt(u.GetCachedTokens(), 10) }},
+		{name: "cacheWriteTokens", header: "CACHE_WRITE", value: func(u *gatewaypb.GatewayUserUsage) string { return strconv.FormatInt(u.GetCacheWriteTokens(), 10) }},
+		{name: "unpricedRequests", header: "UNPRICED", value: func(u *gatewaypb.GatewayUserUsage) string { return strconv.FormatInt(u.GetUnpricedRequests(), 10) }},
 	},
 }
 

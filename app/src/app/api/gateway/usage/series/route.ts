@@ -21,11 +21,34 @@ export async function GET(req: NextRequest) {
   const until = sp.get("until")?.trim() || undefined;
   const model = sp.get("model")?.trim() || undefined;
   const keyId = sp.get("keyId")?.trim() || undefined;
+  const actorId = sp.get("actorId")?.trim() || undefined;
+  const userId = sp.get("userId")?.trim() || undefined;
+  const parseList = (name: string): string[] | undefined => {
+    const items = sp
+      .getAll(name)
+      .flatMap((v) => v.split(","))
+      .map((v) => v.trim())
+      .filter((v) => v.length > 0);
+    return items.length > 0 ? items : undefined;
+  };
+  const keyIds = parseList("keyIds");
+  const actorIds = parseList("actorIds");
   const freshParam = sp.get("fresh")?.trim().toLowerCase();
   const bypassCache = freshParam === "1" || freshParam === "true";
 
   try {
-    const series = await backend.getGatewayUsageSeries(token, { granularity, since, until, model, keyId, bypassCache });
+    const series = await backend.getGatewayUsageSeries(token, {
+      granularity,
+      since,
+      until,
+      model,
+      keyId,
+      actorId,
+      keyIds,
+      actorIds,
+      userId,
+      bypassCache,
+    });
     return NextResponse.json(series);
   } catch (e) {
     if (e instanceof backend.BackendError) {

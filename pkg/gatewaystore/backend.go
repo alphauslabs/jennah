@@ -259,6 +259,7 @@ type KeyUsage struct {
 	CacheWriteTokens int64
 	TotalTokens      int64
 	USDMicros        int64
+	UnpricedRequests int64
 	HasUnpriced      bool
 }
 
@@ -274,6 +275,7 @@ type ActorUsage struct {
 	CacheWriteTokens int64
 	TotalTokens      int64
 	USDMicros        int64
+	UnpricedRequests int64
 	HasUnpriced      bool
 }
 
@@ -467,13 +469,16 @@ const (
 	MaxUsageSeriesMonths     = 60
 )
 
-// UsageSeriesQuery configures GetUsageSeries over the persistent daily rollup table.
+// UsageSeriesQuery configures GetUsageSeries over the persistent daily rollup tables.
 type UsageSeriesQuery struct {
 	Granularity UsageGranularity
 	Since       time.Time
 	Until       time.Time
 	Model       string
 	KeyID       string
+	KeyIDs      []string
+	ActorID     string
+	ActorIDs    []string
 }
 
 // UsageBucket holds aggregated request, token, and USD counters for one UTC
@@ -502,7 +507,8 @@ type UsageSeries struct {
 }
 
 // NormalizeUsageSeriesQuery applies default UTC windows, truncates explicit
-// bounds to UTC day or month starts, validates spans, and trims optional filters.
+// bounds to UTC day or month starts, validates spans, canonicalizes caller
+// filters, and trims optional filters.
 func NormalizeUsageSeriesQuery(q UsageSeriesQuery, now time.Time) (UsageSeriesQuery, error) {
 	g := q.Granularity
 	if g == "" {
@@ -511,10 +517,23 @@ func NormalizeUsageSeriesQuery(q UsageSeriesQuery, now time.Time) (UsageSeriesQu
 	if g != GranularityDaily && g != GranularityMonthly {
 		return UsageSeriesQuery{}, fmt.Errorf("%w: unsupported granularity %q", ErrInvalidRule, g)
 	}
+	keyIDs := canonicalizeFilterList(q.KeyID, q.KeyIDs, false)
+	actorIDs := canonicalizeFilterList(q.ActorID, q.ActorIDs, true)
+	model := strings.TrimSpace(q.Model)
+	if model != "" && len(actorIDs) > 0 {
+		return UsageSeriesQuery{}, fmt.Errorf("%w: model filter cannot be combined with actor filters", ErrInvalidRule)
+	}
 	nq := UsageSeriesQuery{
 		Granularity: g,
-		Model:       strings.TrimSpace(q.Model),
-		KeyID:       strings.TrimSpace(q.KeyID),
+		Model:       model,
+		KeyIDs:      keyIDs,
+		ActorIDs:    actorIDs,
+	}
+	if len(keyIDs) == 1 {
+		nq.KeyID = keyIDs[0]
+	}
+	if len(actorIDs) == 1 {
+		nq.ActorID = actorIDs[0]
 	}
 	uNow := now.UTC()
 	if g == GranularityDaily {
@@ -702,6 +721,15 @@ type Backend interface {
 	// GetUsageAllTime aggregates every row for enterpriseID from the persistent
 	// daily usage rollup table using strong reads.
 	GetUsageAllTime(ctx context.Context, enterpriseID string) (UsageSummary, error)
+	// GetUsageDailyRange aggregates UTC day rows in [since, until) from the
+	// persistent daily usage rollup tables using strong reads. When until is
+	// zero, it defaults to tomorrow UTC midnight so today's in-progress day is
+	// included.
+	GetUsageDailyRange(ctx context.Context, enterpriseID string, since, until time.Time) (UsageSummary, error)
+	// GetEarliestUsageMonth returns the earliest recorded UTC rollup month
+	// ("YYYY-MM") across GatewayUsageDaily and GatewayActorUsageDaily, or ""
+	// when no rollup rows exist.
+	GetEarliestUsageMonth(ctx context.Context, enterpriseID string) (string, error)
 	// GetUsageSeries aggregates daily or monthly UTC buckets from the persistent
 	// daily usage rollup table with contiguous zero-filled buckets.
 	GetUsageSeries(ctx context.Context, enterpriseID string, q UsageSeriesQuery) (UsageSeries, error)
@@ -911,5 +939,32 @@ func NormalizeStringSlice(ss []string) []string {
 			out = append(out, t)
 		}
 	}
+	return out
+}
+
+func canonicalizeFilterList(single string, many []string, lower bool) []string {
+	seen := map[string]struct{}{}
+	add := func(raw string) {
+		v := strings.TrimSpace(raw)
+		if v == "" {
+			return
+		}
+		if lower {
+			v = strings.ToLower(v)
+		}
+		seen[v] = struct{}{}
+	}
+	add(single)
+	for _, s := range many {
+		add(s)
+	}
+	if len(seen) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(seen))
+	for v := range seen {
+		out = append(out, v)
+	}
+	sort.Strings(out)
 	return out
 }

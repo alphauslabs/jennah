@@ -6,7 +6,15 @@ export type GatewayBudgetScope = "enterprise" | "api_key";
 export type GatewayBudgetPeriod = "daily" | "monthly";
 export type GatewayOutcome = "allow" | "deny" | "error";
 export type GatewayPricingStatus = "priced" | "unpriced" | "na";
-export type GatewayWindowRange = "24h" | "7d" | "30d" | "90d" | "all";
+export type GatewayWindowRange = "24h" | "mtd" | "last_month" | "last_3m" | "all" | "custom";
+export interface GatewayCustomRange {
+  start: string; // inclusive UTC YYYY-MM-DD
+  end: string;   // inclusive UTC YYYY-MM-DD
+}
+export interface GatewayRangeSelection {
+  range: GatewayWindowRange;
+  custom?: GatewayCustomRange;
+}
 export type GatewayTokenKind = "gateway" | "otlp";
 
 // any: one approver decides. all: every approver must approve.
@@ -219,6 +227,42 @@ export interface GatewayTokenUsage {
   actors: GatewayTokenActorRef[];
 }
 
+export type GatewayUserUsageKind = "member" | "former_member" | "external_actor" | "unattributed_key";
+
+export interface GatewayUserUsageSource {
+  kind: "api_key" | "actor";
+  keyId: string;
+  keyLabel: string;
+  keyRevoked: boolean;
+  actorId: string;
+  authType: string;
+  requestCount: number;
+  inputTokens: number;
+  outputTokens: number;
+  cachedTokens: number;
+  cacheWriteTokens: number;
+  totalTokens: number;
+  usdMicros: number;
+  hasUnpriced: boolean;
+}
+
+export interface GatewayUserUsage {
+  userKey: string;
+  userId: string;
+  displayName: string;
+  kind: GatewayUserUsageKind;
+  requestCount: number;
+  inputTokens: number;
+  outputTokens: number;
+  cachedTokens: number;
+  cacheWriteTokens: number;
+  totalTokens: number;
+  usdMicros: number;
+  unpricedRequests: number;
+  hasUnpriced: boolean;
+  sources: GatewayUserUsageSource[];
+}
+
 export interface GatewayUsage {
   since: string;
   until: string;
@@ -236,7 +280,9 @@ export interface GatewayUsage {
   byModel: GatewayModelUsage[];
   byKey: GatewayKeyUsage[];
   byActor: GatewayActorUsage[];
+  byUser: GatewayUserUsage[];
   byGateway: GatewayTokenUsage[];
+  earliestMonth: string;
   fromCache?: boolean;
   cachedAt?: string;
 }
@@ -727,6 +773,53 @@ export function normalizeUsage(raw: unknown): GatewayUsage {
         };
       })
     : [];
+  const byUser: GatewayUserUsage[] = Array.isArray(o.byUser)
+    ? o.byUser.map((item) => {
+        const u = asObj(item);
+        const rawKind = asStr(u.kind);
+        const kind: GatewayUserUsageKind =
+          rawKind === "member" || rawKind === "former_member" || rawKind === "external_actor" || rawKind === "unattributed_key"
+            ? rawKind
+            : "external_actor";
+        const sources: GatewayUserUsageSource[] = Array.isArray(u.sources)
+          ? u.sources.map((srcRaw) => {
+              const s = asObj(srcRaw);
+              return {
+                kind: asStr(s.kind) === "api_key" ? "api_key" : "actor",
+                keyId: asStr(s.keyId),
+                keyLabel: asStr(s.keyLabel),
+                keyRevoked: asBool(s.keyRevoked),
+                actorId: asStr(s.actorId),
+                authType: asStr(s.authType),
+                requestCount: asNum(s.requestCount),
+                inputTokens: asNum(s.inputTokens),
+                outputTokens: asNum(s.outputTokens),
+                cachedTokens: asNum(s.cachedTokens),
+                cacheWriteTokens: asNum(s.cacheWriteTokens),
+                totalTokens: asNum(s.totalTokens),
+                usdMicros: asNum(s.usdMicros),
+                hasUnpriced: asBool(s.hasUnpriced),
+              };
+            })
+          : [];
+        return {
+          userKey: asStr(u.userKey),
+          userId: asStr(u.userId),
+          displayName: asStr(u.displayName),
+          kind,
+          requestCount: asNum(u.requestCount),
+          inputTokens: asNum(u.inputTokens),
+          outputTokens: asNum(u.outputTokens),
+          cachedTokens: asNum(u.cachedTokens),
+          cacheWriteTokens: asNum(u.cacheWriteTokens),
+          totalTokens: asNum(u.totalTokens),
+          usdMicros: asNum(u.usdMicros),
+          unpricedRequests: asNum(u.unpricedRequests),
+          hasUnpriced: asBool(u.hasUnpriced),
+          sources,
+        };
+      })
+    : [];
   return {
     since: asStr(o.since),
     until: asStr(o.until),
@@ -744,7 +837,9 @@ export function normalizeUsage(raw: unknown): GatewayUsage {
     byModel,
     byKey,
     byActor,
+    byUser,
     byGateway,
+    earliestMonth: asStr(o.earliestMonth),
     fromCache: asBool(o.fromCache),
     cachedAt: asStr(o.cachedAt),
   };
@@ -1200,10 +1295,84 @@ export function parseCommaPatterns(raw: string): string[] {
     .filter((s) => s.length > 0);
 }
 
-export function windowSinceIso(range: Exclude<GatewayWindowRange, "all">, now: Date = new Date()): string {
-  const hours = range === "90d" ? 90 * 24 : range === "30d" ? 30 * 24 : range === "7d" ? 7 * 24 : 24;
+const UTC_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const UTC_MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
+
+export function isValidUtcDate(raw: string): boolean {
+  if (!UTC_DATE_RE.test(raw)) return false;
+  const [y, m, d] = raw.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
+}
+
+export function todayUtcDate(now: Date = new Date()): string {
+  const y = now.getUTCFullYear();
+  const m = String(now.getUTCMonth() + 1).padStart(2, "0");
+  const d = String(now.getUTCDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+function nextUtcDay(dateStr: string): string {
+  const [y, m, d] = dateStr.split("-").map(Number);
+  return todayUtcDate(new Date(Date.UTC(y, m - 1, d + 1)));
+}
+
+export function defaultCustomRange(now: Date = new Date()): GatewayCustomRange {
+  const end = todayUtcDate(now);
+  const startDt = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - 6));
+  return { start: todayUtcDate(startDt), end };
+}
+
+export interface ResolvedGatewayWindow {
+  allTime?: true;
+  since?: string;
+  until?: string;
+}
+
+export function resolveGatewayWindow(
+  range: GatewayWindowRange,
+  custom?: GatewayCustomRange,
+  now: Date = new Date(),
+): ResolvedGatewayWindow {
+  if (range === "all") return { allTime: true };
+  if (range === "mtd") {
+    return { since: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString() };
+  }
+  if (range === "last_month") {
+    const start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1));
+    const end = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+    return { since: start.toISOString(), until: end.toISOString() };
+  }
+  if (range === "last_3m") {
+    return { since: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 2, 1)).toISOString() };
+  }
+  if (range === "custom" && custom && isValidUtcDate(custom.start) && isValidUtcDate(custom.end) && custom.start <= custom.end) {
+    const since = `${custom.start}T00:00:00.000Z`;
+    if (custom.end === todayUtcDate(now)) {
+      return { since };
+    }
+    return { since, until: `${nextUtcDay(custom.end)}T00:00:00.000Z` };
+  }
   const flooredMs = Math.floor(now.getTime() / 60_000) * 60_000;
-  return new Date(flooredMs - hours * 3600 * 1000).toISOString();
+  return { since: new Date(flooredMs - 24 * 3600 * 1000).toISOString() };
+}
+
+export function windowSinceIso(range: Exclude<GatewayWindowRange, "all">, now: Date = new Date(), custom?: GatewayCustomRange): string {
+  return resolveGatewayWindow(range, custom, now).since ?? new Date(Math.floor(now.getTime() / 60_000) * 60_000 - 24 * 3600 * 1000).toISOString();
+}
+
+export function isRangeWithinRetention(
+  range: GatewayWindowRange,
+  custom: GatewayCustomRange | undefined,
+  eventRetentionDays: number,
+  now: Date = new Date(),
+): boolean {
+  if (range === "all") return false;
+  const resolved = resolveGatewayWindow(range, custom, now);
+  if (!resolved.since) return false;
+  const retDays = eventRetentionDays > 0 ? eventRetentionDays : 90;
+  const cutoffMs = now.getTime() - retDays * 24 * 3600 * 1000;
+  return new Date(resolved.since).getTime() >= cutoffMs;
 }
 
 // Cookie helpers for persisting the Agent Gateway Overview auto-refresh toggle.
@@ -1221,21 +1390,49 @@ export function serializeGatewayAutoRefreshCookie(enabled: boolean, secure = fal
 
 export const GATEWAY_RANGE_COOKIE_NAME = "jennah_gateway_range";
 
-export function parseGatewayRange(value: string | undefined): GatewayWindowRange {
-  switch (value) {
+export function parseGatewayRangeCookie(value: string | undefined): GatewayRangeSelection {
+  if (!value) return { range: "24h" };
+  const raw = decodeURIComponent(value).trim();
+  switch (raw) {
     case "24h":
-    case "7d":
-    case "30d":
-    case "90d":
+    case "mtd":
+    case "last_month":
+    case "last_3m":
     case "all":
-      return value;
-    default:
-      return "24h";
+      return { range: raw };
+    // Migrate legacy rolling-window cookies gracefully.
+    case "30d":
+      return { range: "mtd" };
+    case "90d":
+      return { range: "last_3m" };
+    case "7d":
+      return { range: "24h" };
   }
+  if (raw.startsWith("custom:")) {
+    const parts = raw.split(":");
+    if (parts.length === 3 && isValidUtcDate(parts[1]) && isValidUtcDate(parts[2]) && parts[1] <= parts[2]) {
+      return { range: "custom", custom: { start: parts[1], end: parts[2] } };
+    }
+  }
+  return { range: "24h" };
 }
 
-export function serializeGatewayRangeCookie(range: GatewayWindowRange, secure = false): string {
-  return `${GATEWAY_RANGE_COOKIE_NAME}=${range}; Path=/; Max-Age=${GATEWAY_AUTO_REFRESH_COOKIE_MAX_AGE}; SameSite=Lax${secure ? "; Secure" : ""}`;
+export function parseGatewayRange(value: string | undefined): GatewayWindowRange {
+  return parseGatewayRangeCookie(value).range;
+}
+
+export function serializeGatewayRangeCookie(
+  range: GatewayWindowRange,
+  secure = false,
+  custom?: GatewayCustomRange,
+): string {
+  let encoded = range;
+  if (range === "custom" && custom && isValidUtcDate(custom.start) && isValidUtcDate(custom.end) && custom.start <= custom.end) {
+    encoded = `custom:${custom.start}:${custom.end}` as GatewayWindowRange;
+  } else if (range === "custom") {
+    encoded = "24h";
+  }
+  return `${GATEWAY_RANGE_COOKIE_NAME}=${encodeURIComponent(encoded)}; Path=/; Max-Age=${GATEWAY_AUTO_REFRESH_COOKIE_MAX_AGE}; SameSite=Lax${secure ? "; Secure" : ""}`;
 }
 
 export const GATEWAY_SERIES_GRANULARITY_COOKIE_NAME = "jennah_gateway_series_granularity";
@@ -1271,17 +1468,247 @@ export function serializeGatewaySeriesMetricCookie(
   return `${GATEWAY_SERIES_METRIC_COOKIE_NAME}=${metric}; Path=/; Max-Age=${GATEWAY_AUTO_REFRESH_COOKIE_MAX_AGE}; SameSite=Lax${secure ? "; Secure" : ""}`;
 }
 
-export function gatewayWindowLabel(range: GatewayWindowRange): string {
-  return range === "all" ? "All" : range;
+export function gatewayWindowLabel(range: GatewayWindowRange, custom?: GatewayCustomRange): string {
+  switch (range) {
+    case "24h":
+      return "24h";
+    case "mtd":
+      return "MTD";
+    case "last_month":
+      return "Last month";
+    case "last_3m":
+      return "Last 3 months";
+    case "all":
+      return "All";
+    case "custom":
+      return custom && isValidUtcDate(custom.start) && isValidUtcDate(custom.end)
+        ? `${custom.start} to ${custom.end} UTC`
+        : "Custom";
+  }
 }
 
-export function gatewayWindowHeadingLabel(range: GatewayWindowRange): string {
-  return range === "all" ? "all time" : range;
+export function gatewayWindowHeadingLabel(range: GatewayWindowRange, custom?: GatewayCustomRange): string {
+  switch (range) {
+    case "24h":
+      return "24h";
+    case "mtd":
+      return "MTD";
+    case "last_month":
+      return "last month";
+    case "last_3m":
+      return "last 3 months";
+    case "all":
+      return "all time";
+    case "custom":
+      return custom && isValidUtcDate(custom.start) && isValidUtcDate(custom.end)
+        ? `${custom.start} to ${custom.end} UTC`
+        : "custom range";
+  }
 }
 
-export function gatewayUsageQueryString(range: GatewayWindowRange, now: Date = new Date()): string {
-  if (range === "all") return "allTime=true";
-  return `since=${encodeURIComponent(windowSinceIso(range, now))}`;
+export function gatewayUsageQueryString(
+  range: GatewayWindowRange,
+  custom?: GatewayCustomRange,
+  now: Date = new Date(),
+): string {
+  const w = resolveGatewayWindow(range, custom, now);
+  if (w.allTime) return "allTime=true";
+  const parts: string[] = [];
+  if (w.since) parts.push(`since=${encodeURIComponent(w.since)}`);
+  if (w.until) parts.push(`until=${encodeURIComponent(w.until)}`);
+  return parts.join("&");
+}
+
+export function gatewayUsageMonthQueryString(month: string): string {
+  return `month=${encodeURIComponent(month)}`;
+}
+
+// --- per-user roll-up helpers (add-gateway-user-usage-rollups) ---------------
+
+// formatCsvValue applies RFC 4180 quoting and neutralizes leading spreadsheet
+// formula characters (=, +, -, @, tab, CR).
+export function formatCsvValue(val: string | number | boolean): string {
+  let s = String(val);
+  if (typeof val === "string" && s.length > 0 && /^[=+\-@\t\r]/.test(s)) {
+    s = `'${s}`;
+  }
+  if (/[",\r\n]/.test(s)) {
+    return `"${s.replace(/"/g, '""')}"`;
+  }
+  return s;
+}
+
+export function buildUserUsageCsv(rows: readonly GatewayUserUsage[], totalUsdMicros: number): string {
+  const header = [
+    "user",
+    "kind",
+    "user_id",
+    "sources",
+    "requests",
+    "input_tokens",
+    "output_tokens",
+    "cached_tokens",
+    "cache_write_tokens",
+    "total_tokens",
+    "usd",
+    "spend_pct",
+    "unpriced_requests",
+  ].join(",");
+  const lines = rows.map((r) => {
+    const pct = totalUsdMicros > 0 ? ((r.usdMicros / totalUsdMicros) * 100).toFixed(2) : "0.00";
+    return [
+      formatCsvValue(r.displayName),
+      formatCsvValue(r.kind),
+      formatCsvValue(r.userId),
+      formatCsvValue(r.sources.length),
+      formatCsvValue(r.requestCount),
+      formatCsvValue(r.inputTokens),
+      formatCsvValue(r.outputTokens),
+      formatCsvValue(r.cachedTokens),
+      formatCsvValue(r.cacheWriteTokens),
+      formatCsvValue(r.totalTokens),
+      formatCsvValue((r.usdMicros / 1_000_000).toFixed(6)),
+      formatCsvValue(pct),
+      formatCsvValue(r.unpricedRequests),
+    ].join(",");
+  });
+  return [header, ...lines].join("\r\n");
+}
+
+// monthOptionsFromEarliest returns descending UTC "YYYY-MM" strings from the
+// current UTC month back to earliestMonth (or the last 12 UTC months when
+// earliestMonth is empty or invalid).
+export function monthOptionsFromEarliest(earliestMonth: string, now: Date = new Date()): string[] {
+  const curY = now.getUTCFullYear();
+  const curM = now.getUTCMonth(); // 0-indexed
+  let startY = curY;
+  let startM = curM - 11;
+  while (startM < 0) {
+    startY -= 1;
+    startM += 12;
+  }
+  const em = earliestMonth.trim();
+  if (UTC_MONTH_RE.test(em)) {
+    const [ey, emon] = em.split("-").map(Number);
+    if (ey < curY || (ey === curY && emon - 1 <= curM)) {
+      startY = ey;
+      startM = emon - 1;
+    }
+  }
+  const out: string[] = [];
+  let y = curY;
+  let m = curM;
+  while (y > startY || (y === startY && m >= startM)) {
+    out.push(`${y}-${String(m + 1).padStart(2, "0")}`);
+    m -= 1;
+    if (m < 0) {
+      y -= 1;
+      m = 11;
+    }
+    if (out.length >= 120) break;
+  }
+  return out;
+}
+
+// fallbackUsersFromCallers produces GatewayUserUsage rows from byKey and byActor
+// when communicating with an older N-1 server that omits byUser.
+export function fallbackUsersFromCallers(
+  byKey: readonly GatewayKeyUsage[],
+  byActor: readonly GatewayActorUsage[],
+  apiKeys: readonly GatewayApiKeyRef[],
+): GatewayUserUsage[] {
+  const rows: GatewayUserUsage[] = [];
+  for (const k of byKey) {
+    const meta = apiKeys.find((a) => a.keyId === k.keyId);
+    const label = meta?.label || (k.keyId.length > 12 ? `${k.keyId.slice(0, 8)}...` : k.keyId);
+    rows.push({
+      userKey: `key:${k.keyId}`,
+      userId: "",
+      displayName: label,
+      kind: "unattributed_key",
+      requestCount: k.requestCount,
+      inputTokens: k.inputTokens,
+      outputTokens: k.outputTokens,
+      cachedTokens: k.cachedTokens,
+      cacheWriteTokens: k.cacheWriteTokens,
+      totalTokens: k.totalTokens,
+      usdMicros: k.usdMicros,
+      unpricedRequests: 0,
+      hasUnpriced: k.hasUnpriced,
+      sources: [{
+        kind: "api_key",
+        keyId: k.keyId,
+        keyLabel: meta?.label ?? "",
+        keyRevoked: Boolean(meta?.revokedAt),
+        actorId: "",
+        authType: "",
+        requestCount: k.requestCount,
+        inputTokens: k.inputTokens,
+        outputTokens: k.outputTokens,
+        cachedTokens: k.cachedTokens,
+        cacheWriteTokens: k.cacheWriteTokens,
+        totalTokens: k.totalTokens,
+        usdMicros: k.usdMicros,
+        hasUnpriced: k.hasUnpriced,
+      }],
+    });
+  }
+  const actorGroups = new Map<string, GatewayUserUsage>();
+  for (const a of byActor) {
+    const norm = a.actorId.trim().toLowerCase();
+    const userKey = `actor:${norm}`;
+    let u = actorGroups.get(userKey);
+    if (!u) {
+      u = {
+        userKey,
+        userId: "",
+        displayName: a.actorId,
+        kind: "external_actor",
+        requestCount: 0,
+        inputTokens: 0,
+        outputTokens: 0,
+        cachedTokens: 0,
+        cacheWriteTokens: 0,
+        totalTokens: 0,
+        usdMicros: 0,
+        unpricedRequests: 0,
+        hasUnpriced: false,
+        sources: [],
+      };
+      actorGroups.set(userKey, u);
+    }
+    u.requestCount += a.requestCount;
+    u.inputTokens += a.inputTokens;
+    u.outputTokens += a.outputTokens;
+    u.cachedTokens += a.cachedTokens;
+    u.cacheWriteTokens += a.cacheWriteTokens;
+    u.totalTokens += a.totalTokens;
+    u.usdMicros += a.usdMicros;
+    if (a.hasUnpriced) u.hasUnpriced = true;
+    u.sources.push({
+      kind: "actor",
+      keyId: "",
+      keyLabel: "",
+      keyRevoked: false,
+      actorId: a.actorId,
+      authType: a.authType,
+      requestCount: a.requestCount,
+      inputTokens: a.inputTokens,
+      outputTokens: a.outputTokens,
+      cachedTokens: a.cachedTokens,
+      cacheWriteTokens: a.cacheWriteTokens,
+      totalTokens: a.totalTokens,
+      usdMicros: a.usdMicros,
+      hasUnpriced: a.hasUnpriced,
+    });
+  }
+  rows.push(...actorGroups.values());
+  rows.sort((a, b) => {
+    if (a.usdMicros !== b.usdMicros) return b.usdMicros - a.usdMicros;
+    if (a.totalTokens !== b.totalTokens) return b.totalTokens - a.totalTokens;
+    return a.displayName.localeCompare(b.displayName);
+  });
+  return rows;
 }
 
 // showGetStarted decides whether the gateway overview opens with its setup

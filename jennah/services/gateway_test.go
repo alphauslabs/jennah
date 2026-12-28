@@ -12,6 +12,7 @@ import (
 	gatewaypb "github.com/alphauslabs/jennah-sdk-go/jennah/gateway/v1"
 	"github.com/alphauslabs/jennah/jennah/app"
 	"github.com/alphauslabs/jennah/pkg/authctx"
+	"github.com/alphauslabs/jennah/pkg/authstore"
 	"github.com/alphauslabs/jennah/pkg/entitlements"
 	"github.com/alphauslabs/jennah/pkg/extension"
 	"github.com/alphauslabs/jennah/pkg/gateway"
@@ -24,13 +25,21 @@ import (
 )
 
 type fakeGatewayStore struct {
-	policies     map[string]map[string]gatewaystore.Policy
-	budgets      map[string]map[string]gatewaystore.Budget
-	events       []gatewaystore.Event
-	tokens       []gatewaystore.GatewayToken
-	prices       map[string]map[string]gatewaystore.Price
-	priceChanges []gatewaystore.PriceChange
-	usageAllTime map[string]gatewaystore.UsageSummary
+	policies        map[string]map[string]gatewaystore.Policy
+	budgets         map[string]map[string]gatewaystore.Budget
+	events          []gatewaystore.Event
+	tokens          []gatewaystore.GatewayToken
+	prices          map[string]map[string]gatewaystore.Price
+	priceChanges    []gatewaystore.PriceChange
+	usageAllTime    map[string]gatewaystore.UsageSummary
+	usageDailyRange map[string]gatewaystore.UsageSummary
+	earliestMonth   map[string]string
+	lastUsageSource string
+	lastDailySince  time.Time
+	lastDailyUntil  time.Time
+	lastSeriesQuery gatewaystore.UsageSeriesQuery
+	usageCalls      int
+	seriesCalls     int
 }
 
 func newFakeGatewayStore() *fakeGatewayStore {
@@ -241,6 +250,7 @@ func (f *fakeGatewayStore) GetUsage(_ context.Context, entID string, since, unti
 			ku.TotalTokens += ev.InputTokens + ev.OutputTokens
 			ku.USDMicros += ev.USDMicros
 			if ev.PricingStatus == gatewaystore.PricingUnpriced {
+				ku.UnpricedRequests++
 				ku.HasUnpriced = true
 			}
 		} else if ev.ActorID != "" {
@@ -258,6 +268,7 @@ func (f *fakeGatewayStore) GetUsage(_ context.Context, entID string, since, unti
 			au.TotalTokens += ev.InputTokens + ev.OutputTokens
 			au.USDMicros += ev.USDMicros
 			if ev.PricingStatus == gatewaystore.PricingUnpriced {
+				au.UnpricedRequests++
 				au.HasUnpriced = true
 			}
 		}
@@ -269,14 +280,47 @@ func (f *fakeGatewayStore) GetUsage(_ context.Context, entID string, since, unti
 		sum.ByActor = append(sum.ByActor, *au)
 	}
 	sum.ByGateway = byGateway.Sorted()
+	f.lastUsageSource = "events"
+	f.usageCalls++
 	return sum, nil
 }
 
 func (f *fakeGatewayStore) GetUsageAllTime(_ context.Context, entID string) (gatewaystore.UsageSummary, error) {
+	f.lastUsageSource = "all_time"
+	f.usageCalls++
 	if sum, ok := f.usageAllTime[entID]; ok {
 		return sum, nil
 	}
-	return f.GetUsage(context.Background(), entID, time.Time{}, time.Now().UTC())
+	sum, err := f.GetUsage(context.Background(), entID, time.Time{}, time.Now().UTC())
+	f.lastUsageSource = "all_time"
+	f.usageCalls-- // GetUsage already incremented
+	return sum, err
+}
+
+func (f *fakeGatewayStore) GetUsageDailyRange(_ context.Context, entID string, since, until time.Time) (gatewaystore.UsageSummary, error) {
+	f.lastUsageSource = "daily_range"
+	f.lastDailySince = since
+	f.lastDailyUntil = until
+	f.usageCalls++
+	if sum, ok := f.usageDailyRange[entID]; ok {
+		return sum, nil
+	}
+	u := until
+	if u.IsZero() {
+		u = time.Now().UTC().Add(24 * time.Hour)
+	}
+	sum, err := f.GetUsage(context.Background(), entID, since, u)
+	sum.ByGateway = nil
+	f.lastUsageSource = "daily_range"
+	f.usageCalls--
+	return sum, err
+}
+
+func (f *fakeGatewayStore) GetEarliestUsageMonth(_ context.Context, entID string) (string, error) {
+	if m, ok := f.earliestMonth[entID]; ok {
+		return m, nil
+	}
+	return "", nil
 }
 
 func (f *fakeGatewayStore) GetUsageSeries(_ context.Context, entID string, q gatewaystore.UsageSeriesQuery) (gatewaystore.UsageSeries, error) {
@@ -284,6 +328,8 @@ func (f *fakeGatewayStore) GetUsageSeries(_ context.Context, entID string, q gat
 	if err != nil {
 		return gatewaystore.UsageSeries{}, err
 	}
+	f.lastSeriesQuery = nq
+	f.seriesCalls++
 	period := gatewaystore.PeriodDaily
 	if nq.Granularity == gatewaystore.GranularityMonthly {
 		period = gatewaystore.PeriodMonthly
@@ -296,8 +342,12 @@ func (f *fakeGatewayStore) GetUsageSeries(_ context.Context, entID string, q gat
 		if nq.Model != "" && ev.Model != nq.Model {
 			continue
 		}
-		if nq.KeyID != "" && ev.KeyID != nq.KeyID {
-			continue
+		if len(nq.KeyIDs) > 0 || len(nq.ActorIDs) > 0 {
+			keyMatch := ev.KeyID != "" && slices.Contains(nq.KeyIDs, ev.KeyID)
+			actorMatch := ev.KeyID == "" && ev.ActorID != "" && slices.Contains(nq.ActorIDs, strings.ToLower(ev.ActorID))
+			if !keyMatch && !actorMatch {
+				continue
+			}
 		}
 		day := gatewaystore.WindowStart(ev.OccurredAt, gatewaystore.PeriodDaily)
 		if day.Before(nq.Since) || !day.Before(nq.Until) {
@@ -1347,5 +1397,278 @@ func TestGatewayDashboardReadCacheAndBypass(t *testing.T) {
 	pols, err := svc.ListGatewayPolicies(ctx, &gatewaypb.ListGatewayPoliciesRequest{})
 	if err != nil || len(pols.GetPolicies()) != 1 || pols.GetPolicies()[0].GetPolicyId() != "p-strong" {
 		t.Fatalf("ListGatewayPolicies = (%v, %v)", pols, err)
+	}
+}
+
+type fakeUsageAuthStore struct {
+	authstore.Backend
+	members []*authstore.Member
+	keys    []*authstore.APIKey
+	err     error
+}
+
+func (f *fakeUsageAuthStore) ListMembers(_ context.Context, _ string) ([]*authstore.Member, error) {
+	if f.err != nil {
+		return nil, f.err
+	}
+	return f.members, nil
+}
+
+func (f *fakeUsageAuthStore) ListAPIKeys(_ context.Context, _ string) ([]*authstore.APIKey, error) {
+	if f.err != nil {
+		return nil, f.err
+	}
+	return f.keys, nil
+}
+
+func TestGatewayUsageMonthRollupRoutingAndByUser(t *testing.T) {
+	st := newFakeGatewayStore()
+	st.earliestMonth = map[string]string{"ent-u": "2026-06"}
+	now := time.Date(2026, 12, 29, 10, 0, 5, 0, time.UTC)
+
+	auth := &fakeUsageAuthStore{
+		members: []*authstore.Member{
+			{UserID: "u-1", Email: "alice@example.com"},
+		},
+		keys: []*authstore.APIKey{
+			{KeyID: "k-1", Label: "alice-laptop", CreatedByUserID: "u-1"},
+			{KeyID: "k-2", Label: "alice-old", CreatedByUserID: "u-1", RevokedAt: now.Add(-24 * time.Hour)},
+			{KeyID: "k-former", Label: "former-key", CreatedByUserID: "u-gone-12345678"},
+			{KeyID: "k-unattr", Label: "shared-ci"},
+		},
+	}
+
+	reg := extension.NewRegistry()
+	reg.SetGatewayRetentionResolver(func(_ context.Context, entID string) int {
+		if entID == "ent-short" {
+			return 30
+		}
+		return 90
+	})
+	appdata := &app.Data{
+		GatewayStore: st,
+		AuthStore:    auth,
+		Extensions:   reg,
+		Config: app.Config{
+			Gateway: &app.GatewayConfig{
+				Enabled:                 true,
+				EventRetentionDays:      90,
+				DashboardUsageCacheTTL:  "60s",
+				DashboardEventsCacheTTL: "15s",
+			},
+		},
+	}
+	svc := NewGateway(context.Background(), appdata).(*gatewayService)
+	svc.readCache.now = func() time.Time { return now }
+
+	ctx := authctx.With(context.Background(), &authctx.Identity{EnterpriseID: "ent-u", UserID: "u-1"})
+	st.events = []gatewaystore.Event{
+		{
+			EnterpriseID: "ent-u", EventID: "ev-k1", OccurredAt: now.Add(-2 * time.Hour),
+			KeyID: "k-1", GatewayTokenID: "tok-1", Model: "claude-sonnet", Outcome: gatewaystore.OutcomeAllow,
+			InputTokens: 1000, OutputTokens: 200, USDMicros: 5000, PricingStatus: gatewaystore.PricingPriced,
+		},
+		{
+			EnterpriseID: "ent-u", EventID: "ev-k2", OccurredAt: now.Add(-3 * time.Hour),
+			KeyID: "k-2", Model: "claude-sonnet", Outcome: gatewaystore.OutcomeAllow,
+			InputTokens: 100, OutputTokens: 50, USDMicros: 0, PricingStatus: gatewaystore.PricingUnpriced,
+		},
+		{
+			EnterpriseID: "ent-u", EventID: "ev-a1", OccurredAt: now.Add(-4 * time.Hour),
+			ActorID: "alice@example.com", AuthType: "otlp_claude_code",
+			Model: "claude-sonnet", Outcome: gatewaystore.OutcomeAllow,
+			InputTokens: 400, OutputTokens: 100, USDMicros: 2000, PricingStatus: gatewaystore.PricingPriced,
+		},
+		{
+			EnterpriseID: "ent-u", EventID: "ev-a2", OccurredAt: now.Add(-5 * time.Hour),
+			ActorID: "ALICE@EXAMPLE.COM", AuthType: "otlp",
+			Model: "gpt-4o", Outcome: gatewaystore.OutcomeAllow,
+			InputTokens: 200, OutputTokens: 50, USDMicros: 1000, PricingStatus: gatewaystore.PricingPriced,
+		},
+		{
+			EnterpriseID: "ent-u", EventID: "ev-a3", OccurredAt: now.Add(-6 * time.Hour),
+			ActorID: "u-1", AuthType: "jwt",
+			Model: "gpt-4o", Outcome: gatewaystore.OutcomeAllow,
+			InputTokens: 100, OutputTokens: 50, USDMicros: 500, PricingStatus: gatewaystore.PricingPriced,
+		},
+		{
+			EnterpriseID: "ent-u", EventID: "ev-former", OccurredAt: now.Add(-7 * time.Hour),
+			KeyID: "k-former", Model: "gpt-4o", Outcome: gatewaystore.OutcomeAllow,
+			InputTokens: 50, OutputTokens: 50, USDMicros: 300, PricingStatus: gatewaystore.PricingPriced,
+		},
+		{
+			EnterpriseID: "ent-u", EventID: "ev-ext", OccurredAt: now.Add(-8 * time.Hour),
+			ActorID: "contractor@other.example", AuthType: "otlp",
+			Model: "gpt-4o", Outcome: gatewaystore.OutcomeAllow,
+			InputTokens: 50, OutputTokens: 50, USDMicros: 200, PricingStatus: gatewaystore.PricingPriced,
+		},
+		{
+			EnterpriseID: "ent-u", EventID: "ev-unattr", OccurredAt: now.Add(-9 * time.Hour),
+			KeyID: "k-unattr", Model: "gpt-4o", Outcome: gatewaystore.OutcomeAllow,
+			InputTokens: 50, OutputTokens: 50, USDMicros: 100, PricingStatus: gatewaystore.PricingPriced,
+		},
+	}
+
+	// Within retention stays on events (preserving by_gateway) and computes by_user.
+	resp, err := svc.GetGatewayUsage(ctx, &gatewaypb.GetGatewayUsageRequest{
+		Since: timestamppb.New(now.AddDate(0, 0, -10)),
+	})
+	if err != nil {
+		t.Fatalf("GetGatewayUsage within retention: %v", err)
+	}
+	if st.lastUsageSource != "events" {
+		t.Fatalf("source = %q, want events", st.lastUsageSource)
+	}
+	if len(resp.GetByGateway()) != 2 {
+		t.Fatalf("expected populated by_gateway, got %+v", resp.GetByGateway())
+	}
+	if resp.GetEarliestMonth() != "2026-06" {
+		t.Fatalf("earliest_month = %q, want 2026-06", resp.GetEarliestMonth())
+	}
+	if len(resp.GetByUser()) != 4 {
+		t.Fatalf("by_user len = %d, want 4: %+v", len(resp.GetByUser()), resp.GetByUser())
+	}
+	alice := resp.GetByUser()[0]
+	if alice.GetUserKey() != "user:u-1" || alice.GetKind() != "member" || alice.GetDisplayName() != "alice@example.com" ||
+		len(alice.GetSources()) != 5 || alice.GetUsdMicros() != 8500 || alice.GetUnpricedRequests() != 1 || !alice.GetHasUnpriced() {
+		t.Fatalf("alice row = %+v", alice)
+	}
+	if resp.GetByUser()[1].GetKind() != "former_member" || resp.GetByUser()[2].GetKind() != "external_actor" || resp.GetByUser()[3].GetKind() != "unattributed_key" {
+		t.Fatalf("unexpected kinds: %+v", resp.GetByUser())
+	}
+	var sawRevoked bool
+	for _, src := range alice.GetSources() {
+		if src.GetKeyId() == "k-2" && src.GetKeyRevoked() && src.GetKeyLabel() == "alice-old" {
+			sawRevoked = true
+		}
+	}
+	if !sawRevoked {
+		t.Fatalf("missing revoked key metadata in alice sources: %+v", alice.GetSources())
+	}
+
+	// Month query routes to daily_range with exact UTC month bounds.
+	if _, err := svc.GetGatewayUsage(ctx, &gatewaypb.GetGatewayUsageRequest{Month: "2026-08"}); err != nil {
+		t.Fatalf("GetGatewayUsage month: %v", err)
+	}
+	if st.lastUsageSource != "daily_range" ||
+		!st.lastDailySince.Equal(time.Date(2026, 8, 1, 0, 0, 0, 0, time.UTC)) ||
+		!st.lastDailyUntil.Equal(time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC)) {
+		t.Fatalf("month routing = (src=%q, since=%v, until=%v)", st.lastUsageSource, st.lastDailySince, st.lastDailyUntil)
+	}
+
+	// UTC-midnight since predating eventRetentionDays routes to daily_range.
+	oldSince := time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC)
+	if _, err := svc.GetGatewayUsage(ctx, &gatewaypb.GetGatewayUsageRequest{
+		Since: timestamppb.New(oldSince),
+	}); err != nil {
+		t.Fatalf("GetGatewayUsage old range: %v", err)
+	}
+	if st.lastUsageSource != "daily_range" || !st.lastDailySince.Equal(oldSince) || !st.lastDailyUntil.IsZero() {
+		t.Fatalf("old range routing = (src=%q, since=%v, until=%v)", st.lastUsageSource, st.lastDailySince, st.lastDailyUntil)
+	}
+
+	// Per-enterprise retention override (30d) routes 45d-ago UTC midnight to daily_range.
+	shortCtx := authctx.With(context.Background(), &authctx.Identity{EnterpriseID: "ent-short", UserID: "u-1"})
+	d45 := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
+	if _, err := svc.GetGatewayUsage(shortCtx, &gatewaypb.GetGatewayUsageRequest{
+		Since: timestamppb.New(d45),
+	}); err != nil {
+		t.Fatalf("GetGatewayUsage short retention: %v", err)
+	}
+	if st.lastUsageSource != "daily_range" {
+		t.Fatalf("short retention source = %q, want daily_range", st.lastUsageSource)
+	}
+
+	// Closed date range stays cached across minute boundaries within TTL.
+	closedReq := &gatewaypb.GetGatewayUsageRequest{
+		Since: timestamppb.New(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)),
+		Until: timestamppb.New(time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)),
+	}
+	c1, err := svc.GetGatewayUsage(ctx, closedReq)
+	if err != nil || c1.GetFromCache() {
+		t.Fatalf("c1 = (fromCache=%v, err=%v)", c1.GetFromCache(), err)
+	}
+	now = time.Date(2026, 12, 29, 10, 1, 2, 0, time.UTC)
+	c2, err := svc.GetGatewayUsage(ctx, closedReq)
+	if err != nil || !c2.GetFromCache() {
+		t.Fatalf("c2 expected cache hit across minute boundary, got (fromCache=%v, err=%v)", c2.GetFromCache(), err)
+	}
+
+	// Validation errors.
+	for name, badReq := range map[string]*gatewaypb.GetGatewayUsageRequest{
+		"month+allTime": {Month: "2026-08", AllTime: true},
+		"month+since":   {Month: "2026-08", Since: timestamppb.New(oldSince)},
+		"month+until":   {Month: "2026-08", Until: timestamppb.New(now)},
+		"month bad 13":  {Month: "2026-13"},
+		"month short":   {Month: "2026-8"},
+		"since==until":  {Since: timestamppb.New(oldSince), Until: timestamppb.New(oldSince)},
+		"since>until":   {Since: timestamppb.New(now), Until: timestamppb.New(oldSince)},
+	} {
+		if _, err := svc.GetGatewayUsage(ctx, badReq); status.Code(err) != codes.InvalidArgument {
+			t.Errorf("%s: got %v, want InvalidArgument", name, err)
+		}
+	}
+
+	// Graceful AuthStore degradation still returns totals and fallback by_user.
+	auth.err = fmt.Errorf("auth store down")
+	fb, err := svc.GetGatewayUsage(ctx, &gatewaypb.GetGatewayUsageRequest{
+		Since:       timestamppb.New(now.AddDate(0, 0, -10)),
+		BypassCache: true,
+	})
+	if err != nil {
+		t.Fatalf("AuthStore fallback failed: %v", err)
+	}
+	if len(fb.GetByUser()) == 0 || fb.GetTotalRequests() != 8 {
+		t.Fatalf("AuthStore fallback response = (req=%d, byUser=%+v)", fb.GetTotalRequests(), fb.GetByUser())
+	}
+}
+
+func TestGatewayUsageSeriesUserAndValidation(t *testing.T) {
+	st := newFakeGatewayStore()
+	auth := &fakeUsageAuthStore{
+		members: []*authstore.Member{{UserID: "u-1", Email: "Alice@Example.com"}},
+		keys: []*authstore.APIKey{
+			{KeyID: "k-1", CreatedByUserID: "u-1"},
+			{KeyID: "k-2", CreatedByUserID: "u-2"},
+		},
+	}
+	svc := NewGateway(context.Background(), &app.Data{
+		GatewayStore: st,
+		AuthStore:    auth,
+		Config:       app.Config{Gateway: &app.GatewayConfig{Enabled: true, DashboardUsageCacheTTL: "60s"}},
+	}).(*gatewayService)
+	ctx := authctx.With(context.Background(), &authctx.Identity{EnterpriseID: "ent-s", UserID: "u-1"})
+
+	// user_id expands to owned keys + [lower(user_id), lower(email)].
+	if _, err := svc.GetGatewayUsageSeries(ctx, &gatewaypb.GetGatewayUsageSeriesRequest{
+		Granularity: gatewaypb.GatewayUsageGranularity_GATEWAY_USAGE_GRANULARITY_MONTHLY,
+		UserId:      "u-1",
+	}); err != nil {
+		t.Fatalf("GetGatewayUsageSeries user_id: %v", err)
+	}
+	if !slices.Equal(st.lastSeriesQuery.KeyIDs, []string{"k-1"}) ||
+		!slices.Equal(st.lastSeriesQuery.ActorIDs, []string{"alice@example.com", "u-1"}) {
+		t.Fatalf("expanded query = %+v", st.lastSeriesQuery)
+	}
+
+	// Over-limit filter slices and conflicts return InvalidArgument.
+	tooMany := make([]string, 101)
+	for i := range tooMany {
+		tooMany[i] = fmt.Sprintf("id-%d", i)
+	}
+	for name, badReq := range map[string]*gatewaypb.GetGatewayUsageSeriesRequest{
+		"key_ids>100":     {KeyIds: tooMany},
+		"actor_ids>100":   {ActorIds: tooMany},
+		"user+key_id":     {UserId: "u-1", KeyId: "k-1"},
+		"user+key_ids":    {UserId: "u-1", KeyIds: []string{"k-1"}},
+		"user+actor_id":   {UserId: "u-1", ActorId: "alice@example.com"},
+		"user+actor_ids":  {UserId: "u-1", ActorIds: []string{"alice@example.com"}},
+		"model+actor_id":  {Model: "claude-sonnet", ActorId: "alice@example.com"},
+		"model+actor_ids": {Model: "claude-sonnet", ActorIds: []string{"alice@example.com"}},
+		"model+user_id":   {Model: "claude-sonnet", UserId: "u-1"},
+	} {
+		if _, err := svc.GetGatewayUsageSeries(ctx, badReq); status.Code(err) != codes.InvalidArgument {
+			t.Errorf("%s: got %v, want InvalidArgument", name, err)
+		}
 	}
 }

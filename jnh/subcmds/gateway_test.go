@@ -529,3 +529,98 @@ func TestGatewayStatusShowsOTLPHTTPEndpoint(t *testing.T) {
 		t.Fatalf("status table output missing OTLP HTTP endpoint:\n%s", out)
 	}
 }
+
+func TestGatewayUsageRangePresetsBareDatesAndByUser(t *testing.T) {
+	now := time.Date(2026, 12, 29, 10, 0, 0, 0, time.UTC)
+
+	// Bare UTC dates parse to midnight UTC.
+	d, err := parseGatewayTimeFlag("--since", "2026-06-01", now)
+	if err != nil || !d.Equal(time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)) {
+		t.Fatalf("parseGatewayTimeFlag bare date = (%v, %v)", d, err)
+	}
+	if _, err := parseGatewayTimeFlag("--since", "2026-13-01", now); err == nil {
+		t.Fatal("expected error for invalid bare date")
+	}
+
+	// Preset resolution matches Console definitions.
+	mtdS, mtdU, mtdAll, err := resolveGatewayRangePreset("MTD", now)
+	if err != nil || mtdAll || !mtdS.Equal(time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)) || !mtdU.IsZero() {
+		t.Fatalf("mtd = (%v, %v, %v, %v)", mtdS, mtdU, mtdAll, err)
+	}
+	lmS, lmU, lmAll, err := resolveGatewayRangePreset("last-month", now)
+	if err != nil || lmAll || !lmS.Equal(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)) || !lmU.Equal(time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)) {
+		t.Fatalf("last-month = (%v, %v, %v, %v)", lmS, lmU, lmAll, err)
+	}
+	l3S, l3U, l3All, err := resolveGatewayRangePreset("last-3m", now)
+	if err != nil || l3All || !l3S.Equal(time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)) || !l3U.IsZero() {
+		t.Fatalf("last-3m = (%v, %v, %v, %v)", l3S, l3U, l3All, err)
+	}
+	if _, _, aAll, err := resolveGatewayRangePreset("all", now); err != nil || !aAll {
+		t.Fatalf("all = (%v, %v)", aAll, err)
+	}
+	if _, _, _, err := resolveGatewayRangePreset("bogus", now); err == nil {
+		t.Fatal("expected error for invalid --range preset")
+	}
+
+	// --month and --by-user render table without conflicting with default --since.
+	answers := map[string]string{
+		"GET /v1/gateway/usage": `{
+			"totalRequests": 3,
+			"earliestMonth": "2026-06",
+			"byUser": [{
+				"userKey": "user:u-1",
+				"userId": "u-1",
+				"displayName": "alice@example.com",
+				"kind": "member",
+				"requestCount": 3,
+				"totalTokens": 1500,
+				"usdMicros": 4200,
+				"inputTokens": 1000,
+				"outputTokens": 500,
+				"cachedTokens": 100,
+				"cacheWriteTokens": 50,
+				"unpricedRequests": 1,
+				"sources": [{"kind": "api_key", "keyId": "k-1"}, {"kind": "actor", "actorId": "alice@example.com", "authType": "otlp"}]
+			}]
+		}`,
+		"GET /v1/gateway/usage/series": `{"buckets": []}`,
+	}
+	out, _, _, err := gatewayCall(t, "", FormatTable, answers, "usage", "--month", "2026-11", "--by-user")
+	if err != nil {
+		t.Fatalf("usage --month --by-user: %v", err)
+	}
+	for _, want := range []string{"USER", "KIND", "SOURCES", "CACHE_WRITE", "alice@example.com", "member"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("output missing %q:\n%s", want, out)
+		}
+	}
+
+	// --range mtd --by-user does not conflict with default --since.
+	if _, _, _, err := gatewayCall(t, "", FormatTable, answers, "usage", "--range", "mtd", "--by-user"); err != nil {
+		t.Fatalf("usage --range mtd --by-user: %v", err)
+	}
+
+	// Conflicting flags are rejected locally.
+	for _, args := range [][]string{
+		{"usage", "--month", "2026-11", "--since", "7d"},
+		{"usage", "--month", "2026-11", "--range", "mtd"},
+		{"usage", "--range", "mtd", "--since", "7d"},
+		{"usage", "--range", "mtd", "--until", "2026-12-20"},
+		{"usage", "--range", "mtd", "--all"},
+		{"usage", "--range", "mtd", "--daily"},
+		{"usage", "--by-user", "--daily"},
+		{"usage", "--monthly", "--user", "u-1", "--key-id", "k-1"},
+		{"usage", "--monthly", "--user", "u-1", "--model", "gpt-4o"},
+		{"usage", "--daily", "--actor-id", "alice@example.com", "--model", "gpt-4o"},
+		{"usage", "--actor-id", "alice@example.com"},
+	} {
+		if _, _, _, err := gatewayCall(t, "", FormatTable, answers, args...); err == nil {
+			t.Errorf("expected error for args %v", args)
+		}
+	}
+
+	// --monthly --user forwards userId to series endpoint.
+	if _, _, _, err := gatewayCall(t, "", FormatTable, answers, "usage", "--monthly", "--user", "u-1"); err != nil {
+		t.Fatalf("usage --monthly --user: %v", err)
+	}
+}

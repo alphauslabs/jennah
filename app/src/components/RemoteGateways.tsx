@@ -13,6 +13,7 @@ import {
   showRemoteGatewayGuide,
   visibleGatewayTokens,
   type GatewayApiKeyRef,
+  type GatewayCustomRange,
   type GatewayEffect,
   type GatewayToken,
   type GatewayTokenKind,
@@ -35,6 +36,8 @@ export default function RemoteGateways({
   usage = null,
   usageLoading = false,
   range = "24h",
+  customRange,
+  eventRetentionDays = 90,
   onRangeChange,
   canReadEvents = false,
   apiKeys = [],
@@ -58,6 +61,8 @@ export default function RemoteGateways({
   usage?: GatewayUsage | null;
   usageLoading?: boolean;
   range?: GatewayWindowRange;
+  customRange?: GatewayCustomRange;
+  eventRetentionDays?: number;
   onRangeChange?: (r: GatewayWindowRange) => void;
   canReadEvents?: boolean;
   apiKeys?: GatewayApiKeyRef[];
@@ -159,6 +164,8 @@ export default function RemoteGateways({
           maxTokens={maxTokens}
           maxOtlpTokens={maxOtlpTokens}
           range={range}
+          customRange={customRange}
+          eventRetentionDays={eventRetentionDays}
           rangeLoading={usageLoading}
           onRangeChange={onRangeChange}
           canReadEvents={canReadEvents}

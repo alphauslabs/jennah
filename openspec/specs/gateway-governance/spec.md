@@ -711,3 +711,14 @@ Jennah SHALL maintain a daily actor usage rollup table (`GatewayActorUsageDaily`
 #### Scenario: Actor rollups survive event retention expiry
 - **WHEN** raw audit events expire and are deleted after `eventRetentionDays`
 - **THEN** the corresponding actor rollup rows remain intact and continue contributing to all-time `by_actor` breakdowns
+
+### Requirement: Monthly, historical UTC-day, and per-user gateway usage rollups
+`GatewayService.GetGatewayUsage` SHALL accept an additive `month` (`YYYY-MM`, UTC, mutually exclusive with `all_time`, `since`, and `until`), reject bounded requests where `since >= until`, route UTC-day-aligned requests whose `since` predates `eventRetentionDays` to `GetUsageDailyRange` across `GatewayUsageDaily` and `GatewayActorUsageDaily` (while keeping windows within retention on `GatewayEvents` to preserve `by_gateway`), return `earliest_month`, and compute `by_user` server-side by attributing API keys to `created_by_user_id` and merging non-key actors across `auth_type` by exact `user_id` or case-insensitive `email` (with graceful degradation when `AuthStore` is unavailable). `GetGatewayUsageSeries` SHALL accept additive `actor_id`, `key_ids`, `actor_ids`, and `user_id` filters (rejecting `model` combined with actor/user filters, `user_id` combined with explicit caller filters, and caller-supplied lists exceeding 100 entries). `jnh gateway usage` SHALL expose `--month`, `--range` (`24h`, `mtd`, `last-month`, `last-3m`, and `all`), bare `YYYY-MM-DD` UTC midnight parsing on `--since` and `--until`, `--by-user`, `--actor-id`, and `--user`, and MCP `get_gateway_usage` SHALL expose `month`, `byUser`, `moreUsers`, and `earliestMonth`.
+
+#### Scenario: Historical month or custom UTC range survives event retention
+- **WHEN** a caller requests `month = "2026-08"` or a UTC-midnight `since` predating `eventRetentionDays`
+- **THEN** `GetGatewayUsage` aggregates `GatewayUsageDaily` and `GatewayActorUsageDaily` without TTL loss and returns `by_user` and `earliest_month`
+
+#### Scenario: CLI preset ranges and bare UTC dates
+- **WHEN** a user runs `jnh gateway usage --range mtd --by-user` or `jnh gateway usage --since 2026-06-01 --until 2026-06-16`
+- **THEN** the CLI resolves the UTC midnight bounds cleanly without conflicting with the default `--since` flag and prints the requested table or series

@@ -509,10 +509,21 @@ func TestGatewayUsageAndEvents(t *testing.T) {
 	now := timestamppb.Now()
 	keys := make([]*gatewaypb.GatewayKeyUsage, 0, 25)
 	actors := make([]*gatewaypb.GatewayActorUsage, 0, 25)
+	users := make([]*gatewaypb.GatewayUserUsage, 0, 25)
 	models := make([]*gatewaypb.GatewayModelUsage, 0, 25)
 	for i := range 25 {
 		keys = append(keys, &gatewaypb.GatewayKeyUsage{KeyId: fmt.Sprintf("k-%d", i), UsdMicros: 1_000_000})
 		actors = append(actors, &gatewaypb.GatewayActorUsage{ActorId: fmt.Sprintf("user-%d@example.com", i), AuthType: "otlp_claude_code", UsdMicros: 250_000})
+		users = append(users, &gatewaypb.GatewayUserUsage{
+			UserKey:     fmt.Sprintf("user:u-%d", i),
+			UserId:      fmt.Sprintf("u-%d", i),
+			DisplayName: fmt.Sprintf("user-%d@example.com", i),
+			Kind:        "member",
+			UsdMicros:   1_250_000,
+			Sources: []*gatewaypb.GatewayUserUsageSource{
+				{Kind: "api_key", KeyId: fmt.Sprintf("k-%d", i), UsdMicros: 1_000_000},
+			},
+		})
 		models = append(models, &gatewaypb.GatewayModelUsage{Model: fmt.Sprintf("m-%d", i), UsdMicros: 500_000})
 	}
 	b.gatewayUsage = &gatewaypb.GetGatewayUsageResponse{
@@ -530,7 +541,9 @@ func TestGatewayUsageAndEvents(t *testing.T) {
 		UsdMicros:        12_345_678,
 		ByKey:            keys,
 		ByActor:          actors,
+		ByUser:           users,
 		ByModel:          models,
+		EarliestMonth:    "2026-06",
 	}
 	b.gatewayEvents = &gatewaypb.ListGatewayEventsResponse{
 		NextPageToken: "ev-p2",
@@ -590,10 +603,20 @@ func TestGatewayUsageAndEvents(t *testing.T) {
 		t.Fatalf("allTime usage = %+v, req = %v", allUsage, b.gatewayUsageReqs[1])
 	}
 
-	// Reject allTime combined with since/until and malformed timestamps locally.
+	// month usage query forwards month and returns byUser, moreUsers, and earliestMonth.
+	var monthUsage GetGatewayUsageOutput
+	call(t, cs, ToolGetGatewayUsage, map[string]any{"month": "2026-11", "top": 20}, &monthUsage)
+	if b.gatewayUsageReqs[2].GetMonth() != "2026-11" || len(monthUsage.ByUser) != 20 || !monthUsage.MoreUsers || monthUsage.EarliestMonth != "2026-06" || monthUsage.ByUser[0].USD != "$1.2500" {
+		t.Fatalf("month usage = %+v, req = %v", monthUsage, b.gatewayUsageReqs[2])
+	}
+
+	// Reject month/allTime conflicts and malformed timestamps locally.
 	for _, bad := range []map[string]any{
 		{"allTime": true, "since": "2026-11-01T00:00:00Z"},
 		{"allTime": true, "until": "2026-11-02T00:00:00Z"},
+		{"month": "2026-11", "allTime": true},
+		{"month": "2026-11", "since": "2026-11-01T00:00:00Z"},
+		{"month": "2026-11", "until": "2026-11-02T00:00:00Z"},
 		{"since": "not-a-timestamp"},
 		{"until": "yesterday"},
 	} {

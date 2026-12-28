@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -11,6 +12,7 @@ import (
 	"github.com/alphauslabs/jennah/jennah/app"
 	"github.com/alphauslabs/jennah/pkg/approvals"
 	"github.com/alphauslabs/jennah/pkg/authctx"
+	"github.com/alphauslabs/jennah/pkg/authstore"
 	"github.com/alphauslabs/jennah/pkg/entitlements"
 	"github.com/alphauslabs/jennah/pkg/gateway"
 	"github.com/alphauslabs/jennah/pkg/gatewaystore"
@@ -27,6 +29,8 @@ import (
 type dashboardHotReader interface {
 	GetUsageHot(ctx context.Context, enterpriseID string, since, until time.Time) (gatewaystore.UsageSummary, error)
 	GetUsageAllTimeHot(ctx context.Context, enterpriseID string) (gatewaystore.UsageSummary, error)
+	GetUsageDailyRangeHot(ctx context.Context, enterpriseID string, since, until time.Time) (gatewaystore.UsageSummary, error)
+	GetEarliestUsageMonthHot(ctx context.Context, enterpriseID string) (string, error)
 	GetUsageSeriesHot(ctx context.Context, enterpriseID string, q gatewaystore.UsageSeriesQuery) (gatewaystore.UsageSeries, error)
 	ListEventsHot(ctx context.Context, enterpriseID string, filter gatewaystore.EventFilter) (gatewaystore.EventPage, error)
 	ListActiveTokenCountHot(ctx context.Context, enterpriseID string) (int32, error)
@@ -123,17 +127,10 @@ func (s *gatewayService) GetGatewayStatus(ctx context.Context, in *gatewaypb.Get
 	}
 	maxTokens, activeTokens, maxOTLPTokens, activeOTLPTokens, fromCache, cachedAt := s.gatewayTokenCounts(ctx, id.EnterpriseID, in.GetBypassCache())
 	cfg := s.resolvedConfig()
-	retentionDays := cfg.EventRetentionDays
+	retentionDays := s.eventRetentionDays(ctx, id.EnterpriseID)
 	var monthlyEventsLimit, monthlyEventsUsed int64
 	var auditStoragePaused bool
 	if !s.unmetered() {
-		if s.appdata != nil && s.appdata.Extensions != nil {
-			if fn := s.appdata.Extensions.GatewayRetentionResolver(); fn != nil {
-				if days := fn(ctx, id.EnterpriseID); days > 0 {
-					retentionDays = days
-				}
-			}
-		}
 		if st, ok := entitlements.From(ctx); ok {
 			if m := st.Ent().MaxGatewayEventsPerMonth; m > 0 {
 				monthlyEventsLimit = m
@@ -522,6 +519,241 @@ func (s *gatewayService) ListGatewayEvents(ctx context.Context, in *gatewaypb.Li
 	return resp, nil
 }
 
+func (s *gatewayService) eventRetentionDays(ctx context.Context, enterpriseID string) int {
+	cfg := s.resolvedConfig()
+	retentionDays := cfg.EventRetentionDays
+	if !s.unmetered() && s.appdata != nil && s.appdata.Extensions != nil {
+		if fn := s.appdata.Extensions.GatewayRetentionResolver(); fn != nil {
+			if days := fn(ctx, enterpriseID); days > 0 {
+				retentionDays = days
+			}
+		}
+	}
+	return retentionDays
+}
+
+const maxSeriesFilterItems = 100
+
+func parseUTCMonthParam(raw string) (time.Time, time.Time, error) {
+	if len(raw) != 7 || raw[4] != '-' {
+		return time.Time{}, time.Time{}, status.Errorf(codes.InvalidArgument, "month %q must be in YYYY-MM format", raw)
+	}
+	for _, i := range []int{0, 1, 2, 3, 5, 6} {
+		if raw[i] < '0' || raw[i] > '9' {
+			return time.Time{}, time.Time{}, status.Errorf(codes.InvalidArgument, "month %q must be in YYYY-MM format", raw)
+		}
+	}
+	t, err := time.Parse("2006-01", raw)
+	if err != nil {
+		return time.Time{}, time.Time{}, status.Errorf(codes.InvalidArgument, "month %q must be a valid UTC calendar month (YYYY-MM)", raw)
+	}
+	start := time.Date(t.Year(), t.Month(), 1, 0, 0, 0, 0, time.UTC)
+	return start, start.AddDate(0, 1, 0), nil
+}
+
+func shortCallerID(id string) string {
+	s := strings.TrimSpace(id)
+	if len(s) <= 12 {
+		return s
+	}
+	return s[:8] + "..."
+}
+
+func (s *gatewayService) loadIdentityMaps(ctx context.Context, enterpriseID string) (map[string]*authstore.Member, map[string]*authstore.Member, map[string]*authstore.APIKey, bool) {
+	if s.appdata == nil || s.appdata.AuthStore == nil {
+		return nil, nil, nil, false
+	}
+	members, merr := s.appdata.AuthStore.ListMembers(ctx, enterpriseID)
+	if merr != nil {
+		glog.Warningf("gateway usage: list members enterprise=%s: %v", enterpriseID, merr)
+	}
+	keys, kerr := s.appdata.AuthStore.ListAPIKeys(ctx, enterpriseID)
+	if kerr != nil {
+		glog.Warningf("gateway usage: list api keys enterprise=%s: %v", enterpriseID, kerr)
+	}
+	if merr != nil && kerr != nil {
+		return nil, nil, nil, false
+	}
+	memberByID := make(map[string]*authstore.Member, len(members))
+	memberByEmail := make(map[string]*authstore.Member, len(members))
+	for _, m := range members {
+		if m == nil {
+			continue
+		}
+		memberByID[m.UserID] = m
+		if em := strings.ToLower(strings.TrimSpace(m.Email)); em != "" {
+			memberByEmail[em] = m
+		}
+	}
+	keyByID := make(map[string]*authstore.APIKey, len(keys))
+	for _, k := range keys {
+		if k == nil {
+			continue
+		}
+		keyByID[k.KeyID] = k
+	}
+	return memberByID, memberByEmail, keyByID, true
+}
+
+func (s *gatewayService) buildUserUsage(ctx context.Context, enterpriseID string, byKey []gatewaystore.KeyUsage, byActor []gatewaystore.ActorUsage) []*gatewaypb.GatewayUserUsage {
+	if len(byKey) == 0 && len(byActor) == 0 {
+		return nil
+	}
+	memberByID, memberByEmail, keyByID, _ := s.loadIdentityMaps(ctx, enterpriseID)
+
+	users := map[string]*gatewaypb.GatewayUserUsage{}
+	getOrCreate := func(userKey, userID, displayName, kind string) *gatewaypb.GatewayUserUsage {
+		u := users[userKey]
+		if u == nil {
+			u = &gatewaypb.GatewayUserUsage{
+				UserKey:     userKey,
+				UserId:      userID,
+				DisplayName: displayName,
+				Kind:        kind,
+			}
+			users[userKey] = u
+		}
+		return u
+	}
+	addSource := func(u *gatewaypb.GatewayUserUsage, src *gatewaypb.GatewayUserUsageSource, unpricedReqs int64) {
+		u.RequestCount += src.RequestCount
+		u.InputTokens += src.InputTokens
+		u.OutputTokens += src.OutputTokens
+		u.CachedTokens += src.CachedTokens
+		u.CacheWriteTokens += src.CacheWriteTokens
+		u.TotalTokens += src.TotalTokens
+		u.UsdMicros += src.UsdMicros
+		u.UnpricedRequests += unpricedReqs
+		if src.HasUnpriced {
+			u.HasUnpriced = true
+		}
+		u.Sources = append(u.Sources, src)
+	}
+
+	for _, k := range byKey {
+		var (
+			userKey, userID, displayName, kind, keyLabel string
+			keyRevoked                                   bool
+		)
+		meta := keyByID[k.KeyID]
+		if meta != nil {
+			keyLabel = meta.Label
+			keyRevoked = !meta.RevokedAt.IsZero()
+		}
+		if meta != nil && strings.TrimSpace(meta.CreatedByUserID) != "" {
+			creator := strings.TrimSpace(meta.CreatedByUserID)
+			userKey = "user:" + creator
+			userID = creator
+			if m := memberByID[creator]; m != nil {
+				kind = "member"
+				displayName = strings.TrimSpace(m.Email)
+				if displayName == "" {
+					displayName = shortCallerID(creator)
+				}
+			} else {
+				kind = "former_member"
+				displayName = shortCallerID(creator)
+			}
+		} else {
+			userKey = "key:" + k.KeyID
+			kind = "unattributed_key"
+			if strings.TrimSpace(keyLabel) != "" {
+				displayName = strings.TrimSpace(keyLabel)
+			} else {
+				displayName = shortCallerID(k.KeyID)
+			}
+		}
+		u := getOrCreate(userKey, userID, displayName, kind)
+		addSource(u, &gatewaypb.GatewayUserUsageSource{
+			Kind:             "api_key",
+			KeyId:            k.KeyID,
+			KeyLabel:         keyLabel,
+			KeyRevoked:       keyRevoked,
+			RequestCount:     k.RequestCount,
+			InputTokens:      k.InputTokens,
+			OutputTokens:     k.OutputTokens,
+			CachedTokens:     k.CachedTokens,
+			CacheWriteTokens: k.CacheWriteTokens,
+			TotalTokens:      k.TotalTokens,
+			UsdMicros:        k.USDMicros,
+			HasUnpriced:      k.HasUnpriced,
+		}, k.UnpricedRequests)
+	}
+
+	for _, a := range byActor {
+		var userKey, userID, displayName, kind string
+		m := memberByID[a.ActorID]
+		if m == nil {
+			m = memberByEmail[strings.ToLower(strings.TrimSpace(a.ActorID))]
+		}
+		if m != nil {
+			userKey = "user:" + m.UserID
+			userID = m.UserID
+			kind = "member"
+			displayName = strings.TrimSpace(m.Email)
+			if displayName == "" {
+				displayName = shortCallerID(m.UserID)
+			}
+		} else {
+			userKey = "actor:" + strings.ToLower(strings.TrimSpace(a.ActorID))
+			kind = "external_actor"
+			displayName = a.ActorID
+		}
+		u := getOrCreate(userKey, userID, displayName, kind)
+		addSource(u, &gatewaypb.GatewayUserUsageSource{
+			Kind:             "actor",
+			ActorId:          a.ActorID,
+			AuthType:         a.AuthType,
+			RequestCount:     a.RequestCount,
+			InputTokens:      a.InputTokens,
+			OutputTokens:     a.OutputTokens,
+			CachedTokens:     a.CachedTokens,
+			CacheWriteTokens: a.CacheWriteTokens,
+			TotalTokens:      a.TotalTokens,
+			UsdMicros:        a.USDMicros,
+			HasUnpriced:      a.HasUnpriced,
+		}, a.UnpricedRequests)
+	}
+
+	out := make([]*gatewaypb.GatewayUserUsage, 0, len(users))
+	for _, u := range users {
+		sort.Slice(u.Sources, func(i, j int) bool {
+			si, sj := u.Sources[i], u.Sources[j]
+			if si.UsdMicros != sj.UsdMicros {
+				return si.UsdMicros > sj.UsdMicros
+			}
+			if si.TotalTokens != sj.TotalTokens {
+				return si.TotalTokens > sj.TotalTokens
+			}
+			if si.Kind != sj.Kind {
+				return si.Kind < sj.Kind
+			}
+			if si.Kind == "api_key" {
+				return si.KeyId < sj.KeyId
+			}
+			if si.ActorId != sj.ActorId {
+				return si.ActorId < sj.ActorId
+			}
+			return si.AuthType < sj.AuthType
+		})
+		out = append(out, u)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		ui, uj := out[i], out[j]
+		if ui.UsdMicros != uj.UsdMicros {
+			return ui.UsdMicros > uj.UsdMicros
+		}
+		if ui.TotalTokens != uj.TotalTokens {
+			return ui.TotalTokens > uj.TotalTokens
+		}
+		if ui.DisplayName != uj.DisplayName {
+			return ui.DisplayName < uj.DisplayName
+		}
+		return ui.UserKey < uj.UserKey
+	})
+	return out
+}
+
 func (s *gatewayService) GetGatewayUsage(ctx context.Context, in *gatewaypb.GetGatewayUsageRequest) (*gatewaypb.GetGatewayUsageResponse, error) {
 	id, err := callerIdentity(ctx)
 	if err != nil {
@@ -532,46 +764,86 @@ func (s *gatewayService) GetGatewayUsage(ctx context.Context, in *gatewaypb.GetG
 		return nil, err
 	}
 	allTime := in.GetAllTime()
-	var since, until time.Time
-	if allTime {
+	month := strings.TrimSpace(in.GetMonth())
+	var since, until, monthSince, monthUntil time.Time
+	switch {
+	case month != "":
+		if allTime || in.GetSince() != nil || in.GetUntil() != nil {
+			return nil, status.Error(codes.InvalidArgument, "month cannot be combined with all_time, since, or until")
+		}
+		monthSince, monthUntil, err = parseUTCMonthParam(month)
+		if err != nil {
+			return nil, err
+		}
+	case allTime:
 		if in.GetSince() != nil || in.GetUntil() != nil {
 			return nil, status.Error(codes.InvalidArgument, "all_time cannot be combined with since or until")
 		}
-	} else {
+	default:
 		if in.GetSince() != nil {
 			since = in.GetSince().AsTime().UTC()
 		}
 		if in.GetUntil() != nil {
 			until = in.GetUntil().AsTime().UTC()
 		}
+		if !since.IsZero() && !until.IsZero() && !since.Before(until) {
+			return nil, status.Error(codes.InvalidArgument, "since must be before until")
+		}
 	}
+	now := s.readCache.now().UTC()
+	retDays := s.eventRetentionDays(ctx, id.EnterpriseID)
+	if retDays <= 0 {
+		retDays = gatewaystore.DefaultEventRetentionDays
+	}
+	retentionCutoff := now.AddDate(0, 0, -retDays)
+	useDailyRange := !allTime && month == "" &&
+		!since.IsZero() &&
+		since.Equal(gatewaystore.WindowStart(since, gatewaystore.PeriodDaily)) &&
+		(until.IsZero() || until.Equal(gatewaystore.WindowStart(until, gatewaystore.PeriodDaily))) &&
+		since.Before(retentionCutoff)
+
 	bypass := in.GetBypassCache()
-	cacheKey := usageCacheKey(id.EnterpriseID, allTime, since, until, s.readCache.now())
+	cacheKey := usageCacheKey(id.EnterpriseID, allTime, month, since, until, now)
 	resp, fromCache, cachedAt, err := s.readCache.usage.GetOrLoad(ctx, cacheKey, bypass, func(loadCtx context.Context) (*gatewaypb.GetGatewayUsageResponse, error) {
 		var (
-			sum  gatewaystore.UsageSummary
-			lerr error
+			sum           gatewaystore.UsageSummary
+			earliestMonth string
+			lerr          error
 		)
-		if allTime {
-			if !bypass {
-				if hr, ok := st.(dashboardHotReader); ok {
-					sum, lerr = hr.GetUsageAllTimeHot(loadCtx, id.EnterpriseID)
-				} else {
-					sum, lerr = st.GetUsageAllTime(loadCtx, id.EnterpriseID)
-				}
+		hr, isHot := st.(dashboardHotReader)
+		switch {
+		case allTime:
+			if !bypass && isHot {
+				sum, lerr = hr.GetUsageAllTimeHot(loadCtx, id.EnterpriseID)
 			} else {
 				sum, lerr = st.GetUsageAllTime(loadCtx, id.EnterpriseID)
 			}
-		} else {
-			if !bypass {
-				if hr, ok := st.(dashboardHotReader); ok {
-					sum, lerr = hr.GetUsageHot(loadCtx, id.EnterpriseID, since, until)
-				} else {
-					sum, lerr = st.GetUsage(loadCtx, id.EnterpriseID, since, until)
-				}
+		case month != "":
+			if !bypass && isHot {
+				sum, lerr = hr.GetUsageDailyRangeHot(loadCtx, id.EnterpriseID, monthSince, monthUntil)
+			} else {
+				sum, lerr = st.GetUsageDailyRange(loadCtx, id.EnterpriseID, monthSince, monthUntil)
+			}
+		case useDailyRange:
+			if !bypass && isHot {
+				sum, lerr = hr.GetUsageDailyRangeHot(loadCtx, id.EnterpriseID, since, until)
+			} else {
+				sum, lerr = st.GetUsageDailyRange(loadCtx, id.EnterpriseID, since, until)
+			}
+		default:
+			if !bypass && isHot {
+				sum, lerr = hr.GetUsageHot(loadCtx, id.EnterpriseID, since, until)
 			} else {
 				sum, lerr = st.GetUsage(loadCtx, id.EnterpriseID, since, until)
 			}
+		}
+		if lerr != nil {
+			return nil, mapGatewayStoreErr(lerr)
+		}
+		if !bypass && isHot {
+			earliestMonth, lerr = hr.GetEarliestUsageMonthHot(loadCtx, id.EnterpriseID)
+		} else {
+			earliestMonth, lerr = st.GetEarliestUsageMonth(loadCtx, id.EnterpriseID)
 		}
 		if lerr != nil {
 			return nil, mapGatewayStoreErr(lerr)
@@ -646,6 +918,7 @@ func (s *gatewayService) GetGatewayUsage(ctx context.Context, in *gatewaypb.GetG
 				Actors:           actors,
 			})
 		}
+		byUser := s.buildUserUsage(loadCtx, id.EnterpriseID, sum.ByKey, sum.ByActor)
 		out := &gatewaypb.GetGatewayUsageResponse{
 			TotalRequests:    sum.TotalRequests,
 			AllowedRequests:  sum.AllowedRequests,
@@ -662,6 +935,8 @@ func (s *gatewayService) GetGatewayUsage(ctx context.Context, in *gatewaypb.GetG
 			ByKey:            byKey,
 			ByActor:          byActor,
 			ByGateway:        byGateway,
+			ByUser:           byUser,
+			EarliestMonth:    earliestMonth,
 		}
 		if !sum.Since.IsZero() {
 			out.Since = timestamppb.New(sum.Since)
@@ -701,6 +976,23 @@ func (s *gatewayService) GetGatewayUsageSeries(ctx context.Context, in *gatewayp
 	default:
 		return nil, status.Errorf(codes.InvalidArgument, "unsupported granularity: %v", in.GetGranularity())
 	}
+	if len(in.GetKeyIds()) > maxSeriesFilterItems {
+		return nil, status.Errorf(codes.InvalidArgument, "key_ids cannot exceed %d entries", maxSeriesFilterItems)
+	}
+	if len(in.GetActorIds()) > maxSeriesFilterItems {
+		return nil, status.Errorf(codes.InvalidArgument, "actor_ids cannot exceed %d entries", maxSeriesFilterItems)
+	}
+	userID := strings.TrimSpace(in.GetUserId())
+	model := strings.TrimSpace(in.GetModel())
+	keyID := strings.TrimSpace(in.GetKeyId())
+	actorID := strings.TrimSpace(in.GetActorId())
+	hasExplicitCaller := keyID != "" || len(in.GetKeyIds()) > 0 || actorID != "" || len(in.GetActorIds()) > 0
+	if userID != "" && hasExplicitCaller {
+		return nil, status.Error(codes.InvalidArgument, "user_id cannot be combined with key_id, key_ids, actor_id, or actor_ids")
+	}
+	if model != "" && (actorID != "" || len(in.GetActorIds()) > 0 || userID != "") {
+		return nil, status.Error(codes.InvalidArgument, "model filter cannot be combined with actor or user filters")
+	}
 	var since, until time.Time
 	if in.GetSince() != nil {
 		since = in.GetSince().AsTime().UTC()
@@ -708,16 +1000,36 @@ func (s *gatewayService) GetGatewayUsageSeries(ctx context.Context, in *gatewayp
 	if in.GetUntil() != nil {
 		until = in.GetUntil().AsTime().UTC()
 	}
-	q := gatewaystore.UsageSeriesQuery{
-		Granularity: gran,
-		Since:       since,
-		Until:       until,
-		Model:       in.GetModel(),
-		KeyID:       in.GetKeyId(),
-	}
+	callerKeyIDs := canonicalizeCacheList(keyID, in.GetKeyIds(), false)
+	callerActorIDs := canonicalizeCacheList(actorID, in.GetActorIds(), true)
 	bypass := in.GetBypassCache()
-	cacheKey := usageSeriesCacheKey(id.EnterpriseID, gran, since, until, q.Model, q.KeyID, s.readCache.now())
+	cacheKey := usageSeriesCacheKey(id.EnterpriseID, gran, since, until, model, userID, callerKeyIDs, callerActorIDs, s.readCache.now())
 	resp, fromCache, cachedAt, err := s.readCache.series.GetOrLoad(ctx, cacheKey, bypass, func(loadCtx context.Context) (*gatewaypb.GetGatewayUsageSeriesResponse, error) {
+		q := gatewaystore.UsageSeriesQuery{
+			Granularity: gran,
+			Since:       since,
+			Until:       until,
+			Model:       model,
+			KeyIDs:      callerKeyIDs,
+			ActorIDs:    callerActorIDs,
+		}
+		if userID != "" {
+			memberByID, _, keyByID, _ := s.loadIdentityMaps(loadCtx, id.EnterpriseID)
+			var resolvedKeys []string
+			for _, k := range keyByID {
+				if k != nil && strings.TrimSpace(k.CreatedByUserID) == userID {
+					resolvedKeys = append(resolvedKeys, k.KeyID)
+				}
+			}
+			resolvedActors := []string{strings.ToLower(userID)}
+			if m := memberByID[userID]; m != nil {
+				if em := strings.ToLower(strings.TrimSpace(m.Email)); em != "" {
+					resolvedActors = append(resolvedActors, em)
+				}
+			}
+			q.KeyIDs = resolvedKeys
+			q.ActorIDs = resolvedActors
+		}
 		var (
 			series gatewaystore.UsageSeries
 			lerr   error

@@ -28,7 +28,9 @@ func Run(t *testing.T, newEnv func(t *testing.T) Env) {
 	t.Run("ListEventsPaginationAndFilters", func(t *testing.T) { testListEvents(t, newEnv(t)) })
 	t.Run("GetUsageAggregation", func(t *testing.T) { testGetUsage(t, newEnv(t)) })
 	t.Run("UsageAllTimeAndReconcile", func(t *testing.T) { testUsageAllTimeAndReconcile(t, newEnv(t)) })
+	t.Run("UsageDailyRangeAndEarliestMonth", func(t *testing.T) { testUsageDailyRangeAndEarliestMonth(t, newEnv(t)) })
 	t.Run("UsageSeriesDailyAndMonthly", func(t *testing.T) { testUsageSeries(t, newEnv(t)) })
+	t.Run("UsageSeriesCallerFilters", func(t *testing.T) { testUsageSeriesCallerFilters(t, newEnv(t)) })
 	t.Run("PricesCRUDAndHistory", func(t *testing.T) { testPrices(t, newEnv(t)) })
 	t.Run("PricesConcurrentWrites", func(t *testing.T) { testPricesConcurrent(t, newEnv(t)) })
 	t.Run("TokensCRUDIsolationAndLookup", func(t *testing.T) { testTokens(t, newEnv(t)) })
@@ -1184,5 +1186,205 @@ func testUsageSeries(t *testing.T, env Env) {
 		if _, err := st.GetUsageSeries(ctx, "ent-series", q); !errors.Is(err, gatewaystore.ErrInvalidRule) {
 			t.Errorf("%s: got err %v, want ErrInvalidRule", name, err)
 		}
+	}
+}
+
+func testUsageDailyRangeAndEarliestMonth(t *testing.T, env Env) {
+	ctx := context.Background()
+	st := env.Store
+
+	// Empty enterprise returns empty earliest month.
+	emptyMonth, err := st.GetEarliestUsageMonth(ctx, "ent-dr-empty")
+	if err != nil || emptyMonth != "" {
+		t.Fatalf("empty GetEarliestUsageMonth = (%q, %v), want (\"\", nil)", emptyMonth, err)
+	}
+
+	// Actor row in June precedes key row in July; both expire before today.
+	junActor := time.Date(2026, 6, 14, 10, 0, 0, 0, time.UTC)
+	julKey := time.Date(2026, 7, 2, 12, 0, 0, 0, time.UTC)
+	augKey := time.Date(2026, 8, 20, 8, 0, 0, 0, time.UTC)
+	today := gatewaystore.WindowStart(time.Now().UTC(), gatewaystore.PeriodDaily)
+	todayEv := today.Add(time.Minute)
+
+	events := []gatewaystore.Event{
+		{
+			EnterpriseID: "ent-dr", EventID: "dr-jun", OccurredAt: junActor,
+			ExpiresAt: junActor.Add(time.Hour), ActorID: "Alice@Example.com", AuthType: "otlp_claude_code",
+			Model: "claude-sonnet", Outcome: gatewaystore.OutcomeAllow,
+			InputTokens: 300, OutputTokens: 100, USDMicros: 1500, PricingStatus: gatewaystore.PricingPriced,
+		},
+		{
+			EnterpriseID: "ent-dr", EventID: "dr-jul", OccurredAt: julKey,
+			ExpiresAt: julKey.Add(time.Hour), KeyID: "k-1",
+			Model: "custom-llm", Outcome: gatewaystore.OutcomeAllow,
+			InputTokens: 200, OutputTokens: 50, USDMicros: 0, PricingStatus: gatewaystore.PricingUnpriced,
+		},
+		{
+			EnterpriseID: "ent-dr", EventID: "dr-aug", OccurredAt: augKey,
+			ExpiresAt: augKey.Add(time.Hour), KeyID: "k-2",
+			Model: "claude-sonnet", Outcome: gatewaystore.OutcomeAllow,
+			InputTokens: 400, OutputTokens: 100, USDMicros: 2500, PricingStatus: gatewaystore.PricingPriced,
+		},
+		{
+			EnterpriseID: "ent-dr", EventID: "dr-today", OccurredAt: todayEv,
+			ExpiresAt: todayEv.Add(24 * time.Hour), KeyID: "k-1",
+			Model: "claude-sonnet", Outcome: gatewaystore.OutcomeAllow,
+			InputTokens: 100, OutputTokens: 50, USDMicros: 500, PricingStatus: gatewaystore.PricingPriced,
+		},
+	}
+	for _, ev := range events {
+		if _, err := st.RecordEvent(ctx, ev, false); err != nil {
+			t.Fatalf("RecordEvent %s: %v", ev.EventID, err)
+		}
+	}
+	if _, err := st.SweepExpiredEvents(ctx, today.Add(time.Hour)); err != nil {
+		t.Fatalf("SweepExpiredEvents: %v", err)
+	}
+
+	earliest, err := st.GetEarliestUsageMonth(ctx, "ent-dr")
+	if err != nil || earliest != "2026-06" {
+		t.Fatalf("GetEarliestUsageMonth = (%q, %v), want (\"2026-06\", nil)", earliest, err)
+	}
+
+	// Single UTC calendar month (July 2026) past event retention.
+	julStart := time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC)
+	augStart := time.Date(2026, 8, 1, 0, 0, 0, 0, time.UTC)
+	julSum, err := st.GetUsageDailyRange(ctx, "ent-dr", julStart, augStart)
+	if err != nil {
+		t.Fatalf("GetUsageDailyRange jul: %v", err)
+	}
+	if julSum.TotalRequests != 1 || julSum.UnpricedRequests != 1 || len(julSum.ByKey) != 1 || julSum.ByKey[0].UnpricedRequests != 1 || len(julSum.ByActor) != 0 {
+		t.Fatalf("julSum = %+v", julSum)
+	}
+
+	// Multi-month custom range (June 14 through August 20) includes actor and key rows.
+	multiSum, err := st.GetUsageDailyRange(ctx, "ent-dr",
+		time.Date(2026, 6, 14, 0, 0, 0, 0, time.UTC),
+		time.Date(2026, 8, 21, 0, 0, 0, 0, time.UTC),
+	)
+	if err != nil {
+		t.Fatalf("GetUsageDailyRange multi: %v", err)
+	}
+	if multiSum.TotalRequests != 3 || multiSum.USDMicros != 4000 || len(multiSum.ByKey) != 2 || len(multiSum.ByActor) != 1 {
+		t.Fatalf("multiSum = %+v", multiSum)
+	}
+
+	// Open-ended until includes today's in-progress day.
+	openSum, err := st.GetUsageDailyRange(ctx, "ent-dr", julStart, time.Time{})
+	if err != nil {
+		t.Fatalf("GetUsageDailyRange open: %v", err)
+	}
+	if openSum.TotalRequests != 3 || openSum.USDMicros != 3000 {
+		t.Fatalf("openSum = %+v, want 3 requests / 3000 micros", openSum)
+	}
+
+	// Invalid bounds return ErrInvalidRule.
+	for name, pair := range map[string][2]time.Time{
+		"zero since":         {time.Time{}, augStart},
+		"since equals until": {augStart, augStart},
+		"since after until":  {augStart, julStart},
+	} {
+		if _, err := st.GetUsageDailyRange(ctx, "ent-dr", pair[0], pair[1]); !errors.Is(err, gatewaystore.ErrInvalidRule) {
+			t.Errorf("%s: got err %v, want ErrInvalidRule", name, err)
+		}
+	}
+}
+
+func testUsageSeriesCallerFilters(t *testing.T, env Env) {
+	ctx := context.Background()
+	st := env.Store
+
+	today := gatewaystore.WindowStart(time.Now().UTC(), gatewaystore.PeriodDaily)
+	d1 := today.AddDate(0, 0, -1).Add(10 * time.Hour)
+	events := []gatewaystore.Event{
+		{
+			EnterpriseID: "ent-sc", EventID: "sc-k1", OccurredAt: d1,
+			KeyID: "k-1", Model: "claude-sonnet", Outcome: gatewaystore.OutcomeAllow,
+			InputTokens: 500, OutputTokens: 100, USDMicros: 3000, PricingStatus: gatewaystore.PricingPriced,
+		},
+		{
+			EnterpriseID: "ent-sc", EventID: "sc-k2", OccurredAt: d1,
+			KeyID: "k-2", Model: "claude-sonnet", Outcome: gatewaystore.OutcomeAllow,
+			InputTokens: 200, OutputTokens: 50, USDMicros: 1000, PricingStatus: gatewaystore.PricingPriced,
+		},
+		{
+			EnterpriseID: "ent-sc", EventID: "sc-a1", OccurredAt: d1,
+			ActorID: "Alice@Example.com", AuthType: "otlp_claude_code",
+			Model: "claude-sonnet", Outcome: gatewaystore.OutcomeAllow,
+			InputTokens: 300, OutputTokens: 100, USDMicros: 2000, PricingStatus: gatewaystore.PricingPriced,
+		},
+		{
+			EnterpriseID: "ent-sc", EventID: "sc-a2", OccurredAt: d1,
+			ActorID: "alice@example.com", AuthType: "otlp",
+			Model: "gpt-4o", Outcome: gatewaystore.OutcomeAllow,
+			InputTokens: 100, OutputTokens: 50, USDMicros: 500, PricingStatus: gatewaystore.PricingPriced,
+		},
+		{
+			EnterpriseID: "ent-sc", EventID: "sc-other", OccurredAt: d1,
+			ActorID: "bob@example.com", AuthType: "otlp",
+			Model: "gpt-4o", Outcome: gatewaystore.OutcomeAllow,
+			InputTokens: 900, OutputTokens: 100, USDMicros: 9000, PricingStatus: gatewaystore.PricingPriced,
+		},
+	}
+	for _, ev := range events {
+		ev.ExpiresAt = ev.OccurredAt.Add(30 * 24 * time.Hour)
+		if _, err := st.RecordEvent(ctx, ev, false); err != nil {
+			t.Fatalf("RecordEvent %s: %v", ev.EventID, err)
+		}
+	}
+
+	sumUSD := func(s gatewaystore.UsageSeries) (int64, int64) {
+		var reqs, usd int64
+		for _, b := range s.Buckets {
+			reqs += b.TotalRequests
+			usd += b.USDMicros
+		}
+		return reqs, usd
+	}
+
+	// Keys only.
+	keysOnly, err := st.GetUsageSeries(ctx, "ent-sc", gatewaystore.UsageSeriesQuery{
+		Granularity: gatewaystore.GranularityDaily,
+		KeyIDs:      []string{"k-1", "k-2", "k-1"},
+	})
+	if err != nil {
+		t.Fatalf("keysOnly: %v", err)
+	}
+	if reqs, usd := sumUSD(keysOnly); reqs != 2 || usd != 4000 {
+		t.Fatalf("keysOnly = (%d, %d), want (2, 4000)", reqs, usd)
+	}
+
+	// Actors only (case-insensitive across auth_type).
+	actorsOnly, err := st.GetUsageSeries(ctx, "ent-sc", gatewaystore.UsageSeriesQuery{
+		Granularity: gatewaystore.GranularityDaily,
+		ActorIDs:    []string{"ALICE@EXAMPLE.COM", "alice@example.com"},
+	})
+	if err != nil {
+		t.Fatalf("actorsOnly: %v", err)
+	}
+	if reqs, usd := sumUSD(actorsOnly); reqs != 2 || usd != 2500 {
+		t.Fatalf("actorsOnly = (%d, %d), want (2, 2500)", reqs, usd)
+	}
+
+	// Combined disjoint union (no double-counting).
+	combined, err := st.GetUsageSeries(ctx, "ent-sc", gatewaystore.UsageSeriesQuery{
+		Granularity: gatewaystore.GranularityDaily,
+		KeyIDs:      []string{"k-1"},
+		ActorIDs:    []string{"alice@example.com"},
+	})
+	if err != nil {
+		t.Fatalf("combined: %v", err)
+	}
+	if reqs, usd := sumUSD(combined); reqs != 3 || usd != 5500 {
+		t.Fatalf("combined = (%d, %d), want (3, 5500)", reqs, usd)
+	}
+
+	// Model + actor filter returns ErrInvalidRule.
+	if _, err := st.GetUsageSeries(ctx, "ent-sc", gatewaystore.UsageSeriesQuery{
+		Granularity: gatewaystore.GranularityDaily,
+		Model:       "claude-sonnet",
+		ActorID:     "alice@example.com",
+	}); !errors.Is(err, gatewaystore.ErrInvalidRule) {
+		t.Fatalf("model+actor err = %v, want ErrInvalidRule", err)
 	}
 }

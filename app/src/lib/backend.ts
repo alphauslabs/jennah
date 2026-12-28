@@ -3145,10 +3145,12 @@ export async function listGatewayEvents(
 
 export async function getGatewayUsage(
   accessToken: string,
-  opts: { since?: string; until?: string; allTime?: boolean; bypassCache?: boolean } = {},
+  opts: { since?: string; until?: string; allTime?: boolean; month?: string; bypassCache?: boolean } = {},
 ): Promise<GatewayUsage> {
   const body: Record<string, unknown> = {};
-  if (opts.allTime) {
+  if (opts.month) {
+    body.month = opts.month;
+  } else if (opts.allTime) {
     body.allTime = true;
   } else {
     if (opts.since) body.since = opts.since;
@@ -3162,7 +3164,18 @@ export async function getGatewayUsage(
 
 export async function getGatewayUsageSeries(
   accessToken: string,
-  opts: { granularity?: GatewayUsageGranularity; since?: string; until?: string; model?: string; keyId?: string; bypassCache?: boolean } = {},
+  opts: {
+    granularity?: GatewayUsageGranularity;
+    since?: string;
+    until?: string;
+    model?: string;
+    keyId?: string;
+    actorId?: string;
+    keyIds?: string[];
+    actorIds?: string[];
+    userId?: string;
+    bypassCache?: boolean;
+  } = {},
 ): Promise<GatewayUsageSeries> {
   const body: Record<string, unknown> = {
     granularity:
@@ -3174,6 +3187,10 @@ export async function getGatewayUsageSeries(
   if (opts.until) body.until = opts.until;
   if (opts.model) body.model = opts.model;
   if (opts.keyId) body.keyId = opts.keyId;
+  if (opts.actorId) body.actorId = opts.actorId;
+  if (opts.keyIds && opts.keyIds.length > 0) body.keyIds = opts.keyIds;
+  if (opts.actorIds && opts.actorIds.length > 0) body.actorIds = opts.actorIds;
+  if (opts.userId) body.userId = opts.userId;
   if (opts.bypassCache) body.bypassCache = true;
   return normalizeUsageSeries(
     await rpc(accessToken, "gateway", "getGatewayUsageSeries", body, "get gateway usage series failed", "reason"),

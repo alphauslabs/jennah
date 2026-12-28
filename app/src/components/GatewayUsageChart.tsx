@@ -11,6 +11,7 @@ import {
   type GatewayUsageGranularity,
   type GatewayUsageMetric,
   type GatewayUsageSeries,
+  type GatewayUserUsage,
 } from "@/lib/gateway";
 
 interface Props {
@@ -19,6 +20,11 @@ interface Props {
   initialMetric?: GatewayUsageMetric;
   loading: boolean;
   onGranularityChange: (g: GatewayUsageGranularity) => void;
+  users?: readonly GatewayUserUsage[];
+  selectedUserKey?: string;
+  onUserFilterChange?: (userKey: string) => void;
+  onSelectMonth?: (month: string) => void;
+  compact?: boolean;
 }
 
 const DEFAULT_SVG_WIDTH = 720;
@@ -36,6 +42,11 @@ export default function GatewayUsageChart({
   initialMetric,
   loading,
   onGranularityChange,
+  users,
+  selectedUserKey = "",
+  onUserFilterChange,
+  onSelectMonth,
+  compact = false,
 }: Props) {
   const [metric, setMetric] = useState<GatewayUsageMetric>(initialMetric ?? "usd");
 
@@ -92,6 +103,22 @@ export default function GatewayUsageChart({
           </span>
         </div>
         <div className="gw-chart-controls">
+          {!compact && users && users.length > 0 && onUserFilterChange && (
+            <select
+              className="input gw-users-select"
+              aria-label="Filter chart by user"
+              value={selectedUserKey}
+              disabled={loading}
+              onChange={(e) => onUserFilterChange(e.target.value)}
+            >
+              <option value="">All users</option>
+              {users.map((u) => (
+                <option key={u.userKey} value={u.userKey}>
+                  {u.displayName}
+                </option>
+              ))}
+            </select>
+          )}
           <div className="gw-chart-toggle" role="group" aria-label="Chart granularity">
             {(["daily", "monthly"] as const).map((g) => (
               <button
@@ -180,17 +207,29 @@ export default function GatewayUsageChart({
             const singleH = PLOT_H * bar.heightRatio;
             const baselineY = PAD_TOP + PLOT_H;
 
+            const barMonth = granularity === "monthly" && bar.bucket.bucketStart
+              ? bar.bucket.bucketStart.slice(0, 7)
+              : "";
+            const canClickMonth = Boolean(onSelectMonth && /^\d{4}-\d{2}$/.test(barMonth));
             return (
               <g
                 key={bar.bucket.bucketStart || idx}
-                className={`gw-chart-bar-group${isActive ? " is-active" : ""}`}
+                className={`gw-chart-bar-group${isActive ? " is-active" : ""}${canClickMonth ? " is-clickable" : ""}`}
                 tabIndex={0}
-                role="graphics-symbol"
-                aria-label={`${bar.heading}: ${formatUsdMicros(bar.bucket.usdMicros)}, ${formatTokenCount(bar.bucket.totalTokens)} tokens, ${bar.bucket.allowedRequests} allowed, ${bar.bucket.deniedRequests} denied, ${bar.bucket.errorRequests} errors`}
+                role={canClickMonth ? "button" : "graphics-symbol"}
+                aria-label={`${bar.heading}: ${formatUsdMicros(bar.bucket.usdMicros)}, ${formatTokenCount(bar.bucket.totalTokens)} tokens, ${bar.bucket.allowedRequests} allowed, ${bar.bucket.deniedRequests} denied, ${bar.bucket.errorRequests} errors${canClickMonth ? ". Click to view users for this month" : ""}`}
+                style={canClickMonth ? { cursor: "pointer" } : undefined}
                 onMouseEnter={() => setActiveIdx(idx)}
                 onMouseLeave={() => setActiveIdx(null)}
                 onFocus={() => setActiveIdx(idx)}
                 onBlur={() => setActiveIdx(null)}
+                onClick={canClickMonth ? () => onSelectMonth?.(barMonth) : undefined}
+                onKeyDown={canClickMonth ? (e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    onSelectMonth?.(barMonth);
+                  }
+                } : undefined}
               >
                 <rect
                   x={PAD_LEFT + slotW * idx}

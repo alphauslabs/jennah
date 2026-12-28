@@ -7,7 +7,10 @@ import {
   formatGatewayVersion,
   formatTokenCount,
   formatUsdMicros,
+  gatewayWindowLabel,
+  isRangeWithinRetention,
   type GatewayApiKeyRef,
+  type GatewayCustomRange,
   type GatewayEffect,
   type GatewayToken,
   type GatewayTokenUsage,
@@ -20,7 +23,7 @@ import {
   type TopologyGatewayNode,
 } from "@/lib/gatewayTopology";
 
-const BOUNDED_RANGES: readonly GatewayWindowRange[] = ["24h", "7d", "30d", "90d"];
+const BOUNDED_RANGES: readonly GatewayWindowRange[] = ["24h", "mtd", "last_month"];
 const DEFAULT_SVG_WIDTH = 860;
 const MIN_SVG_WIDTH = 680;
 
@@ -37,6 +40,8 @@ interface Props {
   maxTokens: number;
   maxOtlpTokens?: number;
   range: GatewayWindowRange;
+  customRange?: GatewayCustomRange;
+  eventRetentionDays?: number;
   rangeLoading: boolean;
   onRangeChange?: (r: GatewayWindowRange) => void;
   canReadEvents: boolean;
@@ -232,8 +237,8 @@ export default function GatewayTopology(props: Props) {
           <p className="muted" style={{ margin: 0, fontSize: 12.5 }}>
             {layout.preview
               ? "Preview of how remote agentgateway instances connect to Jennah."
-              : props.range === "all"
-                ? "Per-gateway traffic overlays apply to bounded windows. Select 24h, 7d, 30d, or 90d."
+              : !isRangeWithinRetention(props.range, props.customRange, props.eventRetentionDays ?? 90)
+                ? `Per-gateway traffic overlays apply to windows within the ${props.eventRetentionDays ?? 90}d event retention. Select 24h, MTD, or Last month.`
                 : "Click a gateway or summary pill to inspect observed traffic, callers, models, and MCP tools."}
           </p>
         </div>
@@ -248,7 +253,7 @@ export default function GatewayTopology(props: Props) {
                 disabled={props.rangeLoading}
                 onClick={() => props.onRangeChange?.(r)}
               >
-                {r}
+                {gatewayWindowLabel(r)}
               </button>
             ))}
           </div>

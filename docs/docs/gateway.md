@@ -829,6 +829,10 @@ jnh gateway budgets list
 jnh gateway events --limit 20
 jnh gateway usage --since 24h
 jnh gateway usage --since 24h --fresh
+jnh gateway usage --range mtd --by-user
+jnh gateway usage --range last-3m
+jnh gateway usage --month 2026-11 --by-user
+jnh gateway usage --since 2026-06-01 --until 2026-06-16
 jnh gateway status --fresh
 
 # Inspect lifetime totals retained past eventRetentionDays
@@ -837,9 +841,17 @@ jnh gateway usage --all
 # Inspect daily (30 UTC days) or monthly (12 UTC months) series
 jnh gateway usage --daily
 jnh gateway usage --monthly --model gpt-4o --key-id key_123
+jnh gateway usage --monthly --user u-1
+jnh gateway usage --daily --actor-id alice@example.com
 ```
 
-In the Web Console (**Agent gateway** on `/`), the overview window selector includes `24h`, `7d`, `30d`, `90d`, and `All`. Selecting `All` queries the persistent daily usage rollup table (`GatewayUsageDaily` / `gateway_usage_daily`) for lifetime KPIs and titles the breakdown **Top models (all time)** and **Top callers (all time)**. Below the KPI cards, **Usage over time** plots independent **Daily** (30 UTC days) and **Monthly** (12 UTC months) bar charts across **USD**, **Tokens**, and **Requests**. On the CLI, `--all`, `--daily`, and `--monthly` are mutually exclusive, and `--model` / `--key-id` apply to `--daily` or `--monthly`.
+In the Web Console (**Agent gateway** on `/`), the Overview toolbar uses a compact UTC range-picker popover offering `24h`, `MTD`, `Last month`, `Last 3 months` (current UTC month plus the 2 prior calendar months), `All`, and `Custom` (inclusive UTC start and end date inputs). Legacy `jennah_gateway_range` cookies migrate automatically (`30d` to `mtd`, `90d` to `last_3m`, and `7d` to `24h`). When a UTC-day-aligned range predates `eventRetentionDays`, `GetGatewayUsage` reads from the permanent daily rollup tables (`GatewayUsageDaily` and `GatewayActorUsageDaily`) so historical totals and `by_user` breakdowns stay complete past raw event TTL. **Gateway topology** keeps quick-range buttons for `24h`, `MTD`, and `Last month` and shows a retention notice for windows outside `eventRetentionDays`.
+
+The **Users** tab provides full searchable, sortable, paginated per-user roll-ups (no 10-row cap) combining API keys and non-key actor identities server-side via `by_user`, a **By user** vs **By caller** toggle, a UTC month picker bounded by `earliest_month`, expandable caller sources, CSV export, and a per-user **Daily** / **Monthly** drill-down drawer. Below the KPI cards on Overview, **Usage over time** adds a user filter dropdown and clickable monthly bars that navigate straight to the **Users** tab for that UTC month.
+
+On the CLI, `--month`, `--range` (`24h`, `mtd`, `last-month`, `last-3m`, or `all`), `--all`, `--daily`, and `--monthly` are mutually exclusive; `--since` and `--until` accept durations, bare UTC dates (`YYYY-MM-DD`, interpreted as UTC midnight), or RFC3339 timestamps; `--by-user` prints per-user roll-ups; and `--actor-id` / `--user` filter `--daily` or `--monthly` series (cannot be combined with `--model`). MCP `get_gateway_usage` also accepts `month` (`YYYY-MM`) and returns `byUser`, `moreUsers`, and `earliestMonth`.
+
+For deployments upgrading from before `v0.26.0`, run `jennah gateway reconcile-usage --dry-run` followed by `jennah gateway reconcile-usage` to backfill retained pre-`v0.26.0` OTLP events into `GatewayActorUsageDaily`.
 
 ### Dashboard read caching and on-demand refresh
 

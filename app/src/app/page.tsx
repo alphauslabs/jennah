@@ -9,11 +9,11 @@ import {
   GATEWAY_SERIES_GRANULARITY_COOKIE_NAME,
   GATEWAY_SERIES_METRIC_COOKIE_NAME,
   parseGatewayAutoRefresh,
-  parseGatewayRange,
+  parseGatewayRangeCookie,
   parseGatewaySeriesGranularity,
   parseGatewaySeriesMetric,
   planIncludesGateway,
-  windowSinceIso,
+  resolveGatewayWindow,
   type GatewayStatus,
 } from "@/lib/gateway";
 import AppShell from "@/components/AppShell";
@@ -33,7 +33,7 @@ export default async function AgentGatewayPage() {
   const initialAutoRefresh = parseGatewayAutoRefresh(
     cookieStore.get(GATEWAY_AUTO_REFRESH_COOKIE_NAME)?.value,
   );
-  const initialRange = parseGatewayRange(
+  const { range: initialRange, custom: initialCustomRange } = parseGatewayRangeCookie(
     cookieStore.get(GATEWAY_RANGE_COOKIE_NAME)?.value,
   );
   const initialSeriesGranularity = parseGatewaySeriesGranularity(
@@ -138,7 +138,7 @@ export default async function AgentGatewayPage() {
       ? backend
           .getGatewayUsage(
             token,
-            initialRange === "all" ? { allTime: true } : { since: windowSinceIso(initialRange) },
+            resolveGatewayWindow(initialRange, initialCustomRange),
           )
           .catch(() => null)
       : Promise.resolve(null),
@@ -188,6 +188,7 @@ export default async function AgentGatewayPage() {
         initialUsageSeries={usageSeries}
         initialAutoRefresh={initialAutoRefresh}
         initialRange={initialRange}
+        initialCustomRange={initialCustomRange}
         initialSeriesGranularity={initialSeriesGranularity}
         initialSeriesMetric={initialSeriesMetric}
         initialPolicies={policyList.policies}

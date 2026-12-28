@@ -125,3 +125,14 @@ In the `/` (**Agent gateway**) console, **Top callers** SHALL render a unified r
 #### Scenario: Gateway topology renders incoming actor caller nodes for passive OTLP sinks
 - **WHEN** an OTLP sink entry in `by_gateway` has an empty `keyIds` list and `actors: [{ actorId: "alice@example.com", authType: "otlp_claude_code" }]`
 - **THEN** **Gateway topology** renders a caller node labeled `otlp_claude_code:alice@example.com` connected to that OTLP sink node, and hovering or clicking the node or sink highlights the edge and lists the actor in the detail panel
+
+### Requirement: Compact UTC range-picker popover and Users roll-up tab on Agent gateway
+The `/` (**Agent gateway**) console SHALL replace the Overview rolling range buttons with a single-button UTC range-picker popover (`GatewayRangePicker`) offering presets (`24h`, `MTD`, `Last month`, `Last 3 months`, and `All`) plus custom native UTC start and end date inputs with **Apply** and click-outside/`Escape` dismissal, migrating legacy `jennah_gateway_range` cookies (`30d` to `mtd`, `90d` to `last_3m`, and `7d` to `24h`). **Gateway topology** SHALL offer bounded quick ranges (`24h`, `MTD`, and `Last month`) with a retention notice for windows outside `eventRetentionDays`. The console SHALL also provide a **Users** tab (`GatewayUsers`) with `GatewayRangePicker`, a UTC month picker bounded by `earliestMonth`, a **By user** vs **By caller** toggle, search, sorting, pagination (no 10-row cap), a totals footer, expandable caller sources, CSV export, and a per-user **Daily** / **Monthly** drill-down drawer; **Usage over time** SHALL support user filtering and clickable monthly bars navigating to **Users**; and Overview **Top callers** SHALL render the top 10 `byUser` rows (falling back to `fallbackUsersFromCallers` on `N-1` servers) with a **View all users** link.
+
+#### Scenario: Popover picker persists custom UTC ranges and migrates legacy cookies
+- **WHEN** an operator picks a preset or applies a custom UTC date range in `GatewayRangePicker`
+- **THEN** the console persists `jennah_gateway_range` (encoding custom ranges as `custom:YYYY-MM-DD:YYYY-MM-DD`), fetches matching usage totals, and keeps the toolbar compact
+
+#### Scenario: Monthly chart bars navigate to the Users tab for that month
+- **WHEN** an operator clicks a monthly bar in **Usage over time**
+- **THEN** the console switches to the **Users** tab pre-selected to that UTC month

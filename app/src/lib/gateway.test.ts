@@ -22,12 +22,21 @@ import {
   budgetPercent,
   budgetState,
   buildCallerFilterOptions,
+  buildUserUsageCsv,
   callerLabel,
+  defaultCustomRange,
   eventTotalTokens,
+  fallbackUsersFromCallers,
+  formatCsvValue,
   formatTokenCount,
   formatUsdMicros,
   gatewayName,
+  gatewayUsageMonthQueryString,
   isPassiveOtlpEvent,
+  isRangeWithinRetention,
+  isValidUtcDate,
+  monthOptionsFromEarliest,
+  resolveGatewayWindow,
   mergeObservedCallers,
   mergeTopCallers,
   normalizeBudget,
@@ -61,12 +70,14 @@ import {
   GATEWAY_SERIES_METRIC_COOKIE_NAME,
   parseGatewayAutoRefresh,
   parseGatewayRange,
+  parseGatewayRangeCookie,
   parseGatewaySeriesGranularity,
   parseGatewaySeriesMetric,
   serializeGatewayAutoRefreshCookie,
   serializeGatewayRangeCookie,
   serializeGatewaySeriesGranularityCookie,
   serializeGatewaySeriesMetricCookie,
+  todayUtcDate,
   windowSinceIso,
   computeUsageChartLayout,
   formatUsageAxisTick,
@@ -168,11 +179,26 @@ test("normalizers convert protojson int64 strings and enums cleanly", () => {
 
 test("parseCommaPatterns and windowSinceIso handle edge cases", () => {
   assert.deepEqual(parseCommaPatterns(" *opus* , , gpt-4o* "), ["*opus*", "gpt-4o*"]);
-  const now = new Date("2026-12-16T00:00:00.000Z");
-  assert.equal(windowSinceIso("24h", now), "2026-12-15T00:00:00.000Z");
-  assert.equal(windowSinceIso("7d", now), "2026-12-09T00:00:00.000Z");
-  assert.equal(windowSinceIso("30d", now), "2026-11-16T00:00:00.000Z");
-  assert.equal(windowSinceIso("90d", now), "2026-09-17T00:00:00.000Z");
+  const now = new Date("2026-12-29T00:00:00.000Z");
+  assert.equal(windowSinceIso("24h", now), "2026-12-28T00:00:00.000Z");
+  assert.equal(windowSinceIso("mtd", now), "2026-12-01T00:00:00.000Z");
+  assert.deepEqual(resolveGatewayWindow("last_month", undefined, now), {
+    since: "2026-11-01T00:00:00.000Z",
+    until: "2026-12-01T00:00:00.000Z",
+  });
+  assert.equal(windowSinceIso("last_3m", now), "2026-10-01T00:00:00.000Z");
+  assert.deepEqual(resolveGatewayWindow("custom", { start: "2026-10-01", end: "2026-10-15" }, now), {
+    since: "2026-10-01T00:00:00.000Z",
+    until: "2026-10-16T00:00:00.000Z",
+  });
+  // Custom range ending today omits until so live refreshes stay current.
+  assert.deepEqual(resolveGatewayWindow("custom", { start: "2026-12-20", end: "2026-12-29" }, now), {
+    since: "2026-12-20T00:00:00.000Z",
+  });
+  assert.equal(todayUtcDate(now), "2026-12-29");
+  assert.deepEqual(defaultCustomRange(now), { start: "2026-12-23", end: "2026-12-29" });
+  assert.equal(isValidUtcDate("2026-02-29"), false);
+  assert.equal(isValidUtcDate("2026-10-15"), true);
 });
 
 test("gateway tokens, and the gateway an event came through, are normalized", () => {
@@ -457,18 +483,27 @@ test("the setup steps show until the first request, and never for an empty filte
   assert.equal(showGetStarted([], true), false);
 });
 
-test("gateway window helpers support the All lifetime range", () => {
+test("gateway window helpers support All, MTD, Last month, Last 3 months, and Custom", () => {
   const now = new Date("2026-12-24T00:00:00Z");
   assert.equal(gatewayWindowLabel("all"), "All");
-  assert.equal(gatewayWindowLabel("90d"), "90d");
+  assert.equal(gatewayWindowLabel("mtd"), "MTD");
+  assert.equal(gatewayWindowLabel("last_month"), "Last month");
+  assert.equal(gatewayWindowLabel("last_3m"), "Last 3 months");
+  assert.equal(gatewayWindowLabel("custom", { start: "2026-10-01", end: "2026-10-15" }), "2026-10-01 to 2026-10-15 UTC");
   assert.equal(gatewayWindowHeadingLabel("all"), "all time");
-  assert.equal(gatewayWindowHeadingLabel("30d"), "30d");
-  assert.equal(gatewayUsageQueryString("all", now), "allTime=true");
+  assert.equal(gatewayWindowHeadingLabel("last_month"), "last month");
+  assert.equal(gatewayWindowHeadingLabel("last_3m"), "last 3 months");
+  assert.equal(gatewayUsageQueryString("all", undefined, now), "allTime=true");
+  assert.equal(gatewayUsageMonthQueryString("2026-11"), "month=2026-11");
   assert.equal(
-    gatewayUsageQueryString("24h", now),
+    gatewayUsageQueryString("24h", undefined, now),
     `since=${encodeURIComponent("2026-12-23T00:00:00.000Z")}`,
   );
-  assert.equal(windowSinceIso("90d", now), "2026-09-25T00:00:00.000Z");
+  assert.equal(isRangeWithinRetention("24h", undefined, 90, now), true);
+  assert.equal(isRangeWithinRetention("mtd", undefined, 90, now), true);
+  assert.equal(isRangeWithinRetention("last_month", undefined, 90, now), true);
+  assert.equal(isRangeWithinRetention("all", undefined, 90, now), false);
+  assert.equal(isRangeWithinRetention("custom", { start: "2026-06-01", end: "2026-06-15" }, 90, now), false);
 });
 
 test("jennah-sdk-ts GetGatewayUsageRequest preserves allTime field", () => {
@@ -730,17 +765,65 @@ test("gateway auto-refresh cookie helpers parse and serialize cleanly", () => {
 
   assert.equal(parseGatewayRange(undefined), "24h");
   assert.equal(parseGatewayRange("invalid"), "24h");
-  for (const r of ["24h", "7d", "30d", "90d", "all"] as const) {
+  for (const r of ["24h", "mtd", "last_month", "last_3m", "all"] as const) {
     assert.equal(parseGatewayRange(r), r);
   }
+  // Legacy cookies migrate gracefully.
+  assert.equal(parseGatewayRange("30d"), "mtd");
+  assert.equal(parseGatewayRange("90d"), "last_3m");
+  assert.equal(parseGatewayRange("7d"), "24h");
+  assert.deepEqual(parseGatewayRangeCookie("custom:2026-10-01:2026-10-15"), {
+    range: "custom",
+    custom: { start: "2026-10-01", end: "2026-10-15" },
+  });
+  assert.deepEqual(parseGatewayRangeCookie("custom:2026-10-20:2026-10-15"), { range: "24h" });
   assert.equal(
-    serializeGatewayRangeCookie("30d", false),
-    `${GATEWAY_RANGE_COOKIE_NAME}=30d; Path=/; Max-Age=${GATEWAY_AUTO_REFRESH_COOKIE_MAX_AGE}; SameSite=Lax`,
+    serializeGatewayRangeCookie("mtd", false),
+    `${GATEWAY_RANGE_COOKIE_NAME}=mtd; Path=/; Max-Age=${GATEWAY_AUTO_REFRESH_COOKIE_MAX_AGE}; SameSite=Lax`,
   );
   assert.equal(
-    serializeGatewayRangeCookie("all", true),
-    `${GATEWAY_RANGE_COOKIE_NAME}=all; Path=/; Max-Age=${GATEWAY_AUTO_REFRESH_COOKIE_MAX_AGE}; SameSite=Lax; Secure`,
+    serializeGatewayRangeCookie("custom", true, { start: "2026-10-01", end: "2026-10-15" }),
+    `${GATEWAY_RANGE_COOKIE_NAME}=${encodeURIComponent("custom:2026-10-01:2026-10-15")}; Path=/; Max-Age=${GATEWAY_AUTO_REFRESH_COOKIE_MAX_AGE}; SameSite=Lax; Secure`,
   );
+
+  // User roll-up normalization, CSV formula guard, month options, and N-1 fallback.
+  const uNorm = normalizeUsage({
+    earliestMonth: "2026-09",
+    byUser: [{
+      userKey: "user:u-1",
+      userId: "u-1",
+      displayName: "=alice@example.com",
+      kind: "member",
+      requestCount: "3",
+      usdMicros: "1500000",
+      sources: [{ kind: "api_key", keyId: "k-1", keyLabel: "laptop", keyRevoked: true, usdMicros: "1500000" }],
+    }],
+  });
+  assert.equal(uNorm.earliestMonth, "2026-09");
+  assert.equal(uNorm.byUser.length, 1);
+  assert.equal(uNorm.byUser[0].sources[0].keyRevoked, true);
+  assert.equal(formatCsvValue("=SUM(A1)"), "'=SUM(A1)");
+  assert.equal(formatCsvValue("a,b\"c"), '"a,b""c"');
+  const csv = buildUserUsageCsv(uNorm.byUser, 3_000_000);
+  assert.match(csv, /'=alice@example\.com,member,u-1,1,3,/);
+  assert.deepEqual(monthOptionsFromEarliest("2026-10", new Date("2026-12-29T00:00:00Z")), [
+    "2026-12",
+    "2026-11",
+    "2026-10",
+  ]);
+  const fb = fallbackUsersFromCallers(
+    [{ keyId: "k-1", requestCount: 1, inputTokens: 10, outputTokens: 5, cachedTokens: 0, cacheWriteTokens: 0, totalTokens: 15, usdMicros: 500, hasUnpriced: false }],
+    [
+      { actorId: "Alice@Example.com", authType: "otlp_claude_code", requestCount: 2, inputTokens: 20, outputTokens: 10, cachedTokens: 0, cacheWriteTokens: 0, totalTokens: 30, usdMicros: 1000, hasUnpriced: false },
+      { actorId: "alice@example.com", authType: "otlp", requestCount: 1, inputTokens: 5, outputTokens: 5, cachedTokens: 0, cacheWriteTokens: 0, totalTokens: 10, usdMicros: 200, hasUnpriced: true },
+    ],
+    [{ keyId: "k-1", label: "ci-key", revokedAt: "2026-12-01T00:00:00Z" }],
+  );
+  assert.equal(fb.length, 2);
+  assert.equal(fb[0].sources.length, 2);
+  assert.equal(fb[0].usdMicros, 1200);
+  assert.equal(fb[1].displayName, "ci-key");
+  assert.equal(fb[1].sources[0].keyRevoked, true);
 
   assert.equal(parseGatewaySeriesGranularity(undefined), "daily");
   assert.equal(parseGatewaySeriesGranularity("invalid"), "daily");

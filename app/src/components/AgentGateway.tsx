@@ -1,7 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import GatewayRangePicker from "@/components/GatewayRangePicker";
 import GatewayUsageChart from "@/components/GatewayUsageChart";
+import GatewayUsers from "@/components/GatewayUsers";
 import LocalTime from "@/components/LocalTime";
 import ModelPrices from "@/components/ModelPrices";
 import RemoteGateways from "@/components/RemoteGateways";
@@ -12,16 +14,16 @@ import {
   buildCallerFilterOptions,
   callerLabel,
   eventTotalTokens,
+  fallbackUsersFromCallers,
   formatHours,
   formatTokenCount,
   formatUsdMicros,
   gatewayName,
+  gatewayUsageMonthQueryString,
   gatewayUsageQueryString,
   gatewayWindowHeadingLabel,
-  gatewayWindowLabel,
   isPassiveOtlpEvent,
   mergeObservedCallers,
-  mergeTopCallers,
   needsApprovers,
   parseCallerFilterValue,
   parseCommaPatterns,
@@ -33,6 +35,7 @@ import {
   type GatewayBudget,
   type GatewayBudgetPeriod,
   type GatewayBudgetScope,
+  type GatewayCustomRange,
   type GatewayEffect,
   type GatewayEvent,
   type GatewayPolicy,
@@ -43,6 +46,7 @@ import {
   type GatewayUsageGranularity,
   type GatewayUsageMetric,
   type GatewayUsageSeries,
+  type GatewayUserUsage,
   type GatewayWindowRange,
   type ObservedCaller,
   showGetStarted,
@@ -55,6 +59,7 @@ interface Props {
   initialUsageSeries: GatewayUsageSeries | null;
   initialAutoRefresh?: boolean;
   initialRange?: GatewayWindowRange;
+  initialCustomRange?: GatewayCustomRange;
   initialSeriesGranularity?: GatewayUsageGranularity;
   initialSeriesMetric?: GatewayUsageMetric;
   initialPolicies: GatewayPolicy[];
@@ -78,7 +83,7 @@ interface Props {
   canReadEvents: boolean;
 }
 
-type Tab = "overview" | "policies" | "budgets" | "prices" | "gateways" | "connect";
+type Tab = "overview" | "users" | "policies" | "budgets" | "prices" | "gateways" | "connect";
 
 export default function AgentGateway(props: Props) {
   const defaultTab: Tab = props.canReadEvents
@@ -101,11 +106,14 @@ export default function AgentGateway(props: Props) {
   const [lastRefreshed, setLastRefreshed] = useState<string>("");
   const [pagedEvents, setPagedEvents] = useState(false);
   const [range, setRange] = useState<GatewayWindowRange>(props.initialRange ?? "24h");
+  const [customRange, setCustomRange] = useState<GatewayCustomRange | undefined>(props.initialCustomRange);
+  const [usersMonth, setUsersMonth] = useState("");
   const [usage, setUsage] = useState<GatewayUsage | null>(props.initialUsage);
   const [usageLoading, setUsageLoading] = useState(false);
   const [usageSeries, setUsageSeries] = useState<GatewayUsageSeries | null>(props.initialUsageSeries);
   const [seriesUnsupported, setSeriesUnsupported] = useState(props.initialUsageSeries === null);
   const [seriesGranularity, setSeriesGranularity] = useState<GatewayUsageGranularity>(props.initialSeriesGranularity ?? "daily");
+  const [seriesUserKey, setSeriesUserKey] = useState("");
   const [seriesLoading, setSeriesLoading] = useState(false);
 
   const [events, setEvents] = useState<GatewayEvent[]>(props.initialEvents);
@@ -169,6 +177,30 @@ export default function AgentGateway(props: Props) {
   const [bgtSaving, setBgtSaving] = useState(false);
   const [bgtError, setBgtError] = useState("");
 
+  const resolvedUsers = useMemo<GatewayUserUsage[]>(() => {
+    if (!usage) return [];
+    if (usage.byUser.length > 0) return usage.byUser;
+    return fallbackUsersFromCallers(usage.byKey, usage.byActor, apiKeys);
+  }, [usage, apiKeys]);
+
+  const seriesFilterQuery = useCallback(
+    (userKey: string): string => {
+      if (!userKey) return "";
+      const u = resolvedUsers.find((r) => r.userKey === userKey);
+      if (!u) return "";
+      if ((u.kind === "member" || u.kind === "former_member") && u.userId) {
+        return `&userId=${encodeURIComponent(u.userId)}`;
+      }
+      const parts: string[] = [];
+      const kIds = u.sources.filter((s) => s.kind === "api_key" && s.keyId).map((s) => s.keyId);
+      const aIds = u.sources.filter((s) => s.kind === "actor" && s.actorId).map((s) => s.actorId);
+      if (kIds.length > 0) parts.push(`keyIds=${encodeURIComponent(kIds.join(","))}`);
+      if (aIds.length > 0) parts.push(`actorIds=${encodeURIComponent(aIds.join(","))}`);
+      return parts.length > 0 ? `&${parts.join("&")}` : "";
+    },
+    [resolvedUsers],
+  );
+
   const refreshLive = useCallback(async (opts?: { fresh?: boolean }) => {
     const fresh = opts?.fresh === true;
     const tasks: Promise<void>[] = [];
@@ -185,7 +217,7 @@ export default function AgentGateway(props: Props) {
             .catch(() => {}),
         );
       }
-      const usageQs = gatewayUsageQueryString(range);
+      const usageQs = usersMonth ? gatewayUsageMonthQueryString(usersMonth) : gatewayUsageQueryString(range, customRange);
       tasks.push(
         fetch(`/api/gateway/usage?${usageQs}${fresh ? "&fresh=1" : ""}`)
           .then(async (res) => {
@@ -194,8 +226,9 @@ export default function AgentGateway(props: Props) {
           .catch(() => {}),
       );
       if (!seriesUnsupported) {
+        const userQs = seriesFilterQuery(seriesUserKey);
         tasks.push(
-          fetch(`/api/gateway/usage/series?granularity=${seriesGranularity}${fresh ? "&fresh=1" : ""}`)
+          fetch(`/api/gateway/usage/series?granularity=${seriesGranularity}${userQs}${fresh ? "&fresh=1" : ""}`)
             .then(async (res) => {
               if (res.status === 501) {
                 setSeriesUnsupported(true);
@@ -264,7 +297,7 @@ export default function AgentGateway(props: Props) {
         if (fresh) setRefreshing(false);
       }
     }
-  }, [tab, range, seriesGranularity, seriesUnsupported, pagedEvents, filterOutcome, filterModel, filterCaller, filterGateway, props.canReadEvents, props.canReadBudgets, props.canReadPolicies]);
+  }, [tab, range, customRange, usersMonth, seriesGranularity, seriesUserKey, seriesFilterQuery, seriesUnsupported, pagedEvents, filterOutcome, filterModel, filterCaller, filterGateway, props.canReadEvents, props.canReadBudgets, props.canReadPolicies]);
 
   useEffect(() => {
     if (!autoRefresh) return;
@@ -285,13 +318,19 @@ export default function AgentGateway(props: Props) {
     };
   }, [autoRefresh, tab, refreshLive]);
 
-  async function loadRange(nextRange: GatewayWindowRange) {
+  async function loadRange(nextRange: GatewayWindowRange, nextCustom?: GatewayCustomRange) {
     setRange(nextRange);
-    document.cookie = serializeGatewayRangeCookie(nextRange, window.location.protocol === "https:");
+    setCustomRange(nextRange === "custom" ? nextCustom : undefined);
+    setUsersMonth("");
+    document.cookie = serializeGatewayRangeCookie(
+      nextRange,
+      window.location.protocol === "https:",
+      nextRange === "custom" ? nextCustom : undefined,
+    );
     if (!props.canReadEvents) return;
     setUsageLoading(true);
     try {
-      const res = await fetch(`/api/gateway/usage?${gatewayUsageQueryString(nextRange)}`);
+      const res = await fetch(`/api/gateway/usage?${gatewayUsageQueryString(nextRange, nextCustom)}`);
       if (res.ok) {
         setUsage((await res.json()) as GatewayUsage);
       }
@@ -300,13 +339,50 @@ export default function AgentGateway(props: Props) {
     }
   }
 
-  async function loadSeriesGranularity(nextGranularity: GatewayUsageGranularity) {
+  async function loadMonth(month: string) {
+    if (!month) {
+      await loadRange(range, customRange);
+      return;
+    }
+    setUsersMonth(month);
+    if (!props.canReadEvents) return;
+    setUsageLoading(true);
+    try {
+      const res = await fetch(`/api/gateway/usage?${gatewayUsageMonthQueryString(month)}`);
+      if (res.ok) {
+        setUsage((await res.json()) as GatewayUsage);
+      }
+    } finally {
+      setUsageLoading(false);
+    }
+  }
+
+  async function loadSeriesGranularity(nextGranularity: GatewayUsageGranularity, nextUserKey: string = seriesUserKey) {
     setSeriesGranularity(nextGranularity);
     document.cookie = serializeGatewaySeriesGranularityCookie(nextGranularity, window.location.protocol === "https:");
     if (!props.canReadEvents) return;
     setSeriesLoading(true);
     try {
-      const res = await fetch(`/api/gateway/usage/series?granularity=${nextGranularity}`);
+      const userQs = seriesFilterQuery(nextUserKey);
+      const res = await fetch(`/api/gateway/usage/series?granularity=${nextGranularity}${userQs}`);
+      if (res.status === 501) {
+        setSeriesUnsupported(true);
+        setUsageSeries(null);
+      } else if (res.ok) {
+        setUsageSeries((await res.json()) as GatewayUsageSeries);
+      }
+    } finally {
+      setSeriesLoading(false);
+    }
+  }
+
+  async function loadSeriesUser(nextUserKey: string) {
+    setSeriesUserKey(nextUserKey);
+    if (!props.canReadEvents) return;
+    setSeriesLoading(true);
+    try {
+      const userQs = seriesFilterQuery(nextUserKey);
+      const res = await fetch(`/api/gateway/usage/series?granularity=${seriesGranularity}${userQs}`);
       if (res.status === 501) {
         setSeriesUnsupported(true);
         setUsageSeries(null);
@@ -593,6 +669,17 @@ const client = new Anthropic({
             Overview &amp; traffic
           </button>
         )}
+        {props.canReadEvents && (
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === "users"}
+            className={`btn small${tab === "users" ? " is-on" : ""}`}
+            onClick={() => setTab("users")}
+          >
+            Users
+          </button>
+        )}
         {/* Setting up comes first: a gateway and agents pointed at it. The
             governance tabs after the divider act on traffic that exists. */}
         {props.canReadPolicies && (
@@ -760,17 +847,13 @@ const client = new Anthropic({
               >
                 Refresh
               </button>
-              {(["24h", "7d", "30d", "90d", "all"] as const).map((r) => (
-                <button
-                  key={r}
-                  type="button"
-                  className={`btn small${range === r ? " is-on" : ""}`}
-                  disabled={usageLoading}
-                  onClick={() => loadRange(r)}
-                >
-                  {gatewayWindowLabel(r)}
-                </button>
-              ))}
+              <GatewayRangePicker
+                range={range}
+                custom={customRange}
+                disabled={usageLoading}
+                minDate={usage?.earliestMonth ? `${usage.earliestMonth}-01` : undefined}
+                onChange={(r, c) => void loadRange(r, c)}
+              />
             </div>
           </div>
 
@@ -812,13 +895,32 @@ const client = new Anthropic({
               granularity={seriesGranularity}
               initialMetric={props.initialSeriesMetric}
               loading={seriesLoading}
+              users={resolvedUsers}
+              selectedUserKey={seriesUserKey}
+              onUserFilterChange={(uk) => void loadSeriesUser(uk)}
               onGranularityChange={(g) => void loadSeriesGranularity(g)}
+              onSelectMonth={(month) => {
+                setTab("users");
+                void loadMonth(month);
+              }}
             />
           )}
 
-          {usage && (usage.byKey.length > 0 || usage.byActor.length > 0) && (
+          {usage && (usage.byUser.length > 0 || usage.byKey.length > 0 || usage.byActor.length > 0) && (
             <section className="card">
-              <h2>Top callers ({gatewayWindowHeadingLabel(range)})</h2>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 8 }}>
+                <h2 style={{ margin: 0 }}>Top callers ({gatewayWindowHeadingLabel(range, customRange)})</h2>
+                <button
+                  type="button"
+                  className="btn small"
+                  onClick={() => {
+                    setUsersMonth("");
+                    setTab("users");
+                  }}
+                >
+                  View all users
+                </button>
+              </div>
               <div className="gw-table-wrap">
                 <table className="gw-table gw-table-breakdown">
                   <thead>
@@ -831,16 +933,21 @@ const client = new Anthropic({
                     </tr>
                   </thead>
                   <tbody>
-                    {mergeTopCallers(usage.byKey, usage.byActor, apiKeys).slice(0, 10).map((row) => (
-                      <tr key={row.id}>
-                        <td title={row.keyId || row.actorId || undefined}>
-                          {row.label}
-                          {row.isOtlp && (
+                    {resolvedUsers.slice(0, 10).map((row) => (
+                      <tr key={row.userKey}>
+                        <td title={row.userId || row.userKey || undefined}>
+                          {row.displayName}
+                          {row.sources.length > 1 && (
+                            <span className="gw-pill gw-pill-muted" style={{ marginLeft: 6 }}>
+                              {row.sources.length} sources
+                            </span>
+                          )}
+                          {row.sources.length === 1 && row.sources[0].kind === "actor" && row.sources[0].authType.toLowerCase().startsWith("otlp") && (
                             <span className="gw-pill gw-pill-muted" style={{ marginLeft: 6 }}>
                               OTLP
                             </span>
                           )}
-                          {row.revoked && (
+                          {row.sources.length === 1 && row.sources[0].kind === "api_key" && row.sources[0].keyRevoked && (
                             <span className="gw-pill gw-pill-muted" style={{ marginLeft: 6 }}>
                               revoked
                             </span>
@@ -867,7 +974,7 @@ const client = new Anthropic({
 
           {usage && usage.byModel.length > 0 && (
             <section className="card">
-              <h2>Top models ({gatewayWindowHeadingLabel(range)})</h2>
+              <h2>Top models ({gatewayWindowHeadingLabel(range, customRange)})</h2>
               <div className="gw-table-wrap">
                 <table className="gw-table gw-table-breakdown">
                   <thead>
@@ -1629,6 +1736,23 @@ const client = new Anthropic({
         />
       )}
 
+      {tab === "users" && props.canReadEvents && (
+        <GatewayUsers
+          usage={usage}
+          usageLoading={usageLoading}
+          apiKeys={apiKeys}
+          range={range}
+          customRange={customRange}
+          selectedMonth={usersMonth}
+          onRangeChange={(r, c) => void loadRange(r, c)}
+          onMonthChange={(m) => void loadMonth(m)}
+          onInspectTraffic={(callerValue) => {
+            setFilterCaller(callerValue);
+            setTab("overview");
+          }}
+        />
+      )}
+
       {tab === "gateways" && props.canReadPolicies && (
         <RemoteGateways
           tokens={tokens}
@@ -1643,6 +1767,8 @@ const client = new Anthropic({
           usage={usage}
           usageLoading={usageLoading}
           range={range}
+          customRange={customRange}
+          eventRetentionDays={props.status.eventRetentionDays}
           onRangeChange={loadRange}
           canReadEvents={props.canReadEvents}
           apiKeys={apiKeys}

@@ -355,6 +355,7 @@ func (s *Store) GetUsage(ctx context.Context, enterpriseID string, since, until 
 			ku.TotalTokens += inTok + outTok
 			ku.USDMicros += usdMicros
 			if gatewaystore.PricingStatus(pricingStatus) == gatewaystore.PricingUnpriced {
+				ku.UnpricedRequests++
 				ku.HasUnpriced = true
 			}
 		} else if actorID != "" {
@@ -372,6 +373,7 @@ func (s *Store) GetUsage(ctx context.Context, enterpriseID string, since, until 
 			au.TotalTokens += inTok + outTok
 			au.USDMicros += usdMicros
 			if gatewaystore.PricingStatus(pricingStatus) == gatewaystore.PricingUnpriced {
+				au.UnpricedRequests++
 				au.HasUnpriced = true
 			}
 		}
@@ -581,23 +583,69 @@ func incrementDailyActorUsageTx(ctx context.Context, tx pgx.Tx, ev gatewaystore.
 // GetUsageAllTime aggregates every row for enterpriseID from gateway_usage_daily
 // and gateway_actor_usage_daily inside a single read-only snapshot.
 func (s *Store) GetUsageAllTime(ctx context.Context, enterpriseID string) (gatewaystore.UsageSummary, error) {
+	return s.getUsageFromDaily(ctx, enterpriseID, time.Time{}, time.Time{}, true)
+}
+
+// GetUsageDailyRange aggregates UTC day rows in [since, until) from
+// gateway_usage_daily and gateway_actor_usage_daily inside a single read-only
+// snapshot. When until is zero, it defaults to tomorrow UTC midnight so today's
+// in-progress UTC day is included.
+func (s *Store) GetUsageDailyRange(ctx context.Context, enterpriseID string, since, until time.Time) (gatewaystore.UsageSummary, error) {
+	return s.getUsageFromDaily(ctx, enterpriseID, since, until, false)
+}
+
+func (s *Store) getUsageFromDaily(ctx context.Context, enterpriseID string, since, until time.Time, allTime bool) (gatewaystore.UsageSummary, error) {
+	now := s.now().UTC()
+	out := gatewaystore.UsageSummary{Until: now}
+	var sinceDay, untilDay time.Time
+	if !allTime {
+		if since.IsZero() {
+			return gatewaystore.UsageSummary{}, fmt.Errorf("%w: since is required for daily range usage", gatewaystore.ErrInvalidRule)
+		}
+		sinceDay = gatewaystore.WindowStart(since, gatewaystore.PeriodDaily)
+		if until.IsZero() {
+			untilDay = gatewaystore.WindowStart(now, gatewaystore.PeriodDaily).AddDate(0, 0, 1)
+			out.Until = now
+		} else {
+			untilDay = gatewaystore.WindowStart(until, gatewaystore.PeriodDaily)
+			out.Until = untilDay
+		}
+		if !sinceDay.Before(untilDay) {
+			return gatewaystore.UsageSummary{}, fmt.Errorf("%w: since must be before until", gatewaystore.ErrInvalidRule)
+		}
+		out.Since = sinceDay
+	}
+
 	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
 	if err != nil {
-		return gatewaystore.UsageSummary{}, fmt.Errorf("gatewaystore/postgres: begin get usage all time: %w", err)
+		return gatewaystore.UsageSummary{}, fmt.Errorf("gatewaystore/postgres: begin get usage daily: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	out := gatewaystore.UsageSummary{Until: s.now()}
-	rows, err := tx.Query(ctx,
-		`SELECT day, model, key_id,
-		        total_requests, allowed_requests, denied_requests, error_requests, unpriced_requests,
-		        input_tokens, output_tokens, cached_tokens, cache_write_tokens, total_tokens, usd_micros
-		 FROM gateway_usage_daily
-		 WHERE enterprise_id = $1`,
-		enterpriseID,
-	)
+	var rows pgx.Rows
+	if allTime {
+		rows, err = tx.Query(ctx,
+			`SELECT day, model, key_id,
+			        total_requests, allowed_requests, denied_requests, error_requests, unpriced_requests,
+			        input_tokens, output_tokens, cached_tokens, cache_write_tokens, total_tokens, usd_micros
+			 FROM gateway_usage_daily
+			 WHERE enterprise_id = $1`,
+			enterpriseID,
+		)
+	} else {
+		rows, err = tx.Query(ctx,
+			`SELECT day, model, key_id,
+			        total_requests, allowed_requests, denied_requests, error_requests, unpriced_requests,
+			        input_tokens, output_tokens, cached_tokens, cache_write_tokens, total_tokens, usd_micros
+			 FROM gateway_usage_daily
+			 WHERE enterprise_id = $1
+			   AND day >= $2::date
+			   AND day < $3::date`,
+			enterpriseID, sinceDay, untilDay,
+		)
+	}
 	if err != nil {
-		return gatewaystore.UsageSummary{}, fmt.Errorf("gatewaystore/postgres: get usage all time: %w", err)
+		return gatewaystore.UsageSummary{}, fmt.Errorf("gatewaystore/postgres: get usage daily: %w", err)
 	}
 
 	byModel := map[string]*gatewaystore.ModelUsage{}
@@ -614,10 +662,11 @@ func (s *Store) GetUsageAllTime(ctx context.Context, enterpriseID string) (gatew
 			&r.total, &r.allowed, &r.denied, &r.errReq, &r.unpriced,
 			&r.inTok, &r.outTok, &r.cTok, &r.cwTok, &r.totalTok, &r.usd,
 		); err != nil {
+			rows.Close()
 			return gatewaystore.UsageSummary{}, fmt.Errorf("gatewaystore/postgres: scan daily usage row: %w", err)
 		}
 		day = gatewaystore.WindowStart(day, gatewaystore.PeriodDaily)
-		if out.Since.IsZero() || day.Before(out.Since) {
+		if allTime && (out.Since.IsZero() || day.Before(out.Since)) {
 			out.Since = day
 		}
 		out.TotalRequests += r.total
@@ -662,6 +711,7 @@ func (s *Store) GetUsageAllTime(ctx context.Context, enterpriseID string) (gatew
 			ku.CacheWriteTokens += r.cwTok
 			ku.TotalTokens += r.totalTok
 			ku.USDMicros += r.usd
+			ku.UnpricedRequests += r.unpriced
 			if r.unpriced > 0 {
 				ku.HasUnpriced = true
 			}
@@ -669,20 +719,34 @@ func (s *Store) GetUsageAllTime(ctx context.Context, enterpriseID string) (gatew
 	}
 	if err := rows.Err(); err != nil {
 		rows.Close()
-		return gatewaystore.UsageSummary{}, fmt.Errorf("gatewaystore/postgres: get usage all time rows: %w", err)
+		return gatewaystore.UsageSummary{}, fmt.Errorf("gatewaystore/postgres: get usage daily rows: %w", err)
 	}
 	rows.Close()
 
-	actorRows, err := tx.Query(ctx,
-		`SELECT actor_id, auth_type,
-		        total_requests, unpriced_requests,
-		        input_tokens, output_tokens, cached_tokens, cache_write_tokens, total_tokens, usd_micros
-		 FROM gateway_actor_usage_daily
-		 WHERE enterprise_id = $1`,
-		enterpriseID,
-	)
+	var actorRows pgx.Rows
+	if allTime {
+		actorRows, err = tx.Query(ctx,
+			`SELECT actor_id, auth_type,
+			        total_requests, unpriced_requests,
+			        input_tokens, output_tokens, cached_tokens, cache_write_tokens, total_tokens, usd_micros
+			 FROM gateway_actor_usage_daily
+			 WHERE enterprise_id = $1`,
+			enterpriseID,
+		)
+	} else {
+		actorRows, err = tx.Query(ctx,
+			`SELECT actor_id, auth_type,
+			        total_requests, unpriced_requests,
+			        input_tokens, output_tokens, cached_tokens, cache_write_tokens, total_tokens, usd_micros
+			 FROM gateway_actor_usage_daily
+			 WHERE enterprise_id = $1
+			   AND day >= $2::date
+			   AND day < $3::date`,
+			enterpriseID, sinceDay, untilDay,
+		)
+	}
 	if err != nil {
-		return gatewaystore.UsageSummary{}, fmt.Errorf("gatewaystore/postgres: get actor usage all time: %w", err)
+		return gatewaystore.UsageSummary{}, fmt.Errorf("gatewaystore/postgres: get actor usage daily: %w", err)
 	}
 	defer actorRows.Close()
 
@@ -708,12 +772,13 @@ func (s *Store) GetUsageAllTime(ctx context.Context, enterpriseID string) (gatew
 		au.CacheWriteTokens += cwTok
 		au.TotalTokens += tt
 		au.USDMicros += usd
+		au.UnpricedRequests += unpriced
 		if unpriced > 0 {
 			au.HasUnpriced = true
 		}
 	}
 	if err := actorRows.Err(); err != nil {
-		return gatewaystore.UsageSummary{}, fmt.Errorf("gatewaystore/postgres: get actor usage all time rows: %w", err)
+		return gatewaystore.UsageSummary{}, fmt.Errorf("gatewaystore/postgres: get actor usage daily rows: %w", err)
 	}
 
 	out.ByModel = make([]gatewaystore.ModelUsage, 0, len(byModel))
@@ -748,25 +813,84 @@ func (s *Store) GetUsageAllTime(ctx context.Context, enterpriseID string) (gatew
 	return out, nil
 }
 
-// GetUsageSeries aggregates gateway_usage_daily rows into contiguous zero-filled
-// UTC daily or monthly buckets.
+// GetEarliestUsageMonth returns the earliest recorded UTC rollup month
+// ("YYYY-MM") across gateway_usage_daily and gateway_actor_usage_daily, or ""
+// when no rows exist.
+func (s *Store) GetEarliestUsageMonth(ctx context.Context, enterpriseID string) (string, error) {
+	var minDay *time.Time
+	err := s.pool.QueryRow(ctx,
+		`SELECT MIN(day) FROM (
+		   SELECT MIN(day) AS day FROM gateway_usage_daily WHERE enterprise_id = $1
+		   UNION ALL
+		   SELECT MIN(day) AS day FROM gateway_actor_usage_daily WHERE enterprise_id = $1
+		 ) sub`,
+		enterpriseID,
+	).Scan(&minDay)
+	if err != nil {
+		return "", fmt.Errorf("gatewaystore/postgres: get earliest usage month: %w", err)
+	}
+	if minDay == nil {
+		return "", nil
+	}
+	return minDay.UTC().Format("2006-01"), nil
+}
+
+// GetUsageSeries aggregates gateway_usage_daily and/or gateway_actor_usage_daily
+// rows into contiguous zero-filled UTC daily or monthly buckets.
 func (s *Store) GetUsageSeries(ctx context.Context, enterpriseID string, q gatewaystore.UsageSeriesQuery) (gatewaystore.UsageSeries, error) {
 	nq, err := gatewaystore.NormalizeUsageSeriesQuery(q, s.now())
 	if err != nil {
 		return gatewaystore.UsageSeries{}, err
 	}
-	rows, err := s.pool.Query(ctx,
-		`SELECT day,
-		        total_requests, allowed_requests, denied_requests, error_requests, unpriced_requests,
-		        input_tokens, output_tokens, cached_tokens, cache_write_tokens, total_tokens, usd_micros
-		 FROM gateway_usage_daily
-		 WHERE enterprise_id = $1
-		   AND day >= $2::date
-		   AND day < $3::date
-		   AND ($4 = '' OR model = $4)
-		   AND ($5 = '' OR key_id = $5)`,
-		enterpriseID, nq.Since, nq.Until, nq.Model, nq.KeyID,
-	)
+	var rows pgx.Rows
+	switch {
+	case len(nq.ActorIDs) == 0:
+		rows, err = s.pool.Query(ctx,
+			`SELECT day,
+			        total_requests, allowed_requests, denied_requests, error_requests, unpriced_requests,
+			        input_tokens, output_tokens, cached_tokens, cache_write_tokens, total_tokens, usd_micros
+			 FROM gateway_usage_daily
+			 WHERE enterprise_id = $1
+			   AND day >= $2::date
+			   AND day < $3::date
+			   AND ($4 = '' OR model = $4)
+			   AND ($5::text[] IS NULL OR key_id = ANY($5::text[]))`,
+			enterpriseID, nq.Since, nq.Until, nq.Model, nq.KeyIDs,
+		)
+	case len(nq.KeyIDs) == 0:
+		rows, err = s.pool.Query(ctx,
+			`SELECT day,
+			        total_requests, allowed_requests, denied_requests, error_requests, unpriced_requests,
+			        input_tokens, output_tokens, cached_tokens, cache_write_tokens, total_tokens, usd_micros
+			 FROM gateway_actor_usage_daily
+			 WHERE enterprise_id = $1
+			   AND day >= $2::date
+			   AND day < $3::date
+			   AND LOWER(actor_id) = ANY($4::text[])`,
+			enterpriseID, nq.Since, nq.Until, nq.ActorIDs,
+		)
+	default:
+		rows, err = s.pool.Query(ctx,
+			`SELECT day,
+			        total_requests, allowed_requests, denied_requests, error_requests, unpriced_requests,
+			        input_tokens, output_tokens, cached_tokens, cache_write_tokens, total_tokens, usd_micros
+			 FROM gateway_usage_daily
+			 WHERE enterprise_id = $1
+			   AND day >= $2::date
+			   AND day < $3::date
+			   AND key_id = ANY($4::text[])
+			 UNION ALL
+			 SELECT day,
+			        total_requests, allowed_requests, denied_requests, error_requests, unpriced_requests,
+			        input_tokens, output_tokens, cached_tokens, cache_write_tokens, total_tokens, usd_micros
+			 FROM gateway_actor_usage_daily
+			 WHERE enterprise_id = $1
+			   AND day >= $2::date
+			   AND day < $3::date
+			   AND LOWER(actor_id) = ANY($5::text[])`,
+			enterpriseID, nq.Since, nq.Until, nq.KeyIDs, nq.ActorIDs,
+		)
+	}
 	if err != nil {
 		return gatewaystore.UsageSeries{}, fmt.Errorf("gatewaystore/postgres: get usage series: %w", err)
 	}

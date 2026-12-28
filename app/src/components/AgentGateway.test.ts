@@ -9,20 +9,21 @@ const SRC = readFileSync(new URL("./AgentGateway.tsx", import.meta.url), "utf8")
 const CODE = SRC.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
 const CSS = readFileSync(new URL("../app/globals.css", import.meta.url), "utf8");
 
-test("Top callers renders directly above Top models merging byKey and byActor", () => {
-  const callersGate = CODE.indexOf("usage && (usage.byKey.length > 0 || usage.byActor.length > 0)");
-  const callersHeading = CODE.indexOf("<h2>Top callers ({gatewayWindowHeadingLabel(range)})</h2>");
+test("Top callers renders directly above Top models using byUser with N-1 fallback", () => {
+  const callersGate = CODE.indexOf("usage && (usage.byUser.length > 0 || usage.byKey.length > 0 || usage.byActor.length > 0)");
+  const callersHeading = CODE.indexOf('<h2 style={{ margin: 0 }}>Top callers ({gatewayWindowHeadingLabel(range, customRange)})</h2>');
   const modelsGate = CODE.indexOf("usage && usage.byModel.length > 0");
-  const modelsHeading = CODE.indexOf("<h2>Top models ({gatewayWindowHeadingLabel(range)})</h2>");
+  const modelsHeading = CODE.indexOf("<h2>Top models ({gatewayWindowHeadingLabel(range, customRange)})</h2>");
 
-  assert.ok(callersGate > 0, "Top callers must be gated on usage && (usage.byKey.length > 0 || usage.byActor.length > 0)");
+  assert.ok(callersGate > 0, "Top callers must be gated on usage with byUser/byKey/byActor");
   assert.ok(callersHeading > callersGate, "Top callers heading must be inside its gate");
   assert.ok(modelsGate > callersHeading, "Top callers must render before Top models");
   assert.ok(modelsHeading > modelsGate, "Top models heading must be inside its gate");
 
   const section = CODE.slice(callersGate, modelsGate);
-  assert.match(section, /mergeTopCallers\(usage\.byKey,\s*usage\.byActor,\s*apiKeys\)\.slice\(0,\s*10\)/);
-  assert.match(section, /row\.isOtlp/);
+  assert.match(CODE, /fallbackUsersFromCallers\(usage\.byKey,\s*usage\.byActor,\s*apiKeys\)/);
+  assert.match(section, /resolvedUsers\.slice\(0,\s*10\)/);
+  assert.match(section, /View all users/);
   assert.match(section, /OTLP/);
   assert.match(section, /revoked/);
   assert.match(section, /<th>Caller<\/th>/);
@@ -35,7 +36,7 @@ test("Top callers renders directly above Top models merging byKey and byActor", 
 });
 
 test("Top callers and Top models share fixed breakdown column widths", () => {
-  const callersGate = CODE.indexOf("usage && (usage.byKey.length > 0 || usage.byActor.length > 0)");
+  const callersGate = CODE.indexOf("usage && (usage.byUser.length > 0 || usage.byKey.length > 0 || usage.byActor.length > 0)");
   const modelsGate = CODE.indexOf("usage && usage.byModel.length > 0");
   const trafficHeading = CODE.indexOf("<h2>Recent traffic</h2>");
 
@@ -50,17 +51,19 @@ test("Top callers and Top models share fixed breakdown column widths", () => {
   }
 });
 
-test("GatewayUsageChart renders between KPI grid and Top callers and degrades on 501", () => {
+test("GatewayUsageChart renders between KPI grid and Top callers, supports user filter, and degrades on 501", () => {
   const kpiIdx = CODE.indexOf('className="gw-kpi-grid"');
   const chartGate = CODE.indexOf("{usageSeries && (");
   const chartIdx = CODE.indexOf("<GatewayUsageChart");
-  const callersGate = CODE.indexOf("usage && (usage.byKey.length > 0 || usage.byActor.length > 0)");
+  const callersGate = CODE.indexOf("usage && (usage.byUser.length > 0 || usage.byKey.length > 0 || usage.byActor.length > 0)");
 
   assert.ok(kpiIdx > 0, "KPI grid must exist");
   assert.ok(chartGate > kpiIdx, "usage chart gate must render after KPI grid");
   assert.ok(chartIdx > chartGate, "GatewayUsageChart must render inside usageSeries gate");
   assert.ok(callersGate > chartIdx, "usage chart must render before Top callers");
   assert.match(CODE, /\/api\/gateway\/usage\/series\?granularity=/);
+  assert.match(CODE, /onUserFilterChange=/);
+  assert.match(CODE, /onSelectMonth=/);
   assert.match(CODE, /res\.status === 501/);
   assert.match(CODE, /setUsageSeries\(null\)/);
 });
@@ -86,17 +89,24 @@ test("AgentGateway and GatewayUsageChart persist range, granularity, and metric 
   assert.match(pageSrc, /GATEWAY_RANGE_COOKIE_NAME/);
   assert.match(pageSrc, /GATEWAY_SERIES_GRANULARITY_COOKIE_NAME/);
   assert.match(pageSrc, /GATEWAY_SERIES_METRIC_COOKIE_NAME/);
-  assert.match(pageSrc, /initialRange === "all" \? \{ allTime: true \} : \{ since: windowSinceIso\(initialRange\) \}/);
+  assert.match(pageSrc, /resolveGatewayWindow\(initialRange,\s*initialCustomRange\)/);
   assert.match(pageSrc, /granularity: initialSeriesGranularity/);
   assert.match(pageSrc, /initialRange=\{initialRange\}/);
+  assert.match(pageSrc, /initialCustomRange=\{initialCustomRange\}/);
   assert.match(pageSrc, /initialSeriesGranularity=\{initialSeriesGranularity\}/);
   assert.match(pageSrc, /initialSeriesMetric=\{initialSeriesMetric\}/);
 
   assert.match(CODE, /useState<GatewayWindowRange>\(props\.initialRange \?\? "24h"\)/);
   assert.match(CODE, /useState<GatewayUsageGranularity>\(props\.initialSeriesGranularity \?\? "daily"\)/);
-  assert.match(CODE, /serializeGatewayRangeCookie\(nextRange, window\.location\.protocol === "https:"\)/);
+  assert.match(CODE, /serializeGatewayRangeCookie\(/);
   assert.match(CODE, /serializeGatewaySeriesGranularityCookie\(nextGranularity, window\.location\.protocol === "https:"\)/);
   assert.match(CODE, /initialMetric=\{props\.initialSeriesMetric\}/);
+  assert.match(CODE, /<GatewayRangePicker/);
+  assert.match(CODE, /<GatewayUsers/);
+
+  const topoSrc = readFileSync(new URL("./GatewayTopology.tsx", import.meta.url), "utf8");
+  assert.match(topoSrc, /BOUNDED_RANGES: readonly GatewayWindowRange\[\] = \["24h", "mtd", "last_month"\]/);
+  assert.match(topoSrc, /isRangeWithinRetention/);
 
   assert.match(chartSrc, /useState<GatewayUsageMetric>\(initialMetric \?\? "usd"\)/);
   assert.match(chartSrc, /serializeGatewaySeriesMetricCookie\(next, window\.location\.protocol === "https:"\)/);

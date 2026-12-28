@@ -204,6 +204,12 @@ func (m *memGatewayStore) GetUsage(_ context.Context, _ string, _, _ time.Time) 
 func (m *memGatewayStore) GetUsageAllTime(_ context.Context, _ string) (gatewaystore.UsageSummary, error) {
 	return gatewaystore.UsageSummary{}, nil
 }
+func (m *memGatewayStore) GetUsageDailyRange(_ context.Context, _ string, _, _ time.Time) (gatewaystore.UsageSummary, error) {
+	return gatewaystore.UsageSummary{}, nil
+}
+func (m *memGatewayStore) GetEarliestUsageMonth(_ context.Context, _ string) (string, error) {
+	return "", nil
+}
 func (m *memGatewayStore) GetUsageSeries(_ context.Context, _ string, _ gatewaystore.UsageSeriesQuery) (gatewaystore.UsageSeries, error) {
 	return gatewaystore.UsageSeries{}, nil
 }

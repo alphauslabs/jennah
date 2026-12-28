@@ -3,6 +3,8 @@ package services
 import (
 	"context"
 	"fmt"
+	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -237,25 +239,73 @@ func (c *gatewayReadCache) InvalidateTokenCount(enterpriseID string) {
 	c.tokenCount.Invalidate(enterpriseID)
 }
 
-func usageCacheKey(enterpriseID string, allTime bool, since, until, now time.Time) string {
+func usageCacheKey(enterpriseID string, allTime bool, month string, since, until, now time.Time) string {
 	if allTime {
 		return enterpriseID + "|all"
 	}
+	if m := strings.TrimSpace(month); m != "" {
+		return enterpriseID + "|m:" + m
+	}
 	u := until
 	if u.IsZero() {
-		u = now
+		u = now.UTC().Truncate(time.Minute)
+	} else {
+		u = u.UTC()
 	}
-	u = u.UTC().Truncate(time.Minute)
 	s := since
 	if s.IsZero() {
 		s = u.Add(-24 * time.Hour)
-	} else {
+	} else if until.IsZero() {
 		s = s.UTC().Truncate(time.Minute)
+	} else {
+		s = s.UTC()
 	}
 	return fmt.Sprintf("%s|%d|%d", enterpriseID, s.Unix(), u.Unix())
 }
 
-func usageSeriesCacheKey(enterpriseID string, gran gatewaystore.UsageGranularity, since, until time.Time, model, keyID string, now time.Time) string {
+func canonicalizeCacheList(single string, many []string, lower bool) []string {
+	seen := map[string]struct{}{}
+	add := func(raw string) {
+		v := strings.TrimSpace(raw)
+		if v == "" {
+			return
+		}
+		if lower {
+			v = strings.ToLower(v)
+		}
+		seen[v] = struct{}{}
+	}
+	add(single)
+	for _, s := range many {
+		add(s)
+	}
+	if len(seen) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(seen))
+	for v := range seen {
+		out = append(out, v)
+	}
+	sort.Strings(out)
+	return out
+}
+
+func lenPrefixed(s string) string {
+	return fmt.Sprintf("%d:%s", len(s), s)
+}
+
+func lenPrefixedList(xs []string) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "%d:[", len(xs))
+	for _, x := range xs {
+		b.WriteString(lenPrefixed(x))
+		b.WriteByte(',')
+	}
+	b.WriteByte(']')
+	return b.String()
+}
+
+func usageSeriesCacheKey(enterpriseID string, gran gatewaystore.UsageGranularity, since, until time.Time, model, userID string, keyIDs, actorIDs []string, now time.Time) string {
 	ref := now.UTC()
 	var sKey, uKey string
 	if gran == gatewaystore.GranularityMonthly {
@@ -283,7 +333,18 @@ func usageSeriesCacheKey(enterpriseID string, gran gatewaystore.UsageGranularity
 			sKey = since.UTC().Truncate(24 * time.Hour).Format("2006-01-02")
 		}
 	}
-	return fmt.Sprintf("%s|%s|%s|%s|%s|%s", enterpriseID, gran, sKey, uKey, model, keyID)
+	canonKeys := canonicalizeCacheList("", keyIDs, false)
+	canonActors := canonicalizeCacheList("", actorIDs, true)
+	return fmt.Sprintf("%s|%s|%s|%s|%s|%s|%s|%s",
+		lenPrefixed(enterpriseID),
+		gran,
+		sKey,
+		uKey,
+		lenPrefixed(strings.TrimSpace(model)),
+		lenPrefixed(strings.TrimSpace(userID)),
+		lenPrefixedList(canonKeys),
+		lenPrefixedList(canonActors),
+	)
 }
 
 func eventsCacheKey(enterpriseID string, f gatewaystore.EventFilter) string {

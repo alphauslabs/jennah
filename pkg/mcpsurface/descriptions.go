@@ -170,9 +170,9 @@ const ResolveGatewayPriceDescription = `Resolve the effective Agent Gateway pric
 
 Call this to check what rate applies to a model, verify whether an enterprise override is active, or diagnose why a model failed closed as unpriced under a USD budget.` + docsLine + "#resolve_gateway_price"
 
-const GetGatewayUsageDescription = `Return aggregated Agent Gateway request, token, and USD spend totals across a time window (defaulting to the backend's 24-hour window, or all-time rollups), with breakdowns by API key and model.
+const GetGatewayUsageDescription = `Return aggregated Agent Gateway request, token, and USD spend totals across a time window (defaulting to the backend's 24-hour window, one UTC month via month=YYYY-MM, or all-time rollups), with breakdowns by API key, non-key actor, rolled-up user (byUser), and model, plus earliestMonth.
 
-Call this when the user asks how much Agent Gateway traffic cost, how many requests were allowed, denied, errored, or unpriced, or which keys or models drove spend. Monetary amounts include both exact micro-USD integers and formatted USD strings.` + docsLine + "#get_gateway_usage"
+Call this when the user asks how much Agent Gateway traffic cost, how many requests were allowed, denied, errored, or unpriced, or which users, keys, or models drove spend. Monetary amounts include both exact micro-USD integers and formatted USD strings.` + docsLine + "#get_gateway_usage"
 
 const ListGatewayEventsDescription = `List governed Agent Gateway audit events newest first, with optional filters for outcome, model, MCP tool, API key, remote gateway token, and RFC 3339 time bounds.
 
