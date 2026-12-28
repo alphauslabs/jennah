@@ -596,7 +596,7 @@ export function buildGatewayTopology(input: GatewayTopologyInput): GatewayTopolo
         side: "caller",
         path: cubicPath(c.x + c.w, c.cy, g.x, g.cy),
         muted: preview || g.state === "revoked",
-        dashed: g.kind === "otlp",
+        dashed: false,
       });
     }
   }
@@ -614,7 +614,7 @@ export function buildGatewayTopology(input: GatewayTopologyInput): GatewayTopolo
         side: "target",
         path: cubicPath(g.x + g.w, g.cy, t.x, t.cy),
         muted: preview || g.state === "revoked",
-        dashed: g.kind === "otlp",
+        dashed: false,
       });
     }
   }

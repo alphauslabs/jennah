@@ -241,7 +241,7 @@ test("buildGatewayTopology propagates lastSeenVersion on remote gateway nodes on
   assert.equal(byId.get("gw:local")?.lastSeenVersion, "");
 });
 
-test("buildGatewayTopology splits inline gateways and passive OTLP sinks with dashed edges", () => {
+test("buildGatewayTopology splits inline gateways and passive OTLP sinks with solid edges", () => {
   const layout = buildGatewayTopology({
     ...BASE,
     maxOtlpTokens: 15,
@@ -285,7 +285,7 @@ test("buildGatewayTopology splits inline gateways and passive OTLP sinks with da
   const edgeToModel = layout.targetEdges.filter((e) => e.endpointId === "model:claude-sonnet-4");
   assert.equal(edgeToModel.length, 2);
   assert.equal(edgeToModel.find((e) => e.gatewayId === "gw:tok-gw")?.dashed, false);
-  assert.equal(edgeToModel.find((e) => e.gatewayId === "gw:tok-otlp")?.dashed, true);
+  assert.equal(edgeToModel.find((e) => e.gatewayId === "gw:tok-otlp")?.dashed, false);
 
   // OTLP-only topology omits ext_authz and routes a single one-way OTLP channel.
   const otlpOnly = buildGatewayTopology({
