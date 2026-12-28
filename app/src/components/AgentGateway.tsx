@@ -1062,7 +1062,7 @@ const client = new Anthropic({
                           <code>{ev.model || ev.mcpTool || ev.path || "-"}</code>
                         </td>
                         <td>
-                          {ev.policyId && <code>{ev.policyId}</code>}
+                          {ev.policyId && <div>{ev.policyId}</div>}
                           {ev.reason && <div className="muted" style={{ fontSize: 12 }}>{ev.reason}</div>}
                         </td>
                         <td style={{ whiteSpace: "nowrap" }}>{ev.httpStatus || "-"}</td>
