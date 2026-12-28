@@ -448,6 +448,7 @@ func (s *gatewayService) ListGatewayEvents(ctx context.Context, in *gatewaypb.Li
 		Model:          strings.TrimSpace(in.GetModel()),
 		MCPTool:        strings.TrimSpace(in.GetMcpTool()),
 		KeyID:          strings.TrimSpace(in.GetKeyId()),
+		ActorID:        strings.TrimSpace(in.GetActorId()),
 		GatewayTokenID: strings.TrimSpace(in.GetGatewayTokenId()),
 	}
 	if in.GetSince() != nil {

@@ -686,13 +686,139 @@ export function callerLabel(
     return ev.keyId.length > 8 ? ev.keyId.slice(0, 8) : ev.keyId;
   }
   if (ev.actorId) {
-    const short = ev.actorId.length > 8 ? ev.actorId.slice(0, 8) : ev.actorId;
+    const short = ev.actorId.includes("@")
+      ? ev.actorId
+      : ev.actorId.length > 8
+        ? ev.actorId.slice(0, 8)
+        : ev.actorId;
     if (ev.authType && ev.authType !== "api_key") {
       return `${ev.authType}:${short}`;
     }
     return short;
   }
   return "-";
+}
+
+export interface ObservedCaller {
+  value: string;
+  keyId: string;
+  actorId: string;
+  authType: string;
+}
+
+export interface CallerFilterOption {
+  value: string;
+  label: string;
+}
+
+export interface CallerFilterGroups {
+  observed: CallerFilterOption[];
+  otherApiKeys: CallerFilterOption[];
+}
+
+export interface ParsedCallerFilter {
+  keyId?: string;
+  actorId?: string;
+}
+
+export function parseCallerFilterValue(raw: string): ParsedCallerFilter {
+  const trimmed = raw.trim();
+  if (!trimmed) return {};
+  if (trimmed.startsWith("key:")) {
+    const keyId = trimmed.slice("key:".length).trim();
+    return keyId ? { keyId } : {};
+  }
+  if (trimmed.startsWith("actor:")) {
+    const actorId = trimmed.slice("actor:".length).trim();
+    return actorId ? { actorId } : {};
+  }
+  return { keyId: trimmed };
+}
+
+export function mergeObservedCallers(
+  prev: ReadonlyMap<string, ObservedCaller>,
+  events: readonly Pick<GatewayEvent, "keyId" | "actorId" | "authType">[],
+  byKey: readonly Pick<GatewayKeyUsage, "keyId">[] = [],
+): Map<string, ObservedCaller> {
+  let next: Map<string, ObservedCaller> | null = null;
+  const ensure = () => {
+    if (!next) next = new Map(prev);
+    return next;
+  };
+
+  for (const ev of events) {
+    if (ev.keyId) {
+      const value = `key:${ev.keyId}`;
+      if (!(next ?? prev).has(value)) {
+        ensure().set(value, { value, keyId: ev.keyId, actorId: "", authType: "api_key" });
+      }
+    } else if (ev.actorId) {
+      const value = `actor:${ev.actorId}`;
+      const existing = (next ?? prev).get(value);
+      if (!existing) {
+        ensure().set(value, { value, keyId: "", actorId: ev.actorId, authType: ev.authType });
+      } else if (!existing.authType && ev.authType) {
+        ensure().set(value, { ...existing, authType: ev.authType });
+      }
+    }
+  }
+
+  for (const k of byKey) {
+    if (!k.keyId) continue;
+    const value = `key:${k.keyId}`;
+    if (!(next ?? prev).has(value)) {
+      ensure().set(value, { value, keyId: k.keyId, actorId: "", authType: "api_key" });
+    }
+  }
+
+  return next ?? (prev as Map<string, ObservedCaller>);
+}
+
+function compareCallerOptions(a: CallerFilterOption, b: CallerFilterOption): number {
+  return a.label.localeCompare(b.label) || a.value.localeCompare(b.value);
+}
+
+export function buildCallerFilterOptions(
+  observed: Iterable<ObservedCaller>,
+  apiKeys: readonly GatewayApiKeyRef[],
+): CallerFilterGroups {
+  const keyMap = new Map<string, GatewayApiKeyRef>();
+  for (const k of apiKeys) {
+    if (k.keyId) keyMap.set(k.keyId, k);
+  }
+
+  const observedKeyIds = new Set<string>();
+  const observedOptions: CallerFilterOption[] = [];
+  for (const entry of observed) {
+    if (entry.keyId) {
+      observedKeyIds.add(entry.keyId);
+      const ref = keyMap.get(entry.keyId);
+      const base = callerLabel({ keyId: entry.keyId, actorId: "", authType: "api_key" }, apiKeys);
+      observedOptions.push({
+        value: entry.value,
+        label: ref?.revokedAt ? `${base} (revoked)` : base,
+      });
+    } else if (entry.actorId) {
+      observedOptions.push({
+        value: entry.value,
+        label: callerLabel({ keyId: "", actorId: entry.actorId, authType: entry.authType }, apiKeys),
+      });
+    }
+  }
+
+  const otherApiKeys: CallerFilterOption[] = [];
+  for (const k of apiKeys) {
+    if (!k.keyId || observedKeyIds.has(k.keyId)) continue;
+    const base = k.label || (k.keyId.length > 8 ? k.keyId.slice(0, 8) : k.keyId);
+    otherApiKeys.push({
+      value: `key:${k.keyId}`,
+      label: k.revokedAt ? `${base} (revoked)` : base,
+    });
+  }
+
+  observedOptions.sort(compareCallerOptions);
+  otherApiKeys.sort(compareCallerOptions);
+  return { observed: observedOptions, otherApiKeys };
 }
 
 // The plans that include gateway governance. The backend enforces this; here it

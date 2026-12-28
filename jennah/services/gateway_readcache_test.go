@@ -251,4 +251,15 @@ func TestDashboardCacheKeyNormalization(t *testing.T) {
 	if ek1 != ek2 {
 		t.Fatalf("same-minute event keys differ: %q vs %q", ek1, ek2)
 	}
+
+	ekAlice := eventsCacheKey("ent", gatewaystore.EventFilter{PageSize: 50, Since: t1, ActorID: "alice@example.com"})
+	ekBob := eventsCacheKey("ent", gatewaystore.EventFilter{PageSize: 50, Since: t1, ActorID: "bob@example.com"})
+	ekKeyX := eventsCacheKey("ent", gatewaystore.EventFilter{PageSize: 50, Since: t1, KeyID: "x"})
+	ekActorX := eventsCacheKey("ent", gatewaystore.EventFilter{PageSize: 50, Since: t1, ActorID: "x"})
+	if ek1 == ekAlice || ek1 == ekBob || ekAlice == ekBob {
+		t.Fatalf("distinct actorId event keys collided: none=%q alice=%q bob=%q", ek1, ekAlice, ekBob)
+	}
+	if ekKeyX == ekActorX {
+		t.Fatalf("keyId and actorId event keys collided: key=%q actor=%q", ekKeyX, ekActorX)
+	}
 }

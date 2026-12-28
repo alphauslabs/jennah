@@ -100,3 +100,25 @@ test("AgentGateway and GatewayUsageChart persist range, granularity, and metric 
   assert.match(chartSrc, /useState<GatewayUsageMetric>\(initialMetric \?\? "usd"\)/);
   assert.match(chartSrc, /serializeGatewaySeriesMetricCookie\(next, window\.location\.protocol === "https:"\)/);
 });
+
+test("AgentGateway refreshes API keys live with 403 latch, retains observed callers, and filters by actorId", () => {
+  assert.match(CODE, /useState<GatewayApiKeyRef\[\]>\(props\.initialApiKeys\)/);
+  assert.match(CODE, /apiKeysForbiddenRef = useRef\(false\)/);
+  assert.match(CODE, /fetch\("\/api\/apikeys"\)/);
+  assert.match(CODE, /res\.status === 403[\s\S]*apiKeysForbiddenRef\.current = true/);
+  assert.match(CODE, /mergeObservedCallers\(new Map\(\), props\.initialEvents, props\.initialUsage\?\.byKey \?\? \[\]\)/);
+  assert.match(CODE, /setObservedCallers\(\(prev\) => mergeObservedCallers\(prev, events, usage\?\.byKey \?\? \[\]\)\)/);
+  assert.match(CODE, /buildCallerFilterOptions\(observedCallers\.values\(\), apiKeys\)/);
+  assert.match(CODE, /hasCallerOptions \?/);
+  assert.match(CODE, /<optgroup label="Observed callers">/);
+  assert.match(CODE, /<optgroup label="Other API keys">/);
+  assert.match(CODE, /parseCallerFilterValue\(filterCaller\)/);
+  assert.match(CODE, /qs\.set\("keyId", callerFilter\.keyId\)/);
+  assert.match(CODE, /qs\.set\("actorId", callerFilter\.actorId\)/);
+  const trafficIdx = CODE.indexOf("<h2>Recent traffic</h2>");
+  const policiesIdx = CODE.indexOf('{tab === "policies" &&', trafficIdx);
+  assert.ok(trafficIdx > 0 && policiesIdx > trafficIdx);
+  const trafficSection = CODE.slice(trafficIdx, policiesIdx);
+  assert.match(trafficSection, /callerLabel\(ev, apiKeys\)/);
+  assert.match(trafficSection, /ev\.keyId && apiKeys\.find\(\(a\) => a\.keyId === ev\.keyId\)\?\.revokedAt/);
+});

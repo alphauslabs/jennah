@@ -655,6 +655,7 @@ func gatewayEventsCmd() *cobra.Command {
 		model     string
 		mcpTool   string
 		keyID     string
+		actorID   string
 		gatewayID string
 		since     string
 		until     string
@@ -687,6 +688,9 @@ func gatewayEventsCmd() *cobra.Command {
 			}
 			if keyID != "" {
 				q.Set("keyId", keyID)
+			}
+			if v := strings.TrimSpace(actorID); v != "" {
+				q.Set("actorId", v)
 			}
 			if gatewayID != "" {
 				q.Set("gatewayTokenId", gatewayID)
@@ -736,6 +740,7 @@ func gatewayEventsCmd() *cobra.Command {
 	f.StringVar(&model, "model", "", "filter by exact model name")
 	f.StringVar(&mcpTool, "mcp-tool", "", "filter by exact MCP tool name")
 	f.StringVar(&keyID, "key-id", "", "filter by API key ID")
+	f.StringVar(&actorID, "actor-id", "", "filter by caller actor ID (for example, OTLP email or JWT subject)")
 	f.StringVar(&gatewayID, "gateway", "", "filter by gateway token ID (see: jnh gateway tokens list)")
 	f.StringVar(&since, "since", "", "inclusive start time (duration like 24h, 7d, or RFC3339)")
 	f.StringVar(&until, "until", "", "exclusive end time (duration or RFC3339)")

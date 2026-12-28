@@ -604,6 +604,7 @@ func TestGatewayUsageAndEvents(t *testing.T) {
 		"model":          "gpt-5",
 		"mcpTool":        "delete_*",
 		"keyId":          "k-1",
+		"actorId":        "  alice@example.com  ",
 		"gatewayTokenId": "gt-1",
 		"since":          "2026-11-01T00:00:00Z",
 		"until":          "2026-11-02T00:00:00Z",
@@ -611,7 +612,7 @@ func TestGatewayUsageAndEvents(t *testing.T) {
 		"pageToken":      "p1",
 	}, &ev)
 	er := b.gatewayEventReqs[0]
-	if er.GetOutcome() != gatewaypb.GatewayOutcome_GATEWAY_OUTCOME_DENY || er.GetMcpTool() != "delete_*" || er.GetPageSize() != 50 || er.GetGatewayTokenId() != "gt-1" {
+	if er.GetOutcome() != gatewaypb.GatewayOutcome_GATEWAY_OUTCOME_DENY || er.GetMcpTool() != "delete_*" || er.GetActorId() != "alice@example.com" || er.GetPageSize() != 50 || er.GetGatewayTokenId() != "gt-1" {
 		t.Fatalf("event req = %v", er)
 	}
 	if !ev.More || ev.NextPageToken != "ev-p2" || len(ev.Events) != 1 || ev.Events[0].Outcome != "deny" || ev.Events[0].USD != "$0.2500" || ev.Events[0].PricingStatus != "priced" {

@@ -190,14 +190,15 @@ func (s *Store) ListEvents(ctx context.Context, enterpriseID string, filter gate
 		   AND ($3 = '' OR model = $3)
 		   AND ($4 = '' OR mcp_tool = $4)
 		   AND ($5 = '' OR key_id = $5)
-		   AND ($6 = '' OR gateway_token_id = $6)
-		   AND ($7::timestamptz IS NULL OR occurred_at >= $7)
-		   AND ($8::timestamptz IS NULL OR occurred_at < $8)
-		   AND ($9::timestamptz IS NULL OR occurred_at < $9 OR (occurred_at = $9 AND event_id < $10))
+		   AND ($6 = '' OR actor_id = $6)
+		   AND ($7 = '' OR gateway_token_id = $7)
+		   AND ($8::timestamptz IS NULL OR occurred_at >= $8)
+		   AND ($9::timestamptz IS NULL OR occurred_at < $9)
+		   AND ($10::timestamptz IS NULL OR occurred_at < $10 OR (occurred_at = $10 AND event_id < $11))
 		 ORDER BY occurred_at DESC, event_id DESC
-		 LIMIT $11`,
+		 LIMIT $12`,
 		enterpriseID, string(filter.Outcome), filter.Model, filter.MCPTool, filter.KeyID,
-		filter.GatewayTokenID, sinceArg, untilArg, curTSArg, curID, pageSize+1,
+		filter.ActorID, filter.GatewayTokenID, sinceArg, untilArg, curTSArg, curID, pageSize+1,
 	)
 	if err != nil {
 		return gatewaystore.EventPage{}, fmt.Errorf("gatewaystore/postgres: list events: %w", err)

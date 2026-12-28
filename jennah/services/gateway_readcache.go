@@ -289,13 +289,14 @@ func eventsCacheKey(enterpriseID string, f gatewaystore.EventFilter) string {
 	if !f.Until.IsZero() {
 		uUnix = f.Until.UTC().Truncate(time.Minute).Unix()
 	}
-	return fmt.Sprintf("%s|%d|%s|%s|%s|%s|%s|%d|%d",
+	return fmt.Sprintf("%s|%d|%s|%s|%s|%s|%s|%s|%d|%d",
 		enterpriseID,
 		gatewaystore.NormalizePageSize(f.PageSize),
 		f.Outcome,
 		f.Model,
 		f.MCPTool,
 		f.KeyID,
+		f.ActorID,
 		f.GatewayTokenID,
 		sUnix,
 		uUnix,

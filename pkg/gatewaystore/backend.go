@@ -192,6 +192,7 @@ type EventFilter struct {
 	Model          string
 	MCPTool        string
 	KeyID          string
+	ActorID        string
 	GatewayTokenID string
 	Since          time.Time
 	Until          time.Time

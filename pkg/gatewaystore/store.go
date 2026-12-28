@@ -723,6 +723,7 @@ func (s *Store) listEvents(ctx context.Context, ro *spanner.ReadOnlyTransaction,
 		"model":            filter.Model,
 		"mcp_tool":         filter.MCPTool,
 		"key_id":           filter.KeyID,
+		"actor_id":         filter.ActorID,
 		"gateway_token_id": filter.GatewayTokenID,
 		"since":            nullTime(filter.Since),
 		"until":            nullTime(filter.Until),
@@ -742,6 +743,7 @@ func (s *Store) listEvents(ctx context.Context, ro *spanner.ReadOnlyTransaction,
 		        AND (@model = '' OR Model = @model)
 		        AND (@mcp_tool = '' OR McpTool = @mcp_tool)
 		        AND (@key_id = '' OR KeyId = @key_id)
+		        AND (@actor_id = '' OR ActorId = @actor_id)
 		        AND (@gateway_token_id = '' OR GatewayTokenId = @gateway_token_id)
 		        AND (@since IS NULL OR OccurredAt >= @since)
 		        AND (@until IS NULL OR OccurredAt < @until)

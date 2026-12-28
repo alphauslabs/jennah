@@ -189,7 +189,9 @@ func (f *fakeGatewayStore) RecordBudgetUsage(_ context.Context, _ gatewaystore.E
 func (f *fakeGatewayStore) ListEvents(_ context.Context, entID string, filter gatewaystore.EventFilter) (gatewaystore.EventPage, error) {
 	var out []gatewaystore.Event
 	for _, ev := range f.events {
-		if ev.EnterpriseID == entID && (filter.GatewayTokenID == "" || filter.GatewayTokenID == ev.GatewayTokenID) {
+		if ev.EnterpriseID == entID &&
+			(filter.GatewayTokenID == "" || filter.GatewayTokenID == ev.GatewayTokenID) &&
+			(filter.ActorID == "" || filter.ActorID == ev.ActorID) {
 			out = append(out, ev)
 		}
 	}
@@ -735,6 +737,28 @@ func TestGatewayServiceTokens(t *testing.T) {
 	evs, err := svc.ListGatewayEvents(admin, &gatewaypb.ListGatewayEventsRequest{GatewayTokenId: "tok-aws"})
 	if err != nil || len(evs.GetEvents()) != 1 || evs.GetEvents()[0].GetGatewayTokenId() != "tok-aws" {
 		t.Fatalf("filtered events = (%v, %v)", evs, err)
+	}
+
+	// Events filter by trimmed actor_id and keep separate page-1 read cache entries.
+	st.events = []gatewaystore.Event{
+		{EnterpriseID: "ent-1", EventID: "a1", ActorID: "alice@example.com", AuthType: "otlp_claude_code"},
+		{EnterpriseID: "ent-1", EventID: "b1", ActorID: "bob@example.com", AuthType: "otlp_claude_code"},
+	}
+	allEvs, err := svc.ListGatewayEvents(admin, &gatewaypb.ListGatewayEventsRequest{})
+	if err != nil || len(allEvs.GetEvents()) != 2 {
+		t.Fatalf("unfiltered events = (%v, %v), want 2", allEvs, err)
+	}
+	aliceEvs, err := svc.ListGatewayEvents(admin, &gatewaypb.ListGatewayEventsRequest{ActorId: "  alice@example.com  "})
+	if err != nil || len(aliceEvs.GetEvents()) != 1 || aliceEvs.GetEvents()[0].GetEventId() != "a1" {
+		t.Fatalf("alice events = (%v, %v), want [a1]", aliceEvs, err)
+	}
+	bobEvs, err := svc.ListGatewayEvents(admin, &gatewaypb.ListGatewayEventsRequest{ActorId: "bob@example.com"})
+	if err != nil || len(bobEvs.GetEvents()) != 1 || bobEvs.GetEvents()[0].GetEventId() != "b1" {
+		t.Fatalf("bob events = (%v, %v), want [b1]", bobEvs, err)
+	}
+	aliceCached, err := svc.ListGatewayEvents(admin, &gatewaypb.ListGatewayEventsRequest{ActorId: "alice@example.com"})
+	if err != nil || !aliceCached.GetFromCache() || len(aliceCached.GetEvents()) != 1 || aliceCached.GetEvents()[0].GetEventId() != "a1" {
+		t.Fatalf("alice cached events = (%v, %v), want cached [a1]", aliceCached, err)
 	}
 
 	// With the gateway disabled there is no authenticator to notify.

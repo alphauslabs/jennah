@@ -5,6 +5,32 @@ import * as backend from "@/lib/backend";
 import { parseScopeList } from "@/lib/scopes";
 import { normalizeSelectorSets, selectorNamespaces, type SelectorSets } from "@/lib/selectors";
 
+// GET /api/apikeys
+// Lists non-secret API key metadata for caller labeling and revoked status.
+export async function GET() {
+  const session = await getSession();
+  const token = await freshAccessToken(session);
+  if (!token) {
+    return NextResponse.json({ error: "unauthenticated" }, { status: 401 });
+  }
+
+  try {
+    const keys = await backend.listApiKeys(token);
+    return NextResponse.json({
+      keys: keys.map((k) => ({
+        keyId: k.keyId,
+        label: k.label,
+        revokedAt: k.revokedAt,
+      })),
+    });
+  } catch (e) {
+    if (e instanceof backend.BackendError && e.status === 403) {
+      return NextResponse.json({ error: "forbidden" }, { status: 403 });
+    }
+    return NextResponse.json({ error: "list_failed" }, { status: 502 });
+  }
+}
+
 // POST /api/apikeys  { label, scopes?, <ns>Selectors? per namespace }
 // (agentSelectors, datasetSelectors, subjectSelectors; every namespace in the
 // selectors table, read generically so a new one needs no edit here)

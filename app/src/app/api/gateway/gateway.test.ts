@@ -31,6 +31,7 @@ test("gateway token routes list, create, and revoke, and the events route filter
   assert.match(tokens, /"Cache-Control": "no-store"/, "the raw token must not be cached");
   assert.match(read("tokens/[tokenId]/route.ts"), /export async function DELETE/);
   assert.match(read("events/route.ts"), /gatewayTokenId: sp\.get\("gatewayTokenId"\)/);
+  assert.match(read("events/route.ts"), /actorId: sp\.get\("actorId"\)/);
 });
 
 test("gateway usage series BFF route validates granularity and maps unimplemented to 501", () => {

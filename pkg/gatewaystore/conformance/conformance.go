@@ -506,6 +506,53 @@ func testListEvents(t *testing.T, env Env) {
 	if err != nil || len(byOtherGateway.Events) != 1 || byOtherGateway.Events[0].EventID != "e3" || byOtherGateway.Events[0].GatewayTokenID != "tok-gcp" {
 		t.Fatalf("filter gateway_token_id tok-gcp = (%+v, %v), want [e3]", byOtherGateway.Events, err)
 	}
+
+	// Filter by actor_id (including passive OTLP / JWT events with empty KeyID)
+	// and combine actor_id with outcome and gateway_token_id.
+	actorSeed := []gatewaystore.Event{
+		{EnterpriseID: "ent-actor", EventID: "a1", OccurredAt: base.Add(1 * time.Minute), ActorID: "alice@example.com", AuthType: "otlp_claude_code", Outcome: gatewaystore.OutcomeAllow, HTTPStatus: 200, GatewayTokenID: "tok-aws"},
+		{EnterpriseID: "ent-actor", EventID: "a2", OccurredAt: base.Add(2 * time.Minute), ActorID: "alice@example.com", AuthType: "otlp_claude_code", Outcome: gatewaystore.OutcomeDeny, Reason: "policy_denied", HTTPStatus: 403, GatewayTokenID: "tok-aws"},
+		{EnterpriseID: "ent-actor", EventID: "a3", OccurredAt: base.Add(3 * time.Minute), ActorID: "alice@example.com", AuthType: "jwt", Outcome: gatewaystore.OutcomeDeny, Reason: "policy_denied", HTTPStatus: 403, GatewayTokenID: "tok-gcp"},
+		{EnterpriseID: "ent-actor", EventID: "b1", OccurredAt: base.Add(4 * time.Minute), ActorID: "bob@example.com", AuthType: "otlp_claude_code", Outcome: gatewaystore.OutcomeAllow, HTTPStatus: 200, GatewayTokenID: "tok-aws"},
+		{EnterpriseID: "ent-actor", EventID: "k1-ev", OccurredAt: base.Add(5 * time.Minute), KeyID: "k1", ActorID: "user-1", AuthType: "api_key", Outcome: gatewaystore.OutcomeAllow, HTTPStatus: 200},
+	}
+	for _, ev := range actorSeed {
+		if _, err := st.RecordEvent(ctx, ev, false); err != nil {
+			t.Fatalf("seed actor %s: %v", ev.EventID, err)
+		}
+	}
+
+	byAlice, err := st.ListEvents(ctx, "ent-actor", gatewaystore.EventFilter{ActorID: "alice@example.com"})
+	if err != nil || len(byAlice.Events) != 3 || byAlice.Events[0].EventID != "a3" || byAlice.Events[1].EventID != "a2" || byAlice.Events[2].EventID != "a1" {
+		t.Fatalf("filter actor_id alice = (%+v, %v), want [a3 a2 a1]", byAlice.Events, err)
+	}
+	for _, ev := range byAlice.Events {
+		if ev.KeyID != "" || ev.ActorID != "alice@example.com" {
+			t.Fatalf("unexpected alice event fields: %+v", ev)
+		}
+	}
+
+	byBob, err := st.ListEvents(ctx, "ent-actor", gatewaystore.EventFilter{ActorID: "bob@example.com"})
+	if err != nil || len(byBob.Events) != 1 || byBob.Events[0].EventID != "b1" {
+		t.Fatalf("filter actor_id bob = (%+v, %v), want [b1]", byBob.Events, err)
+	}
+
+	byAliceDenyAWS, err := st.ListEvents(ctx, "ent-actor", gatewaystore.EventFilter{
+		ActorID:        "alice@example.com",
+		Outcome:        gatewaystore.OutcomeDeny,
+		GatewayTokenID: "tok-aws",
+	})
+	if err != nil || len(byAliceDenyAWS.Events) != 1 || byAliceDenyAWS.Events[0].EventID != "a2" {
+		t.Fatalf("filter actor_id+outcome+gateway = (%+v, %v), want [a2]", byAliceDenyAWS.Events, err)
+	}
+
+	byAPIKeyActor, err := st.ListEvents(ctx, "ent-actor", gatewaystore.EventFilter{
+		ActorID: "user-1",
+		KeyID:   "k1",
+	})
+	if err != nil || len(byAPIKeyActor.Events) != 1 || byAPIKeyActor.Events[0].EventID != "k1-ev" {
+		t.Fatalf("filter actor_id+key_id = (%+v, %v), want [k1-ev]", byAPIKeyActor.Events, err)
+	}
 }
 
 func testGetUsage(t *testing.T, env Env) {

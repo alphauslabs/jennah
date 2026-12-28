@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import GatewayUsageChart from "@/components/GatewayUsageChart";
 import LocalTime from "@/components/LocalTime";
 import ModelPrices from "@/components/ModelPrices";
@@ -9,6 +9,7 @@ import {
   GATEWAY_GUIDE_URL,
   budgetPercent,
   budgetState,
+  buildCallerFilterOptions,
   callerLabel,
   formatHours,
   formatTokenCount,
@@ -17,7 +18,9 @@ import {
   gatewayUsageQueryString,
   gatewayWindowHeadingLabel,
   gatewayWindowLabel,
+  mergeObservedCallers,
   needsApprovers,
+  parseCallerFilterValue,
   parseCommaPatterns,
   serializeGatewayAutoRefreshCookie,
   serializeGatewayRangeCookie,
@@ -38,6 +41,7 @@ import {
   type GatewayUsageMetric,
   type GatewayUsageSeries,
   type GatewayWindowRange,
+  type ObservedCaller,
   showGetStarted,
 } from "@/lib/gateway";
 import { fmtTimeLocal } from "@/lib/format";
@@ -106,11 +110,23 @@ export default function AgentGateway(props: Props) {
   const [eventsLoading, setEventsLoading] = useState(false);
   const [filterOutcome, setFilterOutcome] = useState("");
   const [filterModel, setFilterModel] = useState("");
-  const [filterKeyId, setFilterKeyId] = useState("");
+  const [filterCaller, setFilterCaller] = useState("");
   const [filterGateway, setFilterGateway] = useState("");
 
   const [tokens, setTokens] = useState<GatewayToken[]>(props.initialTokens ?? []);
-  const apiKeys = props.initialApiKeys;
+  const [apiKeys, setApiKeys] = useState<GatewayApiKeyRef[]>(props.initialApiKeys);
+  const apiKeysForbiddenRef = useRef(false);
+  const [observedCallers, setObservedCallers] = useState<Map<string, ObservedCaller>>(() =>
+    mergeObservedCallers(new Map(), props.initialEvents, props.initialUsage?.byKey ?? []),
+  );
+  useEffect(() => {
+    setObservedCallers((prev) => mergeObservedCallers(prev, events, usage?.byKey ?? []));
+  }, [events, usage]);
+  const callerOptions = useMemo(
+    () => buildCallerFilterOptions(observedCallers.values(), apiKeys),
+    [observedCallers, apiKeys],
+  );
+  const hasCallerOptions = callerOptions.observed.length > 0 || callerOptions.otherApiKeys.length > 0;
   const activeTokens = tokens.filter((t) => !t.revokedAt).length;
   const [prices, setPrices] = useState<GatewayPrice[] | null>(props.initialPrices);
   // The unpriced model whose price the prices tab opens with.
@@ -176,12 +192,28 @@ export default function AgentGateway(props: Props) {
             .catch(() => {}),
         );
       }
+      if (!apiKeysForbiddenRef.current) {
+        tasks.push(
+          fetch("/api/apikeys")
+            .then(async (res) => {
+              if (res.status === 403) {
+                apiKeysForbiddenRef.current = true;
+              } else if (res.ok) {
+                const data = (await res.json()) as { keys?: GatewayApiKeyRef[] };
+                if (Array.isArray(data.keys)) setApiKeys(data.keys);
+              }
+            })
+            .catch(() => {}),
+        );
+      }
       if (!pagedEvents) {
         const qs = new URLSearchParams();
         qs.set("pageSize", "50");
         if (filterOutcome) qs.set("outcome", filterOutcome);
         if (filterModel.trim()) qs.set("model", filterModel.trim());
-        if (filterKeyId.trim()) qs.set("keyId", filterKeyId.trim());
+        const callerFilter = parseCallerFilterValue(filterCaller);
+        if (callerFilter.keyId) qs.set("keyId", callerFilter.keyId);
+        if (callerFilter.actorId) qs.set("actorId", callerFilter.actorId);
         if (filterGateway) qs.set("gatewayTokenId", filterGateway);
         if (fresh) qs.set("fresh", "1");
         tasks.push(
@@ -217,7 +249,7 @@ export default function AgentGateway(props: Props) {
         if (fresh) setRefreshing(false);
       }
     }
-  }, [tab, range, seriesGranularity, seriesUnsupported, pagedEvents, filterOutcome, filterModel, filterKeyId, filterGateway, props.canReadEvents, props.canReadBudgets]);
+  }, [tab, range, seriesGranularity, seriesUnsupported, pagedEvents, filterOutcome, filterModel, filterCaller, filterGateway, props.canReadEvents, props.canReadBudgets]);
 
   useEffect(() => {
     if (!autoRefresh) return;
@@ -280,7 +312,9 @@ export default function AgentGateway(props: Props) {
       if (append && nextPageToken) qs.set("pageToken", nextPageToken);
       if (filterOutcome) qs.set("outcome", filterOutcome);
       if (filterModel.trim()) qs.set("model", filterModel.trim());
-      if (filterKeyId.trim()) qs.set("keyId", filterKeyId.trim());
+      const callerFilter = parseCallerFilterValue(filterCaller);
+      if (callerFilter.keyId) qs.set("keyId", callerFilter.keyId);
+      if (callerFilter.actorId) qs.set("actorId", callerFilter.actorId);
       if (filterGateway) qs.set("gatewayTokenId", filterGateway);
       const res = await fetch(`/api/gateway/events?${qs.toString()}`);
       if (res.ok) {
@@ -305,7 +339,9 @@ export default function AgentGateway(props: Props) {
       qs.set("pageSize", "50");
       if (filterOutcome) qs.set("outcome", filterOutcome);
       if (filterModel.trim()) qs.set("model", filterModel.trim());
-      if (filterKeyId.trim()) qs.set("keyId", filterKeyId.trim());
+      const callerFilter = parseCallerFilterValue(filterCaller);
+      if (callerFilter.keyId) qs.set("keyId", callerFilter.keyId);
+      if (callerFilter.actorId) qs.set("actorId", callerFilter.actorId);
       if (tokenId) qs.set("gatewayTokenId", tokenId);
       const res = await fetch(`/api/gateway/events?${qs.toString()}`);
       if (res.ok) {
@@ -626,7 +662,7 @@ const client = new Anthropic({
               </p>
             </section>
           )}
-          {showGetStarted(events, !!(filterOutcome || filterModel.trim() || filterKeyId.trim() || filterGateway)) && (
+          {showGetStarted(events, !!(filterOutcome || filterModel.trim() || filterCaller.trim() || filterGateway)) && (
             <section className="card gw-start">
               <h2>Get started</h2>
               <p className="muted" style={{ marginTop: 0 }}>
@@ -883,27 +919,39 @@ const client = new Anthropic({
                 value={filterModel}
                 onChange={(e) => setFilterModel(e.target.value)}
               />
-              {apiKeys.length > 0 ? (
+              {hasCallerOptions ? (
                 <select
                   className="gw-select"
                   aria-label="Filter by caller"
-                  value={filterKeyId}
-                  onChange={(e) => setFilterKeyId(e.target.value)}
+                  value={filterCaller}
+                  onChange={(e) => setFilterCaller(e.target.value)}
                 >
                   <option value="">All callers</option>
-                  {apiKeys.map((k) => (
-                    <option key={k.keyId} value={k.keyId}>
-                      {k.label || (k.keyId.length > 8 ? k.keyId.slice(0, 8) : k.keyId)}
-                      {k.revokedAt ? " (revoked)" : ""}
-                    </option>
-                  ))}
+                  {callerOptions.observed.length > 0 && (
+                    <optgroup label="Observed callers">
+                      {callerOptions.observed.map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                  {callerOptions.otherApiKeys.length > 0 && (
+                    <optgroup label="Other API keys">
+                      {callerOptions.otherApiKeys.map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
                 </select>
               ) : (
                 <input
                   className="gw-input"
                   placeholder="API key ID"
-                  value={filterKeyId}
-                  onChange={(e) => setFilterKeyId(e.target.value)}
+                  value={filterCaller}
+                  onChange={(e) => setFilterCaller(e.target.value)}
                 />
               )}
               {tokens.length > 0 && (
@@ -965,6 +1013,11 @@ const client = new Anthropic({
                         <td style={{ whiteSpace: "nowrap" }}>{gatewayName(ev.gatewayTokenId, tokens)}</td>
                         <td title={ev.keyId || ev.actorId || undefined} style={{ whiteSpace: "nowrap" }}>
                           {callerLabel(ev, apiKeys)}
+                          {Boolean(ev.keyId && apiKeys.find((a) => a.keyId === ev.keyId)?.revokedAt) && (
+                            <span className="gw-pill gw-pill-muted" style={{ marginLeft: 6 }}>
+                              revoked
+                            </span>
+                          )}
                         </td>
                         <td>
                           <code>{ev.model || ev.mcpTool || ev.path || "-"}</code>

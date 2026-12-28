@@ -645,6 +645,7 @@ type ListGatewayEventsInput struct {
 	Model          string `json:"model,omitempty" jsonschema:"filter by model name"`
 	MCPTool        string `json:"mcpTool,omitempty" jsonschema:"filter by MCP tool name or pattern"`
 	KeyID          string `json:"keyId,omitempty" jsonschema:"filter by API key ID"`
+	ActorID        string `json:"actorId,omitempty" jsonschema:"filter by caller actor ID (for example, passive OTLP email or JWT subject)"`
 	GatewayTokenID string `json:"gatewayTokenId,omitempty" jsonschema:"filter by remote gateway token ID"`
 	Since          string `json:"since,omitempty" jsonschema:"only events at or after this RFC 3339 timestamp"`
 	Until          string `json:"until,omitempty" jsonschema:"only events at or before this RFC 3339 timestamp"`
@@ -692,6 +693,7 @@ func (s *surface) listGatewayEvents(ctx context.Context, _ *mcp.CallToolRequest,
 		Model:          strings.TrimSpace(in.Model),
 		McpTool:        strings.TrimSpace(in.MCPTool),
 		KeyId:          strings.TrimSpace(in.KeyID),
+		ActorId:        strings.TrimSpace(in.ActorID),
 		GatewayTokenId: strings.TrimSpace(in.GatewayTokenID),
 		PageToken:      strings.TrimSpace(in.PageToken),
 	}

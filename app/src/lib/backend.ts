@@ -3093,6 +3093,7 @@ export interface ListGatewayEventsInput {
   model?: string;
   mcpTool?: string;
   keyId?: string;
+  actorId?: string;
   gatewayTokenId?: string;
   since?: string;
   until?: string;
@@ -3110,6 +3111,7 @@ export async function listGatewayEvents(
   if (input.model) body.model = input.model;
   if (input.mcpTool) body.mcpTool = input.mcpTool;
   if (input.keyId) body.keyId = input.keyId;
+  if (input.actorId) body.actorId = input.actorId;
   if (input.gatewayTokenId) body.gatewayTokenId = input.gatewayTokenId;
   if (input.since) body.since = input.since;
   if (input.until) body.until = input.until;

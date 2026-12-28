@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fromJson } from "@bufbuild/protobuf";
-import { GetGatewayUsageRequestSchema } from "jennah-sdk-ts/gen/jennah/gateway/v1/gateway_pb";
+import { GetGatewayUsageRequestSchema, ListGatewayEventsRequestSchema } from "jennah-sdk-ts/gen/jennah/gateway/v1/gateway_pb";
 import {
   approvalTermsToProto,
   emptyPriceForm,
@@ -21,15 +21,18 @@ import {
   termsToProto,
   budgetPercent,
   budgetState,
+  buildCallerFilterOptions,
   callerLabel,
   formatTokenCount,
   formatUsdMicros,
   gatewayName,
+  mergeObservedCallers,
   normalizeBudget,
   normalizeEvent,
   normalizeStatus,
   normalizeToken,
   normalizeUsage,
+  parseCallerFilterValue,
   parseCommaPatterns,
   planIncludesGateway,
   remoteGatewayHost,
@@ -211,6 +214,14 @@ test("callerLabel resolves API key labels and falls back cleanly", () => {
   assert.equal(
     callerLabel({ keyId: "", actorId: "8d0ee8fd-e6c6-41c7-a94f-cdebc61a3dc9", authType: "jwt" }, keys),
     "jwt:8d0ee8fd",
+  );
+  assert.equal(
+    callerLabel({ keyId: "", actorId: "alice@example.com", authType: "otlp_claude_code" }, keys),
+    "otlp_claude_code:alice@example.com",
+  );
+  assert.equal(
+    callerLabel({ keyId: "", actorId: "alice@example.com", authType: "" }, keys),
+    "alice@example.com",
   );
   assert.equal(
     callerLabel({ keyId: "", actorId: "8d0ee8fd-e6c6-41c7-a94f-cdebc61a3dc9", authType: "api_key" }, keys),
@@ -459,6 +470,66 @@ test("gateway window helpers support the All lifetime range", () => {
 test("jennah-sdk-ts GetGatewayUsageRequest preserves allTime field", () => {
   const req = fromJson(GetGatewayUsageRequestSchema, { allTime: true }, { ignoreUnknownFields: true });
   assert.equal(req.allTime, true);
+});
+
+test("jennah-sdk-ts ListGatewayEventsRequest preserves actorId field", () => {
+  const req = fromJson(ListGatewayEventsRequestSchema, { actorId: "alice@example.com" }, { ignoreUnknownFields: true });
+  assert.equal(req.actorId, "alice@example.com");
+});
+
+test("caller filter helpers parse selections, merge cumulatively, and group options", () => {
+  assert.deepEqual(parseCallerFilterValue(""), {});
+  assert.deepEqual(parseCallerFilterValue("   "), {});
+  assert.deepEqual(parseCallerFilterValue("key:"), {});
+  assert.deepEqual(parseCallerFilterValue("actor:"), {});
+  assert.deepEqual(parseCallerFilterValue("key:k-1"), { keyId: "k-1" });
+  assert.deepEqual(parseCallerFilterValue("actor:alice@example.com"), { actorId: "alice@example.com" });
+  assert.deepEqual(parseCallerFilterValue("legacy-key"), { keyId: "legacy-key" });
+
+  const initial = mergeObservedCallers(
+    new Map(),
+    [
+      { keyId: "k-active", actorId: "user-1", authType: "api_key" },
+      { keyId: "", actorId: "alice@example.com", authType: "" },
+    ],
+    [{ keyId: "k-usage" }],
+  );
+  assert.equal(initial.size, 3);
+  assert.equal(mergeObservedCallers(initial, [{ keyId: "k-active", actorId: "", authType: "api_key" }], []), initial);
+
+  const merged = mergeObservedCallers(
+    initial,
+    [
+      { keyId: "", actorId: "alice@example.com", authType: "otlp_claude_code" },
+      { keyId: "", actorId: "8d0ee8fd-e6c6-41c7-a94f-cdebc61a3dc9", authType: "jwt" },
+    ],
+    [],
+  );
+  assert.equal(merged.size, 4);
+  assert.equal(merged.get("actor:alice@example.com")?.authType, "otlp_claude_code");
+
+  const groups = buildCallerFilterOptions(merged.values(), [
+    { keyId: "k-active", label: "Active key", revokedAt: "" },
+    { keyId: "k-usage", label: "Revoked key", revokedAt: "2026-12-20T00:00:00Z" },
+    { keyId: "k-unused", label: "Idle key", revokedAt: "" },
+  ]);
+  assert.deepEqual(groups.observed, [
+    { value: "key:k-active", label: "Active key" },
+    { value: "actor:8d0ee8fd-e6c6-41c7-a94f-cdebc61a3dc9", label: "jwt:8d0ee8fd" },
+    { value: "actor:alice@example.com", label: "otlp_claude_code:alice@example.com" },
+    { value: "key:k-usage", label: "Revoked key (revoked)" },
+  ]);
+  assert.deepEqual(groups.otherApiKeys, [{ value: "key:k-unused", label: "Idle key" }]);
+
+  const noKeys = buildCallerFilterOptions(merged.values(), []);
+  assert.equal(noKeys.observed.length, 4);
+  assert.deepEqual(noKeys.otherApiKeys, []);
+
+  const allObserved = buildCallerFilterOptions(
+    [{ value: "key:k-active", keyId: "k-active", actorId: "", authType: "api_key" }],
+    [{ keyId: "k-active", label: "Active key", revokedAt: "" }],
+  );
+  assert.deepEqual(allObserved.otherApiKeys, []);
 });
 
 test("visibleGatewayTokens hides revoked tokens by default and includes all when toggled on", () => {

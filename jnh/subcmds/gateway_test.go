@@ -196,6 +196,14 @@ func TestGatewayEventsByGateway(t *testing.T) {
 	}
 }
 
+func TestGatewayEventsByActorID(t *testing.T) {
+	answers := map[string]string{"GET /v1/gateway/events": `{"events":[{"eventId":"e1","actorId":"alice@example.com","authType":"otlp_claude_code"}]}`}
+	_, _, calls, err := gatewayCall(t, "", "", answers, "events", "--actor-id", " alice@example.com ")
+	if err != nil || len(calls) != 1 || !strings.Contains(calls[0], "actorId=alice%40example.com") {
+		t.Fatalf("events --actor-id = %v, %v", calls, err)
+	}
+}
+
 func TestGatewayStatusShowsTheRemoteEndpoint(t *testing.T) {
 	out, _, _, err := gatewayCall(t, "", "", map[string]string{"GET /v1/gateway/status": `{"enabled":true,"controlPlaneEndpoint":"https://jennah-gw.example.com","maxGatewayTokens":6,"activeGatewayTokens":3}`}, "status")
 	if err != nil || !strings.Contains(out, "https://jennah-gw.example.com") || !strings.Contains(out, "3 of 6") {
