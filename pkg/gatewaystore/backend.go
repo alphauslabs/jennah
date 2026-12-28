@@ -198,6 +198,22 @@ type EventFilter struct {
 	Until          time.Time
 }
 
+// Gateway token kinds distinguish inline agentgateway instances from passive
+// ingest-only OTLP telemetry sinks.
+const (
+	TokenKindGateway = "gateway"
+	TokenKindOTLP    = "otlp"
+)
+
+// NormalizeTokenKind trims and lowercases raw, returning TokenKindOTLP for
+// "otlp" and TokenKindGateway for empty or all other values.
+func NormalizeTokenKind(raw string) string {
+	if strings.EqualFold(strings.TrimSpace(raw), TokenKindOTLP) {
+		return TokenKindOTLP
+	}
+	return TokenKindGateway
+}
+
 // GatewayToken represents one enterprise-scoped remote gateway token
 // (`jennah_gw_`). Only TokenHash (SHA-256 hex) is persisted; raw secrets are
 // never stored.
@@ -207,6 +223,7 @@ type GatewayToken struct {
 	Name            string
 	TokenHash       string
 	Last4           string
+	Kind            string
 	CreatedBy       string
 	CreatedAt       time.Time
 	LastUsedAt      time.Time
@@ -762,6 +779,11 @@ func ValidateToken(tok GatewayToken) error {
 	}
 	if len(tok.Last4) > 16 {
 		return fmt.Errorf("%w: last4 must be at most 16 characters", ErrInvalidRule)
+	}
+	switch strings.ToLower(strings.TrimSpace(tok.Kind)) {
+	case "", TokenKindGateway, TokenKindOTLP:
+	default:
+		return fmt.Errorf("%w: kind must be %q or %q", ErrInvalidRule, TokenKindGateway, TokenKindOTLP)
 	}
 	return nil
 }

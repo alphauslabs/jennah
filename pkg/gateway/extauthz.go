@@ -27,6 +27,7 @@ import (
 	"golang.org/x/time/rate"
 	rpcstatus "google.golang.org/genproto/googleapis/rpc/status"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/structpb"
 )
 
@@ -358,6 +359,9 @@ func (s *Server) Check(ctx context.Context, req *authv3.CheckRequest) (*authv3.C
 	gw, err := s.cfg.Auth.Authenticate(ctx)
 	if err != nil {
 		return nil, err
+	}
+	if gw.Kind == gatewaystore.TokenKindOTLP {
+		return nil, status.Error(codes.PermissionDenied, "OTLP-only tokens cannot authorize inline gateway requests")
 	}
 
 	httpReq := req.GetAttributes().GetRequest().GetHttp()

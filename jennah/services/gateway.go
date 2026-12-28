@@ -121,7 +121,7 @@ func (s *gatewayService) GetGatewayStatus(ctx context.Context, in *gatewaypb.Get
 	if err != nil {
 		return nil, err
 	}
-	maxTokens, activeTokens, fromCache, cachedAt := s.gatewayTokenCounts(ctx, id.EnterpriseID, in.GetBypassCache())
+	maxTokens, activeTokens, maxOTLPTokens, activeOTLPTokens, fromCache, cachedAt := s.gatewayTokenCounts(ctx, id.EnterpriseID, in.GetBypassCache())
 	cfg := s.resolvedConfig()
 	retentionDays := cfg.EventRetentionDays
 	var monthlyEventsLimit, monthlyEventsUsed int64
@@ -168,6 +168,8 @@ func (s *gatewayService) GetGatewayStatus(ctx context.Context, in *gatewaypb.Get
 		OtlpHttpEndpoint:          cfg.PublicOTLPHTTPURL,
 		MaxGatewayTokens:          maxTokens,
 		ActiveGatewayTokens:       activeTokens,
+		MaxOtlpTokens:             maxOTLPTokens,
+		ActiveOtlpTokens:          activeOTLPTokens,
 		MonthlyGatewayEventsLimit: monthlyEventsLimit,
 		MonthlyGatewayEventsUsed:  monthlyEventsUsed,
 		AuditStoragePaused:        auditStoragePaused,
@@ -183,37 +185,51 @@ func (s *gatewayService) GetGatewayStatus(ctx context.Context, in *gatewaypb.Get
 // limits on gateway tokens.
 func (s *gatewayService) unmetered() bool { return s.appdata != nil && s.appdata.Unmetered }
 
-// gatewayTokenCounts returns the caller's plan limit on active gateway tokens (0
-// when none applies), how many the enterprise has, and cache freshness metadata.
-// A failed count is logged and shown as 0: the status page must not fail over a
-// count.
-func (s *gatewayService) gatewayTokenCounts(ctx context.Context, enterpriseID string, bypass bool) (max, active int32, fromCache bool, cachedAt time.Time) {
+// gatewayTokenCounts returns the caller's plan limits on active inline gateway
+// and OTLP sink tokens (0 when no limit applies), how many the enterprise has of
+// each kind, and cache freshness metadata. A failed count is logged and shown as
+// 0: the status page must not fail over a count.
+func (s *gatewayService) gatewayTokenCounts(ctx context.Context, enterpriseID string, bypass bool) (maxGW, activeGW, maxOTLP, activeOTLP int32, fromCache bool, cachedAt time.Time) {
 	if st, ok := entitlements.From(ctx); ok && !s.unmetered() {
 		if m := st.Ent().MaxGatewayTokens; m > 0 {
-			max = int32(m)
+			maxGW = int32(m)
+		}
+		if m := st.Ent().MaxOTLPTokens; m > 0 {
+			maxOTLP = int32(m)
 		}
 	}
 	store, err := s.requireStore()
 	if err != nil {
-		return max, 0, false, time.Time{}
+		return maxGW, 0, maxOTLP, 0, false, time.Time{}
 	}
-	active, fromCache, cachedAt, err = s.readCache.tokenCount.GetOrLoad(ctx, enterpriseID, bypass, func(loadCtx context.Context) (int32, error) {
+	counts, fromCache, cachedAt, err := s.readCache.tokenCount.GetOrLoad(ctx, enterpriseID, bypass, func(loadCtx context.Context) (activeTokenCounts, error) {
 		if !bypass {
-			if hr, ok := store.(dashboardHotReader); ok {
-				return hr.ListActiveTokenCountHot(loadCtx, enterpriseID)
+			if hr, ok := store.(interface {
+				ListActiveTokenCountsHot(ctx context.Context, enterpriseID string) (int32, int32, error)
+			}); ok {
+				gwCnt, otlpCnt, err := hr.ListActiveTokenCountsHot(loadCtx, enterpriseID)
+				return activeTokenCounts{gateway: gwCnt, otlp: otlpCnt}, err
 			}
 		}
 		rows, err := store.ListTokens(loadCtx, enterpriseID, false)
 		if err != nil {
-			return 0, err
+			return activeTokenCounts{}, err
 		}
-		return int32(len(rows)), nil
+		var out activeTokenCounts
+		for _, r := range rows {
+			if gatewaystore.NormalizeTokenKind(r.Kind) == gatewaystore.TokenKindOTLP {
+				out.otlp++
+			} else {
+				out.gateway++
+			}
+		}
+		return out, nil
 	})
 	if err != nil {
 		glog.Warningf("GetGatewayStatus: enterprise=%s: count tokens: %v", enterpriseID, err)
-		return max, 0, false, time.Time{}
+		return maxGW, 0, maxOTLP, 0, false, time.Time{}
 	}
-	return max, active, fromCache, cachedAt
+	return maxGW, counts.gateway, maxOTLP, counts.otlp, fromCache, cachedAt
 }
 
 func (s *gatewayService) ListGatewayPolicies(ctx context.Context, _ *gatewaypb.ListGatewayPoliciesRequest) (*gatewaypb.ListGatewayPoliciesResponse, error) {
@@ -736,12 +752,16 @@ func (s *gatewayService) CreateGatewayToken(ctx context.Context, in *gatewaypb.C
 	if id.IsDelegated() {
 		return nil, status.Error(codes.PermissionDenied, "Delegated credentials cannot create gateway tokens.")
 	}
+	kind, err := tokenKindFromProto(in.GetKind())
+	if err != nil {
+		return nil, err
+	}
 	st, err := s.requireStore()
 	if err != nil {
 		return nil, err
 	}
 	if !s.unmetered() {
-		if err := checkGatewayTokenLimit(ctx, st, id.EnterpriseID); err != nil {
+		if err := checkGatewayTokenLimit(ctx, st, id.EnterpriseID, kind); err != nil {
 			return nil, err
 		}
 	}
@@ -756,13 +776,14 @@ func (s *gatewayService) CreateGatewayToken(ctx context.Context, in *gatewaypb.C
 		Name:         strings.TrimSpace(in.GetName()),
 		TokenHash:    hash,
 		Last4:        last4,
+		Kind:         kind,
 		CreatedBy:    id.UserID,
 	})
 	if err != nil {
 		return nil, mapGatewayStoreErr(err)
 	}
 	s.readCache.InvalidateTokenCount(id.EnterpriseID)
-	glog.Infof("CreateGatewayToken: enterprise=%s token=%s by=%s", id.EnterpriseID, saved.TokenID, id.UserID)
+	glog.Infof("CreateGatewayToken: enterprise=%s token=%s kind=%s by=%s", id.EnterpriseID, saved.TokenID, saved.Kind, id.UserID)
 	return &gatewaypb.CreateGatewayTokenResponse{Token: gatewayTokenToProto(saved), RawToken: raw}, nil
 }
 
@@ -846,11 +867,31 @@ func (s *gatewayService) publishInvalidation(kind, enterpriseID, tokenID string)
 	}
 }
 
+func tokenKindFromProto(k gatewaypb.GatewayTokenKind) (string, error) {
+	switch k {
+	case gatewaypb.GatewayTokenKind_GATEWAY_TOKEN_KIND_UNSPECIFIED,
+		gatewaypb.GatewayTokenKind_GATEWAY_TOKEN_KIND_GATEWAY:
+		return gatewaystore.TokenKindGateway, nil
+	case gatewaypb.GatewayTokenKind_GATEWAY_TOKEN_KIND_OTLP:
+		return gatewaystore.TokenKindOTLP, nil
+	default:
+		return "", status.Errorf(codes.InvalidArgument, "unknown gateway token kind %v", k)
+	}
+}
+
+func tokenKindToProto(raw string) gatewaypb.GatewayTokenKind {
+	if gatewaystore.NormalizeTokenKind(raw) == gatewaystore.TokenKindOTLP {
+		return gatewaypb.GatewayTokenKind_GATEWAY_TOKEN_KIND_OTLP
+	}
+	return gatewaypb.GatewayTokenKind_GATEWAY_TOKEN_KIND_GATEWAY
+}
+
 func gatewayTokenToProto(t gatewaystore.GatewayToken) *gatewaypb.GatewayToken {
 	out := &gatewaypb.GatewayToken{
 		TokenId:         t.TokenID,
 		Name:            t.Name,
 		Last4:           t.Last4,
+		Kind:            tokenKindToProto(t.Kind),
 		CreatedBy:       t.CreatedBy,
 		LastSeenVersion: t.LastSeenVersion,
 	}
@@ -1117,26 +1158,42 @@ func eventToProto(ev gatewaystore.Event) *gatewaypb.GatewayEvent {
 	return out
 }
 
-// checkGatewayTokenLimit refuses a new gateway token when the enterprise already
-// has as many active (not revoked) tokens as its plan allows (gateway-in-trial,
-// design D4). Revoking one frees its place. Two creates racing past the count can
-// pass the limit by one, which is accepted: the limit is commercial, not a safety
-// bound.
-func checkGatewayTokenLimit(ctx context.Context, st gatewaystore.Backend, enterpriseID string) error {
-	err := checkCeiling(ctx, entitlements.LimitGatewayTokens,
-		func(e entitlements.Entitlements) int64 { return e.MaxGatewayTokens },
+// checkGatewayTokenLimit refuses a new token when the enterprise already has as
+// many active (not revoked) tokens of that kind as its plan allows. Revoking one
+// frees its place. Two creates racing past the count can pass the limit by one,
+// which is accepted: the limit is commercial, not a safety bound.
+func checkGatewayTokenLimit(ctx context.Context, st gatewaystore.Backend, enterpriseID, kind string) error {
+	normKind := gatewaystore.NormalizeTokenKind(kind)
+	limitKey := entitlements.LimitGatewayTokens
+	label := "gateway tokens"
+	limitFn := func(e entitlements.Entitlements) int64 { return e.MaxGatewayTokens }
+	if normKind == gatewaystore.TokenKindOTLP {
+		limitKey = entitlements.LimitOTLPTokens
+		label = "OTLP sink tokens"
+		limitFn = func(e entitlements.Entitlements) int64 { return e.MaxOTLPTokens }
+	}
+	err := checkCeiling(ctx, limitKey, limitFn,
 		func(ctx context.Context) (int64, error) {
 			active, err := st.ListTokens(ctx, enterpriseID, false)
-			return int64(len(active)), err
-		}, "gateway tokens")
+			if err != nil {
+				return 0, err
+			}
+			var count int64
+			for _, t := range active {
+				if gatewaystore.NormalizeTokenKind(t.Kind) == normKind {
+					count++
+				}
+			}
+			return count, nil
+		}, label)
 	if err == nil {
 		return nil
 	}
 	// Named with the plan, so that the console and jnh can say which plan to move to.
 	state, _ := entitlements.From(ctx)
 	return status.Errorf(codes.ResourceExhausted,
-		"The %s plan allows %d active gateway tokens. Revoke one, or move to a plan with more.",
-		planName(state.Tier), state.Ent().MaxGatewayTokens)
+		"The %s plan allows %d active %s. Revoke one, or move to a plan with more.",
+		planName(state.Tier), limitFn(state.Ent()), label)
 }
 
 // planName is a tier as the pricing page names it.

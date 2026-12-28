@@ -48,12 +48,13 @@ type GatewayAuthConfig struct {
 	Now           func() time.Time
 }
 
-// GatewayAuthResult identifies the gateway behind a call. Both fields are empty
+// GatewayAuthResult identifies the gateway behind a call. All fields are empty
 // for the shared secret and for unauthenticated local development, which are not
 // bound to an enterprise.
 type GatewayAuthResult struct {
 	EnterpriseID string
 	TokenID      string
+	Kind         string
 }
 
 // GatewayAuthenticator authenticates agentgateway itself, as opposed to the
@@ -199,7 +200,11 @@ func (a *GatewayAuthenticator) authenticateToken(ctx context.Context, raw string
 			return nil, errInvalidGatewayCredential()
 		}
 
-		res := GatewayAuthResult{EnterpriseID: tok.EnterpriseID, TokenID: tok.TokenID}
+		res := GatewayAuthResult{
+			EnterpriseID: tok.EnterpriseID,
+			TokenID:      tok.TokenID,
+			Kind:         gatewaystore.NormalizeTokenKind(tok.Kind),
+		}
 		a.mu.Lock()
 		if a.generation == generation {
 			a.active.Add(hash, cachedGatewayToken{result: res, loadedAt: loadNow})
@@ -226,15 +231,17 @@ func (a *GatewayAuthenticator) InvalidateToken(enterpriseID, tokenID string) {
 	if a == nil {
 		return
 	}
-	want := GatewayAuthResult{EnterpriseID: enterpriseID, TokenID: tokenID}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.generation++
 	for _, k := range a.active.Keys() {
-		if v, ok := a.active.Peek(k); ok && v.(cachedGatewayToken).result == want {
-			a.active.Remove(k)
-			if hash, ok := k.(string); ok {
-				a.sf.Forget(hash)
+		if v, ok := a.active.Peek(k); ok {
+			r := v.(cachedGatewayToken).result
+			if r.EnterpriseID == enterpriseID && r.TokenID == tokenID {
+				a.active.Remove(k)
+				if hash, ok := k.(string); ok {
+					a.sf.Forget(hash)
+				}
 			}
 		}
 	}

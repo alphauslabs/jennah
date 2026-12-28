@@ -7,6 +7,7 @@ export type GatewayBudgetPeriod = "daily" | "monthly";
 export type GatewayOutcome = "allow" | "deny" | "error";
 export type GatewayPricingStatus = "priced" | "unpriced" | "na";
 export type GatewayWindowRange = "24h" | "7d" | "30d" | "90d" | "all";
+export type GatewayTokenKind = "gateway" | "otlp";
 
 // any: one approver decides. all: every approver must approve.
 export type GatewayApprovalQuorum = "any" | "all";
@@ -51,6 +52,10 @@ export interface GatewayStatus {
   // and how many the enterprise has.
   maxGatewayTokens: number;
   activeGatewayTokens: number;
+  // The most active OTLP sink tokens the plan allows (0 when no limit applies),
+  // and how many the enterprise has.
+  maxOtlpTokens: number;
+  activeOtlpTokens: number;
   // Monthly governed gateway event allowance (0 when unlimited or unmetered),
   // current UTC-month governed event count, and whether audit event storage is paused.
   monthlyGatewayEventsLimit: number;
@@ -66,6 +71,7 @@ export interface GatewayToken {
   tokenId: string;
   name: string;
   last4: string;
+  kind: GatewayTokenKind;
   createdBy: string;
   createdAt: string;
   lastUsedAt: string;
@@ -406,6 +412,8 @@ export function normalizeStatus(raw: unknown): GatewayStatus {
     otlpHttpEndpoint: asStr(o.otlpHttpEndpoint),
     maxGatewayTokens: asNum(o.maxGatewayTokens),
     activeGatewayTokens: asNum(o.activeGatewayTokens),
+    maxOtlpTokens: asNum(o.maxOtlpTokens),
+    activeOtlpTokens: asNum(o.activeOtlpTokens),
     monthlyGatewayEventsLimit: asNum(o.monthlyGatewayEventsLimit),
     monthlyGatewayEventsUsed: asNum(o.monthlyGatewayEventsUsed),
     auditStoragePaused: asBool(o.auditStoragePaused),
@@ -423,12 +431,24 @@ export function gatewayStop(stopsAt: string, now: number): { state: "grace" | "s
   return { state: t > now ? "grace" : "stopped", at: stopsAt };
 }
 
+export function normalizeTokenKind(v: unknown): GatewayTokenKind {
+  if (v === 2) return "otlp";
+  const s = asStr(v).trim().toUpperCase();
+  if (s === "GATEWAY_TOKEN_KIND_OTLP" || s === "OTLP") return "otlp";
+  return "gateway";
+}
+
+export function tokenKindToProtoEnum(kind: GatewayTokenKind): string {
+  return kind === "otlp" ? "GATEWAY_TOKEN_KIND_OTLP" : "GATEWAY_TOKEN_KIND_GATEWAY";
+}
+
 export function normalizeToken(raw: unknown): GatewayToken {
   const o = asObj(raw);
   return {
     tokenId: asStr(o.tokenId),
     name: asStr(o.name),
     last4: asStr(o.last4),
+    kind: normalizeTokenKind(o.kind),
     createdBy: asStr(o.createdBy),
     createdAt: asStr(o.createdAt),
     lastUsedAt: asStr(o.lastUsedAt),
@@ -672,6 +692,35 @@ export function normalizeUsage(raw: unknown): GatewayUsage {
 export function gatewayName(tokenId: string, tokens: GatewayToken[]): string {
   if (!tokenId) return "local";
   return tokens.find((t) => t.tokenId === tokenId)?.name || tokenId;
+}
+
+// isPassiveOtlpEvent reports whether an audit event originated from a passive
+// OTLP telemetry sink (either a kind="otlp" token or an otlp* authType).
+export function isPassiveOtlpEvent(
+  ev: Pick<GatewayEvent, "gatewayTokenId" | "authType">,
+  tokens: readonly GatewayToken[],
+): boolean {
+  if (ev.gatewayTokenId) {
+    const tok = tokens.find((t) => t.tokenId === ev.gatewayTokenId);
+    if (tok?.kind === "otlp") return true;
+  }
+  return ev.authType.trim().toLowerCase().startsWith("otlp");
+}
+
+// eventTotalTokens returns total tokens for one audit event, adding cache-read
+// and cache-write counts when the sender reports them separately from inputTokens
+// (matching PricingTable.ComputeWithCacheWrite on the server).
+export function eventTotalTokens(
+  ev: Pick<GatewayEvent, "inputTokens" | "outputTokens" | "cachedTokens" | "cacheWriteTokens">,
+): number {
+  const input = Math.max(ev.inputTokens || 0, 0);
+  const output = Math.max(ev.outputTokens || 0, 0);
+  const cached = Math.max(ev.cachedTokens || 0, 0);
+  const cacheWrite = Math.max(ev.cacheWriteTokens || 0, 0);
+  if (cached + cacheWrite > input) {
+    return input + output + cached + cacheWrite;
+  }
+  return input + output;
 }
 
 // callerLabel names the caller behind a gateway event: the API key label when

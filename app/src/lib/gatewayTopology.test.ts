@@ -12,6 +12,7 @@ function tok(id: string, name: string, opts: Partial<GatewayToken> = {}): Gatewa
     tokenId: id,
     name,
     last4: id.slice(-4).padStart(4, "0"),
+    kind: "gateway",
     createdBy: "u1",
     createdAt: "2026-12-01T00:00:00Z",
     lastUsedAt: "",
@@ -236,6 +237,65 @@ test("buildGatewayTopology propagates lastSeenVersion on remote gateway nodes on
   assert.equal(byId.get("gw:tok-v")?.lastSeenVersion, "1.8.1");
   assert.equal(byId.get("gw:tok-none")?.lastSeenVersion, "");
   assert.equal(byId.get("gw:local")?.lastSeenVersion, "");
+});
+
+test("buildGatewayTopology splits inline gateways and passive OTLP sinks with dashed edges", () => {
+  const layout = buildGatewayTopology({
+    ...BASE,
+    maxOtlpTokens: 15,
+    tokens: [
+      tok("tok-gw", "aws-prod", { kind: "gateway", lastSeenVersion: "1.8.1" }),
+      tok("tok-otlp", "anthropic-otlp", { kind: "otlp", lastSeenVersion: "2.0.0" }),
+    ],
+    showRevoked: false,
+    byGateway: [
+      usage("tok-gw", {
+        requestCount: 100,
+        allowedRequests: 100,
+        models: ["claude-sonnet-4"],
+        keyIds: ["k1"],
+      }),
+      usage("tok-otlp", {
+        requestCount: 50,
+        allowedRequests: 50,
+        models: ["claude-sonnet-4"],
+        mcpTools: ["ToolSearch"],
+      }),
+    ],
+  });
+  const byId = new Map(layout.gateways.map((g) => [g.id, g]));
+  const gw = byId.get("gw:tok-gw")!;
+  const otlp = byId.get("gw:tok-otlp")!;
+  assert.equal(gw.kind, "gateway");
+  assert.equal(gw.lastSeenVersion, "1.8.1");
+  assert.equal(otlp.kind, "otlp");
+  assert.equal(otlp.lastSeenVersion, "");
+  assert.ok(otlp.y >= gw.y + gw.h + 30, "OTLP group sits below inline gateways with heading gap");
+  assert.ok(layout.otlpGroupHeaderY !== null);
+  assert.equal(layout.controlPlane.activeTokens, 1);
+  assert.equal(layout.controlPlane.activeOtlpTokens, 1);
+  assert.equal(layout.controlPlane.maxOtlpTokens, 15);
+  assert.equal(layout.controlPlane.hasInlineGateways, true);
+  assert.equal(layout.controlPlane.hasOtlpSinks, true);
+  assert.ok(layout.controlPlane.inlineTrunkPath.length > 0);
+  assert.ok(layout.controlPlane.otlpTrunkPath.length > 0);
+
+  const edgeToModel = layout.targetEdges.filter((e) => e.endpointId === "model:claude-sonnet-4");
+  assert.equal(edgeToModel.length, 2);
+  assert.equal(edgeToModel.find((e) => e.gatewayId === "gw:tok-gw")?.dashed, false);
+  assert.equal(edgeToModel.find((e) => e.gatewayId === "gw:tok-otlp")?.dashed, true);
+
+  // OTLP-only topology omits ext_authz and routes a single one-way OTLP channel.
+  const otlpOnly = buildGatewayTopology({
+    ...BASE,
+    tokens: [tok("tok-otlp", "anthropic-otlp", { kind: "otlp" })],
+    showRevoked: false,
+    byGateway: [usage("tok-otlp", { requestCount: 5, allowedRequests: 5, models: ["claude-sonnet-4"] })],
+  });
+  assert.equal(otlpOnly.controlPlane.hasInlineGateways, false);
+  assert.equal(otlpOnly.controlPlane.hasOtlpSinks, true);
+  assert.equal(otlpOnly.controlPlane.activeTokens, 0);
+  assert.equal(otlpOnly.controlPlane.activeOtlpTokens, 1);
 });
 
 test("helpers format compact request counts and truncate labels", () => {

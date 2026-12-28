@@ -198,6 +198,9 @@ func TestSpannerHotReadsAndConfirmOnMiss(t *testing.T) {
 	if cnt, err := st.ListActiveTokenCountHot(ctx, "ent-hot"); err != nil || cnt != 1 {
 		t.Fatalf("ListActiveTokenCountHot = (%d, %v), want (1, nil)", cnt, err)
 	}
+	if gwCnt, otlpCnt, err := st.ListActiveTokenCountsHot(ctx, "ent-hot"); err != nil || gwCnt != 1 || otlpCnt != 0 {
+		t.Fatalf("ListActiveTokenCountsHot = (%d, %d, %v), want (1, 0, nil)", gwCnt, otlpCnt, err)
+	}
 
 	// Confirm-on-miss guarantees a newly created token is found immediately.
 	gotTok, err := st.GetTokenByHash(ctx, tok.TokenHash)

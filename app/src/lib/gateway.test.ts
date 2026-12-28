@@ -23,14 +23,17 @@ import {
   budgetState,
   buildCallerFilterOptions,
   callerLabel,
+  eventTotalTokens,
   formatTokenCount,
   formatUsdMicros,
   gatewayName,
+  isPassiveOtlpEvent,
   mergeObservedCallers,
   normalizeBudget,
   normalizeEvent,
   normalizeStatus,
   normalizeToken,
+  normalizeTokenKind,
   normalizeUsage,
   parseCallerFilterValue,
   parseCommaPatterns,
@@ -174,7 +177,7 @@ test("parseCommaPatterns and windowSinceIso handle edge cases", () => {
 test("gateway tokens, and the gateway an event came through, are normalized", () => {
   const t = normalizeToken({ tokenId: "t1", name: "aws-prod", last4: "wxyz", lastUsedAt: null, rawToken: "jennah_gw_x" });
   assert.deepEqual(t, {
-    tokenId: "t1", name: "aws-prod", last4: "wxyz", createdBy: "", createdAt: "", lastUsedAt: "", revokedAt: "", lastSeenVersion: "",
+    tokenId: "t1", name: "aws-prod", last4: "wxyz", kind: "gateway", createdBy: "", createdAt: "", lastUsedAt: "", revokedAt: "", lastSeenVersion: "",
   });
   assert.equal(normalizeToken({ tokenId: "t1", lastSeenVersion: "1.8.1" }).lastSeenVersion, "1.8.1");
   assert.equal(formatGatewayVersion(""), "");
@@ -761,5 +764,42 @@ test("gateway auto-refresh cookie helpers parse and serialize cleanly", () => {
   assert.equal(
     serializeGatewaySeriesMetricCookie("requests", true),
     `${GATEWAY_SERIES_METRIC_COOKIE_NAME}=requests; Path=/; Max-Age=${GATEWAY_AUTO_REFRESH_COOKIE_MAX_AGE}; SameSite=Lax; Secure`,
+  );
+});
+
+test("token kind normalization, OTLP status limits, passive detection, and separate-cache token totals", () => {
+  assert.equal(normalizeTokenKind(undefined), "gateway");
+  assert.equal(normalizeTokenKind(""), "gateway");
+  assert.equal(normalizeTokenKind("GATEWAY_TOKEN_KIND_GATEWAY"), "gateway");
+  assert.equal(normalizeTokenKind("GATEWAY_TOKEN_KIND_OTLP"), "otlp");
+  assert.equal(normalizeTokenKind("otlp"), "otlp");
+  assert.equal(normalizeTokenKind(2), "otlp");
+
+  assert.equal(normalizeToken({ tokenId: "t1", name: "legacy" }).kind, "gateway");
+  assert.equal(normalizeToken({ tokenId: "t2", name: "sink", kind: "GATEWAY_TOKEN_KIND_OTLP" }).kind, "otlp");
+
+  const st = normalizeStatus({ maxGatewayTokens: 2, activeGatewayTokens: 1, maxOtlpTokens: 5, activeOtlpTokens: 3 });
+  assert.equal(st.maxGatewayTokens, 2);
+  assert.equal(st.activeGatewayTokens, 1);
+  assert.equal(st.maxOtlpTokens, 5);
+  assert.equal(st.activeOtlpTokens, 3);
+
+  const tokens = [
+    normalizeToken({ tokenId: "tok-gw", name: "aws-prod", kind: "gateway" }),
+    normalizeToken({ tokenId: "tok-otlp", name: "anthropic-otlp", kind: "otlp" }),
+  ];
+  assert.equal(isPassiveOtlpEvent({ gatewayTokenId: "tok-gw", authType: "api_key" }, tokens), false);
+  assert.equal(isPassiveOtlpEvent({ gatewayTokenId: "tok-otlp", authType: "" }, tokens), true);
+  assert.equal(isPassiveOtlpEvent({ gatewayTokenId: "tok-gw", authType: "otlp_claude_code" }, tokens), true);
+
+  // Inclusive cache counts (inputTokens >= cached + cacheWrite).
+  assert.equal(
+    eventTotalTokens({ inputTokens: 1000, outputTokens: 200, cachedTokens: 600, cacheWriteTokens: 100 }),
+    1200,
+  );
+  // Separate cache counts (cached + cacheWrite > inputTokens).
+  assert.equal(
+    eventTotalTokens({ inputTokens: 50, outputTokens: 100, cachedTokens: 2000, cacheWriteTokens: 500 }),
+    2650,
   );
 });

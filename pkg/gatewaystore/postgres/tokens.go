@@ -27,13 +27,14 @@ func (s *Store) CreateToken(ctx context.Context, tok gatewaystore.GatewayToken) 
 	tok.TokenID = strings.TrimSpace(tok.TokenID)
 	tok.TokenHash = strings.TrimSpace(tok.TokenHash)
 	tok.Last4 = strings.TrimSpace(tok.Last4)
+	tok.Kind = gatewaystore.NormalizeTokenKind(tok.Kind)
 	tok.CreatedBy = strings.TrimSpace(tok.CreatedBy)
 
 	if _, err := s.pool.Exec(ctx,
 		`INSERT INTO gateway_tokens (
-			enterprise_id, token_id, name, token_hash, last4, created_by, created_at
-		) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-		tok.EnterpriseID, tok.TokenID, tok.Name, tok.TokenHash, tok.Last4, tok.CreatedBy, tok.CreatedAt,
+			enterprise_id, token_id, name, token_hash, last4, kind, created_by, created_at
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+		tok.EnterpriseID, tok.TokenID, tok.Name, tok.TokenHash, tok.Last4, tok.Kind, tok.CreatedBy, tok.CreatedAt,
 	); err != nil {
 		return gatewaystore.GatewayToken{}, fmt.Errorf("gatewaystore/postgres: create token: %w", err)
 	}
@@ -43,7 +44,7 @@ func (s *Store) CreateToken(ctx context.Context, tok gatewaystore.GatewayToken) 
 // ListTokens lists gateway tokens for enterpriseID newest first.
 func (s *Store) ListTokens(ctx context.Context, enterpriseID string, includeRevoked bool) ([]gatewaystore.GatewayToken, error) {
 	rows, err := s.pool.Query(ctx,
-		`SELECT token_id, name, token_hash, last4, created_by, created_at, last_used_at, revoked_at, last_seen_version
+		`SELECT token_id, name, token_hash, last4, kind, created_by, created_at, last_used_at, revoked_at, last_seen_version
 		 FROM gateway_tokens
 		 WHERE enterprise_id = $1
 		   AND ($2::boolean OR revoked_at IS NULL)
@@ -62,12 +63,13 @@ func (s *Store) ListTokens(ctx context.Context, enterpriseID string, includeRevo
 			lastUsed, revoked sql.NullTime
 		)
 		if err := rows.Scan(
-			&tok.TokenID, &tok.Name, &tok.TokenHash, &tok.Last4, &tok.CreatedBy,
+			&tok.TokenID, &tok.Name, &tok.TokenHash, &tok.Last4, &tok.Kind, &tok.CreatedBy,
 			&tok.CreatedAt, &lastUsed, &revoked, &tok.LastSeenVersion,
 		); err != nil {
 			return nil, fmt.Errorf("gatewaystore/postgres: scan token: %w", err)
 		}
 		tok.EnterpriseID = enterpriseID
+		tok.Kind = gatewaystore.NormalizeTokenKind(tok.Kind)
 		tok.CreatedAt = tok.CreatedAt.UTC()
 		if lastUsed.Valid {
 			tok.LastUsedAt = lastUsed.Time.UTC()
@@ -110,13 +112,13 @@ func (s *Store) GetTokenByHash(ctx context.Context, tokenHash string) (gatewayst
 		lastUsed, revoked sql.NullTime
 	)
 	err := s.pool.QueryRow(ctx,
-		`SELECT enterprise_id, token_id, name, token_hash, last4, created_by, created_at, last_used_at, revoked_at
+		`SELECT enterprise_id, token_id, name, token_hash, last4, kind, created_by, created_at, last_used_at, revoked_at
 		 FROM gateway_tokens
 		 WHERE token_hash = $1`,
 		tokenHash,
 	).Scan(
 		&tok.EnterpriseID, &tok.TokenID, &tok.Name, &tok.TokenHash, &tok.Last4,
-		&tok.CreatedBy, &tok.CreatedAt, &lastUsed, &revoked,
+		&tok.Kind, &tok.CreatedBy, &tok.CreatedAt, &lastUsed, &revoked,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return gatewaystore.GatewayToken{}, gatewaystore.ErrTokenNotFound
@@ -124,6 +126,7 @@ func (s *Store) GetTokenByHash(ctx context.Context, tokenHash string) (gatewayst
 	if err != nil {
 		return gatewaystore.GatewayToken{}, fmt.Errorf("gatewaystore/postgres: get token by hash: %w", err)
 	}
+	tok.Kind = gatewaystore.NormalizeTokenKind(tok.Kind)
 	tok.CreatedAt = tok.CreatedAt.UTC()
 	if lastUsed.Valid {
 		tok.LastUsedAt = lastUsed.Time.UTC()

@@ -11,6 +11,7 @@ import {
   budgetState,
   buildCallerFilterOptions,
   callerLabel,
+  eventTotalTokens,
   formatHours,
   formatTokenCount,
   formatUsdMicros,
@@ -18,6 +19,7 @@ import {
   gatewayUsageQueryString,
   gatewayWindowHeadingLabel,
   gatewayWindowLabel,
+  isPassiveOtlpEvent,
   mergeObservedCallers,
   needsApprovers,
   parseCallerFilterValue,
@@ -170,6 +172,18 @@ export default function AgentGateway(props: Props) {
     const fresh = opts?.fresh === true;
     const tasks: Promise<void>[] = [];
     if (tab === "overview" && props.canReadEvents) {
+      if (props.canReadPolicies) {
+        tasks.push(
+          fetch("/api/gateway/tokens")
+            .then(async (res) => {
+              if (res.ok) {
+                const data = (await res.json()) as { tokens?: GatewayToken[] };
+                if (Array.isArray(data.tokens)) setTokens(data.tokens);
+              }
+            })
+            .catch(() => {}),
+        );
+      }
       const usageQs = gatewayUsageQueryString(range);
       tasks.push(
         fetch(`/api/gateway/usage?${usageQs}${fresh ? "&fresh=1" : ""}`)
@@ -249,7 +263,7 @@ export default function AgentGateway(props: Props) {
         if (fresh) setRefreshing(false);
       }
     }
-  }, [tab, range, seriesGranularity, seriesUnsupported, pagedEvents, filterOutcome, filterModel, filterCaller, filterGateway, props.canReadEvents, props.canReadBudgets]);
+  }, [tab, range, seriesGranularity, seriesUnsupported, pagedEvents, filterOutcome, filterModel, filterCaller, filterGateway, props.canReadEvents, props.canReadBudgets, props.canReadPolicies]);
 
   useEffect(() => {
     if (!autoRefresh) return;
@@ -954,22 +968,40 @@ const client = new Anthropic({
                   onChange={(e) => setFilterCaller(e.target.value)}
                 />
               )}
-              {tokens.length > 0 && (
-                <select
-                  className="gw-select"
-                  aria-label="Filter by gateway"
-                  value={filterGateway}
-                  onChange={(e) => setFilterGateway(e.target.value)}
-                >
-                  <option value="">All gateways</option>
-                  {tokens.map((t) => (
-                    <option key={t.tokenId} value={t.tokenId}>
-                      {t.name}
-                      {t.revokedAt ? " (revoked)" : ""}
-                    </option>
-                  ))}
-                </select>
-              )}
+              {tokens.length > 0 && (() => {
+                const gatewayTokens = tokens.filter((t) => t.kind !== "otlp");
+                const otlpTokens = tokens.filter((t) => t.kind === "otlp");
+                return (
+                  <select
+                    className="gw-select"
+                    aria-label="Filter by source"
+                    value={filterGateway}
+                    onChange={(e) => setFilterGateway(e.target.value)}
+                  >
+                    <option value="">All sources</option>
+                    {gatewayTokens.length > 0 && (
+                      <optgroup label="Gateways">
+                        {gatewayTokens.map((t) => (
+                          <option key={t.tokenId} value={t.tokenId}>
+                            {t.name}
+                            {t.revokedAt ? " (revoked)" : ""}
+                          </option>
+                        ))}
+                      </optgroup>
+                    )}
+                    {otlpTokens.length > 0 && (
+                      <optgroup label="OTLP sinks">
+                        {otlpTokens.map((t) => (
+                          <option key={t.tokenId} value={t.tokenId}>
+                            {t.name}
+                            {t.revokedAt ? " (revoked)" : ""}
+                          </option>
+                        ))}
+                      </optgroup>
+                    )}
+                  </select>
+                );
+              })()}
               <button
                 type="button"
                 className="btn small primary"
@@ -991,7 +1023,7 @@ const client = new Anthropic({
                     <tr>
                       <th>Time</th>
                       <th>Outcome</th>
-                      <th>Gateway</th>
+                      <th>Source</th>
                       <th>Caller</th>
                       <th>Model / Tool</th>
                       <th>Policy / Reason</th>
@@ -1010,7 +1042,14 @@ const client = new Anthropic({
                         <td>
                           <span className={`gw-pill gw-pill-${ev.outcome}`}>{ev.outcome}</span>
                         </td>
-                        <td style={{ whiteSpace: "nowrap" }}>{gatewayName(ev.gatewayTokenId, tokens)}</td>
+                        <td style={{ whiteSpace: "nowrap" }}>
+                          {gatewayName(ev.gatewayTokenId, tokens)}
+                          {isPassiveOtlpEvent(ev, tokens) && (
+                            <span className="gw-pill gw-pill-muted" style={{ marginLeft: 6 }}>
+                              OTLP
+                            </span>
+                          )}
+                        </td>
                         <td title={ev.keyId || ev.actorId || undefined} style={{ whiteSpace: "nowrap" }}>
                           {callerLabel(ev, apiKeys)}
                           {Boolean(ev.keyId && apiKeys.find((a) => a.keyId === ev.keyId)?.revokedAt) && (
@@ -1027,7 +1066,7 @@ const client = new Anthropic({
                           {ev.reason && <div className="muted" style={{ fontSize: 12 }}>{ev.reason}</div>}
                         </td>
                         <td style={{ whiteSpace: "nowrap" }}>{ev.httpStatus || "-"}</td>
-                        <td style={{ whiteSpace: "nowrap" }}>{formatTokenCount(ev.inputTokens + ev.outputTokens)}</td>
+                        <td style={{ whiteSpace: "nowrap" }}>{formatTokenCount(eventTotalTokens(ev))}</td>
                         <td style={{ whiteSpace: "nowrap" }}>
                           {ev.pricingStatus === "unpriced"
                             ? "unpriced"
@@ -1599,6 +1638,7 @@ const client = new Anthropic({
           controlPlaneEndpoint={props.status.controlPlaneEndpoint}
           otlpHttpEndpoint={props.status.otlpHttpEndpoint}
           maxTokens={props.status.maxGatewayTokens}
+          maxOtlpTokens={props.status.maxOtlpTokens}
           canCreate={canWritePolicies}
           canRevoke={props.canManagePolicies}
           usage={usage}

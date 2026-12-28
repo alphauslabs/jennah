@@ -495,6 +495,9 @@ func (r *OTLPReceiver) ExportTraces(ctx context.Context, req *coltracepb.ExportT
 }
 
 func (r *OTLPReceiver) recordVersion(gw GatewayAuthResult, version string) {
+	if gw.Kind == gatewaystore.TokenKindOTLP {
+		return
+	}
 	now := r.cfg.Now()
 	r.versionMu.Lock()
 	if v, ok := r.seenVersions.Get(gw); ok {

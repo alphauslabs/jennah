@@ -92,7 +92,7 @@ func TestGatewayAuthenticatorModes(t *testing.T) {
 	tokens, raws := newFakeTokens(t, "ent-a/tok-aws", "/tok-unbound")
 	valid, unbound := raws[0], raws[1]
 	unknown := token.GatewayTokenPrefix + "never-issued"
-	bound := GatewayAuthResult{EnterpriseID: "ent-a", TokenID: "tok-aws"}
+	bound := GatewayAuthResult{EnterpriseID: "ent-a", TokenID: "tok-aws", Kind: gatewaystore.TokenKindGateway}
 
 	for _, tc := range []struct {
 		name   string
@@ -386,7 +386,7 @@ func TestOTLPGatewayTokenBindsEnterprise(t *testing.T) {
 func TestGatewayAuthenticatorBearerAndPrecedence(t *testing.T) {
 	tokens, raws := newFakeTokens(t, "ent-a/tok-otlp")
 	valid := raws[0]
-	bound := GatewayAuthResult{EnterpriseID: "ent-a", TokenID: "tok-otlp"}
+	bound := GatewayAuthResult{EnterpriseID: "ent-a", TokenID: "tok-otlp", Kind: gatewaystore.TokenKindGateway}
 	a := NewGatewayAuthenticator(GatewayAuthConfig{SharedSecret: "op", RequireAuth: true, Tokens: tokens})
 
 	for _, tc := range []struct {
@@ -412,5 +412,43 @@ func TestGatewayAuthenticatorBearerAndPrecedence(t *testing.T) {
 				t.Fatalf("Authenticate = (%+v, %v), want (%+v, %s)", got, err, tc.want, tc.code)
 			}
 		})
+	}
+}
+
+func TestGatewayAuthenticatorTokenKindAndExtAuthzScope(t *testing.T) {
+	tokens, raws := newFakeTokens(t, "ent-a/tok-gw", "ent-a/tok-otlp")
+	gwRaw, otlpRaw := raws[0], raws[1]
+	otlpHash := token.HashGatewayToken(otlpRaw)
+	otlpTok := tokens.byHash[otlpHash]
+	otlpTok.Kind = gatewaystore.TokenKindOTLP
+	tokens.byHash[otlpHash] = otlpTok
+
+	auth := NewGatewayAuthenticator(GatewayAuthConfig{RequireAuth: true, Tokens: tokens})
+
+	// Empty Kind in storage normalizes to "gateway".
+	gotGW, err := auth.Authenticate(gwCtx(gwRaw))
+	if err != nil || gotGW.Kind != gatewaystore.TokenKindGateway {
+		t.Fatalf("gateway token Authenticate = (%+v, %v), want kind=gateway", gotGW, err)
+	}
+	gotOTLP, err := auth.Authenticate(gwCtx(otlpRaw))
+	if err != nil || gotOTLP.Kind != gatewaystore.TokenKindOTLP {
+		t.Fatalf("otlp token Authenticate = (%+v, %v), want kind=otlp", gotOTLP, err)
+	}
+
+	// ext_authz rejects OTLP-only tokens with PermissionDenied before evaluating policies.
+	srv, err := NewServer(Config{Auth: auth})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Close()
+	if _, err := srv.Check(gwCtx(otlpRaw), nil); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("ext_authz with OTLP token err = %v, want PermissionDenied", err)
+	}
+
+	// InvalidateToken drops OTLP-kind entries too.
+	tokens.revoke(otlpRaw, time.Now())
+	auth.InvalidateToken("ent-a", "tok-otlp")
+	if _, err := auth.Authenticate(gwCtx(otlpRaw)); status.Code(err) != codes.Unauthenticated {
+		t.Fatalf("revoked OTLP token err = %v, want Unauthenticated", err)
 	}
 }

@@ -89,7 +89,7 @@ The platform SHALL expose `jennah.gateway.v1.GatewayService` over gRPC and `jenn
 - **THEN** the changes persist in `GatewayStore`, invalidate the local `ext_authz` cache immediately, and return structured results scoped strictly to the caller's active enterprise
 
 ### Requirement: Per-enterprise gateway tokens authenticate remote agentgateway instances
-The platform SHALL allow enterprise administrators holding `gateway.policies:manage` to create, list, and revoke enterprise-scoped gateway tokens (`jennah_gw_` prefix) stored across both PostgreSQL and Cloud Spanner. Only the SHA-256 hash and metadata (`token_id`, `name`, `last4`, timestamps) SHALL be persisted; the raw token SHALL be returned once on creation. Token mutation RPCs SHALL be management-class and refused for API-key callers.
+The platform SHALL allow enterprise administrators holding `gateway.policies:manage` to create, list, and revoke enterprise-scoped gateway tokens (`jennah_gw_` prefix) stored across both PostgreSQL and Cloud Spanner, each carrying a `kind` of `"gateway"` (default, inline `agentgateway`) or `"otlp"` (ingest-only passive OTLP sink). Only the SHA-256 hash and metadata (`token_id`, `name`, `last4`, `kind`, timestamps) SHALL be persisted; the raw token SHALL be returned once on creation. Token mutation RPCs SHALL be management-class and refused for API-key callers. `ext_authz` SHALL accept only `"gateway"` tokens and SHALL reject `"otlp"` tokens with gRPC `PermissionDenied`.
 
 #### Scenario: Admin mints a remote gateway token
 - **WHEN** an enterprise admin calls `CreateGatewayToken` with name `"aws-prod-vpc"`

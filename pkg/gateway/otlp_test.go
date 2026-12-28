@@ -552,7 +552,7 @@ func TestOTLPReceiverRecordsGatewayVersion(t *testing.T) {
 	waitWrite("ent-a|tok-1|1.8.2|err")
 	// SetTokenVersion emits on writes before returning the error to recordVersion,
 	// so wait for the failed-write goroutine to evict the cached entry.
-	evictKey := GatewayAuthResult{EnterpriseID: "ent-a", TokenID: "tok-1"}
+	evictKey := GatewayAuthResult{EnterpriseID: "ent-a", TokenID: "tok-1", Kind: gatewaystore.TokenKindGateway}
 	evictDeadline := time.Now().Add(time.Second)
 	for {
 		rec.versionMu.Lock()
@@ -906,5 +906,51 @@ func TestOTLPReceiverSkipsAgentgatewayChildAndNonGenAISpans(t *testing.T) {
 	}
 	if len(st.events) != 2 || st.events[1].Model != "gpt-4o-mini" || st.events[1].AuthType != AuthTypeOTLP {
 		t.Fatalf("my-app events = %+v, want 2 total ending with gpt-4o-mini otlp", st.events)
+	}
+}
+
+func TestOTLPReceiverSkipsVersionForOTLPToken(t *testing.T) {
+	st := newMemGatewayStore()
+	rawTok, hash, last4, err := token.GenerateGatewayToken()
+	if err != nil {
+		t.Fatalf("GenerateGatewayToken: %v", err)
+	}
+	st.tokens = []gatewaystore.GatewayToken{
+		{
+			EnterpriseID: "ent-a",
+			TokenID:      "tok-otlp",
+			Name:         "anthropic-otlp",
+			TokenHash:    hash,
+			Last4:        last4,
+			Kind:         gatewaystore.TokenKindOTLP,
+		},
+	}
+
+	writes := make(chan string, 4)
+	st.onSetVersion = func(entID, tokenID, version string, err error) {
+		writes <- entID + "|" + tokenID + "|" + version
+	}
+	auth := NewGatewayAuthenticator(GatewayAuthConfig{RequireAuth: true, Tokens: st})
+	rec := NewOTLPReceiver(OTLPConfig{Auth: auth, Store: st})
+
+	ctx := metadata.NewIncomingContext(context.Background(), metadata.Pairs("authorization", "Bearer "+rawTok))
+	if _, err := rec.Export(ctx, &coltracepb.ExportTraceServiceRequest{
+		ResourceSpans: []*tracepb.ResourceSpans{{
+			Resource: &resourcepb.Resource{Attributes: []*commonpb.KeyValue{strAttr("service.version", "2.1.0")}},
+		}},
+	}); err != nil {
+		t.Fatalf("Export with OTLP token: %v", err)
+	}
+
+	select {
+	case got := <-writes:
+		t.Fatalf("unexpected SetTokenVersion write for OTLP-only token: %q", got)
+	case <-time.After(50 * time.Millisecond):
+	}
+	st.mu.Lock()
+	ver := st.tokens[0].LastSeenVersion
+	st.mu.Unlock()
+	if ver != "" {
+		t.Fatalf("stored LastSeenVersion = %q, want empty for OTLP token", ver)
 	}
 }

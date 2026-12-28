@@ -223,6 +223,7 @@ func TestFallbackTierIsMostRestrictive(t *testing.T) {
 			{"MaxAPIKeys", atMost(fb.MaxAPIKeys, e.MaxAPIKeys)},
 			{"MaxSeats", atMost(fb.MaxSeats, e.MaxSeats)},
 			{"MaxGatewayTokens", atMost(fb.MaxGatewayTokens, e.MaxGatewayTokens)},
+			{"MaxOTLPTokens", atMost(fb.MaxOTLPTokens, e.MaxOTLPTokens)},
 			{"MaxGatewayEventsPerMonth", atMost(fb.MaxGatewayEventsPerMonth, e.MaxGatewayEventsPerMonth)},
 			{"MaxDatasets", atMost(fb.MaxDatasets, e.MaxDatasets)},
 			{"MaxTablesPerDataset", atMost(fb.MaxTablesPerDataset, e.MaxTablesPerDataset)},
@@ -329,6 +330,7 @@ func TestFreeTierGrants(t *testing.T) {
 		{"MaxAPIKeys", e.MaxAPIKeys, 5},
 		{"MaxSeats", e.MaxSeats, 5},
 		{"MaxGatewayTokens", e.MaxGatewayTokens, 2},
+		{"MaxOTLPTokens", e.MaxOTLPTokens, 5},
 		{"MaxGatewayEventsPerMonth", e.MaxGatewayEventsPerMonth, 500000},
 		{"MaxChunksPerScope", e.MaxChunksPerScope, 25000},
 		{"MaxScanRowsPerQuery", e.MaxScanRowsPerQuery, 25000},
@@ -399,6 +401,8 @@ func TestTrialGrantsProAllowances(t *testing.T) {
 		{"MaxChunksPerScope", trial.MaxChunksPerScope, pro.MaxChunksPerScope},
 		// gateway-in-trial, design D1: the trial evaluates Pro's gateway.
 		{"MaxGatewayTokens", trial.MaxGatewayTokens, pro.MaxGatewayTokens},
+		// add-otlp-token-kind: the trial evaluates Pro's OTLP sink allowance.
+		{"MaxOTLPTokens", trial.MaxOTLPTokens, pro.MaxOTLPTokens},
 		// enforce-gateway-event-limits: the trial evaluates Pro's event allowance.
 		{"MaxGatewayEventsPerMonth", trial.MaxGatewayEventsPerMonth, pro.MaxGatewayEventsPerMonth},
 	} {
@@ -515,6 +519,7 @@ func TestTierLadderIsMonotonic(t *testing.T) {
 		{"MaxAPIKeys", func(e Entitlements) int64 { return e.MaxAPIKeys }},
 		{"MaxSeats", func(e Entitlements) int64 { return e.MaxSeats }},
 		{"MaxGatewayTokens", func(e Entitlements) int64 { return e.MaxGatewayTokens }},
+		{"MaxOTLPTokens", func(e Entitlements) int64 { return e.MaxOTLPTokens }},
 		{"MaxGatewayEventsPerMonth", func(e Entitlements) int64 { return e.MaxGatewayEventsPerMonth }},
 		{"MaxQueryResults", func(e Entitlements) int64 { return e.MaxQueryResults }},
 		{"MaxDataQueryResults", func(e Entitlements) int64 { return e.MaxDataQueryResults }},
@@ -683,6 +688,13 @@ func TestGatewayTokenLimits(t *testing.T) {
 	} {
 		if e, _ := For(tier); e.MaxGatewayTokens != want {
 			t.Errorf("%s MaxGatewayTokens = %d, want %d", tier, e.MaxGatewayTokens, want)
+		}
+	}
+	for tier, want := range map[Tier]int64{
+		TierFree: 5, TierTrial: 5, TierPro: 5, TierScale: 15, TierTeam: 50, TierEnterprise: 200,
+	} {
+		if e, _ := For(tier); e.MaxOTLPTokens != want {
+			t.Errorf("%s MaxOTLPTokens = %d, want %d", tier, e.MaxOTLPTokens, want)
 		}
 	}
 }

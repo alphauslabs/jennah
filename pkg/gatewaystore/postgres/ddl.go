@@ -158,10 +158,12 @@ var ControlPlaneDDL = []string{
 		last_used_at      TIMESTAMPTZ,
 		revoked_at        TIMESTAMPTZ,
 		last_seen_version TEXT        NOT NULL DEFAULT '',
+		kind              TEXT        NOT NULL DEFAULT 'gateway',
 		PRIMARY KEY (enterprise_id, token_id)
 	)`,
 
 	`ALTER TABLE gateway_tokens ADD COLUMN IF NOT EXISTS last_seen_version TEXT NOT NULL DEFAULT ''`,
+	`ALTER TABLE gateway_tokens ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'gateway'`,
 
 	`CREATE UNIQUE INDEX IF NOT EXISTS idx_gateway_tokens_hash
 		ON gateway_tokens (token_hash)`,

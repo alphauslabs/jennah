@@ -10,6 +10,7 @@ import {
   type GatewayApiKeyRef,
   type GatewayEffect,
   type GatewayToken,
+  type GatewayTokenKind,
   type GatewayTokenUsage,
 } from "./gateway";
 
@@ -20,6 +21,7 @@ export interface TopologyGatewayNode {
   tokenId: string;
   name: string;
   last4: string;
+  kind: GatewayTokenKind;
   state: GatewayNodeState;
   isLocal: boolean;
   lastUsedAt: string;
@@ -64,6 +66,7 @@ export interface TopologyEdge {
   side: "caller" | "target";
   path: string;
   muted: boolean;
+  dashed: boolean;
 }
 
 export interface TopologyBox {
@@ -82,9 +85,15 @@ export interface TopologyControlPlane extends TopologyBox {
   budgetCount: number;
   activeTokens: number;
   maxTokens: number;
+  activeOtlpTokens: number;
+  maxOtlpTokens: number;
+  hasInlineGateways: boolean;
+  hasOtlpSinks: boolean;
   trunkX: number;
   trunkTopY: number;
   trunkBottomY: number;
+  inlineTrunkPath: string;
+  otlpTrunkPath: string;
   authArrowX: number;
   authArrowTopY: number;
   authArrowBottomY: number;
@@ -104,6 +113,7 @@ export interface GatewayTopologyInput {
   policyCount: number;
   budgetCount: number;
   maxTokens: number;
+  maxOtlpTokens?: number;
   filterText?: string;
   maxVisibleGateways?: number;
   width?: number;
@@ -121,6 +131,7 @@ export interface GatewayTopologyLayout {
   targets: TopologyEndpointNode[];
   callerEdges: TopologyEdge[];
   targetEdges: TopologyEdge[];
+  otlpGroupHeaderY: number | null;
   hiddenGateways: number;
   totalGateways: number;
 }
@@ -178,6 +189,7 @@ interface RawGatewayEntry {
   tokenId: string;
   name: string;
   last4: string;
+  kind: GatewayTokenKind;
   state: GatewayNodeState;
   isLocal: boolean;
   lastUsedAt: string;
@@ -193,11 +205,12 @@ function buildGatewayNode(entry: RawGatewayEntry, x: number, w: number, y: numbe
     tokenId: entry.tokenId,
     name: entry.name,
     last4: entry.last4,
+    kind: entry.kind,
     state: entry.state,
     isLocal: entry.isLocal,
     lastUsedAt: entry.lastUsedAt,
     revokedAt: entry.revokedAt,
-    lastSeenVersion: entry.lastSeenVersion,
+    lastSeenVersion: entry.kind === "otlp" ? "" : entry.lastSeenVersion,
     requestCount: u?.requestCount ?? 0,
     allowedRequests: u?.allowedRequests ?? 0,
     deniedRequests: u?.deniedRequests ?? 0,
@@ -319,7 +332,8 @@ export function buildGatewayTopology(input: GatewayTopologyInput): GatewayTopolo
     usageByToken.set(u.gatewayTokenId, u);
   }
 
-  const activeTokens = input.tokens.filter((t) => !t.revokedAt).length;
+  const activeTokens = input.tokens.filter((t) => !t.revokedAt && t.kind !== "otlp").length;
+  const activeOtlpTokens = input.tokens.filter((t) => !t.revokedAt && t.kind === "otlp").length;
   const visibleTokens = visibleGatewayTokens(input.tokens, input.showRevoked);
   const localUsage = usageByToken.get("");
   const hasLocal = Boolean(localUsage && localUsage.requestCount > 0);
@@ -336,16 +350,18 @@ export function buildGatewayTopology(input: GatewayTopologyInput): GatewayTopolo
     } else {
       state = "never";
     }
+    const kind: GatewayTokenKind = t.kind === "otlp" ? "otlp" : "gateway";
     return {
       id: `gw:${t.tokenId}`,
       tokenId: t.tokenId,
       name: t.name,
       last4: t.last4,
+      kind,
       state,
       isLocal: false,
       lastUsedAt: t.lastUsedAt,
       revokedAt: t.revokedAt,
-      lastSeenVersion: t.lastSeenVersion,
+      lastSeenVersion: kind === "otlp" ? "" : t.lastSeenVersion,
       usage: u,
     };
   });
@@ -356,6 +372,7 @@ export function buildGatewayTopology(input: GatewayTopologyInput): GatewayTopolo
       tokenId: "",
       name: "local",
       last4: "",
+      kind: "gateway",
       state: "active",
       isLocal: true,
       lastUsedAt: "",
@@ -385,6 +402,7 @@ export function buildGatewayTopology(input: GatewayTopologyInput): GatewayTopolo
           tokenId: "",
           name: "your-gateway",
           last4: "",
+          kind: "gateway",
           state: "preview",
           isLocal: false,
           lastUsedAt: "",
@@ -510,7 +528,21 @@ export function buildGatewayTopology(input: GatewayTopologyInput): GatewayTopolo
     query && shownRaw.length === 0 ? "No matching gateways" : "No traffic in window",
   );
 
-  const gwColH = stackHeight(shownRaw.length, GW_H, GW_GAP);
+  const inlineEntries = shownRaw.filter((g) => g.kind !== "otlp");
+  const otlpEntries = shownRaw.filter((g) => g.kind === "otlp");
+  const hasInlineGateways = inlineEntries.length > 0;
+  const hasOtlpSinks = otlpEntries.length > 0;
+
+  const OTLP_BOTH_GAP = 36;
+  const OTLP_ONLY_HEADER = 20;
+  const inlineColH = stackHeight(inlineEntries.length, GW_H, GW_GAP);
+  const otlpColH = stackHeight(otlpEntries.length, GW_H, GW_GAP);
+  const gwColH = hasInlineGateways && hasOtlpSinks
+    ? inlineColH + OTLP_BOTH_GAP + otlpColH
+    : hasOtlpSinks
+      ? OTLP_ONLY_HEADER + otlpColH
+      : inlineColH;
+
   const maxColH = Math.max(callerCol.height, gwColH, targetCol.height, GW_H);
 
   const callerStartY = CONTENT_Y + Math.round((maxColH - callerCol.height) / 2);
@@ -521,9 +553,27 @@ export function buildGatewayTopology(input: GatewayTopologyInput): GatewayTopolo
     const y = callerStartY + idx * (CALLER_H + CALLER_GAP);
     return { ...item, y, cy: y + item.h / 2 };
   });
-  const gateways: TopologyGatewayNode[] = shownRaw.map((entry, idx) =>
+
+  const inlineNodes: TopologyGatewayNode[] = inlineEntries.map((entry, idx) =>
     buildGatewayNode(entry, gwX, gwW, gwStartY + idx * (GW_H + GW_GAP)),
   );
+  const otlpGroupHeaderY = hasOtlpSinks
+    ? hasInlineGateways
+      ? gwStartY + inlineColH + 24
+      : gwStartY + 11
+    : null;
+  const otlpStartY = hasOtlpSinks
+    ? hasInlineGateways
+      ? gwStartY + inlineColH + OTLP_BOTH_GAP
+      : gwStartY + OTLP_ONLY_HEADER
+    : null;
+  const otlpNodes: TopologyGatewayNode[] = otlpStartY === null
+    ? []
+    : otlpEntries.map((entry, idx) =>
+        buildGatewayNode(entry, gwX, gwW, otlpStartY + idx * (GW_H + GW_GAP)),
+      );
+  const gateways: TopologyGatewayNode[] = [...inlineNodes, ...otlpNodes];
+
   const targets: TopologyEndpointNode[] = targetCol.items.map((item, idx) => {
     const y = targetStartY + idx * (TARGET_H + TARGET_GAP);
     return { ...item, y, cy: y + item.h / 2 };
@@ -545,6 +595,7 @@ export function buildGatewayTopology(input: GatewayTopologyInput): GatewayTopolo
         side: "caller",
         path: cubicPath(c.x + c.w, c.cy, g.x, g.cy),
         muted: preview || g.state === "revoked",
+        dashed: g.kind === "otlp",
       });
     }
   }
@@ -562,6 +613,7 @@ export function buildGatewayTopology(input: GatewayTopologyInput): GatewayTopolo
         side: "target",
         path: cubicPath(g.x + g.w, g.cy, t.x, t.cy),
         muted: preview || g.state === "revoked",
+        dashed: g.kind === "otlp",
       });
     }
   }
@@ -580,8 +632,25 @@ export function buildGatewayTopology(input: GatewayTopologyInput): GatewayTopolo
   const trunkTopY = gateways.length > 0 ? gateways[0].cy : CONTENT_Y;
   const trunkBottomY = netBottom;
 
-  const authArrowX = input.otlpEnabled ? trunkX - 24 : trunkX;
-  const otlpArrowX = trunkX + 24;
+  const showDualChannel = hasInlineGateways && (input.otlpEnabled || hasOtlpSinks);
+  const authArrowX = showDualChannel ? trunkX - 24 : trunkX;
+  const otlpArrowX = hasInlineGateways ? trunkX + 24 : trunkX;
+
+  let inlineTrunkPath = "";
+  let otlpTrunkPath = "";
+  if (hasInlineGateways && hasOtlpSinks) {
+    const inlineLast = inlineNodes[inlineNodes.length - 1];
+    const inlineExitY = inlineLast.y + GW_H + 10;
+    const bypassX = gwX - 18;
+    const channelRailY = netBottom + 10;
+    inlineTrunkPath = `M ${trunkX} ${inlineLast.y + GW_H} L ${trunkX} ${inlineExitY} L ${bypassX} ${inlineExitY} L ${bypassX} ${channelRailY} L ${authArrowX} ${channelRailY}`;
+
+    const otlpLast = otlpNodes[otlpNodes.length - 1];
+    otlpTrunkPath = `M ${trunkX} ${otlpLast.y + GW_H} L ${trunkX} ${channelRailY} L ${otlpArrowX} ${channelRailY}`;
+  } else if (hasOtlpSinks) {
+    const otlpLast = otlpNodes[otlpNodes.length - 1];
+    otlpTrunkPath = `M ${trunkX} ${otlpLast.y + GW_H} L ${trunkX} ${netBottom}`;
+  }
 
   const controlPlane: TopologyControlPlane = {
     x: BOX_X,
@@ -596,15 +665,21 @@ export function buildGatewayTopology(input: GatewayTopologyInput): GatewayTopolo
     budgetCount: input.budgetCount,
     activeTokens,
     maxTokens: input.maxTokens,
+    activeOtlpTokens,
+    maxOtlpTokens: input.maxOtlpTokens ?? 0,
+    hasInlineGateways,
+    hasOtlpSinks,
     trunkX,
     trunkTopY,
     trunkBottomY,
+    inlineTrunkPath,
+    otlpTrunkPath,
     authArrowX,
-    authArrowTopY: input.otlpEnabled ? netBottom + 10 : netBottom,
+    authArrowTopY: showDualChannel ? netBottom + 10 : netBottom,
     authArrowBottomY: cpY - 2,
     otlpArrowX,
-    otlpArrowTopY: netBottom + 2,
-    otlpArrowBottomY: input.otlpEnabled ? cpY - 10 : cpY,
+    otlpArrowTopY: hasInlineGateways && !hasOtlpSinks ? netBottom + 2 : (hasInlineGateways ? netBottom + 10 : netBottom),
+    otlpArrowBottomY: hasInlineGateways && !hasOtlpSinks ? cpY - 10 : cpY - 2,
   };
 
   return {
@@ -619,6 +694,7 @@ export function buildGatewayTopology(input: GatewayTopologyInput): GatewayTopolo
     targets,
     callerEdges,
     targetEdges,
+    otlpGroupHeaderY,
     hiddenGateways,
     totalGateways,
   };

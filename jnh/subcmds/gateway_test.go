@@ -105,13 +105,26 @@ func TestGatewayTokensCreate(t *testing.T) {
 	answers := map[string]string{"POST /v1/gateway/tokens": `{"token":{"tokenId":"tok-aws","name":"aws-prod"},"rawToken":"jennah_gw_secret"}`}
 
 	out, _, calls, err := gatewayCall(t, "", "", answers, "tokens", "create", " aws-prod ")
-	if err != nil || len(calls) != 1 || calls[0] != `POST /v1/gateway/tokens {"name":"aws-prod"}` {
+	if err != nil || len(calls) != 1 || calls[0] != `POST /v1/gateway/tokens {"name":"aws-prod","kind":"GATEWAY_TOKEN_KIND_GATEWAY"}` {
 		t.Fatalf("create = %v, %v", calls, err)
 	}
-	for _, want := range []string{"tok-aws", "jennah_gw_secret", "exactly once", "x-jennah-gateway-secret"} {
+	for _, want := range []string{"tok-aws", "gateway", "jennah_gw_secret", "exactly once", "x-jennah-gateway-secret"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output %q lacks %q", out, want)
 		}
+	}
+	otlpAnswers := map[string]string{"POST /v1/gateway/tokens": `{"token":{"tokenId":"tok-otlp","name":"anthropic-otlp","kind":"GATEWAY_TOKEN_KIND_OTLP"},"rawToken":"jennah_gw_otlp"}`}
+	out, _, calls, err = gatewayCall(t, "", "", otlpAnswers, "tokens", "create", "anthropic-otlp", "--kind", "otlp")
+	if err != nil || len(calls) != 1 || calls[0] != `POST /v1/gateway/tokens {"name":"anthropic-otlp","kind":"GATEWAY_TOKEN_KIND_OTLP"}` {
+		t.Fatalf("create otlp = %v, %v", calls, err)
+	}
+	for _, want := range []string{"tok-otlp", "otlp", "ingest-only", "OTEL_EXPORTER_OTLP_HEADERS"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("otlp output %q lacks %q", out, want)
+		}
+	}
+	if _, _, calls, err = gatewayCall(t, "", "", otlpAnswers, "tokens", "create", "bad", "--kind", "nope"); err == nil || len(calls) != 0 {
+		t.Fatalf("invalid --kind = %v, %v, want local error", calls, err)
 	}
 	out, _, _, err = gatewayCall(t, "", FormatJSON, answers, "tokens", "create", "aws-prod")
 	if err != nil || !strings.Contains(out, "jennah_gw_secret") || strings.Contains(out, "exactly once") {
@@ -146,7 +159,7 @@ func TestGatewayTokensList(t *testing.T) {
 	if err != nil || len(calls) != 2 || calls[0] != "GET /v1/gateway/tokens?includeRevoked=true" || calls[1] != "GET /v1/gateway/status" {
 		t.Fatalf("list --all = %v, %v", calls, err)
 	}
-	for _, want := range []string{"aws-prod", "wxyz", "active", "revoked", "Active gateway tokens: 1 of 2 that your plan allows."} {
+	for _, want := range []string{"aws-prod", "gateway", "wxyz", "active", "revoked", "Active gateway tokens: 1 of 2 that your plan allows."} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output %q lacks %q", out, want)
 		}
@@ -186,13 +199,13 @@ func TestGatewayTokensRevoke(t *testing.T) {
 }
 
 func TestGatewayEventsByGateway(t *testing.T) {
-	answers := map[string]string{"GET /v1/gateway/events": `{"events":[{"eventId":"e1","gatewayTokenId":"tok-aws"}]}`}
+	answers := map[string]string{"GET /v1/gateway/events": `{"events":[{"eventId":"e1","gatewayTokenId":"tok-aws","inputTokens":"10","outputTokens":"20","cachedTokens":"100","cacheWriteTokens":"50"}]}`}
 	out, _, calls, err := gatewayCall(t, "", "", answers, "events", "--gateway", "tok-aws")
 	if err != nil || len(calls) != 1 || !strings.Contains(calls[0], "gatewayTokenId=tok-aws") {
 		t.Fatalf("events --gateway = %v, %v", calls, err)
 	}
-	if !strings.Contains(out, "GATEWAY") || !strings.Contains(out, "tok-aws") {
-		t.Fatalf("output %q lacks the gateway column", out)
+	if !strings.Contains(out, "SOURCE") || !strings.Contains(out, "tok-aws") || !strings.Contains(out, "180") {
+		t.Fatalf("output %q lacks SOURCE column, tok-aws, or normalized token total 180", out)
 	}
 }
 

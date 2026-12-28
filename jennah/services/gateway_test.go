@@ -667,7 +667,7 @@ func TestGatewayServiceTokens(t *testing.T) {
 	if st.tokens[0].TokenHash != token.HashGatewayToken(raw) || strings.Contains(fmt.Sprintf("%+v", st.tokens[0]), raw) {
 		t.Fatal("the store must hold only the hash")
 	}
-	if got, err := present(raw); err != nil || got != (gateway.GatewayAuthResult{EnterpriseID: "ent-1", TokenID: tok.GetTokenId()}) {
+	if got, err := present(raw); err != nil || got != (gateway.GatewayAuthResult{EnterpriseID: "ent-1", TokenID: tok.GetTokenId(), Kind: gatewaystore.TokenKindGateway}) {
 		t.Fatalf("Authenticate = (%+v, %v)", got, err)
 	}
 	for _, name := range []string{"", "  ", strings.Repeat("n", 129)} {
@@ -853,8 +853,76 @@ func TestGatewayTokenLimitUnmetered(t *testing.T) {
 		}
 	}
 	if got, err := svc.GetGatewayStatus(ctx, &gatewaypb.GetGatewayStatusRequest{}); err != nil ||
-		got.GetMaxGatewayTokens() != 0 || got.GetActiveGatewayTokens() != 101 {
-		t.Fatalf("status = (%d of %d, %v), want 101 and no limit", got.GetActiveGatewayTokens(), got.GetMaxGatewayTokens(), err)
+		got.GetMaxGatewayTokens() != 0 || got.GetActiveGatewayTokens() != 101 ||
+		got.GetMaxOtlpTokens() != 0 || got.GetActiveOtlpTokens() != 0 {
+		t.Fatalf("status = (gw=%d of %d, otlp=%d of %d, %v), want 101/0 and no limits",
+			got.GetActiveGatewayTokens(), got.GetMaxGatewayTokens(), got.GetActiveOtlpTokens(), got.GetMaxOtlpTokens(), err)
+	}
+}
+
+func TestOTLPTokenLimitIsSeparateFromGatewayTokens(t *testing.T) {
+	st := newFakeGatewayStore()
+	svc := NewGateway(context.Background(), &app.Data{
+		Config:       app.Config{Gateway: &app.GatewayConfig{Enabled: true}},
+		GatewayStore: st,
+	})
+	on := func(tier entitlements.Tier) context.Context {
+		ctx := authctx.With(context.Background(), &authctx.Identity{UserID: "u-admin", EnterpriseID: "ent-1"})
+		state, _ := entitlements.NewState(tier, time.Time{})
+		return entitlements.With(ctx, &state)
+	}
+	pro := on(entitlements.TierPro)
+
+	// Fill all 5 Pro OTLP sink token slots.
+	var firstOTLP *gatewaypb.GatewayToken
+	for i := range 5 {
+		resp, err := svc.CreateGatewayToken(pro, &gatewaypb.CreateGatewayTokenRequest{
+			Name: "otlp",
+			Kind: gatewaypb.GatewayTokenKind_GATEWAY_TOKEN_KIND_OTLP,
+		})
+		if err != nil {
+			t.Fatalf("otlp token %d: %v", i+1, err)
+		}
+		if resp.GetToken().GetKind() != gatewaypb.GatewayTokenKind_GATEWAY_TOKEN_KIND_OTLP {
+			t.Fatalf("otlp token kind = %v, want OTLP", resp.GetToken().GetKind())
+		}
+		if i == 0 {
+			firstOTLP = resp.GetToken()
+		}
+	}
+	if _, err := svc.CreateGatewayToken(pro, &gatewaypb.CreateGatewayTokenRequest{
+		Name: "otlp-6",
+		Kind: gatewaypb.GatewayTokenKind_GATEWAY_TOKEN_KIND_OTLP,
+	}); status.Code(err) != codes.ResourceExhausted || !strings.Contains(status.Convert(err).Message(), "The Pro plan allows 5 active OTLP sink tokens") {
+		t.Fatalf("6th OTLP token err = %v, want Pro limit of 5 named", err)
+	}
+
+	// Active OTLP sink tokens must not consume inline gateway slots.
+	for i := range 2 {
+		resp, err := svc.CreateGatewayToken(pro, &gatewaypb.CreateGatewayTokenRequest{Name: "gw"})
+		if err != nil {
+			t.Fatalf("gateway token %d with 5 OTLP active: %v", i+1, err)
+		}
+		if resp.GetToken().GetKind() != gatewaypb.GatewayTokenKind_GATEWAY_TOKEN_KIND_GATEWAY {
+			t.Fatalf("default token kind = %v, want GATEWAY", resp.GetToken().GetKind())
+		}
+	}
+	if got, err := svc.GetGatewayStatus(pro, &gatewaypb.GetGatewayStatusRequest{}); err != nil ||
+		got.GetMaxGatewayTokens() != 2 || got.GetActiveGatewayTokens() != 2 ||
+		got.GetMaxOtlpTokens() != 5 || got.GetActiveOtlpTokens() != 5 {
+		t.Fatalf("status = (gw=%d/%d, otlp=%d/%d, err=%v), want 2/2 and 5/5",
+			got.GetActiveGatewayTokens(), got.GetMaxGatewayTokens(), got.GetActiveOtlpTokens(), got.GetMaxOtlpTokens(), err)
+	}
+
+	// Revoking one OTLP token frees its place.
+	if _, err := svc.RevokeGatewayToken(pro, &gatewaypb.RevokeGatewayTokenRequest{TokenId: firstOTLP.GetTokenId()}); err != nil {
+		t.Fatalf("revoke otlp: %v", err)
+	}
+	if _, err := svc.CreateGatewayToken(pro, &gatewaypb.CreateGatewayTokenRequest{
+		Name: "otlp-replacement",
+		Kind: gatewaypb.GatewayTokenKind_GATEWAY_TOKEN_KIND_OTLP,
+	}); err != nil {
+		t.Fatalf("replacement OTLP token after revoke: %v", err)
 	}
 }
 

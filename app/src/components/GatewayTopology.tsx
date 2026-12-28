@@ -35,6 +35,7 @@ interface Props {
   policyCount: number;
   budgetCount: number;
   maxTokens: number;
+  maxOtlpTokens?: number;
   range: GatewayWindowRange;
   rangeLoading: boolean;
   onRangeChange?: (r: GatewayWindowRange) => void;
@@ -43,7 +44,7 @@ interface Props {
 }
 
 function gatewaySummaryLine(g: TopologyGatewayNode): string {
-  if (g.state === "preview") return "agentgateway v1.8.1";
+  if (g.state === "preview") return g.kind === "otlp" ? "OTLP telemetry sink" : "agentgateway v1.8.1";
   if (g.state === "revoked") {
     return g.requestCount > 0
       ? `revoked | ${formatCompactRequests(g.requestCount)}`
@@ -126,6 +127,7 @@ export default function GatewayTopology(props: Props) {
         policyCount: props.policyCount,
         budgetCount: props.budgetCount,
         maxTokens: props.maxTokens,
+        maxOtlpTokens: props.maxOtlpTokens ?? 0,
         filterText,
         width: svgWidth,
       }),
@@ -141,6 +143,7 @@ export default function GatewayTopology(props: Props) {
       props.policyCount,
       props.budgetCount,
       props.maxTokens,
+      props.maxOtlpTokens,
       filterText,
       svgWidth,
     ],
@@ -183,8 +186,14 @@ export default function GatewayTopology(props: Props) {
 
   const tokenQuotaChip =
     cp.maxTokens > 0
-      ? `${cp.activeTokens} / ${cp.maxTokens} tokens`
-      : `${cp.activeTokens} active token${cp.activeTokens === 1 ? "" : "s"}`;
+      ? `${cp.activeTokens} / ${cp.maxTokens} gateways`
+      : `${cp.activeTokens} active gateway${cp.activeTokens === 1 ? "" : "s"}`;
+  const otlpQuotaChip =
+    cp.maxOtlpTokens > 0
+      ? `${cp.activeOtlpTokens} / ${cp.maxOtlpTokens} OTLP sinks`
+      : cp.activeOtlpTokens > 0
+        ? `${cp.activeOtlpTokens} OTLP sink${cp.activeOtlpTokens === 1 ? "" : "s"}`
+        : "";
 
   const cpChips = [
     `${cp.policyCount} ${cp.policyCount === 1 ? "policy" : "policies"}`,
@@ -192,6 +201,7 @@ export default function GatewayTopology(props: Props) {
     `default: ${cp.defaultEffect}`,
     `OTLP: ${cp.otlpEnabled ? "on" : "off"}`,
     tokenQuotaChip,
+    ...(otlpQuotaChip ? [otlpQuotaChip] : []),
   ];
 
   const showFilter = layout.totalGateways > 8;
@@ -303,20 +313,36 @@ export default function GatewayTopology(props: Props) {
             CALLERS
           </text>
           <text x={layout.colX.gateways} y={net.y + 50} className="gw-topo-col-label">
-            REMOTE GATEWAYS
+            {cp.hasOtlpSinks ? "GATEWAYS & OTLP SINKS" : "REMOTE GATEWAYS"}
           </text>
           <text x={layout.colX.targets} y={net.y + 50} className="gw-topo-col-label">
             MODELS &amp; MCP TOOLS
           </text>
 
+          {/* OTLP sink group heading when passive OTLP sinks are present */}
+          {layout.otlpGroupHeaderY !== null && (
+            <text x={layout.colX.gateways} y={layout.otlpGroupHeaderY} className="gw-topo-group-label">
+              OTLP SINKS (OBSERVE-ONLY)
+            </text>
+          )}
+
           {/* Control-plane trunk behind gateway cards */}
-          <line
-            x1={cp.trunkX}
-            y1={cp.trunkTopY}
-            x2={cp.trunkX}
-            y2={cp.trunkBottomY}
-            className="gw-topo-trunk"
-          />
+          {cp.hasInlineGateways && cp.hasOtlpSinks ? (
+            <>
+              <path d={cp.inlineTrunkPath} className="gw-topo-trunk-inline" />
+              <path d={cp.otlpTrunkPath} className="gw-topo-trunk-otlp" />
+            </>
+          ) : cp.hasOtlpSinks ? (
+            <path d={cp.otlpTrunkPath} className="gw-topo-trunk-otlp" />
+          ) : (
+            <line
+              x1={cp.trunkX}
+              y1={cp.trunkTopY}
+              x2={cp.trunkX}
+              y2={cp.trunkBottomY}
+              className="gw-topo-trunk"
+            />
+          )}
 
           {/* Data-plane edges drawn behind cards */}
           {layout.callerEdges.map((e) => {
@@ -326,7 +352,7 @@ export default function GatewayTopology(props: Props) {
               <path
                 key={e.id}
                 d={e.path}
-                className={`gw-topo-edge${e.muted ? " is-muted" : ""}${on ? " is-on" : ""}${dim ? " is-dim" : ""}`}
+                className={`gw-topo-edge${e.muted ? " is-muted" : ""}${e.dashed ? " is-dashed" : ""}${on ? " is-on" : ""}${dim ? " is-dim" : ""}`}
               />
             );
           })}
@@ -337,7 +363,7 @@ export default function GatewayTopology(props: Props) {
               <path
                 key={e.id}
                 d={e.path}
-                className={`gw-topo-edge${e.muted ? " is-muted" : ""}${on ? " is-on" : ""}${dim ? " is-dim" : ""}`}
+                className={`gw-topo-edge${e.muted ? " is-muted" : ""}${e.dashed ? " is-dashed" : ""}${on ? " is-on" : ""}${dim ? " is-dim" : ""}`}
               />
             );
           })}
@@ -386,20 +412,24 @@ export default function GatewayTopology(props: Props) {
             );
           })}
 
-          {/* Gateway nodes */}
+          {/* Gateway and OTLP sink nodes */}
           {layout.gateways.map((g) => {
             const isDim = Boolean(focus) && !focus!.gwIds.has(g.id);
             const isSel = selectedId === g.id;
             const isOn = isSel || (Boolean(focus) && focus!.gwIds.has(g.id));
             const issueCount = g.deniedRequests + g.errorRequests;
-            const maxNameChars = Math.max(14, Math.floor((g.w - 92) / 7.2));
+            const isOtlp = g.kind === "otlp";
+            const maxNameChars = Math.max(12, Math.floor((g.w - 118) / 7.2));
+            const badgeText = isOtlp ? "OTLP only" : "enforced";
+            const badgeW = isOtlp ? 58 : 54;
+            const badgeX = g.x + g.w - badgeW - 10;
             return (
               <g
                 key={g.id}
-                className={`gw-topo-gw is-${g.state}${isDim ? " is-dim" : ""}${isOn ? " is-on" : ""}${isSel ? " is-sel" : ""}`}
+                className={`gw-topo-gw is-${g.state}${isOtlp ? " is-otlp" : ""}${isDim ? " is-dim" : ""}${isOn ? " is-on" : ""}${isSel ? " is-sel" : ""}`}
                 tabIndex={0}
                 role="button"
-                aria-label={`${g.name} gateway, ${g.state}, ${gatewaySummaryLine(g)}`}
+                aria-label={`${g.name} ${isOtlp ? "OTLP sink" : "gateway"}, ${g.state}, ${gatewaySummaryLine(g)}`}
                 aria-pressed={isSel}
                 onPointerEnter={() => setHoveredId(g.id)}
                 onPointerLeave={() => setHoveredId((h) => (h === g.id ? null : h))}
@@ -414,7 +444,7 @@ export default function GatewayTopology(props: Props) {
                   }
                 }}
               >
-                <title>{`${g.name}${g.last4 ? ` (...${g.last4})` : ""}${g.lastSeenVersion ? ` (${formatGatewayVersion(g.lastSeenVersion)})` : ""} - ${g.state}`}</title>
+                <title>{`${g.name}${g.last4 ? ` (...${g.last4})` : ""}${!isOtlp && g.lastSeenVersion ? ` (${formatGatewayVersion(g.lastSeenVersion)})` : ""} - ${badgeText}, ${g.state}`}</title>
                 <rect x={g.x} y={g.y} width={g.w} height={g.h} rx={9} className="gw-topo-gw-rect" />
                 <circle
                   cx={g.x + 16}
@@ -427,29 +457,92 @@ export default function GatewayTopology(props: Props) {
                 <text x={g.x + 28} y={g.y + 26} className="gw-topo-gw-name">
                   {truncateLabel(g.name, maxNameChars)}
                 </text>
-                {g.last4 ? (
-                  <text x={g.x + g.w - 12} y={g.y + 25} textAnchor="end" className="gw-topo-gw-suffix">
-                    ...{g.last4}
-                  </text>
-                ) : g.isLocal ? (
-                  <text x={g.x + g.w - 12} y={g.y + 25} textAnchor="end" className="gw-topo-gw-suffix">
-                    shared
-                  </text>
-                ) : null}
+                <rect
+                  x={badgeX}
+                  y={g.y + 12}
+                  width={badgeW}
+                  height={16}
+                  rx={8}
+                  className={`gw-topo-kind-bg${isOtlp ? " is-otlp" : ""}`}
+                />
+                <text
+                  x={badgeX + badgeW / 2}
+                  y={g.y + 23}
+                  textAnchor="middle"
+                  className={`gw-topo-kind-pill${isOtlp ? " is-otlp" : ""}`}
+                >
+                  {badgeText}
+                </text>
                 <text x={g.x + 14} y={g.y + 49} className="gw-topo-gw-meta">
                   {gatewaySummaryLine(g)}
                 </text>
-                {issueCount > 0 && g.state === "active" && (
+                {issueCount > 0 && g.state === "active" ? (
                   <text x={g.x + g.w - 12} y={g.y + 49} textAnchor="end" className="gw-topo-gw-alert">
                     {g.deniedRequests > 0 ? `${g.deniedRequests} denied` : `${g.errorRequests} err`}
                   </text>
-                )}
+                ) : g.last4 ? (
+                  <text x={g.x + g.w - 12} y={g.y + 49} textAnchor="end" className="gw-topo-gw-suffix">
+                    ...{g.last4}
+                  </text>
+                ) : g.isLocal ? (
+                  <text x={g.x + g.w - 12} y={g.y + 49} textAnchor="end" className="gw-topo-gw-suffix">
+                    shared
+                  </text>
+                ) : null}
               </g>
             );
           })}
 
           {/* Control-plane channel arrows */}
-          {cp.otlpEnabled ? (
+          {cp.hasInlineGateways && cp.hasOtlpSinks ? (
+            <>
+              <line
+                x1={cp.authArrowX}
+                y1={cp.authArrowTopY}
+                x2={cp.authArrowX}
+                y2={cp.authArrowBottomY}
+                className="gw-topo-cp-arrow-auth"
+                markerEnd="url(#gw-topo-arrow-auth)"
+              />
+              <line
+                x1={cp.otlpArrowX}
+                y1={cp.otlpArrowTopY}
+                x2={cp.otlpArrowX}
+                y2={cp.otlpArrowBottomY}
+                className="gw-topo-cp-arrow-otlp"
+                markerEnd="url(#gw-topo-arrow-otlp)"
+              />
+              <text x={cp.authArrowX - 14} y={netBottom + 34} textAnchor="end" className="gw-topo-arrow-label">
+                {cp.tls ? "ext_authz (gRPC / TLS)" : "ext_authz (gRPC)"}
+              </text>
+              <text x={cp.authArrowX - 14} y={netBottom + 49} textAnchor="end" className="gw-topo-arrow-sub">
+                policies, approvals, and budgets
+              </text>
+              <text x={cp.otlpArrowX + 14} y={netBottom + 34} textAnchor="start" className="gw-topo-arrow-label">
+                OTLP telemetry (one-way)
+              </text>
+              <text x={cp.otlpArrowX + 14} y={netBottom + 49} textAnchor="start" className="gw-topo-arrow-sub">
+                observe-only from sinks
+              </text>
+            </>
+          ) : !cp.hasInlineGateways && cp.hasOtlpSinks ? (
+            <>
+              <line
+                x1={cp.otlpArrowX}
+                y1={cp.otlpArrowTopY}
+                x2={cp.otlpArrowX}
+                y2={cp.otlpArrowBottomY}
+                className="gw-topo-cp-arrow-otlp"
+                markerEnd="url(#gw-topo-arrow-otlp)"
+              />
+              <text x={cp.otlpArrowX + 14} y={netBottom + 34} textAnchor="start" className="gw-topo-arrow-label">
+                OTLP telemetry (one-way)
+              </text>
+              <text x={cp.otlpArrowX + 14} y={netBottom + 49} textAnchor="start" className="gw-topo-arrow-sub">
+                observe-only, no ext_authz
+              </text>
+            </>
+          ) : cp.otlpEnabled ? (
             <>
               <line x1={cp.authArrowX} y1={netBottom + 10} x2={cp.otlpArrowX} y2={netBottom + 10} className="gw-topo-trunk" />
               <line x1={cp.authArrowX} y1={cp.y - 10} x2={cp.otlpArrowX} y2={cp.y - 10} className="gw-topo-trunk" />
@@ -539,7 +632,10 @@ export default function GatewayTopology(props: Props) {
               ) : selectedGw.isLocal ? (
                 <span className="muted" style={{ fontSize: 12.5 }}>shared secret / local</span>
               ) : null}
-              {selectedGw.lastSeenVersion && <code>{formatGatewayVersion(selectedGw.lastSeenVersion)}</code>}
+              {selectedGw.kind !== "otlp" && selectedGw.lastSeenVersion && <code>{formatGatewayVersion(selectedGw.lastSeenVersion)}</code>}
+              <span className={`gw-pill ${selectedGw.kind === "otlp" ? "gw-pill-muted" : "gw-pill-allow"}`}>
+                {selectedGw.kind === "otlp" ? "OTLP only" : "enforced"}
+              </span>
               <span className={`gw-pill ${statePillClass(selectedGw.state)}`}>{selectedGw.state}</span>
             </div>
             <div className="gw-topo-detail-actions">

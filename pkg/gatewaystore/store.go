@@ -1565,6 +1565,7 @@ func (s *Store) CreateToken(ctx context.Context, tok GatewayToken) (GatewayToken
 	tok.Name = strings.TrimSpace(tok.Name)
 	tok.TokenHash = strings.TrimSpace(tok.TokenHash)
 	tok.Last4 = strings.TrimSpace(tok.Last4)
+	tok.Kind = NormalizeTokenKind(tok.Kind)
 	tok.CreatedBy = strings.TrimSpace(tok.CreatedBy)
 
 	mut := spanner.InsertMap("GatewayTokens", map[string]any{
@@ -1573,6 +1574,7 @@ func (s *Store) CreateToken(ctx context.Context, tok GatewayToken) (GatewayToken
 		"Name":         tok.Name,
 		"TokenHash":    tok.TokenHash,
 		"Last4":        tok.Last4,
+		"Kind":         tok.Kind,
 		"CreatedBy":    nullString(tok.CreatedBy),
 		"CreatedAt":    tok.CreatedAt,
 		"LastUsedAt":   nullTime(tok.LastUsedAt),
@@ -1587,7 +1589,7 @@ func (s *Store) CreateToken(ctx context.Context, tok GatewayToken) (GatewayToken
 // ListTokens lists gateway tokens for enterpriseID newest first.
 func (s *Store) ListTokens(ctx context.Context, enterpriseID string, includeRevoked bool) ([]GatewayToken, error) {
 	stmt := spanner.Statement{
-		SQL: `SELECT TokenId, Name, TokenHash, Last4, CreatedBy, CreatedAt, LastUsedAt, RevokedAt, LastSeenVersion
+		SQL: `SELECT TokenId, Name, TokenHash, Last4, Kind, CreatedBy, CreatedAt, LastUsedAt, RevokedAt, LastSeenVersion
 		      FROM GatewayTokens
 		      WHERE EnterpriseId = @ent
 		        AND (@include_revoked OR RevokedAt IS NULL)
@@ -1610,17 +1612,18 @@ func (s *Store) ListTokens(ctx context.Context, enterpriseID string, includeRevo
 			return nil, fmt.Errorf("gatewaystore: list tokens: %w", err)
 		}
 		var (
-			tok                        GatewayToken
-			createdBy, lastSeenVersion spanner.NullString
-			lastUsed, revoked          spanner.NullTime
+			tok                              GatewayToken
+			kind, createdBy, lastSeenVersion spanner.NullString
+			lastUsed, revoked                spanner.NullTime
 		)
 		if err := row.Columns(
 			&tok.TokenID, &tok.Name, &tok.TokenHash, &tok.Last4,
-			&createdBy, &tok.CreatedAt, &lastUsed, &revoked, &lastSeenVersion,
+			&kind, &createdBy, &tok.CreatedAt, &lastUsed, &revoked, &lastSeenVersion,
 		); err != nil {
 			return nil, fmt.Errorf("gatewaystore: scan token: %w", err)
 		}
 		tok.EnterpriseID = enterpriseID
+		tok.Kind = NormalizeTokenKind(kind.StringVal)
 		tok.CreatedBy = createdBy.StringVal
 		tok.LastSeenVersion = lastSeenVersion.StringVal
 		tok.CreatedAt = tok.CreatedAt.UTC()
@@ -1633,6 +1636,43 @@ func (s *Store) ListTokens(ctx context.Context, enterpriseID string, includeRevo
 		out = append(out, tok)
 	}
 	return out, nil
+}
+
+// ListActiveTokenCountsHot returns active (non-revoked) gateway and OTLP sink
+// token counts for enterpriseID using bounded staleness when configured.
+func (s *Store) ListActiveTokenCountsHot(ctx context.Context, enterpriseID string) (gatewayCount, otlpCount int32, err error) {
+	stmt := spanner.Statement{
+		SQL: `SELECT COALESCE(Kind, ''), COUNT(*)
+		      FROM GatewayTokens
+		      WHERE EnterpriseId = @ent
+		        AND RevokedAt IS NULL
+		      GROUP BY COALESCE(Kind, '')`,
+		Params: map[string]any{"ent": enterpriseID},
+	}
+	iter := s.readTxn(readWeak).Query(ctx, stmt)
+	defer iter.Stop()
+	for {
+		row, err := iter.Next()
+		if err == iterator.Done {
+			break
+		}
+		if err != nil {
+			return 0, 0, fmt.Errorf("gatewaystore: count active tokens by kind: %w", err)
+		}
+		var (
+			kind string
+			n    int64
+		)
+		if err := row.Columns(&kind, &n); err != nil {
+			return 0, 0, fmt.Errorf("gatewaystore: scan active token count by kind: %w", err)
+		}
+		if NormalizeTokenKind(kind) == TokenKindOTLP {
+			otlpCount += int32(n)
+		} else {
+			gatewayCount += int32(n)
+		}
+	}
+	return gatewayCount, otlpCount, nil
 }
 
 // ListActiveTokenCountHot returns the number of active (non-revoked) gateway
@@ -1716,7 +1756,7 @@ func (s *Store) GetTokenByHash(ctx context.Context, tokenHash string) (GatewayTo
 
 func (s *Store) getTokenByHash(ctx context.Context, m readMode, tokenHash string) (GatewayToken, error) {
 	stmt := spanner.Statement{
-		SQL: `SELECT EnterpriseId, TokenId, Name, TokenHash, Last4, CreatedBy, CreatedAt, LastUsedAt, RevokedAt
+		SQL: `SELECT EnterpriseId, TokenId, Name, TokenHash, Last4, Kind, CreatedBy, CreatedAt, LastUsedAt, RevokedAt
 		      FROM GatewayTokens@{FORCE_INDEX=GatewayTokensByHash}
 		      WHERE TokenHash = @hash
 		      LIMIT 1`,
@@ -1734,15 +1774,16 @@ func (s *Store) getTokenByHash(ctx context.Context, m readMode, tokenHash string
 	}
 	var (
 		tok               GatewayToken
-		createdBy         spanner.NullString
+		kind, createdBy   spanner.NullString
 		lastUsed, revoked spanner.NullTime
 	)
 	if err := row.Columns(
 		&tok.EnterpriseID, &tok.TokenID, &tok.Name, &tok.TokenHash, &tok.Last4,
-		&createdBy, &tok.CreatedAt, &lastUsed, &revoked,
+		&kind, &createdBy, &tok.CreatedAt, &lastUsed, &revoked,
 	); err != nil {
 		return GatewayToken{}, fmt.Errorf("gatewaystore: scan token by hash: %w", err)
 	}
+	tok.Kind = NormalizeTokenKind(kind.StringVal)
 	tok.CreatedBy = createdBy.StringVal
 	tok.CreatedAt = tok.CreatedAt.UTC()
 	if lastUsed.Valid {

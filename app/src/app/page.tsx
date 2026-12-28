@@ -80,6 +80,8 @@ export default async function AgentGatewayPage() {
     otlpHttpEndpoint: "",
     maxGatewayTokens: 0,
     activeGatewayTokens: 0,
+    maxOtlpTokens: 0,
+    activeOtlpTokens: 0,
     monthlyGatewayEventsLimit: 0,
     monthlyGatewayEventsUsed: 0,
     auditStoragePaused: false,

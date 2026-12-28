@@ -2826,6 +2826,8 @@ import {
   normalizePriceResolution,
   termsToProto,
   normalizeStatus,
+  tokenKindToProtoEnum,
+  type GatewayTokenKind,
   normalizeToken,
   normalizeUsage,
   normalizeUsageSeries,
@@ -3073,8 +3075,16 @@ export async function listGatewayTokens(accessToken: string): Promise<GatewayTok
 export async function createGatewayToken(
   accessToken: string,
   name: string,
+  kind: GatewayTokenKind = "gateway",
 ): Promise<{ token: GatewayToken; rawToken: string }> {
-  const j = await rpc(accessToken, "gateway", "createGatewayToken", { name }, "create gateway token failed", "message");
+  const j = await rpc(
+    accessToken,
+    "gateway",
+    "createGatewayToken",
+    { name, kind: tokenKindToProtoEnum(kind) },
+    "create gateway token failed",
+    "message",
+  );
   return {
     token: normalizeToken(j["token"]),
     rawToken: typeof j["rawToken"] === "string" ? j["rawToken"] : "",

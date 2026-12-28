@@ -204,11 +204,16 @@ func cloneProto[T proto.Message](v T) T {
 	return proto.Clone(v).(T)
 }
 
+type activeTokenCounts struct {
+	gateway int32
+	otlp    int32
+}
+
 type gatewayReadCache struct {
 	usage      *dashboardLRUCache[*gatewaypb.GetGatewayUsageResponse]
 	series     *dashboardLRUCache[*gatewaypb.GetGatewayUsageSeriesResponse]
 	events     *dashboardLRUCache[*gatewaypb.ListGatewayEventsResponse]
-	tokenCount *dashboardLRUCache[int32]
+	tokenCount *dashboardLRUCache[activeTokenCounts]
 	now        func() time.Time
 }
 
@@ -220,7 +225,7 @@ func newGatewayReadCache(usageTTL, eventsTTL, tokenTTL time.Duration, now func()
 		usage:      newDashboardLRUCache(defaultDashboardUsageCacheSize, usageTTL, cloneProto[*gatewaypb.GetGatewayUsageResponse], now),
 		series:     newDashboardLRUCache(defaultDashboardSeriesCacheSize, usageTTL, cloneProto[*gatewaypb.GetGatewayUsageSeriesResponse], now),
 		events:     newDashboardLRUCache(defaultDashboardEventsCacheSize, eventsTTL, cloneProto[*gatewaypb.ListGatewayEventsResponse], now),
-		tokenCount: newDashboardLRUCache[int32](defaultTokenCountCacheSize, tokenTTL, nil, now),
+		tokenCount: newDashboardLRUCache[activeTokenCounts](defaultTokenCountCacheSize, tokenTTL, nil, now),
 		now:        now,
 	}
 }

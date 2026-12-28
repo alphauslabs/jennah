@@ -460,11 +460,12 @@ create or revoke a gateway token.`,
 }
 
 func gatewayTokensCreateCmd() *cobra.Command {
-	return &cobra.Command{
+	var kind string
+	cmd := &cobra.Command{
 		Use:   "create <name>",
-		Short: "Create a gateway token and print it once",
-		Long: `Create a token for one agentgateway, named so that you can recognize it later
-(for example, aws-prod).
+		Short: "Create a gateway or OTLP sink token and print it once",
+		Long: `Create a token for one inline agentgateway or passive OTLP telemetry sink,
+named so that you can recognize it later (for example, aws-prod or anthropic-otlp).
 
 The token is shown exactly once. If it is lost, revoke it and create another.`,
 		Args: cobra.ExactArgs(1),
@@ -480,7 +481,11 @@ The token is shown exactly once. If it is lost, revoke it and create another.`,
 			if name == "" {
 				return errors.New("the token name must not be empty")
 			}
-			req := &gatewaypb.CreateGatewayTokenRequest{Name: name}
+			pbKind, err := parseGatewayTokenKindFlag(kind)
+			if err != nil {
+				return err
+			}
+			req := &gatewaypb.CreateGatewayTokenRequest{Name: name, Kind: pbKind}
 			if params.DryRun {
 				return printDryRun(http.MethodPost, "/v1/gateway/tokens", req)
 			}
@@ -502,12 +507,23 @@ The token is shown exactly once. If it is lost, revoke it and create another.`,
 				return printProto(&out)
 			}
 			fmt.Fprintf(stdout, "\nToken id: %s\n", out.GetToken().GetTokenId())
+			fmt.Fprintf(stdout, "Kind:     %s\n", shortGatewayTokenKind(out.GetToken().GetKind()))
 			fmt.Fprintf(stdout, "Token:    %s\n\n", out.GetRawToken())
 			fmt.Fprintln(stdout, "This token is shown exactly once and cannot be retrieved again. Store it now.")
-			fmt.Fprintln(stdout, "Configure agentgateway to send it as x-jennah-gateway-secret on its extAuthz and tracing connections.")
+			if pbKind == gatewaypb.GatewayTokenKind_GATEWAY_TOKEN_KIND_OTLP {
+				fmt.Fprintln(stdout, "This token is ingest-only (rejected on ext_authz).")
+				fmt.Fprintln(stdout, "Send it with Authorization: Bearer <token> to your OTLP/HTTP endpoint:")
+				fmt.Fprintln(stdout, "  export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf")
+				fmt.Fprintln(stdout, "  export OTEL_EXPORTER_OTLP_ENDPOINT=\"https://jennah.alphaus.cloud\"")
+				fmt.Fprintf(stdout, "  export OTEL_EXPORTER_OTLP_HEADERS=\"Authorization=Bearer %s\"\n", out.GetRawToken())
+			} else {
+				fmt.Fprintln(stdout, "Configure agentgateway to send it as x-jennah-gateway-secret on its extAuthz and tracing connections.")
+			}
 			return nil
 		},
 	}
+	cmd.Flags().StringVar(&kind, "kind", "gateway", "token kind: gateway (inline agentgateway) or otlp (ingest-only OTLP sink)")
+	return cmd
 }
 
 func gatewayTokensListCmd() *cobra.Command {
@@ -537,8 +553,15 @@ func gatewayTokensListCmd() *cobra.Command {
 			var st gatewaypb.GetGatewayStatusResponse
 			if err := withRefresh(ctx, cl, creds, func(tok string) (int, error) {
 				return cl.getGatewayStatus(ctx, tok, nil, &st)
-			}); err == nil && st.GetMaxGatewayTokens() > 0 {
-				footer = fmt.Sprintf("Active gateway tokens: %s that your plan allows. Revoking one frees its place.", gatewayTokenCount(&st))
+			}); err == nil && (st.GetMaxGatewayTokens() > 0 || st.GetMaxOtlpTokens() > 0) {
+				var parts []string
+				if st.GetMaxGatewayTokens() > 0 {
+					parts = append(parts, fmt.Sprintf("gateway tokens: %s", gatewayTokenCount(&st)))
+				}
+				if st.GetMaxOtlpTokens() > 0 {
+					parts = append(parts, fmt.Sprintf("OTLP sink tokens: %s", otlpTokenCount(&st)))
+				}
+				footer = fmt.Sprintf("Active %s that your plan allows. Revoking one frees its place.", strings.Join(parts, ", "))
 			}
 			return printListing(gatewayTokenView, out.GetTokens(), &out, listNotes{empty: empty, footer: footer})
 		},
@@ -938,6 +961,35 @@ func shortGatewayEffect(e gatewaypb.GatewayEffect) string {
 	}
 }
 
+func parseGatewayTokenKindFlag(raw string) (gatewaypb.GatewayTokenKind, error) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "", "gateway":
+		return gatewaypb.GatewayTokenKind_GATEWAY_TOKEN_KIND_GATEWAY, nil
+	case "otlp":
+		return gatewaypb.GatewayTokenKind_GATEWAY_TOKEN_KIND_OTLP, nil
+	default:
+		return 0, fmt.Errorf("--kind must be gateway or otlp, got %q", raw)
+	}
+}
+
+func shortGatewayTokenKind(k gatewaypb.GatewayTokenKind) string {
+	if k == gatewaypb.GatewayTokenKind_GATEWAY_TOKEN_KIND_OTLP {
+		return "otlp"
+	}
+	return "gateway"
+}
+
+func gatewayEventTotalTokens(e *gatewaypb.GatewayEvent) int64 {
+	in := max(e.GetInputTokens(), 0)
+	out := max(e.GetOutputTokens(), 0)
+	cr := max(e.GetCachedTokens(), 0)
+	cw := max(e.GetCacheWriteTokens(), 0)
+	if cr+cw > in {
+		return in + out + cr + cw
+	}
+	return in + out
+}
+
 func shortGatewayOutcome(o gatewaypb.GatewayOutcome) string {
 	switch o {
 	case gatewaypb.GatewayOutcome_GATEWAY_OUTCOME_ALLOW:
@@ -971,6 +1023,7 @@ var gatewayStatusView = view[*gatewaypb.GetGatewayStatusResponse]{
 		{name: "controlPlaneEndpoint", header: "REMOTE ENDPOINT", value: func(r *gatewaypb.GetGatewayStatusResponse) string { return dashIfEmpty(r.GetControlPlaneEndpoint()) }},
 		{name: "otlpHttpEndpoint", header: "OTLP HTTP ENDPOINT", value: func(r *gatewaypb.GetGatewayStatusResponse) string { return dashIfEmpty(r.GetOtlpHttpEndpoint()) }},
 		{name: "gatewayTokens", header: "GATEWAY TOKENS", value: gatewayTokenCount},
+		{name: "otlpSinkTokens", header: "OTLP SINK TOKENS", value: otlpTokenCount},
 	},
 }
 
@@ -982,6 +1035,14 @@ func gatewayTokenCount(r *gatewaypb.GetGatewayStatusResponse) string {
 		return n
 	}
 	return n + " of " + strconv.FormatInt(int64(r.GetMaxGatewayTokens()), 10)
+}
+
+func otlpTokenCount(r *gatewaypb.GetGatewayStatusResponse) string {
+	n := strconv.FormatInt(int64(r.GetActiveOtlpTokens()), 10)
+	if r.GetMaxOtlpTokens() <= 0 {
+		return n
+	}
+	return n + " of " + strconv.FormatInt(int64(r.GetMaxOtlpTokens()), 10)
 }
 
 var gatewayPolicyView = view[*gatewaypb.GatewayPolicy]{
@@ -1042,6 +1103,7 @@ var gatewayTokenView = view[*gatewaypb.GatewayToken]{
 	cols: []column[*gatewaypb.GatewayToken]{
 		{name: "tokenId", header: "TOKEN ID", value: func(t *gatewaypb.GatewayToken) string { return t.GetTokenId() }},
 		{name: "name", header: "NAME", value: func(t *gatewaypb.GatewayToken) string { return dashIfEmpty(t.GetName()) }},
+		{name: "kind", header: "KIND", value: func(t *gatewaypb.GatewayToken) string { return shortGatewayTokenKind(t.GetKind()) }},
 		{name: "last4", header: "LAST4", value: func(t *gatewaypb.GatewayToken) string { return dashIfEmpty(t.GetLast4()) }},
 		{name: "status", header: "STATUS", value: func(t *gatewaypb.GatewayToken) string {
 			if t.GetRevokedAt() != nil {
@@ -1049,7 +1111,12 @@ var gatewayTokenView = view[*gatewaypb.GatewayToken]{
 			}
 			return "active"
 		}},
-		{name: "version", header: "VERSION", value: func(t *gatewaypb.GatewayToken) string { return dashIfEmpty(t.GetLastSeenVersion()) }},
+		{name: "version", header: "VERSION", value: func(t *gatewaypb.GatewayToken) string {
+			if t.GetKind() == gatewaypb.GatewayTokenKind_GATEWAY_TOKEN_KIND_OTLP {
+				return "-"
+			}
+			return dashIfEmpty(t.GetLastSeenVersion())
+		}},
 		{name: "createdAt", header: "CREATED", value: func(t *gatewaypb.GatewayToken) string { return dashIfEmpty(formatTimestamp(t.GetCreatedAt())) }},
 		{name: "lastUsedAt", header: "LAST USED", value: func(t *gatewaypb.GatewayToken) string { return dashIfEmpty(formatTimestamp(t.GetLastUsedAt())) }},
 	},
@@ -1073,11 +1140,11 @@ var gatewayEventView = view[*gatewaypb.GatewayEvent]{
 		}},
 		{name: "httpStatus", header: "HTTP", value: func(e *gatewaypb.GatewayEvent) string { return strconv.FormatInt(int64(e.GetHttpStatus()), 10) }},
 		{name: "tokens", header: "TOKENS", value: func(e *gatewaypb.GatewayEvent) string {
-			return strconv.FormatInt(e.GetInputTokens()+e.GetOutputTokens(), 10)
+			return strconv.FormatInt(gatewayEventTotalTokens(e), 10)
 		}},
 		{name: "usd", header: "USD", value: func(e *gatewaypb.GatewayEvent) string { return formatUSDMicros(e.GetUsdMicros()) }},
 		{name: "policyId", header: "POLICY", value: func(e *gatewaypb.GatewayEvent) string { return dashIfEmpty(e.GetPolicyId()) }},
-		{name: "gatewayTokenId", header: "GATEWAY", value: func(e *gatewaypb.GatewayEvent) string { return dashIfEmpty(e.GetGatewayTokenId()) }},
+		{name: "gatewayTokenId", header: "SOURCE", value: func(e *gatewaypb.GatewayEvent) string { return dashIfEmpty(e.GetGatewayTokenId()) }},
 	},
 }
 

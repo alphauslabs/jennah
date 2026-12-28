@@ -15,6 +15,7 @@ import {
   type GatewayApiKeyRef,
   type GatewayEffect,
   type GatewayToken,
+  type GatewayTokenKind,
   type GatewayUsage,
   type GatewayWindowRange,
 } from "@/lib/gateway";
@@ -28,6 +29,7 @@ export default function RemoteGateways({
   controlPlaneEndpoint,
   otlpHttpEndpoint = "",
   maxTokens,
+  maxOtlpTokens = 0,
   canCreate,
   canRevoke,
   usage = null,
@@ -47,8 +49,10 @@ export default function RemoteGateways({
   loadFailed: boolean;
   controlPlaneEndpoint: string;
   otlpHttpEndpoint?: string;
-  // The plan's limit on active tokens, or 0 when none applies.
+  // The plan's limit on active inline gateway tokens, or 0 when none applies.
   maxTokens: number;
+  // The plan's limit on active OTLP sink tokens, or 0 when none applies.
+  maxOtlpTokens?: number;
   canCreate: boolean;
   canRevoke: boolean;
   usage?: GatewayUsage | null;
@@ -64,9 +68,10 @@ export default function RemoteGateways({
   onViewEvents?: (tokenId: string) => void;
 }) {
   const [name, setName] = useState("");
+  const [kind, setKind] = useState<GatewayTokenKind>("gateway");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [created, setCreated] = useState<{ name: string; rawToken: string } | null>(null);
+  const [created, setCreated] = useState<{ name: string; kind: GatewayTokenKind; rawToken: string } | null>(null);
   const [confirming, setConfirming] = useState("");
   // Revoked tokens are hidden by default: revocation is a soft state retained
   // for auditability, so hiding them keeps active gateways clear while keeping
@@ -74,10 +79,14 @@ export default function RemoteGateways({
   const [showRevoked, setShowRevoked] = useState(false);
   // Counted from the list, so it follows creates and revokes on this page.
   const active = tokens.filter((t) => !t.revokedAt).length;
+  const activeGateways = tokens.filter((t) => !t.revokedAt && t.kind !== "otlp").length;
+  const activeOtlp = tokens.filter((t) => !t.revokedAt && t.kind === "otlp").length;
   const revokedCount = tokens.length - active;
   const visibleTokens = visibleGatewayTokens(tokens, showRevoked);
-  const hasVersion = visibleTokens.some((t) => Boolean(t.lastSeenVersion));
-  const atLimit = maxTokens > 0 && active >= maxTokens;
+  const hasVersion = visibleTokens.some((t) => t.kind !== "otlp" && Boolean(t.lastSeenVersion));
+  const atGatewayLimit = maxTokens > 0 && activeGateways >= maxTokens;
+  const atOtlpLimit = maxOtlpTokens > 0 && activeOtlp >= maxOtlpTokens;
+  const atSelectedLimit = kind === "otlp" ? atOtlpLimit : atGatewayLimit;
   const { host, tls } = remoteGatewayHost(controlPlaneEndpoint);
 
   async function create(e: React.FormEvent) {
@@ -88,7 +97,7 @@ export default function RemoteGateways({
       const res = await fetch("/api/gateway/tokens", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: name.trim() }),
+        body: JSON.stringify({ name: name.trim(), kind }),
       });
       const body = (await res.json().catch(() => ({}))) as {
         token?: GatewayToken;
@@ -96,14 +105,18 @@ export default function RemoteGateways({
         message?: string;
       };
       if (!res.ok || !body.token || !body.rawToken) {
-        setError(body.message || "Failed to create the gateway token.");
+        setError(body.message || "Failed to create the token.");
         return;
       }
-      setCreated({ name: body.token.name, rawToken: body.rawToken });
+      setCreated({
+        name: body.token.name,
+        kind: body.token.kind === "otlp" ? "otlp" : "gateway",
+        rawToken: body.rawToken,
+      });
       onTokens([body.token, ...tokens]);
       setName("");
     } catch {
-      setError("Failed to create the gateway token.");
+      setError("Failed to create the token.");
     } finally {
       setBusy(false);
     }
@@ -144,6 +157,7 @@ export default function RemoteGateways({
           policyCount={policyCount}
           budgetCount={budgetCount}
           maxTokens={maxTokens}
+          maxOtlpTokens={maxOtlpTokens}
           range={range}
           rangeLoading={usageLoading}
           onRangeChange={onRangeChange}
@@ -238,6 +252,7 @@ export default function RemoteGateways({
                 <thead>
                   <tr>
                     <th>Name</th>
+                    <th>Type</th>
                     <th>Token</th>
                     <th>Status</th>
                     {hasVersion && <th>Version</th>}
@@ -250,6 +265,11 @@ export default function RemoteGateways({
                   {visibleTokens.map((t) => (
                     <tr key={t.tokenId}>
                       <td>{t.name}</td>
+                      <td style={{ whiteSpace: "nowrap" }}>
+                        <span className={`gw-pill ${t.kind === "otlp" ? "gw-pill-muted" : "gw-pill-allow"}`}>
+                          {t.kind === "otlp" ? "OTLP sink" : "Gateway"}
+                        </span>
+                      </td>
                       <td><code>jennah_gw_...{t.last4}</code></td>
                       <td>
                         <span className={`gw-pill ${t.revokedAt ? "gw-pill-muted" : "gw-pill-allow"}`}>
@@ -258,7 +278,7 @@ export default function RemoteGateways({
                       </td>
                       {hasVersion && (
                         <td style={{ whiteSpace: "nowrap" }}>
-                          {t.lastSeenVersion ? <code>{formatGatewayVersion(t.lastSeenVersion)}</code> : ""}
+                          {t.kind !== "otlp" && t.lastSeenVersion ? <code>{formatGatewayVersion(t.lastSeenVersion)}</code> : ""}
                         </td>
                       )}
                       <td style={{ whiteSpace: "nowrap" }}><LocalTime iso={t.createdAt} /></td>
@@ -299,24 +319,44 @@ export default function RemoteGateways({
         </>
       )}
 
-      {maxTokens > 0 && !loadFailed && (
+      {(maxTokens > 0 || maxOtlpTokens > 0) && !loadFailed && (
         <p className="muted" style={{ fontSize: 13 }}>
-          {active} of {maxTokens} active gateway tokens that your plan allows.
-          {atLimit && " To add a gateway, revoke a token or move to a plan with more."}
+          {maxTokens > 0 && (
+            <>
+              {activeGateways} of {maxTokens} active gateway tokens
+            </>
+          )}
+          {maxTokens > 0 && maxOtlpTokens > 0 && " | "}
+          {maxOtlpTokens > 0 && (
+            <>
+              {activeOtlp} of {maxOtlpTokens} active OTLP sink tokens
+            </>
+          )}
+          {" "}that your plan allows.
+          {atSelectedLimit && " Revoke one of that type, or move to a plan with more."}
         </p>
       )}
 
-      {canCreate && !atLimit && (
+      {canCreate && (!atGatewayLimit || !atOtlpLimit) && (
         <form onSubmit={create} className="gw-filters">
+          <select
+            className="gw-select"
+            aria-label="Token type"
+            value={kind}
+            onChange={(e) => setKind(e.target.value === "otlp" ? "otlp" : "gateway")}
+          >
+            <option value="gateway">Remote gateway (agentgateway)</option>
+            <option value="otlp">OTLP telemetry sink (observe-only)</option>
+          </select>
           <input
             className="gw-input"
-            aria-label="Gateway name"
+            aria-label="Token name"
             required
-            placeholder="aws-vpc-prod"
+            placeholder={kind === "otlp" ? "anthropic-otlp" : "aws-vpc-prod"}
             value={name}
             onChange={(e) => setName(e.target.value)}
           />
-          <button type="submit" className="btn primary small" disabled={busy || !name.trim()}>
+          <button type="submit" className="btn primary small" disabled={busy || !name.trim() || atSelectedLimit}>
             {busy && !confirming ? "Creating..." : "Create token"}
           </button>
         </form>
@@ -324,13 +364,24 @@ export default function RemoteGateways({
 
       {created && (
         <SecretDialog title={`Token for ${created.name}`} secret={created.rawToken} wrap onClose={() => setCreated(null)}>
-          <p className="muted" style={{ marginTop: 0 }}>
-            Set it as <code>JENNAH_GATEWAY_TOKEN</code> where this gateway runs. See the{" "}
-            <a href={GATEWAY_GUIDE_URL} target="_blank" rel="noreferrer">
-              gateway guide
-            </a>{" "}
-            for configuration and deployment steps.
-          </p>
+          {created.kind === "otlp" ? (
+            <div className="muted" style={{ marginTop: 0, fontSize: 13 }}>
+              <p style={{ marginTop: 0 }}>
+                This token is <strong>ingest-only</strong>: it can send OTLP traces, logs, and metrics, and cannot authorize inline <code>ext_authz</code> requests.
+              </p>
+              <pre className="gw-code" style={{ marginBottom: 0 }}>{`export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
+export OTEL_EXPORTER_OTLP_ENDPOINT="${otlpHttpEndpoint || "https://jennah.alphaus.cloud"}"
+export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer ${created.rawToken}"`}</pre>
+            </div>
+          ) : (
+            <p className="muted" style={{ marginTop: 0 }}>
+              Set it as <code>JENNAH_GATEWAY_TOKEN</code> where this gateway runs. See the{" "}
+              <a href={GATEWAY_GUIDE_URL} target="_blank" rel="noreferrer">
+                gateway guide
+              </a>{" "}
+              for configuration and deployment steps.
+            </p>
+          )}
         </SecretDialog>
       )}
       </section>

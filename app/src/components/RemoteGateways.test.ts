@@ -37,8 +37,8 @@ test("RemoteGateways renders GatewayTopology above the guide and token table", (
   assert.ok(guideIdx > topoIdx, "GatewayTopology must render before setup guide");
 });
 
-test("RemoteGateways shows the Version column only when at least one gateway reports a version", () => {
-  assert.match(CODE, /const\s+hasVersion\s*=\s*visibleTokens\.some\(\(t\)\s*=>\s*Boolean\(t\.lastSeenVersion\)\);/);
+test("RemoteGateways shows the Version column only when at least one inline gateway reports a version", () => {
+  assert.match(CODE, /const\s+hasVersion\s*=\s*visibleTokens\.some\(\(t\)\s*=>\s*t\.kind\s*!==\s*"otlp"\s*&&\s*Boolean\(t\.lastSeenVersion\)\);/);
   assert.match(CODE, /\{hasVersion\s*&&\s*<th>Version<\/th>\}/);
-  assert.match(CODE, /t\.lastSeenVersion\s*\?\s*<code>\{formatGatewayVersion\(t\.lastSeenVersion\)\}<\/code>\s*:\s*""/);
+  assert.match(CODE, /t\.kind\s*!==\s*"otlp"\s*&&\s*t\.lastSeenVersion\s*\?\s*<code>\{formatGatewayVersion\(t\.lastSeenVersion\)\}<\/code>\s*:\s*""/);
 });

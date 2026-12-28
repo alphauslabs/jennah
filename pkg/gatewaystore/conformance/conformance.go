@@ -649,8 +649,8 @@ func testTokens(t *testing.T, env Env) {
 	if err != nil {
 		t.Fatalf("CreateToken gw-1: %v", err)
 	}
-	if tok1.CreatedAt.IsZero() || !tok1.RevokedAt.IsZero() || !tok1.LastUsedAt.IsZero() {
-		t.Fatalf("unexpected timestamps on create: %+v", tok1)
+	if tok1.CreatedAt.IsZero() || !tok1.RevokedAt.IsZero() || !tok1.LastUsedAt.IsZero() || tok1.Kind != gatewaystore.TokenKindGateway {
+		t.Fatalf("unexpected timestamps/kind on create: %+v", tok1)
 	}
 
 	_, err = st.CreateToken(ctx, gatewaystore.GatewayToken{
@@ -659,6 +659,7 @@ func testTokens(t *testing.T, env Env) {
 		Name:         "gcp-prod-vpc",
 		TokenHash:    "hash-gcp-prod-2",
 		Last4:        "c3d4",
+		Kind:         gatewaystore.TokenKindOTLP,
 		CreatedBy:    "user-admin",
 		CreatedAt:    t0.Add(time.Minute),
 	})
@@ -684,8 +685,9 @@ func testTokens(t *testing.T, env Env) {
 	if err != nil {
 		t.Fatalf("ListTokens ent-a: %v", err)
 	}
-	if len(listA) != 2 || listA[0].TokenID != "gw-2" || listA[1].TokenID != "gw-1" {
-		t.Fatalf("ListTokens ent-a = %+v, want [gw-2 gw-1]", listA)
+	if len(listA) != 2 || listA[0].TokenID != "gw-2" || listA[0].Kind != gatewaystore.TokenKindOTLP ||
+		listA[1].TokenID != "gw-1" || listA[1].Kind != gatewaystore.TokenKindGateway {
+		t.Fatalf("ListTokens ent-a = %+v, want [gw-2(otlp) gw-1(gateway)]", listA)
 	}
 
 	// GetTokenByHash resolves across enterprises by unique hash.
@@ -693,8 +695,16 @@ func testTokens(t *testing.T, env Env) {
 	if err != nil {
 		t.Fatalf("GetTokenByHash: %v", err)
 	}
-	if resolved.EnterpriseID != "ent-a" || resolved.TokenID != "gw-1" || resolved.Name != "aws-prod-vpc" || resolved.Last4 != "a1b2" {
+	if resolved.EnterpriseID != "ent-a" || resolved.TokenID != "gw-1" || resolved.Name != "aws-prod-vpc" ||
+		resolved.Last4 != "a1b2" || resolved.Kind != gatewaystore.TokenKindGateway {
 		t.Fatalf("GetTokenByHash = %+v", resolved)
+	}
+	resolvedOTLP, err := st.GetTokenByHash(ctx, "hash-gcp-prod-2")
+	if err != nil {
+		t.Fatalf("GetTokenByHash otlp: %v", err)
+	}
+	if resolvedOTLP.Kind != gatewaystore.TokenKindOTLP {
+		t.Fatalf("GetTokenByHash otlp Kind = %q, want %q", resolvedOTLP.Kind, gatewaystore.TokenKindOTLP)
 	}
 	if _, err := st.GetTokenByHash(ctx, "no-such-hash"); !errors.Is(err, gatewaystore.ErrTokenNotFound) {
 		t.Fatalf("missing hash err = %v, want ErrTokenNotFound", err)
@@ -799,9 +809,19 @@ func testTokens(t *testing.T, env Env) {
 		t.Fatalf("revoked GetTokenByHash = (%+v, %v), want non-zero RevokedAt", revokedRow, err)
 	}
 
-	// Validation rejects missing fields.
+	// Validation rejects missing fields and unknown token kinds.
 	if _, err := st.CreateToken(ctx, gatewaystore.GatewayToken{EnterpriseID: "ent-a"}); !errors.Is(err, gatewaystore.ErrInvalidRule) {
 		t.Fatalf("invalid CreateToken err = %v, want ErrInvalidRule", err)
+	}
+	if _, err := st.CreateToken(ctx, gatewaystore.GatewayToken{
+		EnterpriseID: "ent-a",
+		TokenID:      "gw-bad-kind",
+		Name:         "bad-kind",
+		TokenHash:    "hash-bad-kind",
+		Last4:        "9999",
+		Kind:         "invalid",
+	}); !errors.Is(err, gatewaystore.ErrInvalidRule) {
+		t.Fatalf("invalid kind CreateToken err = %v, want ErrInvalidRule", err)
 	}
 }
 

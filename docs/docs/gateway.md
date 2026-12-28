@@ -89,6 +89,7 @@ In the Web Console, open **Agent gateway**, then **Remote gateways**. Or use the
 
 ```bash
 jnh gateway tokens create aws-prod
+jnh gateway tokens create anthropic-otlp --kind otlp
 jnh gateway tokens list
 jnh gateway events --gateway <token-id>
 jnh gateway tokens revoke <token-id>
@@ -96,10 +97,18 @@ jnh gateway tokens revoke <token-id>
 
 The token is shown once. A revoked token stops working within about 15 seconds on every Jennah node.
 
+Tokens carry a `kind`:
+
+- `gateway` (default): for an inline `agentgateway` instance. Accepted by both `ext_authz` and OTLP ingestion.
+- `otlp`: ingest-only for passive OTLP telemetry sinks (such as Claude Platform or Claude Code). Accepted by OTLP ingestion and rejected on `ext_authz` with gRPC `PermissionDenied`, and never overwrites `agentgateway` version metadata (`last_seen_version`).
+
 On Jennah Cloud, the gateway depends on your plan:
 
 - Creating tokens, policies, budgets, and model prices needs the Trial, Pro, Scale, Team, or Enterprise plan.
-- Each plan allows a number of active gateway tokens: Trial 2, Pro 2, Scale 6, Team 20, and Enterprise 100. Revoking a token frees its place. `jnh gateway tokens list` and the console show how many you use.
+- Each plan allows separate active token counts:
+  - Inline gateway tokens (`--kind gateway`): Trial 2, Pro 2, Scale 6, Team 20, and Enterprise 100.
+  - OTLP telemetry sink tokens (`--kind otlp`): Trial 5, Pro 5, Scale 15, Team 50, and Enterprise 200.
+  - Revoking a token frees its place. `jnh gateway tokens list` and the console show how many you use.
 - If your plan stops including the gateway (your Trial ends, or a plan change removes it), your gateways keep working for 14 days. After that, Jennah refuses their requests with HTTP `403` (`plan_required`). Owners and admins are emailed when the 14 days start and 3 days before they end, and the console shows the date. Move to a plan that includes the gateway to restore it. Your gateways need no change.
 
 A self-hosted Jennah server has no plans and no token limit, and never refuses a request with `plan_required`.
@@ -847,7 +856,7 @@ To keep Cloud Spanner read load predictable across open console tabs and CLI pol
 
 In addition to inline `agentgateway` governance, Jennah can act directly as a standard OpenTelemetry sink over OTLP/gRPC (`TraceService`, `LogsService`, and `MetricsService` on `gateway.otlpAddr` or shared `gateway.extAuthzAddr`) and OTLP/HTTP (`POST /v1/traces`, `/v1/logs`, and `/v1/metrics` in `application/x-protobuf` or `application/json`, with bounded `gzip` decompression). Set `gateway.otlpHTTPAddr` (for example, `":4318"`) for a direct HTTP listener on `jennah`, or pass `-otlp-endpoint 127.0.0.1:8085` to `jennah-proxy` to expose OTLP/HTTP on the proxy listener.
 
-Mint a dedicated `jennah_gw_` gateway token (`jnh gateway tokens create <name>` or the **Gateways** tab) for each OTLP sink so passive sink traffic stays easy to filter and revoke independently. Authenticate using `Authorization: Bearer <token>` (or `x-jennah-gateway-secret`, which takes precedence when both are sent).
+Mint a dedicated ingest-only `jennah_gw_` token (`jnh gateway tokens create <name> --kind otlp` or select **OTLP telemetry sink** in the **Remote gateways** tab) for each OTLP sink so passive sink traffic stays least-privilege, easy to filter, and revocable independently. `otlp` tokens are rejected on `ext_authz` with gRPC `PermissionDenied` and do not record `agentgateway` version metadata. Authenticate using `Authorization: Bearer <token>` (or `x-jennah-gateway-secret`, which takes precedence when both are sent).
 
 ### Claude Code (client-side OTel logs, metrics, and traces)
 

@@ -49,6 +49,8 @@ func TestEnforcementModesAreDeliberate(t *testing.T) {
 		LimitSeats:   true,
 		// gateway-in-trial: the pricing page's gateway count, a commercial limit.
 		LimitGatewayTokens: true,
+		// add-otlp-token-kind: separate ingest-only OTLP sink token allowance.
+		LimitOTLPTokens: true,
 		// enforce-gateway-event-limits: flipped 2026-12-20 after the v0.211.0
 		// report-only soak verified EnterpriseGatewayEventCounts matched governed
 		// ext_authz traffic (5 governed calls across AWS and GCP remote gateways),

@@ -126,3 +126,10 @@ Passive OTLP events SHALL NOT increment `GatewayBudgetUsage` or emit high-water 
 #### Scenario: Self-hosted deployment never checks plans for passive OTLP
 - **WHEN** a self-hosted deployment receives a passive OTLP export
 - **THEN** no commercial plan or monthly event allowance is consulted
+
+### Requirement: Ingest-only OTLP sink tokens are least-privilege and do not overwrite agentgateway version
+`OTLPReceiver` SHALL accept both `kind = "gateway"` and `kind = "otlp"` tokens, and SHALL skip updating `last_seen_version` when the authenticated token has `kind = "otlp"`. On metered deployments, active `kind = "otlp"` tokens SHALL be limited separately from inline gateway tokens (Trial 5, Pro 5, Scale 15, Team 50, and Enterprise 200) and reported on `GetGatewayStatus` via `max_otlp_tokens` and `active_otlp_tokens`.
+
+#### Scenario: OTLP-only token exports telemetry without setting last_seen_version
+- **WHEN** an exporter carrying `service.version = "2.1.0"` authenticates with a `kind = "otlp"` token
+- **THEN** `OTLPReceiver` ingests the telemetry and leaves `last_seen_version` unchanged

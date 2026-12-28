@@ -352,6 +352,11 @@ type Entitlements struct {
 	// pricing page sells. A downgrade that leaves an enterprise above it revokes
 	// nothing; it only refuses new tokens until the count is below it.
 	MaxGatewayTokens int64
+	// MaxOTLPTokens is the most active (not revoked) ingest-only OTLP telemetry
+	// sink tokens the enterprise may have (add-otlp-token-kind). A downgrade
+	// that leaves an enterprise above it revokes nothing; it only refuses new
+	// OTLP sink tokens until the count is below it.
+	MaxOTLPTokens int64
 	// MaxGatewayEventsPerMonth is the monthly governed gateway event allowance
 	// (enforce-gateway-event-limits). Reaching it is a soft cap: live policy,
 	// budget, and approval enforcement continues while storing new GatewayEvents
@@ -542,6 +547,7 @@ var catalog = map[Tier]tierDef{
 			// Unreachable: Free does not grant GatewayGovernance. Positive, as every
 			// numeric limit on a usable tier is.
 			MaxGatewayTokens:                 2,
+			MaxOTLPTokens:                    5,
 			MaxGatewayEventsPerMonth:         500000,
 			MaxDatasets:                      2,
 			MaxTablesPerDataset:              10,
@@ -588,6 +594,7 @@ var catalog = map[Tier]tierDef{
 			// pins both.
 			GatewayGovernance:        true,
 			MaxGatewayTokens:         2,
+			MaxOTLPTokens:            5,
 			MaxGatewayEventsPerMonth: 500000,
 			MaxQueryResults:          priorMaxQueryResults,
 			MaxDataQueryResults:      priorMaxQueryResults,
@@ -667,6 +674,7 @@ var catalog = map[Tier]tierDef{
 			MaxAPIKeys:                       25,     // UNDECIDED
 			MaxSeats:                         25,     // UNDECIDED
 			MaxGatewayTokens:                 2,      // the pricing page
+			MaxOTLPTokens:                    5,      // the pricing page
 			MaxGatewayEventsPerMonth:         500000, // the pricing page (soft cap)
 			MaxDatasets:                      25,     // UNDECIDED
 			MaxTablesPerDataset:              100,    // UNDECIDED
@@ -720,6 +728,7 @@ var catalog = map[Tier]tierDef{
 			MaxAPIKeys:                       50,      // UNDECIDED
 			MaxSeats:                         50,      // UNDECIDED
 			MaxGatewayTokens:                 6,       // the pricing page
+			MaxOTLPTokens:                    15,      // the pricing page
 			MaxGatewayEventsPerMonth:         2500000, // the pricing page (soft cap)
 			MaxDatasets:                      50,      // UNDECIDED
 			MaxTablesPerDataset:              200,     // UNDECIDED
@@ -768,6 +777,7 @@ var catalog = map[Tier]tierDef{
 			MaxAPIKeys:                       100,       // UNDECIDED
 			MaxSeats:                         100,       // UNDECIDED
 			MaxGatewayTokens:                 20,        // the pricing page
+			MaxOTLPTokens:                    50,        // the pricing page
 			MaxGatewayEventsPerMonth:         10000000,  // the pricing page (soft cap)
 			MaxDatasets:                      100,       // UNDECIDED
 			MaxTablesPerDataset:              500,       // UNDECIDED
@@ -811,6 +821,7 @@ var catalog = map[Tier]tierDef{
 			MaxAPIKeys:                       Unlimited, // UNDECIDED
 			MaxSeats:                         Unlimited, // UNDECIDED
 			MaxGatewayTokens:                 100,       // the pricing page says "custom"; an operator raises it per contract
+			MaxOTLPTokens:                    200,       // the pricing page says "custom"; an operator raises it per contract
 			MaxGatewayEventsPerMonth:         Unlimited, // the pricing page says "custom"
 			MaxDatasets:                      Unlimited, // UNDECIDED
 			MaxTablesPerDataset:              Unlimited, // UNDECIDED
