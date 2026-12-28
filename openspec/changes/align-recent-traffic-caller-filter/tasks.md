@@ -32,7 +32,7 @@
 
 - [x] 6.1 Run Go formatting (`goimports` or `go fmt ./...`) and `go test ./pkg/gatewaystore/... ./jennah/services/... ./jnh/... ./pkg/mcpsurface/...` in `alphauslabs/jennah`, and verify all tests pass.
 - [x] 6.2 Run `npm test` and `npm run build` in `alphauslabs/jennah/app`, and verify the console test suite and production build succeed cleanly.
-- [ ] 6.3 Push `alphauslabs/jennah`, wait for OSS `default.yml` CI (all seven checks) to pass, cut an OSS release tag via `./scripts/release-tag.sh`, verify it from `jennah-enterprise` via `./scripts/check-oss-ci.sh <tag>`, and bump `go.mod` and `app-overlay/OSS_REF` in `jennah-enterprise`.
+- [x] 6.3 Push `alphauslabs/jennah`, wait for OSS `default.yml` CI (all seven checks) to pass, cut an OSS release tag via `./scripts/release-tag.sh`, verify it from `jennah-enterprise` via `./scripts/check-oss-ci.sh <tag>`, and bump `go.mod` and `app-overlay/OSS_REF` in `jennah-enterprise`.
 
 ## Workflow follow-up
 
