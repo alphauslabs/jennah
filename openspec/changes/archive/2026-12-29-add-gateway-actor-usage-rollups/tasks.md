@@ -28,9 +28,9 @@
 
 ## 5. Formatting, Release, and Backfill
 
-- [ ] 5.1 Format all modified `.go` files with `goimports -w`, run `make` from the `alphauslabs/jennah` repo root, commit and push `main`, verify all seven `default.yml` CI checks are green, and cut a minor release tag via `./scripts/release-tag.sh <tag>`.
-- [ ] 5.2 In `alphauslabs/jennah-enterprise`, verify the OSS tag with `./scripts/check-oss-ci.sh <tag>`, bump `go.mod` (`jennah` and `jennah-sdk-go`) and `app-overlay/OSS_REF`, run `jennah migrate` to create `GatewayActorUsageDaily`, commit and push `main`, verify `default.yml` CI is green, and cut and roll out release tags via `./scripts/release-tag.sh <tag>`.
-- [ ] 5.3 After rollout completes, run `jennah gateway reconcile-usage --config <config> --dry-run` to confirm expected actor backfill counts and zero unexpected `GatewayUsageDaily` drift, then run live `jennah gateway reconcile-usage` and verify `--dry-run` reports `days_changed=0`.
+- [x] 5.1 Format all modified `.go` files with `goimports -w`, run `make` from the `alphauslabs/jennah` repo root, commit and push `main`, verify all seven `default.yml` CI checks are green, and cut a minor release tag via `./scripts/release-tag.sh <tag>`.
+- [x] 5.2 In `alphauslabs/jennah-enterprise`, verify the OSS tag with `./scripts/check-oss-ci.sh <tag>`, bump `go.mod` (`jennah` and `jennah-sdk-go`) and `app-overlay/OSS_REF`, run `jennah migrate` to create `GatewayActorUsageDaily`, commit and push `main`, verify `default.yml` CI is green, and cut and roll out release tags via `./scripts/release-tag.sh <tag>`.
+- [x] 5.3 After rollout completes, run `jennah gateway reconcile-usage --config <config> --dry-run` to confirm expected actor backfill counts and zero unexpected `GatewayUsageDaily` drift, then run live `jennah gateway reconcile-usage` and verify `--dry-run` reports `days_changed=0`.
 
 ## Workflow follow-up
 
