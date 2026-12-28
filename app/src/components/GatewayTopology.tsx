@@ -180,6 +180,24 @@ export default function GatewayTopology(props: Props) {
     [selectedId, layout.gateways],
   );
 
+  const gwNameById = useMemo(
+    () => new Map(layout.gateways.map((g) => [g.id, g.name])),
+    [layout.gateways],
+  );
+
+  const summaryDrawer = useMemo(() => {
+    if (selectedId === "target:mcp-summary" && layout.allMcpTools.length > 0) {
+      return { title: `MCP tools (${layout.allMcpTools.length})`, items: layout.allMcpTools };
+    }
+    if (selectedId === "target:overflow:models" && layout.allModels.length > 0) {
+      return { title: `All models (${layout.allModels.length})`, items: layout.allModels };
+    }
+    if (selectedId === "caller:overflow" && layout.allCallers.length > 0) {
+      return { title: `All callers (${layout.allCallers.length})`, items: layout.allCallers };
+    }
+    return null;
+  }, [selectedId, layout.allMcpTools, layout.allModels, layout.allCallers]);
+
   const cp = layout.controlPlane;
   const net = layout.networkBox;
   const netBottom = net.y + net.h;
@@ -216,7 +234,7 @@ export default function GatewayTopology(props: Props) {
               ? "Preview of how remote agentgateway instances connect to Jennah."
               : props.range === "all"
                 ? "Per-gateway traffic overlays apply to bounded windows. Select 24h, 7d, 30d, or 90d."
-                : "Click a gateway to inspect observed traffic, callers, models, and MCP tools."}
+                : "Click a gateway or summary pill to inspect observed traffic, callers, models, and MCP tools."}
           </p>
         </div>
         {props.canReadEvents && props.onRangeChange && (
@@ -371,17 +389,45 @@ export default function GatewayTopology(props: Props) {
           {/* Caller nodes */}
           {layout.callers.map((c) => {
             const isDim = Boolean(focus) && !focus!.epIds.has(c.id);
-            const isOn = Boolean(focus) && focus!.epIds.has(c.id);
-            const interactive = c.kind !== "placeholder" && c.kind !== "overflow";
+            const isClickable = Boolean(c.clickable);
+            const isSel = isClickable && selectedId === c.id;
+            const isOn = isSel || (Boolean(focus) && focus!.epIds.has(c.id));
+            const interactive = c.kind !== "placeholder";
             const maxChars = Math.max(18, Math.floor((c.w - 24) / 7.2));
+            const titleText = isClickable
+              ? `${c.label} (click to view all)`
+              : c.revoked
+                ? `${c.label} (revoked API key)`
+                : c.label;
             return (
               <g
                 key={c.id}
-                className={`gw-topo-ep is-caller${isDim ? " is-dim" : ""}${isOn ? " is-on" : ""}${c.kind === "placeholder" || c.kind === "overflow" ? " is-soft" : ""}`}
+                className={`gw-topo-ep is-caller${isDim ? " is-dim" : ""}${isOn ? " is-on" : ""}${isClickable ? " is-clickable" : ""}${isSel ? " is-sel" : ""}${c.kind === "placeholder" || c.kind === "overflow" ? " is-soft" : ""}`}
+                tabIndex={isClickable ? 0 : undefined}
+                role={isClickable ? "button" : undefined}
+                aria-pressed={isClickable ? isSel : undefined}
                 onPointerEnter={interactive ? () => setHoveredId(c.id) : undefined}
                 onPointerLeave={interactive ? () => setHoveredId((h) => (h === c.id ? null : h)) : undefined}
+                onClick={
+                  isClickable
+                    ? (ev) => {
+                        ev.stopPropagation();
+                        setSelectedId((cur) => (cur === c.id ? null : c.id));
+                      }
+                    : undefined
+                }
+                onKeyDown={
+                  isClickable
+                    ? (ev) => {
+                        if (ev.key === "Enter" || ev.key === " ") {
+                          ev.preventDefault();
+                          setSelectedId((cur) => (cur === c.id ? null : c.id));
+                        }
+                      }
+                    : undefined
+                }
               >
-                <title>{c.revoked ? `${c.label} (revoked API key)` : c.label}</title>
+                <title>{titleText}</title>
                 <rect x={c.x} y={c.y} width={c.w} height={c.h} rx={7} className="gw-topo-ep-rect" />
                 <text x={c.x + 12} y={c.cy + 4} className="gw-topo-ep-text">
                   {truncateLabel(c.revoked ? `${c.label} (revoked)` : c.label, maxChars)}
@@ -393,17 +439,40 @@ export default function GatewayTopology(props: Props) {
           {/* Target nodes (models and MCP tools) */}
           {layout.targets.map((t) => {
             const isDim = Boolean(focus) && !focus!.epIds.has(t.id);
-            const isOn = Boolean(focus) && focus!.epIds.has(t.id);
-            const interactive = t.kind !== "placeholder" && t.kind !== "overflow";
+            const isClickable = Boolean(t.clickable);
+            const isSel = isClickable && selectedId === t.id;
+            const isOn = isSel || (Boolean(focus) && focus!.epIds.has(t.id));
+            const interactive = t.kind !== "placeholder";
             const maxChars = Math.max(18, Math.floor((t.w - 24) / 7.2));
             return (
               <g
                 key={t.id}
-                className={`gw-topo-ep${isDim ? " is-dim" : ""}${isOn ? " is-on" : ""}${t.kind === "mcp" ? " is-mcp" : ""}${t.kind === "placeholder" || t.kind === "overflow" ? " is-soft" : ""}`}
+                className={`gw-topo-ep${isDim ? " is-dim" : ""}${isOn ? " is-on" : ""}${isClickable ? " is-clickable" : ""}${isSel ? " is-sel" : ""}${t.kind === "mcp" ? " is-mcp" : ""}${t.kind === "placeholder" || t.kind === "overflow" ? " is-soft" : ""}`}
+                tabIndex={isClickable ? 0 : undefined}
+                role={isClickable ? "button" : undefined}
+                aria-pressed={isClickable ? isSel : undefined}
                 onPointerEnter={interactive ? () => setHoveredId(t.id) : undefined}
                 onPointerLeave={interactive ? () => setHoveredId((h) => (h === t.id ? null : h)) : undefined}
+                onClick={
+                  isClickable
+                    ? (ev) => {
+                        ev.stopPropagation();
+                        setSelectedId((cur) => (cur === t.id ? null : t.id));
+                      }
+                    : undefined
+                }
+                onKeyDown={
+                  isClickable
+                    ? (ev) => {
+                        if (ev.key === "Enter" || ev.key === " ") {
+                          ev.preventDefault();
+                          setSelectedId((cur) => (cur === t.id ? null : t.id));
+                        }
+                      }
+                    : undefined
+                }
               >
-                <title>{t.label}</title>
+                <title>{isClickable ? `${t.label} (click to view all)` : t.label}</title>
                 <rect x={t.x} y={t.y} width={t.w} height={t.h} rx={7} className="gw-topo-ep-rect" />
                 <text x={t.x + 12} y={t.cy + 4} className="gw-topo-ep-text">
                   {truncateLabel(t.label, maxChars)}
@@ -622,6 +691,42 @@ export default function GatewayTopology(props: Props) {
         {props.showRevoked && <span><i className="gw-topo-dot is-revoked" /> Revoked</span>}
       </div>
 
+      {summaryDrawer && (
+        <div className="gw-topo-detail">
+          <div className="gw-topo-detail-head">
+            <div className="gw-topo-detail-title">
+              <strong>{summaryDrawer.title}</strong>
+            </div>
+            <div className="gw-topo-detail-actions">
+              <button
+                type="button"
+                className="btn small"
+                onClick={() => setSelectedId(null)}
+              >
+                Close
+              </button>
+            </div>
+          </div>
+          <div className="gw-topo-chip-list">
+            {summaryDrawer.items.map((item) => {
+              const sourceNames = item.gatewayIds
+                .map((gid) => gwNameById.get(gid) ?? gid)
+                .join(", ");
+              const text = item.revoked ? `${item.label} (revoked)` : item.label;
+              return (
+                <span
+                  key={item.id}
+                  className={`gw-topo-chip${item.kind === "mcp" ? " is-mcp" : ""}${item.revoked ? " muted" : ""}`}
+                  title={sourceNames || undefined}
+                >
+                  {text}
+                </span>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       {selectedGw && (
         <div className="gw-topo-detail">
           <div className="gw-topo-detail-head">
@@ -660,59 +765,84 @@ export default function GatewayTopology(props: Props) {
               Create a gateway token below, configure <code>agentgateway</code> with <code>{cp.host}</code>, and live traffic will appear here automatically.
             </p>
           ) : (
-            <div className="gw-topo-detail-grid">
-              <div>
-                <span className="gw-topo-detail-label">Allow / Deny / Error</span>
-                <span className="gw-topo-detail-val">
-                  {selectedGw.allowedRequests} / {selectedGw.deniedRequests} / {selectedGw.errorRequests}
-                </span>
+            <>
+              <div className="gw-topo-detail-grid">
+                <div>
+                  <span className="gw-topo-detail-label">Allow / Deny / Error</span>
+                  <span className="gw-topo-detail-val">
+                    {selectedGw.allowedRequests} / {selectedGw.deniedRequests} / {selectedGw.errorRequests}
+                  </span>
+                </div>
+                <div>
+                  <span className="gw-topo-detail-label">Tokens</span>
+                  <span className="gw-topo-detail-val">{formatTokenCount(selectedGw.totalTokens)}</span>
+                </div>
+                <div>
+                  <span className="gw-topo-detail-label">Estimated USD</span>
+                  <span className="gw-topo-detail-val">
+                    {formatUsdMicros(selectedGw.usdMicros)}
+                    {selectedGw.hasUnpriced && (
+                      <>
+                        {" "}
+                        <span className="gw-pill gw-pill-error">unpriced</span>
+                      </>
+                    )}
+                  </span>
+                </div>
               </div>
-              <div>
-                <span className="gw-topo-detail-label">Tokens</span>
-                <span className="gw-topo-detail-val">{formatTokenCount(selectedGw.totalTokens)}</span>
-              </div>
-              <div>
-                <span className="gw-topo-detail-label">Estimated USD</span>
-                <span className="gw-topo-detail-val">
-                  {formatUsdMicros(selectedGw.usdMicros)}
-                  {selectedGw.hasUnpriced && (
-                    <>
-                      {" "}
-                      <span className="gw-pill gw-pill-error">unpriced</span>
-                    </>
+              <div className="gw-topo-detail-lists">
+                <div>
+                  <span className="gw-topo-detail-label">Callers ({selectedGw.keyIds.length})</span>
+                  {selectedGw.keyIds.length === 0 ? (
+                    <span className="gw-topo-detail-val">-</span>
+                  ) : (
+                    <div className="gw-topo-chip-list">
+                      {selectedGw.keyIds.map((keyId) => {
+                        const ref = props.apiKeys.find((k) => k.keyId === keyId);
+                        const label = callerLabel({ keyId, actorId: "", authType: "api_key" }, props.apiKeys);
+                        const isRevoked = Boolean(ref?.revokedAt);
+                        return (
+                          <span
+                            key={keyId}
+                            className={`gw-topo-chip${isRevoked ? " muted" : ""}`}
+                          >
+                            {isRevoked ? `${label} (revoked)` : label}
+                          </span>
+                        );
+                      })}
+                    </div>
                   )}
-                </span>
+                </div>
+                <div>
+                  <span className="gw-topo-detail-label">Models ({selectedGw.models.length})</span>
+                  {selectedGw.models.length === 0 ? (
+                    <span className="gw-topo-detail-val">-</span>
+                  ) : (
+                    <div className="gw-topo-chip-list">
+                      {selectedGw.models.map((model) => (
+                        <span key={model} className="gw-topo-chip">
+                          {model}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+                <div>
+                  <span className="gw-topo-detail-label">MCP tools ({selectedGw.mcpTools.length})</span>
+                  {selectedGw.mcpTools.length === 0 ? (
+                    <span className="gw-topo-detail-val">-</span>
+                  ) : (
+                    <div className="gw-topo-chip-list">
+                      {selectedGw.mcpTools.map((tool) => (
+                        <span key={tool} className="gw-topo-chip is-mcp">
+                          {tool}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
               </div>
-              <div>
-                <span className="gw-topo-detail-label">Callers ({selectedGw.keyIds.length})</span>
-                <span className="gw-topo-detail-val">
-                  {selectedGw.keyIds.length === 0
-                    ? "-"
-                    : selectedGw.keyIds
-                        .slice(0, 4)
-                        .map((keyId) => callerLabel({ keyId, actorId: "", authType: "api_key" }, props.apiKeys))
-                        .join(", ") + (selectedGw.keyIds.length > 4 ? ` (+${selectedGw.keyIds.length - 4})` : "")}
-                </span>
-              </div>
-              <div>
-                <span className="gw-topo-detail-label">Models ({selectedGw.models.length})</span>
-                <span className="gw-topo-detail-val">
-                  {selectedGw.models.length === 0
-                    ? "-"
-                    : selectedGw.models.slice(0, 4).join(", ") +
-                      (selectedGw.models.length > 4 ? ` (+${selectedGw.models.length - 4})` : "")}
-                </span>
-              </div>
-              <div>
-                <span className="gw-topo-detail-label">MCP tools ({selectedGw.mcpTools.length})</span>
-                <span className="gw-topo-detail-val">
-                  {selectedGw.mcpTools.length === 0
-                    ? "-"
-                    : selectedGw.mcpTools.slice(0, 4).join(", ") +
-                      (selectedGw.mcpTools.length > 4 ? ` (+${selectedGw.mcpTools.length - 4})` : "")}
-                </span>
-              </div>
-            </div>
+            </>
           )}
         </div>
       )}

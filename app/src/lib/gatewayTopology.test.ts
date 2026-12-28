@@ -152,7 +152,7 @@ test("buildGatewayTopology sorts, filters, caps gateways, and overflows callers/
       requestCount: 500,
       usdMicros: 2_000_000,
       keyIds: Array.from({ length: 11 }, (_, i) => `key-${i}`),
-      models: Array.from({ length: 103 }, (_, i) => `model-${String(i).padStart(3, "0")}`),
+      models: Array.from({ length: 13 }, (_, i) => `model-${String(i).padStart(2, "0")}`),
     }),
   ];
 
@@ -168,8 +168,13 @@ test("buildGatewayTopology sorts, filters, caps gateways, and overflows callers/
   assert.equal(layout.gateways[0].tokenId, "tok-0005");
   assert.equal(layout.callers.at(-1)?.kind, "overflow");
   assert.equal(layout.callers.at(-1)?.label, "+3 more callers");
+  assert.equal(layout.callers.at(-1)?.clickable, true);
+  assert.equal(layout.allCallers.length, 11);
+  assert.equal(layout.targets.at(-1)?.id, "target:overflow:models");
   assert.equal(layout.targets.at(-1)?.kind, "overflow");
-  assert.equal(layout.targets.at(-1)?.label, "+3 more targets");
+  assert.equal(layout.targets.at(-1)?.label, "+3 more models");
+  assert.equal(layout.targets.at(-1)?.clickable, true);
+  assert.equal(layout.allModels.length, 13);
 
   // No vertical overlap within any column and control plane sits cleanly below network box.
   for (const col of [layout.callers, layout.gateways, layout.targets]) {
@@ -303,6 +308,61 @@ test("buildGatewayTopology splits inline gateways and passive OTLP sinks with so
   assert.equal(otlpOnly.controlPlane.hasOtlpSinks, true);
   assert.equal(otlpOnly.controlPlane.activeTokens, 0);
   assert.equal(otlpOnly.controlPlane.activeOtlpTokens, 1);
+});
+
+test("buildGatewayTopology collapses >3 MCP tools into one clickable summary node", () => {
+  const manyMcpTools = Array.from({ length: 12 }, (_, i) => `tool-${String(i).padStart(2, "0")}`);
+  const collapsed = buildGatewayTopology({
+    ...BASE,
+    tokens: [
+      tok("tok-gw", "aws-prod", { kind: "gateway" }),
+      tok("tok-otlp", "anthropic-otlp", { kind: "otlp" }),
+    ],
+    showRevoked: false,
+    byGateway: [
+      usage("tok-gw", {
+        requestCount: 10,
+        allowedRequests: 10,
+        models: ["claude-sonnet-4", "claude-opus-4"],
+        mcpTools: manyMcpTools.slice(0, 8),
+      }),
+      usage("tok-otlp", {
+        requestCount: 5,
+        allowedRequests: 5,
+        models: ["claude-sonnet-4"],
+        mcpTools: manyMcpTools.slice(4),
+      }),
+    ],
+  });
+
+  assert.equal(collapsed.targets.length, 3);
+  const summary = collapsed.targets.find((t) => t.id === "target:mcp-summary");
+  assert.ok(summary, "expected MCP tools summary pill");
+  assert.equal(summary.kind, "mcp");
+  assert.equal(summary.label, "MCP tools (12)");
+  assert.equal(summary.clickable, true);
+  assert.deepEqual(new Set(summary.gatewayIds), new Set(["gw:tok-gw", "gw:tok-otlp"]));
+  assert.equal(collapsed.allMcpTools.length, 12);
+  assert.equal(collapsed.allModels.length, 2);
+  const summaryEdges = collapsed.targetEdges.filter((e) => e.endpointId === "target:mcp-summary");
+  assert.deepEqual(new Set(summaryEdges.map((e) => e.gatewayId)), new Set(["gw:tok-gw", "gw:tok-otlp"]));
+
+  const fewMcpTools = buildGatewayTopology({
+    ...BASE,
+    tokens: [tok("tok-gw", "aws-prod", { kind: "gateway" })],
+    showRevoked: false,
+    byGateway: [
+      usage("tok-gw", {
+        requestCount: 10,
+        allowedRequests: 10,
+        models: ["claude-sonnet-4", "claude-opus-4"],
+        mcpTools: ["tool-a", "tool-b", "tool-c"],
+      }),
+    ],
+  });
+  assert.equal(fewMcpTools.targets.length, 5);
+  assert.equal(fewMcpTools.targets.find((t) => t.id === "target:mcp-summary"), undefined);
+  assert.ok(fewMcpTools.targets.some((t) => t.label === "mcp:tool-a"));
 });
 
 test("helpers format compact request counts and truncate labels", () => {

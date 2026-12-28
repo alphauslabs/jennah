@@ -3275,6 +3275,18 @@ a.catalog-card:hover {
   stroke: var(--accent-strong);
   stroke-width: 1.8;
 }
+.gw-topo-ep.is-clickable {
+  cursor: pointer;
+  outline: none;
+}
+.gw-topo-ep.is-clickable:focus-visible .gw-topo-ep-rect,
+.gw-topo-ep.is-sel .gw-topo-ep-rect {
+  stroke: var(--accent-strong);
+  stroke-width: 1.8;
+}
+.gw-topo-ep.is-sel .gw-topo-ep-rect {
+  fill: var(--accent-soft);
+}
 .gw-topo-ep-text {
   fill: var(--fg);
   font-size: 12px;
@@ -3484,4 +3496,34 @@ a.catalog-card:hover {
   color: var(--fg);
   font-variant-numeric: tabular-nums;
   word-break: break-word;
+}
+.gw-topo-detail-lists {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 12px;
+}
+.gw-topo-chip-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+  max-height: 200px;
+  overflow-y: auto;
+}
+.gw-topo-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  line-height: 1.5;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  color: var(--fg);
+}
+.gw-topo-chip.is-mcp {
+  background: #f4f7fc;
+  border-color: #bfdbfe;
+  color: #1d5fbf;
 }

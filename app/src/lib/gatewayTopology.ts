@@ -50,6 +50,7 @@ export interface TopologyEndpointNode {
   kind: "caller" | "model" | "mcp" | "overflow" | "placeholder";
   label: string;
   revoked: boolean;
+  clickable?: boolean;
   gatewayIds: string[];
   x: number;
   y: number;
@@ -57,6 +58,14 @@ export interface TopologyEndpointNode {
   h: number;
   cx: number;
   cy: number;
+}
+
+export interface TopologyEndpointSummary {
+  id: string;
+  kind: "caller" | "model" | "mcp";
+  label: string;
+  revoked: boolean;
+  gatewayIds: string[];
 }
 
 export interface TopologyEdge {
@@ -129,6 +138,9 @@ export interface GatewayTopologyLayout {
   callers: TopologyEndpointNode[];
   gateways: TopologyGatewayNode[];
   targets: TopologyEndpointNode[];
+  allCallers: TopologyEndpointSummary[];
+  allModels: TopologyEndpointSummary[];
+  allMcpTools: TopologyEndpointSummary[];
   callerEdges: TopologyEdge[];
   targetEdges: TopologyEdge[];
   otlpGroupHeaderY: number | null;
@@ -158,7 +170,8 @@ const TARGET_GAP = 10;
 
 const DEFAULT_MAX_GATEWAYS = 50;
 const MAX_CALLERS = 8;
-const MAX_TARGETS = 100;
+const MAX_TARGETS = 10;
+const MAX_INLINE_MCP_TOOLS = 3;
 
 const LOCAL_GW_ID = "gw:local";
 
@@ -261,6 +274,7 @@ function finalizeColumn(
   overflowKindLabel: string,
   placeholderId: string,
   placeholderLabel: string,
+  overflowId: string,
 ): { items: Array<Omit<TopologyEndpointNode, "y" | "cy">>; height: number } {
   if (raw.length === 0) {
     return {
@@ -299,10 +313,11 @@ function finalizeColumn(
       for (const gid of o.gatewayIds) gwSet.add(gid);
     }
     items.push({
-      id: `${placeholderId}:overflow`,
+      id: overflowId,
       kind: "overflow",
       label: `+${overflow.length} more ${overflowKindLabel}`,
       revoked: false,
+      clickable: true,
       gatewayIds: Array.from(gwSet),
       x,
       w,
@@ -310,6 +325,112 @@ function finalizeColumn(
       cx: x + w / 2,
     });
   }
+  return { items, height: stackHeight(items.length, itemH, gap) };
+}
+
+function finalizeTargetsColumn(
+  models: RawEndpoint[],
+  mcpTools: RawEndpoint[],
+  x: number,
+  w: number,
+  itemH: number,
+  gap: number,
+  placeholderLabel: string,
+  isPreview: boolean,
+): { items: Array<Omit<TopologyEndpointNode, "y" | "cy">>; height: number } {
+  if (models.length === 0 && mcpTools.length === 0) {
+    return {
+      items: [
+        {
+          id: "target:placeholder",
+          kind: "placeholder",
+          label: placeholderLabel,
+          revoked: false,
+          gatewayIds: [],
+          x,
+          w,
+          h: itemH,
+          cx: x + w / 2,
+        },
+      ],
+      height: itemH,
+    };
+  }
+
+  const items: Array<Omit<TopologyEndpointNode, "y" | "cy">> = [];
+  const collapseMcp =
+    mcpTools.length > MAX_INLINE_MCP_TOOLS ||
+    (mcpTools.length > 1 && models.length + mcpTools.length > MAX_TARGETS);
+
+  const visibleModels = models.slice(0, MAX_TARGETS);
+  const overflowModels = models.slice(MAX_TARGETS);
+  for (const r of visibleModels) {
+    items.push({
+      id: r.id,
+      kind: "model",
+      label: r.label,
+      revoked: false,
+      clickable: false,
+      gatewayIds: Array.from(r.gatewayIds),
+      x,
+      w,
+      h: itemH,
+      cx: x + w / 2,
+    });
+  }
+  if (overflowModels.length > 0) {
+    const gwSet = new Set<string>();
+    for (const o of overflowModels) {
+      for (const gid of o.gatewayIds) gwSet.add(gid);
+    }
+    items.push({
+      id: "target:overflow:models",
+      kind: "overflow",
+      label: `+${overflowModels.length} more models`,
+      revoked: false,
+      clickable: true,
+      gatewayIds: Array.from(gwSet),
+      x,
+      w,
+      h: itemH,
+      cx: x + w / 2,
+    });
+  }
+
+  if (collapseMcp) {
+    const gwSet = new Set<string>();
+    for (const t of mcpTools) {
+      for (const gid of t.gatewayIds) gwSet.add(gid);
+    }
+    items.push({
+      id: "target:mcp-summary",
+      kind: "mcp",
+      label: `MCP tools (${mcpTools.length})`,
+      revoked: false,
+      clickable: true,
+      gatewayIds: Array.from(gwSet),
+      x,
+      w,
+      h: itemH,
+      cx: x + w / 2,
+    });
+  } else {
+    for (const r of mcpTools) {
+      items.push({
+        id: r.id,
+        kind: "mcp",
+        label: isPreview ? r.label : `mcp:${r.label}`,
+        revoked: false,
+        clickable: false,
+        gatewayIds: Array.from(r.gatewayIds),
+        x,
+        w,
+        h: itemH,
+        cx: x + w / 2,
+      });
+    }
+  }
+
   return { items, height: stackHeight(items.length, itemH, gap) };
 }
 
@@ -419,7 +540,8 @@ export function buildGatewayTopology(input: GatewayTopologyInput): GatewayTopolo
 
   // Build deduplicated callers and targets from the displayed gateways.
   const callerMap = new Map<string, RawEndpoint>();
-  const targetMap = new Map<string, RawEndpoint>();
+  const modelMap = new Map<string, RawEndpoint>();
+  const mcpMap = new Map<string, RawEndpoint>();
 
   if (preview) {
     callerMap.set("caller:preview", {
@@ -429,14 +551,14 @@ export function buildGatewayTopology(input: GatewayTopologyInput): GatewayTopolo
       revoked: false,
       gatewayIds: new Set(["gw:preview"]),
     });
-    targetMap.set("target:preview-models", {
+    modelMap.set("target:preview-models", {
       id: "target:preview-models",
       kind: "model",
       label: "Model providers",
       revoked: false,
       gatewayIds: new Set(["gw:preview"]),
     });
-    targetMap.set("target:preview-mcp", {
+    mcpMap.set("target:preview-mcp", {
       id: "target:preview-mcp",
       kind: "mcp",
       label: "MCP servers",
@@ -469,7 +591,7 @@ export function buildGatewayTopology(input: GatewayTopologyInput): GatewayTopolo
       }
       for (const model of u.models) {
         const id = `model:${model}`;
-        let ep = targetMap.get(id);
+        let ep = modelMap.get(id);
         if (!ep) {
           ep = {
             id,
@@ -478,22 +600,22 @@ export function buildGatewayTopology(input: GatewayTopologyInput): GatewayTopolo
             revoked: false,
             gatewayIds: new Set(),
           };
-          targetMap.set(id, ep);
+          modelMap.set(id, ep);
         }
         ep.gatewayIds.add(g.id);
       }
       for (const tool of u.mcpTools) {
         const id = `mcp:${tool}`;
-        let ep = targetMap.get(id);
+        let ep = mcpMap.get(id);
         if (!ep) {
           ep = {
             id,
             kind: "mcp",
-            label: `mcp:${tool}`,
+            label: tool,
             revoked: false,
             gatewayIds: new Set(),
           };
-          targetMap.set(id, ep);
+          mcpMap.set(id, ep);
         }
         ep.gatewayIds.add(g.id);
       }
@@ -501,11 +623,10 @@ export function buildGatewayTopology(input: GatewayTopologyInput): GatewayTopolo
   }
 
   const callerList = Array.from(callerMap.values()).sort((a, b) => a.label.localeCompare(b.label));
-  const targetList = Array.from(targetMap.values()).sort((a, b) => {
-    if (a.kind !== b.kind) return a.kind === "model" ? -1 : 1;
-    return a.label.localeCompare(b.label);
-  });
+  const modelList = Array.from(modelMap.values()).sort((a, b) => a.label.localeCompare(b.label));
+  const mcpList = Array.from(mcpMap.values()).sort((a, b) => a.label.localeCompare(b.label));
 
+  const emptyPlaceholder = query && shownRaw.length === 0 ? "No matching gateways" : "No traffic in window";
   const callerCol = finalizeColumn(
     callerList,
     MAX_CALLERS,
@@ -515,19 +636,30 @@ export function buildGatewayTopology(input: GatewayTopologyInput): GatewayTopolo
     CALLER_GAP,
     "callers",
     "caller:placeholder",
-    query && shownRaw.length === 0 ? "No matching gateways" : "No traffic in window",
+    emptyPlaceholder,
+    "caller:overflow",
   );
-  const targetCol = finalizeColumn(
-    targetList,
-    MAX_TARGETS,
+  const targetCol = finalizeTargetsColumn(
+    modelList,
+    mcpList,
     targetX,
     targetW,
     TARGET_H,
     TARGET_GAP,
-    "targets",
-    "target:placeholder",
-    query && shownRaw.length === 0 ? "No matching gateways" : "No traffic in window",
+    emptyPlaceholder,
+    preview,
   );
+
+  const toSummary = (r: RawEndpoint, kind: "caller" | "model" | "mcp"): TopologyEndpointSummary => ({
+    id: r.id,
+    kind,
+    label: r.label,
+    revoked: r.revoked,
+    gatewayIds: Array.from(r.gatewayIds),
+  });
+  const allCallers: TopologyEndpointSummary[] = preview ? [] : callerList.map((r) => toSummary(r, "caller"));
+  const allModels: TopologyEndpointSummary[] = preview ? [] : modelList.map((r) => toSummary(r, "model"));
+  const allMcpTools: TopologyEndpointSummary[] = preview ? [] : mcpList.map((r) => toSummary(r, "mcp"));
 
   const inlineEntries = shownRaw.filter((g) => g.kind !== "otlp");
   const otlpEntries = shownRaw.filter((g) => g.kind === "otlp");
@@ -693,6 +825,9 @@ export function buildGatewayTopology(input: GatewayTopologyInput): GatewayTopolo
     callers,
     gateways,
     targets,
+    allCallers,
+    allModels,
+    allMcpTools,
     callerEdges,
     targetEdges,
     otlpGroupHeaderY,
