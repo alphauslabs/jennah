@@ -821,3 +821,90 @@ func TestOTLPPassiveCapturePrecedencePlanAndAuditPause(t *testing.T) {
 		t.Fatalf("expired plan err = %v, want PermissionDenied", err)
 	}
 }
+
+func TestOTLPReceiverSkipsAgentgatewayChildAndNonGenAISpans(t *testing.T) {
+	now := time.Date(2026, 12, 28, 12, 0, 0, 0, time.UTC)
+	tokens, raws := newFakeTokens(t, "ent-a/tok-aws")
+	auth := NewGatewayAuthenticator(GatewayAuthConfig{RequireAuth: true, Tokens: tokens})
+	st := &dedupMemStore{memGatewayStore: newMemGatewayStore(), seen: map[string]bool{}}
+	rec := NewOTLPReceiver(OTLPConfig{
+		Auth:  auth,
+		Store: st,
+		Now:   func() time.Time { return now },
+	})
+	ctx := metadata.NewIncomingContext(context.Background(), metadata.Pairs("authorization", "Bearer "+raws[0]))
+
+	// 1. agentgateway batch: 1 governed span + 2 internal child spans without org header.
+	_, err := rec.ExportTraces(ctx, &coltracepb.ExportTraceServiceRequest{
+		ResourceSpans: []*tracepb.ResourceSpans{{
+			Resource: &resourcepb.Resource{Attributes: []*commonpb.KeyValue{strAttr("service.name", "agentgateway")}},
+			ScopeSpans: []*tracepb.ScopeSpans{{Spans: []*tracepb.Span{
+				{
+					Name:    "POST /v1/messages",
+					TraceId: []byte{1, 1},
+					SpanId:  []byte{1},
+					Attributes: []*commonpb.KeyValue{
+						strAttr(HeaderOrgID, "ent-a"),
+						strAttr(HeaderAuthType, "api_key"),
+						strAttr("gen_ai.request.model", "claude-opus-5-5"),
+						intAttr("gen_ai.usage.input_tokens", 100),
+						intAttr("gen_ai.usage.output_tokens", 20),
+					},
+				},
+				{
+					Name:    "ext_authz",
+					TraceId: []byte{1, 1},
+					SpanId:  []byte{2},
+					Attributes: []*commonpb.KeyValue{
+						strAttr("http.request.method", "POST"),
+					},
+				},
+				{
+					Name:    "gen_ai.internal",
+					TraceId: []byte{1, 1},
+					SpanId:  []byte{3},
+					Attributes: []*commonpb.KeyValue{
+						strAttr("gen_ai.request.model", "claude-opus-5-5"),
+					},
+				},
+			}}},
+		}},
+	})
+	if err != nil {
+		t.Fatalf("agentgateway ExportTraces: %v", err)
+	}
+	if len(st.events) != 1 || st.events[0].AuthType == AuthTypeOTLP || st.events[0].Model != "claude-opus-5-5" {
+		t.Fatalf("agentgateway events = %+v, want exactly 1 governed span", st.events)
+	}
+
+	// 2. Non-agentgateway app batch: plain HTTP span skipped, GenAI span kept.
+	_, err = rec.ExportTraces(ctx, &coltracepb.ExportTraceServiceRequest{
+		ResourceSpans: []*tracepb.ResourceSpans{{
+			Resource: &resourcepb.Resource{Attributes: []*commonpb.KeyValue{strAttr("service.name", "my-app")}},
+			ScopeSpans: []*tracepb.ScopeSpans{{Spans: []*tracepb.Span{
+				{
+					Name:    "HTTP GET",
+					TraceId: []byte{2, 2},
+					SpanId:  []byte{1},
+					Attributes: []*commonpb.KeyValue{
+						strAttr("http.request.method", "GET"),
+					},
+				},
+				{
+					Name:    "gen_ai.chat",
+					TraceId: []byte{2, 2},
+					SpanId:  []byte{2},
+					Attributes: []*commonpb.KeyValue{
+						strAttr("gen_ai.request.model", "gpt-4o-mini"),
+					},
+				},
+			}}},
+		}},
+	})
+	if err != nil {
+		t.Fatalf("my-app ExportTraces: %v", err)
+	}
+	if len(st.events) != 2 || st.events[1].Model != "gpt-4o-mini" || st.events[1].AuthType != AuthTypeOTLP {
+		t.Fatalf("my-app events = %+v, want 2 total ending with gpt-4o-mini otlp", st.events)
+	}
+}

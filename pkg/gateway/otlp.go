@@ -229,6 +229,12 @@ func (r *OTLPReceiver) resolveAttribution(gw GatewayAuthResult, attrs map[string
 		}
 		return explicitOrg, !hasGatewayProvenance, false, false
 	}
+	if strings.EqualFold(firstString(attrs, "service.name"), "agentgateway") {
+		// Governed agentgateway spans always carry x-jennah-org-id; spans from
+		// agentgateway without an org attribute are internal child or health-check
+		// spans and must not be ingested as passive OTLP sink events.
+		return "", false, false, true
+	}
 	if gw.EnterpriseID != "" {
 		return gw.EnterpriseID, true, false, false
 	}
@@ -288,6 +294,17 @@ func mergeAttrs(resAttrs map[string]*commonpb.AnyValue, itemKVs []*commonpb.KeyV
 		attrs[kv.GetKey()] = kv.GetValue()
 	}
 	return attrs
+}
+
+func isPassiveTraceRelevant(sp *tracepb.Span, attrs map[string]*commonpb.AnyValue, ev gatewaystore.Event) bool {
+	if isLLMSpan(ev) || ev.MCPTool != "" || ev.MCPMethod != "" {
+		return true
+	}
+	name := sp.GetName()
+	if strings.HasPrefix(name, "anthropic.") || strings.HasPrefix(name, "claude_code.") || strings.HasPrefix(name, "gen_ai.") {
+		return true
+	}
+	return firstString(attrs, "gen_ai.system", "gen_ai.provider.name", "gen_ai.operation.name") != ""
 }
 
 func passiveTraceAuthType(spanName string, attrs map[string]*commonpb.AnyValue) string {
@@ -370,6 +387,9 @@ func (r *OTLPReceiver) ExportTraces(ctx context.Context, req *coltracepb.ExportT
 				}
 
 				ev, captureBodies, promptText, respText := r.buildSpanEvent(ctx, orgID, passive, attrs, sp)
+				if passive && !isPassiveTraceRelevant(sp, attrs, ev) {
+					continue
+				}
 				ev.GatewayTokenID = gw.TokenID
 				accepted++
 				llmSpan := isLLMSpan(ev)
