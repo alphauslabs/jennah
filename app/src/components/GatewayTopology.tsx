@@ -419,7 +419,7 @@ export default function GatewayTopology(props: Props) {
             const isOn = isSel || (Boolean(focus) && focus!.gwIds.has(g.id));
             const issueCount = g.deniedRequests + g.errorRequests;
             const isOtlp = g.kind === "otlp";
-            const maxNameChars = Math.max(12, Math.floor((g.w - 118) / 7.2));
+            const maxNameChars = Math.max(8, Math.floor((g.w - 118) / 7.2));
             const badgeText = isOtlp ? "OTLP only" : "enforced";
             const badgeW = isOtlp ? 58 : 54;
             const badgeX = g.x + g.w - badgeW - 10;

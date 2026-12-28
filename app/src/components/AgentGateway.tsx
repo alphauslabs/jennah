@@ -879,7 +879,7 @@ const client = new Anthropic({
                   <tbody>
                     {usage.byModel.slice(0, 10).map((m) => (
                       <tr key={m.model}>
-                        <td><code>{m.model}</code></td>
+                        <td>{m.model}</td>
                         <td>{m.requestCount.toLocaleString("en-US")}</td>
                         <td>{formatTokenCount(m.inputTokens)}</td>
                         <td>{formatTokenCount(m.outputTokens)}</td>
@@ -1058,9 +1058,7 @@ const client = new Anthropic({
                             </span>
                           )}
                         </td>
-                        <td>
-                          <code>{ev.model || ev.mcpTool || ev.path || "-"}</code>
-                        </td>
+                        <td>{ev.model || ev.mcpTool || ev.path || "-"}</td>
                         <td>
                           {ev.policyId && <div>{ev.policyId}</div>}
                           {ev.reason && <div className="muted" style={{ fontSize: 12 }}>{ev.reason}</div>}

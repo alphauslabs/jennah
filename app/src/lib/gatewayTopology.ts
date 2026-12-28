@@ -319,9 +319,10 @@ export function buildGatewayTopology(input: GatewayTopologyInput): GatewayTopolo
   const innerW = boxW - NET_PAD_X * 2;
   const colGap = Math.max(48, Math.min(96, Math.round(innerW * 0.09)));
   const colsW = innerW - colGap * 2;
-  const gwW = Math.max(216, Math.min(288, Math.round(colsW * 0.36)));
-  const callerW = Math.floor((colsW - gwW) / 2);
-  const targetW = colsW - gwW - callerW;
+  const colW = Math.floor(colsW / 3);
+  const callerW = colW;
+  const gwW = colsW - colW * 2;
+  const targetW = colW;
   const callerX = BOX_X + NET_PAD_X;
   const gwX = callerX + callerW + colGap;
   const targetX = gwX + gwW + colGap;

@@ -3278,11 +3278,9 @@ a.catalog-card:hover {
 .gw-topo-ep-text {
   fill: var(--fg);
   font-size: 12px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 .gw-topo-ep.is-soft .gw-topo-ep-text {
   fill: var(--muted);
-  font-family: inherit;
 }
 .gw-topo-gw {
   cursor: pointer;
@@ -3304,8 +3302,7 @@ a.catalog-card:hover {
   stroke: #fcd34d;
 }
 .gw-topo-gw.is-revoked .gw-topo-gw-rect,
-.gw-topo-gw.is-preview .gw-topo-gw-rect,
-.gw-topo-gw.is-otlp .gw-topo-gw-rect {
+.gw-topo-gw.is-preview .gw-topo-gw-rect {
   stroke-dasharray: 5 4;
   fill: #f8fafc;
 }

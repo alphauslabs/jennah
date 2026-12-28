@@ -201,7 +201,7 @@ test("buildGatewayTopology scales columns cleanly across widths", () => {
       keyIds: ["k1"],
     }),
   ];
-  for (const w of [680, 1200]) {
+  for (const w of [680, 1200, 1400]) {
     const layout = buildGatewayTopology({
       ...BASE,
       tokens,
@@ -213,6 +213,8 @@ test("buildGatewayTopology scales columns cleanly across widths", () => {
     const c = layout.callers[0];
     const g = layout.gateways[0];
     const t = layout.targets[0];
+    assert.equal(c.w, t.w);
+    assert.ok(Math.abs(g.w - c.w) <= 2, `columns must stay equal width at ${w}`);
     assert.ok(c.x + c.w < g.x, `caller overlaps gateway at width ${w}`);
     assert.ok(g.x + g.w < t.x, `gateway overlaps target at width ${w}`);
     assert.equal(layout.controlPlane.trunkX, g.x + g.w / 2);
