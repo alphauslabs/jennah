@@ -1044,11 +1044,9 @@ const client = new Anthropic({
                         </td>
                         <td style={{ whiteSpace: "nowrap" }}>
                           {gatewayName(ev.gatewayTokenId, tokens)}
-                          {isPassiveOtlpEvent(ev, tokens) && (
-                            <span className="gw-pill gw-pill-muted" style={{ marginLeft: 6 }}>
-                              OTLP
-                            </span>
-                          )}
+                          <span className="gw-pill gw-pill-muted" style={{ marginLeft: 6 }}>
+                            {isPassiveOtlpEvent(ev, tokens) ? "OTLP" : "GW"}
+                          </span>
                         </td>
                         <td title={ev.keyId || ev.actorId || undefined} style={{ whiteSpace: "nowrap" }}>
                           {callerLabel(ev, apiKeys)}
