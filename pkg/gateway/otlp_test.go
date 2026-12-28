@@ -12,7 +12,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alphauslabs/jennah/pkg/authstore"
 	"github.com/alphauslabs/jennah/pkg/dsstore"
+	"github.com/alphauslabs/jennah/pkg/entitlements"
 	"github.com/alphauslabs/jennah/pkg/gatewaystore"
 	"github.com/alphauslabs/jennah/pkg/token"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
@@ -576,5 +578,246 @@ func TestOTLPReceiverRecordsGatewayVersion(t *testing.T) {
 	st.mu.Unlock()
 	if gotVer != "1.8.2" {
 		t.Fatalf("stored LastSeenVersion = %q, want 1.8.2", gotVer)
+	}
+}
+
+type fakeOTLPPlans struct {
+	ent        authstore.EnterpriseEntitlement
+	graceStart time.Time
+	entErr     error
+}
+
+func (f fakeOTLPPlans) EntitlementFor(_ context.Context, _ string) (authstore.EnterpriseEntitlement, error) {
+	return f.ent, f.entErr
+}
+
+func (f fakeOTLPPlans) GatewayGraceStart(_ context.Context, _ string) (time.Time, error) {
+	return f.graceStart, nil
+}
+
+type fakeOTLPEventMeter struct {
+	paused map[string]bool
+}
+
+func (m fakeOTLPEventMeter) RecordCheck(context.Context, string, entitlements.Tier, time.Time) bool {
+	return false
+}
+
+func (m fakeOTLPEventMeter) MonthlyUsage(context.Context, string) (int64, bool) {
+	return 0, false
+}
+
+func (m fakeOTLPEventMeter) AuditPaused(_ context.Context, entID string) bool {
+	return m.paused[entID]
+}
+
+type trackingBudgetStore struct {
+	*dedupMemStore
+	budgetCalls int
+	lastInc     []bool
+}
+
+func (s *trackingBudgetStore) RecordEvent(ctx context.Context, ev gatewaystore.Event, inc bool) (bool, error) {
+	inserted, err := s.dedupMemStore.RecordEvent(ctx, ev, inc)
+	if err == nil && inserted {
+		s.mu.Lock()
+		s.lastInc = append(s.lastInc, inc)
+		s.mu.Unlock()
+	}
+	return inserted, err
+}
+
+func (s *trackingBudgetStore) RecordBudgetUsage(ctx context.Context, ev gatewaystore.Event) error {
+	s.mu.Lock()
+	s.budgetCalls++
+	s.mu.Unlock()
+	return nil
+}
+
+func TestOTLPPassiveTraceAttributionIsolationAndHealthCheck(t *testing.T) {
+	now := time.Date(2026, 12, 28, 12, 0, 0, 0, time.UTC)
+	tokens, raws := newFakeTokens(t, "ent-a/tok-anthropic")
+	auth := NewGatewayAuthenticator(GatewayAuthConfig{SharedSecret: "op", RequireAuth: true, Tokens: tokens})
+	st := &trackingBudgetStore{dedupMemStore: &dedupMemStore{memGatewayStore: newMemGatewayStore(), seen: map[string]bool{}}}
+	gap := NewTelemetryGapTracker(TelemetryGapConfig{Window: 5 * time.Minute, MinCalls: 1})
+	var updated []string
+
+	rec := NewOTLPReceiver(OTLPConfig{
+		Auth:           auth,
+		Store:          st,
+		OnUsageUpdated: func(ent string) { updated = append(updated, ent) },
+		TelemetryGap:   gap,
+		Now:            func() time.Time { return now },
+		OTLPSink: OTLPSinkConfig{
+			DefaultEnterpriseID: "ent-local",
+		},
+	})
+
+	// Token bearer auth without x-jennah-org-id attributes to ent-a as passive.
+	ctx := metadata.NewIncomingContext(context.Background(), metadata.Pairs("authorization", "Bearer "+raws[0]))
+	req := &coltracepb.ExportTraceServiceRequest{
+		ResourceSpans: []*tracepb.ResourceSpans{{
+			Resource: &resourcepb.Resource{Attributes: []*commonpb.KeyValue{strAttr("service.name", "claude-platform")}},
+			ScopeSpans: []*tracepb.ScopeSpans{{Spans: []*tracepb.Span{
+				{Name: "anthropic.test", TraceId: []byte{1}, SpanId: []byte{1}},
+				{
+					Name:    "anthropic.model_request",
+					TraceId: []byte{2, 2},
+					SpanId:  []byte{2},
+					Attributes: []*commonpb.KeyValue{
+						strAttr("gen_ai.request.model", "claude-sonnet-4"),
+						intAttr("gen_ai.usage.input_tokens", 1000),
+						intAttr("gen_ai.usage.output_tokens", 500),
+						intAttr("gen_ai.usage.cache_read.input_tokens", 200),
+						intAttr("gen_ai.usage.cache_creation.input_tokens", 100),
+					},
+				},
+				{
+					Name:    "chat",
+					TraceId: []byte{3, 3},
+					SpanId:  []byte{3},
+					Attributes: []*commonpb.KeyValue{
+						strAttr(HeaderOrgID, "ent-b"),
+					},
+				},
+			}}},
+		}},
+	}
+
+	resp, err := rec.ExportTraces(ctx, req)
+	if err != nil {
+		t.Fatalf("ExportTraces: %v", err)
+	}
+	if resp.GetPartialSuccess().GetRejectedSpans() != 1 {
+		t.Fatalf("rejected = %d, want 1 (mismatched ent-b)", resp.GetPartialSuccess().GetRejectedSpans())
+	}
+	if len(st.events) != 1 {
+		t.Fatalf("events = %d, want 1 (anthropic.test ignored, ent-b rejected)", len(st.events))
+	}
+	ev := st.events[0]
+	if ev.EnterpriseID != "ent-a" || ev.GatewayTokenID != "tok-anthropic" || ev.AuthType != AuthTypeOTLPAnthropic {
+		t.Fatalf("unexpected event provenance: %+v", ev)
+	}
+	if ev.CachedTokens != 200 || ev.CacheWriteTokens != 100 {
+		t.Fatalf("unexpected cache tokens: %+v", ev)
+	}
+	if len(st.lastInc) != 1 || st.lastInc[0] {
+		t.Fatalf("passive span incremented budgets: %v", st.lastInc)
+	}
+	if len(updated) != 0 {
+		t.Fatalf("passive span triggered OnUsageUpdated: %v", updated)
+	}
+	// TelemetryGapTracker must not count passive spans for tok-anthropic.
+	gap.RecordAllowedLLMCall("ent-a", "tok-anthropic")
+	if snap := gap.Snapshot("ent-a", "tok-anthropic"); snap.IngestedLLMSpans != 0 || !snap.InGap {
+		t.Fatalf("expected passive OTLP span NOT to silence TelemetryGapTracker, got %+v", snap)
+	}
+
+	// Shared secret without org falls back to DefaultEnterpriseID.
+	opCtx := metadata.NewIncomingContext(context.Background(), metadata.Pairs(HeaderGatewaySecret, "op"))
+	if _, err := rec.ExportTraces(opCtx, &coltracepb.ExportTraceServiceRequest{
+		ResourceSpans: []*tracepb.ResourceSpans{{
+			ScopeSpans: []*tracepb.ScopeSpans{{Spans: []*tracepb.Span{{
+				Name:    "gen_ai.chat",
+				TraceId: []byte{4, 4},
+				SpanId:  []byte{4},
+			}}}},
+		}},
+	}); err != nil {
+		t.Fatalf("shared secret ExportTraces: %v", err)
+	}
+	if len(st.events) != 2 || st.events[1].EnterpriseID != "ent-local" || st.events[1].GatewayTokenID != "" || st.events[1].AuthType != AuthTypeOTLP {
+		t.Fatalf("unexpected default enterprise event: %+v", st.events[1])
+	}
+}
+
+func TestOTLPPassiveCapturePrecedencePlanAndAuditPause(t *testing.T) {
+	now := time.Date(2026, 12, 28, 12, 0, 0, 0, time.UTC)
+	tokens, raws := newFakeTokens(t, "ent-a/tok-1")
+	auth := NewGatewayAuthenticator(GatewayAuthConfig{RequireAuth: true, Tokens: tokens})
+	st := &trackingBudgetStore{dedupMemStore: &dedupMemStore{memGatewayStore: newMemGatewayStore(), seen: map[string]bool{}}}
+	ds := &fakeCaptureDS{
+		placements: map[string]*dsstore.Placement{"ent-a/hdr-ds": {Database: "pg"}, "ent-a/attr-ds": {Database: "pg"}},
+		tables: map[string]*dsstore.Table{
+			"ent-a/hdr-ds/gateway_traces":  {LogicalName: "gateway_traces", Status: dsstore.SchemaReady},
+			"ent-a/attr-ds/gateway_traces": {LogicalName: "gateway_traces", Status: dsstore.SchemaReady},
+		},
+	}
+
+	// Capture precedence: attribute > header > operator default.
+	rec := NewOTLPReceiver(OTLPConfig{
+		Auth:     auth,
+		Store:    st,
+		Capturer: NewDatasetCapturer(ds, maskSecretScrubber{}),
+		Now:      func() time.Time { return now },
+		OTLPSink: OTLPSinkConfig{CaptureDataset: "def-ds", CaptureBodies: false},
+	})
+	ctx := metadata.NewIncomingContext(context.Background(), metadata.Pairs(
+		"authorization", "Bearer "+raws[0],
+		HeaderCaptureDataset, "hdr-ds",
+		HeaderCaptureBodies, "true",
+	))
+	if _, err := rec.ExportTraces(ctx, &coltracepb.ExportTraceServiceRequest{
+		ResourceSpans: []*tracepb.ResourceSpans{{
+			ScopeSpans: []*tracepb.ScopeSpans{{Spans: []*tracepb.Span{
+				{
+					Name: "anthropic.messages.create", TraceId: []byte{1}, SpanId: []byte{1},
+					Attributes: []*commonpb.KeyValue{strAttr("gen_ai.prompt", "my SECRET-123")},
+				},
+				{
+					Name: "anthropic.messages.create", TraceId: []byte{2}, SpanId: []byte{2},
+					Attributes: []*commonpb.KeyValue{
+						strAttr("jennah.capture_dataset", "attr-ds"),
+						boolAttr("jennah.capture_bodies", false),
+						strAttr("gen_ai.prompt", "should omit"),
+					},
+				},
+			}}},
+		}},
+	}); err != nil {
+		t.Fatalf("ExportTraces capture: %v", err)
+	}
+	if len(ds.committed) != 2 {
+		t.Fatalf("captured = %d, want 2", len(ds.committed))
+	}
+	if ds.committed[0].Row["prompt_text"] != "my [REDACTED]" {
+		t.Fatalf("header capture prompt = %v, want scrubbed", ds.committed[0].Row["prompt_text"])
+	}
+	if ds.committed[1].Row["prompt_text"] != "" {
+		t.Fatalf("attr override captureBodies=false prompt = %v, want empty", ds.committed[1].Row["prompt_text"])
+	}
+
+	// Metered audit pause skips RecordEvent and leaves budgets untouched by default.
+	pausedRec := NewOTLPReceiver(OTLPConfig{
+		Auth:       auth,
+		Store:      st,
+		EventMeter: fakeOTLPEventMeter{paused: map[string]bool{"ent-a": true}},
+		Now:        func() time.Time { return now },
+	})
+	beforeEvents := len(st.events)
+	if _, err := pausedRec.ExportTraces(ctx, &coltracepb.ExportTraceServiceRequest{
+		ResourceSpans: []*tracepb.ResourceSpans{{
+			ScopeSpans: []*tracepb.ScopeSpans{{Spans: []*tracepb.Span{{Name: "anthropic.model_request", TraceId: []byte{9}, SpanId: []byte{9}}}}},
+		}},
+	}); err != nil {
+		t.Fatalf("paused ExportTraces: %v", err)
+	}
+	if len(st.events) != beforeEvents || st.budgetCalls != 0 {
+		t.Fatalf("paused passive wrote events %d->%d budgetCalls=%d, want unchanged", beforeEvents, len(st.events), st.budgetCalls)
+	}
+
+	// EnforcePlan refuses after 14-day grace.
+	expiredRec := NewOTLPReceiver(OTLPConfig{
+		Auth:        auth,
+		Store:       st,
+		EnforcePlan: true,
+		Plans: fakeOTLPPlans{
+			ent:        authstore.EnterpriseEntitlement{Tier: entitlements.TierFree, TrialEndsAt: now.Add(-20 * 24 * time.Hour)},
+			graceStart: now.Add(-15 * 24 * time.Hour),
+		},
+		Now: func() time.Time { return now },
+	})
+	if _, err := expiredRec.ExportTraces(ctx, &coltracepb.ExportTraceServiceRequest{}); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("expired plan err = %v, want PermissionDenied", err)
 	}
 }

@@ -473,3 +473,16 @@ func TestGatewayFreshFlag(t *testing.T) {
 		t.Fatalf("usage --daily --fresh = path:%q query:%q", gotPath, gotQuery)
 	}
 }
+
+func TestGatewayStatusShowsOTLPHTTPEndpoint(t *testing.T) {
+	answers := map[string]string{
+		"GET /v1/gateway/status": `{"enabled":true,"otlpEnabled":true,"controlPlaneEndpoint":"https://gw.example.com","otlpHttpEndpoint":"https://jennah.example.com"}`,
+	}
+	out, _, _, err := gatewayCall(t, "", FormatTable, answers, "status")
+	if err != nil {
+		t.Fatalf("status: %v", err)
+	}
+	if !strings.Contains(out, "OTLP HTTP ENDPOINT") || !strings.Contains(out, "https://jennah.example.com") {
+		t.Fatalf("status table output missing OTLP HTTP endpoint:\n%s", out)
+	}
+}

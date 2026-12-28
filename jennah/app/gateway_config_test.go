@@ -365,3 +365,69 @@ func TestResolveGatewayBudgetHardeningAndTelemetryGap(t *testing.T) {
 		}
 	}
 }
+
+func TestResolveGatewayOTLPSinkAndHTTP(t *testing.T) {
+	def, err := (&Config{Gateway: &GatewayConfig{Enabled: true}}).ResolveGateway()
+	if err != nil {
+		t.Fatalf("ResolveGateway defaults: %v", err)
+	}
+	if def.OTLPHTTPAddr != "" || def.PublicOTLPHTTPURL != "" ||
+		def.OTLPSink.MaxRequestBytes != gateway.DefaultOTLPMaxRequestBytes ||
+		def.OTLPSink.MetricsTable != gateway.DefaultMetricsTableName ||
+		def.OTLPSink.CountTowardBudgets || def.OTLPSink.CaptureBodies {
+		t.Fatalf("unexpected OTLP sink defaults: %+v", def)
+	}
+
+	custom, err := (&Config{Gateway: &GatewayConfig{
+		Enabled:           true,
+		RequireAuth:       true,
+		OTLPHTTPAddr:      " :4318 ",
+		PublicOTLPHTTPURL: " https://jennah.example.com/ ",
+		OTLPSink: &GatewayOTLPSinkConfig{
+			DefaultEnterpriseID: " ent-local ",
+			CountTowardBudgets:  true,
+			MaxRequestBytes:     4 << 20,
+			CaptureDataset:      " claude-otel ",
+			CaptureBodies:       true,
+			MetricsTable:        " custom_metrics ",
+		},
+	}}).ResolveGateway()
+	if err != nil {
+		t.Fatalf("ResolveGateway custom: %v", err)
+	}
+	if custom.OTLPHTTPAddr != ":4318" || custom.PublicOTLPHTTPURL != "https://jennah.example.com" ||
+		custom.OTLPSink.DefaultEnterpriseID != "ent-local" ||
+		!custom.OTLPSink.CountTowardBudgets ||
+		custom.OTLPSink.MaxRequestBytes != 4<<20 ||
+		custom.OTLPSink.CaptureDataset != "claude-otel" ||
+		!custom.OTLPSink.CaptureBodies ||
+		custom.OTLPSink.MetricsTable != "custom_metrics" {
+		t.Fatalf("unexpected custom OTLP sink config: %+v", custom)
+	}
+
+	for name, tc := range map[string]struct {
+		cfg     GatewayConfig
+		wantSub string
+	}{
+		"publicOTLPHTTPURL without auth": {
+			GatewayConfig{Enabled: true, PublicOTLPHTTPURL: "https://jennah.example.com"},
+			"gateway.publicOTLPHTTPURL",
+		},
+		"publicOTLPHTTPURL with path": {
+			GatewayConfig{Enabled: true, RequireAuth: true, PublicOTLPHTTPURL: "https://jennah.example.com/v1"},
+			"gateway.publicOTLPHTTPURL",
+		},
+		"captureBodies without dataset": {
+			GatewayConfig{Enabled: true, OTLPSink: &GatewayOTLPSinkConfig{CaptureBodies: true}},
+			"gateway.otlpSink.captureBodies",
+		},
+		"negative maxRequestBytes": {
+			GatewayConfig{Enabled: true, OTLPSink: &GatewayOTLPSinkConfig{MaxRequestBytes: -1}},
+			"gateway.otlpSink.maxRequestBytes",
+		},
+	} {
+		if _, err := (&Config{Gateway: &tc.cfg}).ResolveGateway(); err == nil || !strings.Contains(err.Error(), tc.wantSub) {
+			t.Errorf("%s: err = %v, want substring %q", name, err, tc.wantSub)
+		}
+	}
+}

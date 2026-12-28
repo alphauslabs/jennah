@@ -195,8 +195,12 @@ type GatewayConfig struct {
 	// (and TraceService when otlpAddr is empty). Default ":8085".
 	ExtAuthzAddr string `yaml:"extAuthzAddr"`
 	// OTLPAddr is an optional separate TCP listen address for OTLP/gRPC
-	// TraceService (for example, ":4317"). Empty shares ExtAuthzAddr.
+	// TraceService, LogsService, and MetricsService (for example, ":4317").
+	// Empty shares ExtAuthzAddr.
 	OTLPAddr string `yaml:"otlpAddr"`
+	// OTLPHTTPAddr is an optional direct TCP listen address for OTLP/HTTP
+	// (/v1/traces, /v1/logs, and /v1/metrics, for example, ":4318").
+	OTLPHTTPAddr string `yaml:"otlpHTTPAddr"`
 	// SharedSecret is an optional secret reference (env://, file://, aws-sm://,
 	// aws-ssm://, or gcp-sm://) that agentgateway must send in gRPC metadata
 	// header x-jennah-gateway-secret on Check and OTLP Export calls.
@@ -208,6 +212,13 @@ type GatewayConfig struct {
 	// (for example, "https://jennah-gw.example.com"), shown to admins who set one
 	// up. It requires RequireAuth or SharedSecret.
 	PublicControlPlaneURL string `yaml:"publicControlPlaneURL"`
+	// PublicOTLPHTTPURL is the public base URL OTLP/HTTP exporters send
+	// /v1/traces, /v1/logs, and /v1/metrics requests to (for example,
+	// "https://jennah.example.com"). It requires RequireAuth or SharedSecret.
+	PublicOTLPHTTPURL string `yaml:"publicOTLPHTTPURL"`
+	// OTLPSink configures passive OTLP telemetry sink defaults (traces, logs,
+	// and metrics).
+	OTLPSink *GatewayOTLPSinkConfig `yaml:"otlpSink"`
 	// DefaultEffect is "allow" (default) or "deny" when no rule matches.
 	DefaultEffect string `yaml:"defaultEffect"`
 	// FailureMode is "deny" (default, fail-closed) or "allow" (fail-open on
@@ -346,6 +357,28 @@ type GatewayLongContextPriceConfig struct {
 	CacheWriteInputMicrosPer1M int64 `yaml:"cacheWriteInputMicrosPer1M"`
 }
 
+// GatewayOTLPSinkConfig configures passive OTLP telemetry sink defaults.
+type GatewayOTLPSinkConfig struct {
+	// DefaultEnterpriseID is an optional fallback when an OTLP item omits an org
+	// attribute under sharedSecret or unauthenticated local dev.
+	DefaultEnterpriseID string `yaml:"defaultEnterpriseID"`
+	// CountTowardBudgets controls whether passive OTLP telemetry increments
+	// inline GatewayBudgetUsage rollups. Defaults to false.
+	CountTowardBudgets bool `yaml:"countTowardBudgets"`
+	// MaxRequestBytes bounds raw and gzip-decompressed OTLP/HTTP request bodies.
+	// Defaults to 8 MiB (8388608).
+	MaxRequestBytes int `yaml:"maxRequestBytes"`
+	// CaptureDataset is an optional operator default Dataset name for opt-in
+	// trace, event, and metric capture.
+	CaptureDataset string `yaml:"captureDataset"`
+	// CaptureBodies enables prompt, response, and user-prompt body capture by
+	// default. Requires CaptureDataset.
+	CaptureBodies bool `yaml:"captureBodies"`
+	// MetricsTable is the table name inside the capture dataset used for OTLP
+	// metrics. Defaults to "otel_metrics".
+	MetricsTable string `yaml:"metricsTable"`
+}
+
 // GatewayAuditS3Config configures optional gzipped JSONL audit batching to S3.
 type GatewayAuditS3Config struct {
 	Bucket        string `yaml:"bucket"`
@@ -369,9 +402,12 @@ type ResolvedGatewayConfig struct {
 	Enabled                    bool
 	ExtAuthzAddr               string
 	OTLPAddr                   string
+	OTLPHTTPAddr               string
 	SharedSecret               string
 	RequireAuth                bool
 	PublicControlPlaneURL      string
+	PublicOTLPHTTPURL          string
+	OTLPSink                   gateway.OTLPSinkConfig
 	Policy                     gateway.PolicySet
 	FailureMode                gateway.FailureMode
 	StripAuthHeaders           bool
@@ -399,23 +435,54 @@ type ResolvedGatewayConfig struct {
 	AuditS3                    *ResolvedGatewayAuditS3Config
 }
 
-// resolvePublicControlPlaneURL validates gateway.publicControlPlaneURL. A public
-// address without authentication would let anyone call ext_authz and write usage
-// for any enterprise, so that combination is an error.
-func resolvePublicControlPlaneURL(g *GatewayConfig) (string, error) {
-	raw := strings.TrimSpace(g.PublicControlPlaneURL)
+func resolvePublicGatewayURL(field, raw string, g *GatewayConfig) (string, error) {
+	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		return "", nil
 	}
 	u, err := url.Parse(raw)
 	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Hostname() == "" || u.User != nil ||
 		strings.Trim(u.Path, "/") != "" || u.RawQuery != "" || u.Fragment != "" {
-		return "", fmt.Errorf("gateway.publicControlPlaneURL %q must be an http or https URL with only a host and optional port", raw)
+		return "", fmt.Errorf("%s %q must be an http or https URL with only a host and optional port", field, raw)
 	}
 	if !g.RequireAuth && strings.TrimSpace(g.SharedSecret) == "" {
-		return "", errors.New("gateway.publicControlPlaneURL requires gateway.requireAuth or gateway.sharedSecret")
+		return "", fmt.Errorf("%s requires gateway.requireAuth or gateway.sharedSecret", field)
 	}
 	return u.Scheme + "://" + u.Host, nil
+}
+
+// resolvePublicControlPlaneURL validates gateway.publicControlPlaneURL. A public
+// address without authentication would let anyone call ext_authz and write usage
+// for any enterprise, so that combination is an error.
+func resolvePublicControlPlaneURL(g *GatewayConfig) (string, error) {
+	return resolvePublicGatewayURL("gateway.publicControlPlaneURL", g.PublicControlPlaneURL, g)
+}
+
+func resolveOTLPSink(g *GatewayOTLPSinkConfig) (gateway.OTLPSinkConfig, error) {
+	out := gateway.OTLPSinkConfig{
+		MaxRequestBytes: gateway.DefaultOTLPMaxRequestBytes,
+		MetricsTable:    gateway.DefaultMetricsTableName,
+	}
+	if g == nil {
+		return out, nil
+	}
+	out.DefaultEnterpriseID = strings.TrimSpace(g.DefaultEnterpriseID)
+	out.CountTowardBudgets = g.CountTowardBudgets
+	if g.MaxRequestBytes < 0 {
+		return gateway.OTLPSinkConfig{}, fmt.Errorf("gateway.otlpSink.maxRequestBytes %d must be non-negative", g.MaxRequestBytes)
+	}
+	if g.MaxRequestBytes > 0 {
+		out.MaxRequestBytes = g.MaxRequestBytes
+	}
+	out.CaptureDataset = strings.TrimSpace(g.CaptureDataset)
+	out.CaptureBodies = g.CaptureBodies
+	if out.CaptureBodies && out.CaptureDataset == "" {
+		return gateway.OTLPSinkConfig{}, errors.New("gateway.otlpSink.captureBodies requires gateway.otlpSink.captureDataset")
+	}
+	if tbl := strings.TrimSpace(g.MetricsTable); tbl != "" {
+		out.MetricsTable = tbl
+	}
+	return out, nil
 }
 
 // resolveApprovalTerms reads who a static rule asks for approval. Whether the
@@ -469,6 +536,14 @@ func (c *Config) ResolveGateway() (ResolvedGatewayConfig, error) {
 		return ResolvedGatewayConfig{}, fmt.Errorf("gateway.failureMode: %w", err)
 	}
 	publicURL, err := resolvePublicControlPlaneURL(g)
+	if err != nil {
+		return ResolvedGatewayConfig{}, err
+	}
+	publicOTLPURL, err := resolvePublicGatewayURL("gateway.publicOTLPHTTPURL", g.PublicOTLPHTTPURL, g)
+	if err != nil {
+		return ResolvedGatewayConfig{}, err
+	}
+	otlpSink, err := resolveOTLPSink(g.OTLPSink)
 	if err != nil {
 		return ResolvedGatewayConfig{}, err
 	}
@@ -682,9 +757,12 @@ func (c *Config) ResolveGateway() (ResolvedGatewayConfig, error) {
 		Enabled:               true,
 		ExtAuthzAddr:          addr,
 		OTLPAddr:              strings.TrimSpace(g.OTLPAddr),
+		OTLPHTTPAddr:          strings.TrimSpace(g.OTLPHTTPAddr),
 		SharedSecret:          strings.TrimSpace(g.SharedSecret),
 		RequireAuth:           g.RequireAuth,
 		PublicControlPlaneURL: publicURL,
+		PublicOTLPHTTPURL:     publicOTLPURL,
+		OTLPSink:              otlpSink,
 		Policy: gateway.PolicySet{
 			DefaultEffect: defEffect,
 			Rules:         rules,

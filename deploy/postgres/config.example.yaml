@@ -68,9 +68,18 @@ gateway:
   enabled: true
   extAuthzAddr: ":8085"
   # otlpAddr: ":4317" # optional separate OTLP/gRPC port (defaults to sharing extAuthzAddr)
+  # otlpHTTPAddr: ":4318" # optional direct OTLP/HTTP listener (/v1/traces, /v1/logs, /v1/metrics)
   # sharedSecret: "env://JENNAH_GATEWAY_SHARED_SECRET"
   # requireAuth: true # for remote gateways: refuse any without sharedSecret or an active jennah_gw_ token
   # publicControlPlaneURL: "https://jennah-gw.example.com" # address remote gateways use; needs requireAuth or sharedSecret
+  # publicOTLPHTTPURL: "https://jennah.example.com" # public OTLP/HTTP base URL; needs requireAuth or sharedSecret
+  # otlpSink:
+  #   defaultEnterpriseID: "" # optional fallback when org attr is omitted under sharedSecret/local dev
+  #   countTowardBudgets: false # keep passive OTLP isolated from inline budgets by default
+  #   maxRequestBytes: 8388608 # max raw or gzip-decompressed OTLP/HTTP body size (8 MiB)
+  #   captureDataset: "" # optional default dataset name for opt-in trace/event/metric capture
+  #   captureBodies: false # requires captureDataset when true
+  #   metricsTable: "otel_metrics" # logical table name inside captureDataset for OTLP metrics
   defaultEffect: "allow" # or "deny" for strict model/tool allowlisting
   # failureMode: "deny" # default "deny" (fail-closed, HTTP 503 on store error); "allow" degrades transient store and extension errors while keeping auth, static YAML guardrails, header stripping, and requireApproval holds enforced
   stripAuthHeaders: true

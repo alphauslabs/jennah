@@ -45,6 +45,8 @@ export interface GatewayStatus {
   operatorPolicies: GatewayPolicy[];
   // Address remote gateways connect to, or "" when the deployment sets none.
   controlPlaneEndpoint: string;
+  // Public OTLP/HTTP base URL for /v1/traces, /v1/logs, and /v1/metrics, or "" when unset.
+  otlpHttpEndpoint: string;
   // The most active gateway tokens the plan allows (0 when no limit applies),
   // and how many the enterprise has.
   maxGatewayTokens: number;
@@ -401,6 +403,7 @@ export function normalizeStatus(raw: unknown): GatewayStatus {
     bodyRedactionActive: asBool(o.bodyRedactionActive),
     operatorPolicies: ops,
     controlPlaneEndpoint: asStr(o.controlPlaneEndpoint),
+    otlpHttpEndpoint: asStr(o.otlpHttpEndpoint),
     maxGatewayTokens: asNum(o.maxGatewayTokens),
     activeGatewayTokens: asNum(o.activeGatewayTokens),
     monthlyGatewayEventsLimit: asNum(o.monthlyGatewayEventsLimit),

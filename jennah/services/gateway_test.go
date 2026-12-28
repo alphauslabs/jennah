@@ -418,7 +418,12 @@ func TestGetGatewayStatusRetentionAndEventLimits(t *testing.T) {
 	reg.SetGatewayEventMeter(meter)
 
 	st := newFakeGatewayStore()
-	cfg := app.Config{Gateway: &app.GatewayConfig{Enabled: true, EventRetentionDays: 90}}
+	cfg := app.Config{Gateway: &app.GatewayConfig{
+		Enabled:            true,
+		RequireAuth:        true,
+		PublicOTLPHTTPURL:  "https://jennah.example.com",
+		EventRetentionDays: 90,
+	}}
 
 	metered := NewGateway(context.Background(), &app.Data{
 		Config:       cfg,
@@ -444,10 +449,11 @@ func TestGetGatewayStatusRetentionAndEventLimits(t *testing.T) {
 		t.Fatalf("Scale GetGatewayStatus: %v", err)
 	}
 	if resp.GetEventRetentionDays() != 90 || resp.GetMonthlyGatewayEventsLimit() != 2_500_000 ||
-		resp.GetMonthlyGatewayEventsUsed() != 2_500_000 || !resp.GetAuditStoragePaused() {
-		t.Fatalf("Scale status = retention:%d limit:%d used:%d paused:%v",
+		resp.GetMonthlyGatewayEventsUsed() != 2_500_000 || !resp.GetAuditStoragePaused() ||
+		resp.GetOtlpHttpEndpoint() != "https://jennah.example.com" {
+		t.Fatalf("Scale status = retention:%d limit:%d used:%d paused:%v otlp:%q",
 			resp.GetEventRetentionDays(), resp.GetMonthlyGatewayEventsLimit(),
-			resp.GetMonthlyGatewayEventsUsed(), resp.GetAuditStoragePaused())
+			resp.GetMonthlyGatewayEventsUsed(), resp.GetAuditStoragePaused(), resp.GetOtlpHttpEndpoint())
 	}
 	if len(meter.order) != 2 || meter.order[0] != "usage" || meter.order[1] != "paused" {
 		t.Fatalf("meter call order = %v, want [usage paused]", meter.order)

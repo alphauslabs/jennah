@@ -26,6 +26,7 @@ export default function RemoteGateways({
   onTokens,
   loadFailed,
   controlPlaneEndpoint,
+  otlpHttpEndpoint = "",
   maxTokens,
   canCreate,
   canRevoke,
@@ -45,6 +46,7 @@ export default function RemoteGateways({
   onTokens: (next: GatewayToken[]) => void;
   loadFailed: boolean;
   controlPlaneEndpoint: string;
+  otlpHttpEndpoint?: string;
   // The plan's limit on active tokens, or 0 when none applies.
   maxTokens: number;
   canCreate: boolean;
@@ -197,6 +199,13 @@ export default function RemoteGateways({
       <p className="muted" style={{ marginTop: 0 }}>
         Run <code>agentgateway</code> in your own network and have it check each request with Jennah. Create one
         token per gateway, so you can tell their traffic apart and revoke one on its own. Tokens do not expire.
+        {otlpHttpEndpoint && (
+          <>
+            {" "}You can also mint a dedicated token for passive OTLP telemetry sinks pointed at{" "}
+            <code>{otlpHttpEndpoint}</code> (<code>/v1/traces</code>, <code>/v1/logs</code>, and{" "}
+            <code>/v1/metrics</code>).
+          </>
+        )}
       </p>
 
       {error && <div className="gw-error" role="alert">{error}</div>}

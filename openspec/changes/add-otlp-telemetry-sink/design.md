@@ -111,7 +111,7 @@ gateway:
     captureBodies: false      # Must pair with non-empty captureDataset
     metricsTable: "otel_metrics"
 ```
-Add `string otlp_http_endpoint = 15;` to `GetGatewayStatusResponse` in `alphauslabs/jennah-api/jennah/gateway/v1/gateway.proto`.
+Add `string otlp_http_endpoint = 17;` to `GetGatewayStatusResponse` in `alphauslabs/jennah-api/jennah/gateway/v1/gateway.proto`.
 
 ## Risks / Trade-offs
 

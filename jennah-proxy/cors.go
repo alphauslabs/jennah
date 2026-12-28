@@ -24,10 +24,9 @@ func withCORS(h http.Handler, extraOrigins string) http.Handler {
 		}
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// The MCP endpoint is not for browsers and is never offered to one: no CORS
-		// headers, and no preflight answered on its behalf. It refuses any request
-		// carrying an Origin itself (add-remote-mcp).
-		if r.URL.Path == mcpPath || strings.HasPrefix(r.URL.Path, mcpPathPrefix) {
+		// The MCP and OTLP endpoints are not for browsers and are never offered to
+		// one: no CORS headers, and no preflight answered on their behalf.
+		if r.URL.Path == mcpPath || strings.HasPrefix(r.URL.Path, mcpPathPrefix) || isOTLPPath(r.URL.Path) {
 			h.ServeHTTP(w, r)
 			return
 		}

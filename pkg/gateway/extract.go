@@ -24,6 +24,7 @@ const (
 	HeaderModel            = "x-jennah-model"
 	HeaderMCPTool          = "x-jennah-mcp-tool"
 	HeaderCaptureDataset   = "x-jennah-capture-dataset"
+	HeaderCaptureBodies    = "x-jennah-capture-bodies"
 	HeaderApprovalID       = "x-jennah-approval-id"
 	HeaderApprovalRequired = "x-jennah-approval-required"
 	HeaderGatewaySecret    = "x-jennah-gateway-secret"

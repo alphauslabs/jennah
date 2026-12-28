@@ -40,6 +40,7 @@ var (
 	corsOrigins         = goflag.String("cors-origins", "", "Comma-separated exact origins allowed to call the API from a browser (e.g. https://app.example.com). Loopback origins are always allowed for local dev.")
 	publicBaseURL       = goflag.String("public-base-url", "", "Public origin of the proxy (e.g. https://jennah.example.com), used to build absolute device-login redirect URIs and OAuth metadata URLs. Falls back to https://<request-host> (or http:// for plain-HTTP loopback) when empty.")
 	consoleBaseURL      = goflag.String("console-base-url", "", "Public origin of the Web Console (e.g. https://app.example.com). When set, enables MCP OAuth 2.1 discovery and /oauth/* endpoints on jennah-proxy.")
+	otlpEndpoint        = goflag.String("otlp-endpoint", "", "Target jennah OTLP/gRPC server (for example, 127.0.0.1:8085) for POST /v1/traces, /v1/logs, and /v1/metrics. Unset returns HTTP 501.")
 	enableManagedAgents = goflag.Bool("enable-managed-agents", defaultEnableManagedAgents == "true", "Publish Enterprise managed-agents MCP tools (list_managed_agents and describe_managed_agent) on /mcp")
 )
 
@@ -163,7 +164,14 @@ func run() error {
 	mcph.enableManagedAgents = *enableManagedAgents
 	mcph.oauthEnabled = oauthh != nil
 	mcph.publicBaseURL = *publicBaseURL
-	mux := newMuxWithOAuth(authh, billingh, oauthh, mcph, gwMux)
+	otlph, closeOTLP, err := newOTLPHandler(*otlpEndpoint)
+	if err != nil {
+		return err
+	}
+	if closeOTLP != nil {
+		defer closeOTLP()
+	}
+	mux := newMuxWithOAuthAndOTLP(authh, billingh, oauthh, mcph, otlph, gwMux)
 
 	srv := &http.Server{Addr: *listenAddr, Handler: withCORS(mux, *corsOrigins)}
 
@@ -216,6 +224,10 @@ func newMux(authh *authHandlers, billingh *billingHandlers, mcph http.Handler, g
 }
 
 func newMuxWithOAuth(authh *authHandlers, billingh *billingHandlers, oauthh *oauthHandlers, mcph http.Handler, gwMux http.Handler) *http.ServeMux {
+	return newMuxWithOAuthAndOTLP(authh, billingh, oauthh, mcph, nil, gwMux)
+}
+
+func newMuxWithOAuthAndOTLP(authh *authHandlers, billingh *billingHandlers, oauthh *oauthHandlers, mcph http.Handler, otlph http.Handler, gwMux http.Handler) *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", handleHealthz)
 	mux.HandleFunc("/auth/google/login", authh.googleLogin)
@@ -273,6 +285,12 @@ func newMuxWithOAuth(authh *authHandlers, billingh *billingHandlers, oauthh *oau
 		mux.HandleFunc(oauthTokenPath, oauthh.token)
 		mux.HandleFunc(oauthRevokePath, oauthh.revoke)
 	}
+	if otlph == nil {
+		otlph = unconfiguredOTLPHandler()
+	}
+	mux.Handle("/v1/traces", otlph)
+	mux.Handle("/v1/logs", otlph)
+	mux.Handle("/v1/metrics", otlph)
 	mux.Handle(mcpPath, mcph)
 	mux.Handle(mcpPathPrefix, mcph)
 	mux.Handle("/", gwMux)

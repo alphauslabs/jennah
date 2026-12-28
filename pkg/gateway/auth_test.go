@@ -382,3 +382,35 @@ func TestOTLPGatewayTokenBindsEnterprise(t *testing.T) {
 		t.Fatalf("revoked token err = %v, want Unauthenticated", err)
 	}
 }
+
+func TestGatewayAuthenticatorBearerAndPrecedence(t *testing.T) {
+	tokens, raws := newFakeTokens(t, "ent-a/tok-otlp")
+	valid := raws[0]
+	bound := GatewayAuthResult{EnterpriseID: "ent-a", TokenID: "tok-otlp"}
+	a := NewGatewayAuthenticator(GatewayAuthConfig{SharedSecret: "op", RequireAuth: true, Tokens: tokens})
+
+	for _, tc := range []struct {
+		name string
+		md   metadata.MD
+		want GatewayAuthResult
+		code codes.Code
+	}{
+		{"bearer gateway token", metadata.Pairs("authorization", "Bearer "+valid), bound, codes.OK},
+		{"bearer lowercase and whitespace", metadata.Pairs("authorization", "  bearer   "+valid+"  "), bound, codes.OK},
+		{"bearer shared secret", metadata.Pairs("authorization", "Bearer op"), GatewayAuthResult{}, codes.OK},
+		{"header secret wins over invalid bearer", metadata.Pairs(HeaderGatewaySecret, valid, "authorization", "Bearer wrong"), bound, codes.OK},
+		{"invalid header secret does not fall back to valid bearer", metadata.Pairs(HeaderGatewaySecret, "wrong", "authorization", "Bearer "+valid), GatewayAuthResult{}, codes.Unauthenticated},
+		{"empty header secret falls back to bearer", metadata.Pairs(HeaderGatewaySecret, "", "authorization", "Bearer "+valid), bound, codes.OK},
+		{"non-bearer scheme rejected", metadata.Pairs("authorization", "Basic "+valid), GatewayAuthResult{}, codes.Unauthenticated},
+		{"empty bearer rejected", metadata.Pairs("authorization", "Bearer   "), GatewayAuthResult{}, codes.Unauthenticated},
+		{"missing headers rejected", metadata.MD{}, GatewayAuthResult{}, codes.Unauthenticated},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := metadata.NewIncomingContext(context.Background(), tc.md)
+			got, err := a.Authenticate(ctx)
+			if status.Code(err) != tc.code || got != tc.want {
+				t.Fatalf("Authenticate = (%+v, %v), want (%+v, %s)", got, err, tc.want, tc.code)
+			}
+		})
+	}
+}

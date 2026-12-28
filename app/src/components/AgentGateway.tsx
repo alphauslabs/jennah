@@ -1544,6 +1544,7 @@ const client = new Anthropic({
           onTokens={setTokens}
           loadFailed={props.initialTokens === null}
           controlPlaneEndpoint={props.status.controlPlaneEndpoint}
+          otlpHttpEndpoint={props.status.otlpHttpEndpoint}
           maxTokens={props.status.maxGatewayTokens}
           canCreate={canWritePolicies}
           canRevoke={props.canManagePolicies}
@@ -1576,6 +1577,29 @@ const client = new Anthropic({
 
           <h3 style={{ fontSize: 14, marginBottom: 4 }}>Anthropic SDK (TypeScript)</h3>
           <pre className="gw-code">{anthropicSnippet}</pre>
+
+          {props.status.otlpHttpEndpoint && (
+            <>
+              <h3 style={{ fontSize: 16, marginTop: 24, marginBottom: 4 }}>OTLP Telemetry Sink (passive audit and usage)</h3>
+              <p className="muted" style={{ marginTop: 0 }}>
+                Export telemetry directly to <code>{props.status.otlpHttpEndpoint}</code> using a dedicated{" "}
+                <code>jennah_gw_...</code> gateway token created in the Gateways tab. Passive OTLP exports record
+                audit events and daily usage without incrementing inline budgets by default.
+              </p>
+
+              <h4 style={{ fontSize: 13.5, marginBottom: 4 }}>Claude Code (OTel logs and metrics)</h4>
+              <pre className="gw-code">{`export CLAUDE_CODE_ENABLE_TELEMETRY=1
+export OTEL_LOGS_EXPORTER=otlp
+export OTEL_METRICS_EXPORTER=otlp
+export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
+export OTEL_EXPORTER_OTLP_ENDPOINT="${props.status.otlpHttpEndpoint}"
+export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer $JENNAH_GATEWAY_TOKEN"`}</pre>
+
+              <h4 style={{ fontSize: 13.5, marginBottom: 4 }}>Claude Platform Console (server-side traces)</h4>
+              <pre className="gw-code">{`Endpoint: ${props.status.otlpHttpEndpoint}/v1/traces
+Header:   Authorization: Bearer $JENNAH_GATEWAY_TOKEN`}</pre>
+            </>
+          )}
         </section>
       )}
     </div>

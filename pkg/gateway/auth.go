@@ -101,14 +101,22 @@ func newGatewayTokenLRU() *simplelru.LRU {
 	return lru
 }
 
-// Authenticate checks the x-jennah-gateway-secret gRPC metadata of an incoming
-// call. The error is a gRPC status: Unauthenticated for a missing or refused
-// credential, and Unavailable when the token store cannot answer.
+// Authenticate checks the x-jennah-gateway-secret gRPC metadata (or, when it
+// is absent or empty, Authorization: Bearer <token>) of an incoming call. The
+// error is a gRPC status: Unauthenticated for a missing or refused credential,
+// and Unavailable when the token store cannot answer.
 func (a *GatewayAuthenticator) Authenticate(ctx context.Context) (GatewayAuthResult, error) {
 	var presented string
 	if md, ok := metadata.FromIncomingContext(ctx); ok {
 		if vals := md.Get(HeaderGatewaySecret); len(vals) > 0 {
 			presented = vals[0]
+		}
+		if presented == "" {
+			if vals := md.Get("authorization"); len(vals) > 0 {
+				if tok, ok := parseBearerToken(vals[0]); ok {
+					presented = tok
+				}
+			}
 		}
 	}
 	if a.cfg.SharedSecret != "" && subtle.ConstantTimeCompare([]byte(presented), []byte(a.cfg.SharedSecret)) == 1 {
@@ -124,6 +132,18 @@ func (a *GatewayAuthenticator) Authenticate(ctx context.Context) (GatewayAuthRes
 		return GatewayAuthResult{}, errInvalidGatewayCredential()
 	}
 	return GatewayAuthResult{}, nil
+}
+
+func parseBearerToken(header string) (string, bool) {
+	s := strings.TrimSpace(header)
+	if len(s) < 7 || !strings.EqualFold(s[:7], "bearer ") {
+		return "", false
+	}
+	tok := strings.TrimSpace(s[7:])
+	if tok == "" {
+		return "", false
+	}
+	return tok, true
 }
 
 func errInvalidGatewayCredential() error {

@@ -8,19 +8,30 @@ import (
 	"sync"
 	"time"
 
+	"github.com/alphauslabs/jennah/pkg/authstore"
+	"github.com/alphauslabs/jennah/pkg/entitlements"
 	"github.com/alphauslabs/jennah/pkg/extension"
 	"github.com/alphauslabs/jennah/pkg/gatewaystore"
 	"github.com/golang/glog"
 	"github.com/google/uuid"
 	"github.com/hashicorp/golang-lru/simplelru"
+	collogspb "go.opentelemetry.io/proto/otlp/collector/logs/v1"
+	colmetricspb "go.opentelemetry.io/proto/otlp/collector/metrics/v1"
 	coltracepb "go.opentelemetry.io/proto/otlp/collector/trace/v1"
 	commonpb "go.opentelemetry.io/proto/otlp/common/v1"
 	tracepb "go.opentelemetry.io/proto/otlp/trace/v1"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/metadata"
+	"google.golang.org/grpc/status"
 )
 
 const (
 	gatewayVersionWriteCooldown = 30 * time.Second
 	gatewayVersionWriteTimeout  = 5 * time.Second
+
+	AuthTypeOTLP           = "otlp"
+	AuthTypeOTLPAnthropic  = "otlp_anthropic"
+	AuthTypeOTLPClaudeCode = "otlp_claude_code"
 )
 
 type cachedTokenVersion struct {
@@ -28,10 +39,39 @@ type cachedTokenVersion struct {
 	writtenAt time.Time
 }
 
+// OTLPSinkConfig configures passive OTLP telemetry sink defaults.
+type OTLPSinkConfig struct {
+	// DefaultEnterpriseID is an optional fallback when an OTLP item omits an org
+	// attribute under sharedSecret or unauthenticated local dev.
+	DefaultEnterpriseID string
+	// CountTowardBudgets controls whether passive OTLP telemetry increments
+	// inline GatewayBudgetUsage rollups. Defaults to false.
+	CountTowardBudgets bool
+	// MaxRequestBytes bounds raw and gzip-decompressed OTLP/HTTP request bodies.
+	// Defaults to DefaultOTLPMaxRequestBytes (8 MiB).
+	MaxRequestBytes int
+	// CaptureDataset is an optional operator default Dataset name for opt-in
+	// trace, event, and metric capture.
+	CaptureDataset string
+	// CaptureBodies enables prompt, response, and user-prompt body capture by
+	// default. Requires CaptureDataset.
+	CaptureBodies bool
+	// MetricsTable is the logical table name inside the capture dataset used for
+	// OTLP metrics. Defaults to DefaultMetricsTableName ("otel_metrics").
+	MetricsTable string
+}
+
+// OTLPPlanLookup checks an enterprise's current tier and gateway grace start
+// when EnforcePlan is enabled on OTLPReceiver. authstore.Backend satisfies it.
+type OTLPPlanLookup interface {
+	GatewayPlanLookup
+	EntitlementFor(ctx context.Context, enterpriseID string) (authstore.EnterpriseEntitlement, error)
+}
+
 // OTLPConfig wires dependencies into OTLPReceiver.
 type OTLPConfig struct {
-	// Auth authenticates the exporting agentgateway. Nil accepts any caller, for
-	// local development only.
+	// Auth authenticates the exporting agentgateway or OTLP client. Nil accepts
+	// any caller, for local development only.
 	Auth               *GatewayAuthenticator
 	Store              gatewaystore.Backend
 	Prices             *PriceSource // nil uses the prices in Store, then the built-in table
@@ -45,15 +85,23 @@ type OTLPConfig struct {
 	// is used.
 	EventRetentionDaysFor func(ctx context.Context, enterpriseID string) int
 	// EventMeter reports whether storing new GatewayEvents audit rows is
-	// currently paused for an enterprise. When paused, OTLPReceiver still
-	// updates GatewayBudgetUsage via Store.RecordBudgetUsage.
+	// currently paused for an enterprise. When paused, active agentgateway spans
+	// (or passive items with CountTowardBudgets enabled) still update
+	// GatewayBudgetUsage via Store.RecordBudgetUsage.
 	EventMeter extension.GatewayEventMeter
-	Now        func() time.Time
+	// EnforcePlan refuses OTLP exports for an enterprise whose plan stopped
+	// including the gateway more than entitlements.GatewayGrace ago.
+	EnforcePlan bool
+	// Plans resolves enterprise tier and grace start when EnforcePlan is true.
+	Plans OTLPPlanLookup
+	// OTLPSink configures passive OTLP sink defaults.
+	OTLPSink OTLPSinkConfig
+	Now      func() time.Time
 }
 
-// OTLPReceiver implements opentelemetry.proto.collector.trace.v1.TraceServiceServer
-// to ingest agentgateway LLM and MCP spans directly into Jennah's gatewaystore,
-// budget usage rollups, opt-in dataset capture, and optional S3 audit sink.
+// OTLPReceiver implements OTLP TraceService, LogsService, and MetricsService
+// ingestion into Jennah's gatewaystore, opt-in dataset capture, and optional S3
+// audit sink.
 type OTLPReceiver struct {
 	coltracepb.UnimplementedTraceServiceServer
 	cfg OTLPConfig
@@ -62,7 +110,28 @@ type OTLPReceiver struct {
 	seenVersions *simplelru.LRU // GatewayAuthResult -> cachedTokenVersion
 }
 
-var _ coltracepb.TraceServiceServer = (*OTLPReceiver)(nil)
+type otlpLogsServer struct {
+	collogspb.UnimplementedLogsServiceServer
+	r *OTLPReceiver
+}
+
+func (s otlpLogsServer) Export(ctx context.Context, req *collogspb.ExportLogsServiceRequest) (*collogspb.ExportLogsServiceResponse, error) {
+	return s.r.ExportLogs(ctx, req)
+}
+
+type otlpMetricsServer struct {
+	colmetricspb.UnimplementedMetricsServiceServer
+	r *OTLPReceiver
+}
+
+func (s otlpMetricsServer) Export(ctx context.Context, req *colmetricspb.ExportMetricsServiceRequest) (*colmetricspb.ExportMetricsServiceResponse, error) {
+	return s.r.ExportMetrics(ctx, req)
+}
+
+var (
+	_ coltracepb.TraceServiceServer = (*OTLPReceiver)(nil)
+	_ OTLPExporter                  = (*OTLPReceiver)(nil)
+)
 
 // NewOTLPReceiver constructs an OTLPReceiver from cfg.
 func NewOTLPReceiver(cfg OTLPConfig) *OTLPReceiver {
@@ -78,10 +147,158 @@ func NewOTLPReceiver(cfg OTLPConfig) *OTLPReceiver {
 	if cfg.Auth == nil {
 		cfg.Auth = NewGatewayAuthenticator(GatewayAuthConfig{})
 	}
+	if cfg.OTLPSink.MaxRequestBytes <= 0 {
+		cfg.OTLPSink.MaxRequestBytes = DefaultOTLPMaxRequestBytes
+	}
+	cfg.OTLPSink.DefaultEnterpriseID = strings.TrimSpace(cfg.OTLPSink.DefaultEnterpriseID)
+	cfg.OTLPSink.CaptureDataset = strings.TrimSpace(cfg.OTLPSink.CaptureDataset)
+	cfg.OTLPSink.MetricsTable = strings.TrimSpace(cfg.OTLPSink.MetricsTable)
+	if cfg.OTLPSink.MetricsTable == "" {
+		cfg.OTLPSink.MetricsTable = DefaultMetricsTableName
+	}
+	if cfg.OTLPSink.CaptureBodies && cfg.OTLPSink.CaptureDataset == "" {
+		cfg.OTLPSink.CaptureBodies = false
+	}
 	return &OTLPReceiver{
 		cfg:          cfg,
 		seenVersions: newGatewayTokenLRU(),
 	}
+}
+
+// LogsServiceServer returns a collogspb.LogsServiceServer backed by r.
+func (r *OTLPReceiver) LogsServiceServer() collogspb.LogsServiceServer {
+	return otlpLogsServer{r: r}
+}
+
+// MetricsServiceServer returns a colmetricspb.MetricsServiceServer backed by r.
+func (r *OTLPReceiver) MetricsServiceServer() colmetricspb.MetricsServiceServer {
+	return otlpMetricsServer{r: r}
+}
+
+func (r *OTLPReceiver) checkPlan(ctx context.Context, enterpriseID string) error {
+	if !r.cfg.EnforcePlan || r.cfg.Plans == nil || enterpriseID == "" {
+		return nil
+	}
+	ent, err := r.cfg.Plans.EntitlementFor(ctx, enterpriseID)
+	if err != nil {
+		glog.Errorf("gateway otlp: entitlement lookup failed for enterprise %s: %v", enterpriseID, err)
+		return status.Error(codes.Unavailable, "gateway plan store is temporarily unavailable")
+	}
+	st, _ := entitlements.NewState(ent.Tier, ent.TrialEndsAt)
+	if st.Ent().GatewayGovernance {
+		return nil
+	}
+	start, err := r.cfg.Plans.GatewayGraceStart(ctx, enterpriseID)
+	if err != nil {
+		glog.Errorf("gateway otlp: grace start lookup failed for enterprise %s: %v", enterpriseID, err)
+		return status.Error(codes.Unavailable, "gateway plan store is temporarily unavailable")
+	}
+	if entitlements.GatewayStopped(st, start, r.cfg.Now()) {
+		return status.Error(codes.PermissionDenied, "This enterprise's plan no longer includes the agent gateway. Move to a plan that includes it to restore the gateway.")
+	}
+	return nil
+}
+
+type otlpPlanMemo struct {
+	r    *OTLPReceiver
+	seen map[string]error
+}
+
+func newOTLPPlanMemo(r *OTLPReceiver) *otlpPlanMemo {
+	return &otlpPlanMemo{r: r, seen: make(map[string]error)}
+}
+
+func (m *otlpPlanMemo) check(ctx context.Context, enterpriseID string) error {
+	if !m.r.cfg.EnforcePlan || m.r.cfg.Plans == nil || enterpriseID == "" {
+		return nil
+	}
+	if err, ok := m.seen[enterpriseID]; ok {
+		return err
+	}
+	err := m.r.checkPlan(ctx, enterpriseID)
+	m.seen[enterpriseID] = err
+	return err
+}
+
+func (r *OTLPReceiver) resolveAttribution(gw GatewayAuthResult, attrs map[string]*commonpb.AnyValue) (orgID string, passive bool, mismatch bool, skip bool) {
+	explicitOrg := firstString(attrs, HeaderOrgID, "jennah.org_id", "org_id")
+	hasGatewayProvenance := firstString(attrs, HeaderOrgID) != "" || firstString(attrs, HeaderAuthType) != ""
+	if explicitOrg != "" {
+		if gw.EnterpriseID != "" && explicitOrg != gw.EnterpriseID {
+			return "", false, true, false
+		}
+		return explicitOrg, !hasGatewayProvenance, false, false
+	}
+	if gw.EnterpriseID != "" {
+		return gw.EnterpriseID, true, false, false
+	}
+	if r.cfg.OTLPSink.DefaultEnterpriseID != "" {
+		return r.cfg.OTLPSink.DefaultEnterpriseID, true, false, false
+	}
+	return "", false, false, true
+}
+
+func (r *OTLPReceiver) resolveCapture(ctx context.Context, attrs map[string]*commonpb.AnyValue) (dataset string, captureBodies bool) {
+	dataset = firstString(attrs, "jennah.capture_dataset", HeaderCaptureDataset, "capture_dataset")
+	attrBodies, hasAttrBodies := firstBoolOK(attrs, "jennah.capture_bodies", HeaderCaptureBodies, "capture_bodies")
+	if hasAttrBodies {
+		captureBodies = attrBodies
+	}
+
+	var mdHeaderDS string
+	var mdHeaderBodies bool
+	var hasHeaderBodies bool
+	if md, ok := metadata.FromIncomingContext(ctx); ok {
+		if vals := md.Get(HeaderCaptureDataset); len(vals) > 0 {
+			mdHeaderDS = strings.TrimSpace(vals[0])
+		}
+		if vals := md.Get(HeaderCaptureBodies); len(vals) > 0 {
+			if b, err := strconv.ParseBool(strings.TrimSpace(vals[0])); err == nil {
+				mdHeaderBodies = b
+				hasHeaderBodies = true
+			}
+		}
+	}
+
+	if dataset == "" {
+		dataset = mdHeaderDS
+	}
+	if dataset == "" {
+		dataset = r.cfg.OTLPSink.CaptureDataset
+	}
+	if !hasAttrBodies {
+		if hasHeaderBodies {
+			captureBodies = mdHeaderBodies
+		} else {
+			captureBodies = r.cfg.OTLPSink.CaptureBodies
+		}
+	}
+	if dataset == "" {
+		captureBodies = false
+	}
+	return dataset, captureBodies
+}
+
+func mergeAttrs(resAttrs map[string]*commonpb.AnyValue, itemKVs []*commonpb.KeyValue) map[string]*commonpb.AnyValue {
+	attrs := make(map[string]*commonpb.AnyValue, len(resAttrs)+len(itemKVs))
+	for k, v := range resAttrs {
+		attrs[k] = v
+	}
+	for _, kv := range itemKVs {
+		attrs[kv.GetKey()] = kv.GetValue()
+	}
+	return attrs
+}
+
+func passiveTraceAuthType(spanName string, attrs map[string]*commonpb.AnyValue) string {
+	svc := strings.ToLower(firstString(attrs, "service.name"))
+	if strings.HasPrefix(spanName, "anthropic.") || svc == "claude-platform" {
+		return AuthTypeOTLPAnthropic
+	}
+	if strings.HasPrefix(spanName, "claude_code.") || svc == "claude-code" || svc == "claude-code-desktop" {
+		return AuthTypeOTLPClaudeCode
+	}
+	return AuthTypeOTLP
 }
 
 func (r *OTLPReceiver) retentionDays(ctx context.Context, enterpriseID string) int {
@@ -93,62 +310,97 @@ func (r *OTLPReceiver) retentionDays(ctx context.Context, enterpriseID string) i
 	return r.cfg.EventRetentionDays
 }
 
-// Export processes an OTLP ExportTraceServiceRequest batch from agentgateway
-// (or an upstream OpenTelemetry Collector).
+// Export implements coltracepb.TraceServiceServer by delegating to ExportTraces.
 func (r *OTLPReceiver) Export(ctx context.Context, req *coltracepb.ExportTraceServiceRequest) (*coltracepb.ExportTraceServiceResponse, error) {
+	return r.ExportTraces(ctx, req)
+}
+
+// ExportTraces processes an OTLP ExportTraceServiceRequest batch from
+// agentgateway, Claude Platform, Claude Code, or an OpenTelemetry Collector.
+func (r *OTLPReceiver) ExportTraces(ctx context.Context, req *coltracepb.ExportTraceServiceRequest) (*coltracepb.ExportTraceServiceResponse, error) {
 	gw, err := r.cfg.Auth.Authenticate(ctx)
 	if err != nil {
 		return nil, err
+	}
+	if gw.EnterpriseID != "" {
+		if err := r.checkPlan(ctx, gw.EnterpriseID); err != nil {
+			return nil, err
+		}
 	}
 	if r.cfg.Store == nil {
 		return &coltracepb.ExportTraceServiceResponse{}, nil
 	}
 
-	var rejected, mismatched int64
+	var rejected, mismatched, planDenied, accepted int64
+	var lastPlanErr error
 	updatedEnts := map[string]struct{}{}
+	plans := newOTLPPlanMemo(r)
 
 	for _, rs := range req.GetResourceSpans() {
 		resAttrs := attrsToMap(rs.GetResource().GetAttributes())
-		if gw.EnterpriseID != "" && gw.TokenID != "" {
+		if gw.EnterpriseID != "" && gw.TokenID != "" && r.cfg.Store != nil {
 			if ver := gatewaystore.NormalizeGatewayVersion(firstString(resAttrs, "service.version")); ver != "" {
 				r.recordVersion(gw, ver)
 			}
 		}
 		for _, ss := range rs.GetScopeSpans() {
 			for _, sp := range ss.GetSpans() {
-				ev, captureBodies, promptText, respText, ok := r.parseSpan(ctx, resAttrs, sp)
-				if !ok {
+				if sp.GetName() == "anthropic.test" {
 					continue
 				}
-				if gw.EnterpriseID != "" && ev.EnterpriseID != gw.EnterpriseID {
+				attrs := mergeAttrs(resAttrs, sp.GetAttributes())
+				orgID, passive, mismatch, skip := r.resolveAttribution(gw, attrs)
+				if mismatch {
 					mismatched++
 					continue
 				}
+				if skip {
+					continue
+				}
+				if gw.EnterpriseID == "" {
+					if err := plans.check(ctx, orgID); err != nil {
+						if status.Code(err) == codes.PermissionDenied {
+							planDenied++
+							lastPlanErr = err
+						} else {
+							rejected++
+						}
+						continue
+					}
+				}
+
+				ev, captureBodies, promptText, respText := r.buildSpanEvent(ctx, orgID, passive, attrs, sp)
 				ev.GatewayTokenID = gw.TokenID
+				accepted++
 				llmSpan := isLLMSpan(ev)
+				incrementBudgets := !passive || r.cfg.OTLPSink.CountTowardBudgets
+				feedGap := !passive && llmSpan && r.cfg.TelemetryGap != nil
+
 				if err := r.price(ctx, &ev, requestedModels(resAttrs, sp)); err != nil {
 					glog.Warningf("gateway otlp: price lookup failed for enterprise %s trace=%s span=%s: %v",
 						ev.EnterpriseID, ev.TraceID, ev.SpanID, err)
-					if llmSpan && r.cfg.TelemetryGap != nil {
+					if feedGap {
 						r.cfg.TelemetryGap.RecordOTLPPersistError(ev.EnterpriseID, ev.GatewayTokenID)
 					}
 					rejected++
 					continue
 				}
 				if r.cfg.EventMeter != nil && r.cfg.EventMeter.AuditPaused(ctx, ev.EnterpriseID) {
-					if err := r.cfg.Store.RecordBudgetUsage(ctx, ev); err != nil {
-						glog.Warningf("gateway otlp: RecordBudgetUsage failed for enterprise %s trace=%s span=%s: %v",
-							ev.EnterpriseID, ev.TraceID, ev.SpanID, err)
-						if llmSpan && r.cfg.TelemetryGap != nil {
-							r.cfg.TelemetryGap.RecordOTLPPersistError(ev.EnterpriseID, ev.GatewayTokenID)
+					if incrementBudgets {
+						if err := r.cfg.Store.RecordBudgetUsage(ctx, ev); err != nil {
+							glog.Warningf("gateway otlp: RecordBudgetUsage failed for enterprise %s trace=%s span=%s: %v",
+								ev.EnterpriseID, ev.TraceID, ev.SpanID, err)
+							if feedGap {
+								r.cfg.TelemetryGap.RecordOTLPPersistError(ev.EnterpriseID, ev.GatewayTokenID)
+							}
+							rejected++
+							continue
 						}
-						rejected++
-						continue
+						updatedEnts[ev.EnterpriseID] = struct{}{}
 					}
-					if llmSpan && r.cfg.TelemetryGap != nil {
+					if feedGap {
 						r.cfg.TelemetryGap.RecordIngestedLLMSpan(ev.EnterpriseID, ev.GatewayTokenID, false)
 					}
-					updatedEnts[ev.EnterpriseID] = struct{}{}
 					if r.cfg.S3Sink != nil {
 						r.cfg.S3Sink.Enqueue(ev)
 					}
@@ -157,11 +409,11 @@ func (r *OTLPReceiver) Export(ctx context.Context, req *coltracepb.ExportTraceSe
 					}
 					continue
 				}
-				inserted, err := r.cfg.Store.RecordEvent(ctx, ev, true)
+				inserted, err := r.cfg.Store.RecordEvent(ctx, ev, incrementBudgets)
 				if err != nil {
 					glog.Warningf("gateway otlp: RecordEvent failed for enterprise %s trace=%s span=%s: %v",
 						ev.EnterpriseID, ev.TraceID, ev.SpanID, err)
-					if llmSpan && r.cfg.TelemetryGap != nil {
+					if feedGap {
 						r.cfg.TelemetryGap.RecordOTLPPersistError(ev.EnterpriseID, ev.GatewayTokenID)
 					}
 					rejected++
@@ -169,15 +421,17 @@ func (r *OTLPReceiver) Export(ctx context.Context, req *coltracepb.ExportTraceSe
 				}
 				if !inserted {
 					// Duplicate OTLP retry: already recorded and counted.
-					if llmSpan && r.cfg.TelemetryGap != nil {
+					if feedGap {
 						r.cfg.TelemetryGap.RecordIngestedLLMSpan(ev.EnterpriseID, ev.GatewayTokenID, true)
 					}
 					continue
 				}
-				if llmSpan && r.cfg.TelemetryGap != nil {
+				if feedGap {
 					r.cfg.TelemetryGap.RecordIngestedLLMSpan(ev.EnterpriseID, ev.GatewayTokenID, false)
 				}
-				updatedEnts[ev.EnterpriseID] = struct{}{}
+				if incrementBudgets {
+					updatedEnts[ev.EnterpriseID] = struct{}{}
+				}
 				if r.cfg.S3Sink != nil {
 					r.cfg.S3Sink.Enqueue(ev)
 				}
@@ -186,6 +440,10 @@ func (r *OTLPReceiver) Export(ctx context.Context, req *coltracepb.ExportTraceSe
 				}
 			}
 		}
+	}
+
+	if planDenied > 0 && accepted == 0 && mismatched == 0 && rejected == 0 && lastPlanErr != nil {
+		return nil, lastPlanErr
 	}
 
 	if r.cfg.OnUsageUpdated != nil {
@@ -201,12 +459,15 @@ func (r *OTLPReceiver) Export(ctx context.Context, req *coltracepb.ExportTraceSe
 			mismatched, gw.TokenID, gw.EnterpriseID)
 		problems = append(problems, "one or more spans do not belong to this gateway's enterprise")
 	}
+	if planDenied > 0 {
+		problems = append(problems, "one or more spans belong to an enterprise whose plan no longer includes the agent gateway")
+	}
 	if rejected > 0 {
 		problems = append(problems, "one or more spans failed to persist in gatewaystore")
 	}
 	if len(problems) > 0 {
 		resp.PartialSuccess = &coltracepb.ExportTracePartialSuccess{
-			RejectedSpans: rejected + mismatched,
+			RejectedSpans: rejected + mismatched + planDenied,
 			ErrorMessage:  strings.Join(problems, "; "),
 		}
 	}
@@ -284,19 +545,17 @@ func requestedModels(resAttrs map[string]*commonpb.AnyValue, sp *tracepb.Span) [
 
 // parseSpan reads one span into an event. The caller prices it.
 func (r *OTLPReceiver) parseSpan(ctx context.Context, resAttrs map[string]*commonpb.AnyValue, sp *tracepb.Span) (gatewaystore.Event, bool, string, string, bool) {
-	attrs := make(map[string]*commonpb.AnyValue, len(resAttrs)+len(sp.GetAttributes()))
-	for k, v := range resAttrs {
-		attrs[k] = v
-	}
-	for _, kv := range sp.GetAttributes() {
-		attrs[kv.GetKey()] = kv.GetValue()
-	}
-
+	attrs := mergeAttrs(resAttrs, sp.GetAttributes())
 	orgID := firstString(attrs, HeaderOrgID, "jennah.org_id", "org_id")
 	if orgID == "" {
 		return gatewaystore.Event{}, false, "", "", false
 	}
+	passive := firstString(attrs, HeaderOrgID) == "" && firstString(attrs, HeaderAuthType) == ""
+	ev, captureBodies, promptText, respText := r.buildSpanEvent(ctx, orgID, passive, attrs, sp)
+	return ev, captureBodies, promptText, respText, true
+}
 
+func (r *OTLPReceiver) buildSpanEvent(ctx context.Context, orgID string, passive bool, attrs map[string]*commonpb.AnyValue, sp *tracepb.Span) (gatewaystore.Event, bool, string, string) {
 	occurredAt := r.cfg.Now().UTC()
 	if sp.GetStartTimeUnixNano() > 0 {
 		occurredAt = time.Unix(0, int64(sp.GetStartTimeUnixNano())).UTC()
@@ -314,7 +573,15 @@ func (r *OTLPReceiver) parseSpan(ctx context.Context, resAttrs map[string]*commo
 		"model",
 	)
 	mcpMethod := firstString(attrs, "mcp.method.name", "mcp.method")
-	mcpTool := firstString(attrs, "mcp.tool.name", HeaderMCPTool, "jennah.mcp_tool", "mcp_tool")
+	mcpTool := firstString(attrs,
+		"mcp.tool.name",
+		HeaderMCPTool,
+		"jennah.mcp_tool",
+		"mcp_tool",
+		"gen_ai.tool.name",
+		"anthropic.tool.name",
+		"tool_name",
+	)
 
 	inputTok := firstInt64(attrs,
 		"gen_ai.usage.input_tokens",
@@ -330,11 +597,13 @@ func (r *OTLPReceiver) parseSpan(ctx context.Context, resAttrs map[string]*commo
 		"gen_ai.usage.cache_read.input_tokens",
 		"gen_ai.usage.cached_tokens",
 		"gen_ai.usage.input_tokens.cached",
+		"cache_read_tokens",
 	)
 	cacheWriteTok := firstInt64(attrs,
 		"gen_ai.usage.cache_creation.input_tokens",
 		"gen_ai.usage.cache_write.input_tokens",
 		"anthropic.usage.cache_creation_input_tokens",
+		"cache_creation_tokens",
 	)
 
 	httpStatus := int32(firstInt64(attrs, "http.response.status_code", "http.status_code"))
@@ -347,7 +616,7 @@ func (r *OTLPReceiver) parseSpan(ctx context.Context, resAttrs map[string]*commo
 		reason = sp.GetStatus().GetMessage()
 	}
 
-	captureBodies := firstBool(attrs, "x-jennah-capture-bodies", "jennah.capture_bodies", "capture_bodies")
+	captureDataset, captureBodies := r.resolveCapture(ctx, attrs)
 	promptText := firstString(attrs, "gen_ai.prompt", "gen_ai.input.messages")
 	respText := firstString(attrs, "gen_ai.completion", "gen_ai.output.messages")
 	if promptText == "" || respText == "" {
@@ -366,14 +635,28 @@ func (r *OTLPReceiver) parseSpan(ctx context.Context, resAttrs map[string]*commo
 		}
 	}
 
+	authType := firstString(attrs, HeaderAuthType, "jennah.auth_type", "auth_type")
+	if authType == "" && passive {
+		authType = passiveTraceAuthType(sp.GetName(), attrs)
+	}
+	actorID := firstString(attrs,
+		HeaderActorID,
+		"jennah.actor_id",
+		"actor_id",
+		"user.email",
+		"user.account_uuid",
+		"user.id",
+		"enduser.id",
+	)
+
 	ev := gatewaystore.Event{
 		EnterpriseID:     orgID,
 		EventID:          uuid.NewString(),
 		OccurredAt:       occurredAt,
 		TraceID:          hex.EncodeToString(sp.GetTraceId()),
 		SpanID:           hex.EncodeToString(sp.GetSpanId()),
-		ActorID:          firstString(attrs, HeaderActorID, "jennah.actor_id", "actor_id"),
-		AuthType:         firstString(attrs, HeaderAuthType, "jennah.auth_type", "auth_type"),
+		ActorID:          actorID,
+		AuthType:         authType,
 		KeyID:            firstString(attrs, HeaderKeyID, "jennah.key_id", "key_id"),
 		Role:             firstString(attrs, HeaderRole, "jennah.role", "role"),
 		Method:           firstString(attrs, "http.request.method", "http.method"),
@@ -390,10 +673,10 @@ func (r *OTLPReceiver) parseSpan(ctx context.Context, resAttrs map[string]*commo
 		OutputTokens:     outputTok,
 		CachedTokens:     cachedTok,
 		CacheWriteTokens: cacheWriteTok,
-		CaptureDataset:   firstString(attrs, HeaderCaptureDataset, "jennah.capture_dataset", "capture_dataset"),
+		CaptureDataset:   captureDataset,
 		ExpiresAt:        occurredAt.Add(time.Duration(r.retentionDays(ctx, orgID)) * 24 * time.Hour),
 	}
-	return ev, captureBodies, promptText, respText, true
+	return ev, captureBodies, promptText, respText
 }
 
 func attrsToMap(kvs []*commonpb.KeyValue) map[string]*commonpb.AnyValue {
@@ -443,6 +726,11 @@ func firstInt64(attrs map[string]*commonpb.AnyValue, keys ...string) int64 {
 }
 
 func firstBool(attrs map[string]*commonpb.AnyValue, keys ...string) bool {
+	b, _ := firstBoolOK(attrs, keys...)
+	return b
+}
+
+func firstBoolOK(attrs map[string]*commonpb.AnyValue, keys ...string) (bool, bool) {
 	for _, k := range keys {
 		v, ok := attrs[k]
 		if !ok || v == nil {
@@ -450,12 +738,12 @@ func firstBool(attrs map[string]*commonpb.AnyValue, keys ...string) bool {
 		}
 		switch val := v.Value.(type) {
 		case *commonpb.AnyValue_BoolValue:
-			return val.BoolValue
+			return val.BoolValue, true
 		case *commonpb.AnyValue_StringValue:
 			if b, err := strconv.ParseBool(strings.TrimSpace(val.StringValue)); err == nil {
-				return b
+				return b, true
 			}
 		}
 	}
-	return false
+	return false, false
 }

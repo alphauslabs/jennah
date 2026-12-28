@@ -77,6 +77,7 @@ export default async function AgentGatewayPage() {
     bodyRedactionActive: false,
     operatorPolicies: [],
     controlPlaneEndpoint: "",
+    otlpHttpEndpoint: "",
     maxGatewayTokens: 0,
     activeGatewayTokens: 0,
     monthlyGatewayEventsLimit: 0,

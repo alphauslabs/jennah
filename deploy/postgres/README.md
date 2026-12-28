@@ -58,8 +58,8 @@ The Compose stack runs `agentgateway` next to `jennah` and does not make it sign
 | `postgres` | `5432` (`POSTGRES_PORT`) | PostgreSQL 16 with `pgvector` (`jennah` / `jennah`, db `jennah`) |
 | `dex` | `5556` (`DEX_PORT`) | Local OIDC IdP (`dev@localhost` / `dev`) |
 | `jennah` | `8080` (`JENNAH_GRPC_PORT`) | Plaintext gRPC server (reflection enabled) |
-| `jennah` | `8085` (`JENNAH_EXT_AUTHZ_PORT`) | Envoy v3 `ext_authz` and OTLP/gRPC `TraceService` receiver for `agentgateway` |
-| `jennah-proxy` | `8090` (`JENNAH_PROXY_PORT`) | HTTP/JSON REST gateway, OAuth callbacks, and `/mcp` |
+| `jennah` | `8085` (`JENNAH_EXT_AUTHZ_PORT`) | Envoy v3 `ext_authz` and OTLP/gRPC (`TraceService`, `LogsService`, and `MetricsService`) receiver for `agentgateway` and OTel clients |
+| `jennah-proxy` | `8090` (`JENNAH_PROXY_PORT`) | HTTP/JSON REST gateway, OAuth callbacks, `/mcp`, and OTLP/HTTP (`/v1/traces`, `/v1/logs`, and `/v1/metrics` when `-otlp-endpoint` is set) |
 | `agentgateway` | `3000` (`AGENTGATEWAY_PORT`) | LLM and MCP governance proxy (exports OTLP spans directly to `jennah:8085`) |
 | `jennah-console` | `3001` (`JENNAH_CONSOLE_PORT`) | Next.js Web Console |
 | `mailpit` (`--profile mail`) | `1025` / `8025` | Local SMTP trap and web inbox |

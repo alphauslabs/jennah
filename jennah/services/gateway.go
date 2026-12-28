@@ -165,6 +165,7 @@ func (s *gatewayService) GetGatewayStatus(ctx context.Context, in *gatewaypb.Get
 		BodyRedactionActive:       s.appdata != nil && s.appdata.GatewayBodyRedaction,
 		OperatorPolicies:          opPolicies,
 		ControlPlaneEndpoint:      cfg.PublicControlPlaneURL,
+		OtlpHttpEndpoint:          cfg.PublicOTLPHTTPURL,
 		MaxGatewayTokens:          maxTokens,
 		ActiveGatewayTokens:       activeTokens,
 		MonthlyGatewayEventsLimit: monthlyEventsLimit,

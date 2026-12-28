@@ -835,3 +835,48 @@ To keep Cloud Spanner read load predictable across open console tabs and CLI pol
 - **Console refresh:** Auto-refresh is off by default (30 seconds when enabled, reading cached data). Clicking **Refresh** bypasses the cache (`bypass_cache = true`), performs a strong database read, and updates the cached snapshot. The header displays the snapshot `cachedAt` time and labels cached snapshots as `(cached)`.
 - **CLI refresh:** Pass `--fresh` to `jnh gateway status`, `jnh gateway events`, or `jnh gateway usage` to bypass the cache and read strongly from the database.
 - **Management CRUD RPCs:** `ListGatewayPolicies`, `ListGatewayBudgets`, `ListGatewayPrices`, `ResolveGatewayPrice`, and `ListGatewayTokens` always read strongly from the database.
+
+## OpenTelemetry (OTLP) telemetry sink
+
+In addition to inline `agentgateway` governance, Jennah can act directly as a standard OpenTelemetry sink over OTLP/gRPC (`TraceService`, `LogsService`, and `MetricsService` on `gateway.otlpAddr` or shared `gateway.extAuthzAddr`) and OTLP/HTTP (`POST /v1/traces`, `/v1/logs`, and `/v1/metrics` in `application/x-protobuf` or `application/json`, with bounded `gzip` decompression). Set `gateway.otlpHTTPAddr` (for example, `":4318"`) for a direct HTTP listener on `jennah`, or pass `-otlp-endpoint 127.0.0.1:8085` to `jennah-proxy` to expose OTLP/HTTP on the proxy listener.
+
+Mint a dedicated `jennah_gw_` gateway token (`jnh gateway tokens create <name>` or the **Gateways** tab) for each OTLP sink so passive sink traffic stays easy to filter and revoke independently. Authenticate using `Authorization: Bearer <token>` (or `x-jennah-gateway-secret`, which takes precedence when both are sent).
+
+### Claude Code (client-side OTel logs, metrics, and traces)
+
+```bash
+export CLAUDE_CODE_ENABLE_TELEMETRY=1
+export OTEL_LOGS_EXPORTER=otlp
+export OTEL_METRICS_EXPORTER=otlp
+export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
+export OTEL_EXPORTER_OTLP_ENDPOINT="https://jennah.example.com"
+export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer $JENNAH_GATEWAY_TOKEN"
+```
+
+- `claude_code.api_request`, `claude_code.api_error`, `claude_code.api_refusal`, `claude_code.tool_result`, and rejected `claude_code.tool_decision` events land in `GatewayEvents` and `GatewayUsageDaily` with `auth_type = "otlp_claude_code"`, deterministic `(trace_id, span_id)` deduplication, and server-side pricing (client-reported `cost_usd` is ignored).
+- Accepted `claude_code.tool_decision`, `claude_code.user_prompt`, `claude_code.assistant_response`, `claude_code.api_request_body`, `claude_code.api_response_body`, and lifecycle events are excluded from `GatewayEvents` and `GatewayUsageDaily` and routed only to opt-in scrubbed Dataset capture and optional S3 export.
+- `claude_code.token.usage` and `claude_code.cost.usage` metrics are acknowledged with HTTP `200` without mutating `GatewayUsageDaily` or `GatewayBudgetUsage`.
+
+### Claude Platform Console (server-side traces)
+
+Configure your Claude Console OTLP/HTTP destination with:
+
+- **Endpoint:** `https://jennah.example.com/v1/traces`
+- **Header:** `Authorization: Bearer $JENNAH_GATEWAY_TOKEN`
+
+Spans such as `anthropic.messages.create`, `anthropic.model_request`, `anthropic.tool_use`, and `anthropic.session.turn` are recorded with `auth_type = "otlp_anthropic"`. Console health-check spans named `anthropic.test` return HTTP `200` without writing rows.
+
+### Generic GenAI spans and isolation
+
+Generic `gen_ai.*` spans from OpenAI, Bedrock, Vertex, Anthropic SDKs, or an OpenTelemetry Collector are recorded with `auth_type = "otlp"`.
+
+- Passive OTLP telemetry does **not** increment inline fail-closed `GatewayBudgetUsage` unless `gateway.otlpSink.countTowardBudgets: true` is explicitly configured, and never feeds `TelemetryGapTracker`.
+- To avoid duplicate event rows, do not enable both `OTEL_LOGS_EXPORTER=otlp` and `OTEL_TRACES_EXPORTER=otlp` to Jennah for the same Claude Code process, and filter by `auth_type` or `gateway_token_id` when running both inline `agentgateway` and passive OTel export.
+
+### Opt-in Dataset capture (`gateway_traces` and `otel_metrics`)
+
+Capture is resolved in order from: (1) item or resource attributes (`jennah.capture_dataset`, `jennah.capture_bodies`), (2) request headers (`x-jennah-capture-dataset`, `x-jennah-capture-bodies`), and (3) `gateway.otlpSink` operator defaults. Bodies are omitted unless `capture_bodies` is explicitly `true` with a non-empty dataset, and all captured text passes through `redact.Scrubber`.
+
+When capturing OTLP metrics (such as `claude_code.lines_of_code.count`, `claude_code.commit.count`, `claude_code.pull_request.count`, `claude_code.active_time.total`, `claude_code.session.count`, and `claude_code.code_edit_tool.decision`), create a ready table named `otel_metrics` (or your configured `gateway.otlpSink.metricsTable`) in the target Dataset with columns:
+
+`metric_id`, `recorded_at`, `start_time`, `metric_name`, `metric_type`, `unit`, `value_double`, `value_int`, `session_id`, `user_email`, `model`, `attributes_json`.

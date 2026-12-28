@@ -181,6 +181,7 @@ test("gateway tokens, and the gateway an event came through, are normalized", ()
   assert.equal(formatGatewayVersion("abc1234"), "abc1234");
   assert.equal(normalizeEvent({ gatewayTokenId: "t1" }).gatewayTokenId, "t1");
   assert.equal(normalizeStatus({ controlPlaneEndpoint: "https://gw.example.com" }).controlPlaneEndpoint, "https://gw.example.com");
+  assert.equal(normalizeStatus({ otlpHttpEndpoint: "https://jennah.example.com" }).otlpHttpEndpoint, "https://jennah.example.com");
   assert.equal(gatewayName("t1", [t]), "aws-prod");
   assert.equal(gatewayName("t2", [t]), "t2");
   assert.equal(gatewayName("", [t]), "local");

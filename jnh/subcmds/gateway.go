@@ -964,6 +964,7 @@ var gatewayStatusView = view[*gatewaypb.GetGatewayStatusResponse]{
 			return strconv.FormatInt(int64(r.GetEventRetentionDays()), 10)
 		}},
 		{name: "controlPlaneEndpoint", header: "REMOTE ENDPOINT", value: func(r *gatewaypb.GetGatewayStatusResponse) string { return dashIfEmpty(r.GetControlPlaneEndpoint()) }},
+		{name: "otlpHttpEndpoint", header: "OTLP HTTP ENDPOINT", value: func(r *gatewaypb.GetGatewayStatusResponse) string { return dashIfEmpty(r.GetOtlpHttpEndpoint()) }},
 		{name: "gatewayTokens", header: "GATEWAY TOKENS", value: gatewayTokenCount},
 	},
 }

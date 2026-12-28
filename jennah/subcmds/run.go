@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/http"
 	"os"
 	"os/signal"
 	"strings"
@@ -61,6 +62,8 @@ import (
 	yaml "github.com/goccy/go-yaml"
 	"github.com/golang/glog"
 	"github.com/spf13/cobra"
+	collogspb "go.opentelemetry.io/proto/otlp/collector/logs/v1"
+	colmetricspb "go.opentelemetry.io/proto/otlp/collector/metrics/v1"
 	coltracepb "go.opentelemetry.io/proto/otlp/collector/trace/v1"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/health"
@@ -670,6 +673,9 @@ func run(ctx context.Context, done chan error) {
 			EventRetentionDays:    gwCfg.EventRetentionDays,
 			EventRetentionDaysFor: retentionFn,
 			EventMeter:            eventMeter,
+			EnforcePlan:           appdata.GatewayEnforcePlan,
+			Plans:                 appdata.AuthStore,
+			OTLPSink:              gwCfg.OTLPSink,
 		})
 		appdata.GatewayOTLPEnabled = true
 		appdata.GatewayBodyRedaction = capturer.RedactionActive()
@@ -686,6 +692,11 @@ func run(ctx context.Context, done chan error) {
 			doneOTLP := make(chan error, 1)
 			go runOTLPGrpc(ctx, gwCfg.OTLPAddr, otlpRec, doneOTLP)
 			waitChans = append(waitChans, doneOTLP)
+		}
+		if gwCfg.OTLPHTTPAddr != "" {
+			doneOTLPHTTP := make(chan error, 1)
+			go runOTLPHttp(ctx, gwCfg.OTLPHTTPAddr, otlpRec, gwCfg.OTLPSink.MaxRequestBytes, doneOTLPHTTP)
+			waitChans = append(waitChans, doneOTLPHTTP)
 		}
 	}
 
@@ -987,7 +998,7 @@ func unaryInterceptors(appdata *app.Data) []grpc.UnaryServerInterceptor {
 
 // runGrpc starts the jennah/auth/v1 gRPC server, blocking until ctx is cancelled.
 // It signals completion (or a startup error) through done.
-func runExtAuthzGrpc(ctx context.Context, addr string, srv authv3.AuthorizationServer, otlp coltracepb.TraceServiceServer, done chan error) {
+func runExtAuthzGrpc(ctx context.Context, addr string, srv authv3.AuthorizationServer, otlp *gateway.OTLPReceiver, done chan error) {
 	defer func() { done <- nil }()
 	lis, err := net.Listen("tcp", addr)
 	if err != nil {
@@ -1001,8 +1012,7 @@ func runExtAuthzGrpc(ctx context.Context, addr string, srv authv3.AuthorizationS
 	hs.SetServingStatus("", healthpb.HealthCheckResponse_SERVING)
 	hs.SetServingStatus(authv3.Authorization_ServiceDesc.ServiceName, healthpb.HealthCheckResponse_SERVING)
 	if otlp != nil {
-		coltracepb.RegisterTraceServiceServer(gs, otlp)
-		hs.SetServingStatus(coltracepb.TraceService_ServiceDesc.ServiceName, healthpb.HealthCheckResponse_SERVING)
+		registerOTLPServices(gs, hs, otlp)
 	}
 	healthpb.RegisterHealthServer(gs, hs)
 
@@ -1012,7 +1022,7 @@ func runExtAuthzGrpc(ctx context.Context, addr string, srv authv3.AuthorizationS
 		gs.GracefulStop()
 	}()
 	if otlp != nil {
-		glog.Infof("gateway ext_authz + OTLP/gRPC TraceService listening on %s", addr)
+		glog.Infof("gateway ext_authz + OTLP/gRPC (traces/logs/metrics) listening on %s", addr)
 	} else {
 		glog.Infof("gateway ext_authz gRPC listening on %s", addr)
 	}
@@ -1021,7 +1031,7 @@ func runExtAuthzGrpc(ctx context.Context, addr string, srv authv3.AuthorizationS
 	}
 }
 
-func runOTLPGrpc(ctx context.Context, addr string, otlp coltracepb.TraceServiceServer, done chan error) {
+func runOTLPGrpc(ctx context.Context, addr string, otlp *gateway.OTLPReceiver, done chan error) {
 	defer func() { done <- nil }()
 	lis, err := net.Listen("tcp", addr)
 	if err != nil {
@@ -1029,10 +1039,9 @@ func runOTLPGrpc(ctx context.Context, addr string, otlp coltracepb.TraceServiceS
 	}
 	// Same 8 MiB limit as the ext_authz server, so both OTLP paths accept the same export.
 	gs := grpc.NewServer(grpc.MaxRecvMsgSize(8 << 20))
-	coltracepb.RegisterTraceServiceServer(gs, otlp)
 	hs := health.NewServer()
 	hs.SetServingStatus("", healthpb.HealthCheckResponse_SERVING)
-	hs.SetServingStatus(coltracepb.TraceService_ServiceDesc.ServiceName, healthpb.HealthCheckResponse_SERVING)
+	registerOTLPServices(gs, hs, otlp)
 	healthpb.RegisterHealthServer(gs, hs)
 
 	go func() {
@@ -1040,9 +1049,38 @@ func runOTLPGrpc(ctx context.Context, addr string, otlp coltracepb.TraceServiceS
 		hs.SetServingStatus("", healthpb.HealthCheckResponse_NOT_SERVING)
 		gs.GracefulStop()
 	}()
-	glog.Infof("gateway OTLP/gRPC TraceService listening on %s", addr)
+	glog.Infof("gateway OTLP/gRPC (traces/logs/metrics) listening on %s", addr)
 	if err := gs.Serve(lis); err != nil {
 		glog.Errorf("gateway OTLP Serve failed: %v", err)
+	}
+}
+
+func registerOTLPServices(gs *grpc.Server, hs *health.Server, otlp *gateway.OTLPReceiver) {
+	coltracepb.RegisterTraceServiceServer(gs, otlp)
+	hs.SetServingStatus(coltracepb.TraceService_ServiceDesc.ServiceName, healthpb.HealthCheckResponse_SERVING)
+	collogspb.RegisterLogsServiceServer(gs, otlp.LogsServiceServer())
+	hs.SetServingStatus(collogspb.LogsService_ServiceDesc.ServiceName, healthpb.HealthCheckResponse_SERVING)
+	colmetricspb.RegisterMetricsServiceServer(gs, otlp.MetricsServiceServer())
+	hs.SetServingStatus(colmetricspb.MetricsService_ServiceDesc.ServiceName, healthpb.HealthCheckResponse_SERVING)
+}
+
+func runOTLPHttp(ctx context.Context, addr string, otlp *gateway.OTLPReceiver, maxRequestBytes int, done chan error) {
+	defer func() { done <- nil }()
+	srv := &http.Server{
+		Addr:    addr,
+		Handler: gateway.NewOTLPHTTPHandler(otlp, maxRequestBytes),
+	}
+	go func() {
+		<-ctx.Done()
+		shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer shutdownCancel()
+		if err := srv.Shutdown(shutdownCtx); err != nil {
+			glog.Errorf("gateway OTLP/HTTP Shutdown failed: %v", err)
+		}
+	}()
+	glog.Infof("gateway OTLP/HTTP (/v1/traces, /v1/logs, /v1/metrics) listening on %s", addr)
+	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		glog.Errorf("gateway OTLP/HTTP Serve failed: %v", err)
 	}
 }
 
