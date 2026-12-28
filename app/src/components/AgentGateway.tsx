@@ -105,7 +105,7 @@ export default function AgentGateway(props: Props) {
   }
   const [lastRefreshed, setLastRefreshed] = useState<string>("");
   const [pagedEvents, setPagedEvents] = useState(false);
-  const [range, setRange] = useState<GatewayWindowRange>(props.initialRange ?? "24h");
+  const [range, setRange] = useState<GatewayWindowRange>(props.initialRange ?? "mtd");
   const [customRange, setCustomRange] = useState<GatewayCustomRange | undefined>(props.initialCustomRange);
   const [usersMonth, setUsersMonth] = useState("");
   const [usage, setUsage] = useState<GatewayUsage | null>(props.initialUsage);

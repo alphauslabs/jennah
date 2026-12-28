@@ -763,8 +763,8 @@ test("gateway auto-refresh cookie helpers parse and serialize cleanly", () => {
     `${GATEWAY_AUTO_REFRESH_COOKIE_NAME}=0; Path=/; Max-Age=${GATEWAY_AUTO_REFRESH_COOKIE_MAX_AGE}; SameSite=Lax; Secure`,
   );
 
-  assert.equal(parseGatewayRange(undefined), "24h");
-  assert.equal(parseGatewayRange("invalid"), "24h");
+  assert.equal(parseGatewayRange(undefined), "mtd");
+  assert.equal(parseGatewayRange("invalid"), "mtd");
   for (const r of ["24h", "mtd", "last_month", "last_3m", "all"] as const) {
     assert.equal(parseGatewayRange(r), r);
   }
@@ -776,7 +776,11 @@ test("gateway auto-refresh cookie helpers parse and serialize cleanly", () => {
     range: "custom",
     custom: { start: "2026-10-01", end: "2026-10-15" },
   });
-  assert.deepEqual(parseGatewayRangeCookie("custom:2026-10-20:2026-10-15"), { range: "24h" });
+  assert.deepEqual(parseGatewayRangeCookie("custom:2026-10-20:2026-10-15"), { range: "mtd" });
+  assert.equal(
+    serializeGatewayRangeCookie("custom", false),
+    `${GATEWAY_RANGE_COOKIE_NAME}=mtd; Path=/; Max-Age=${GATEWAY_AUTO_REFRESH_COOKIE_MAX_AGE}; SameSite=Lax`,
+  );
   assert.equal(
     serializeGatewayRangeCookie("mtd", false),
     `${GATEWAY_RANGE_COOKIE_NAME}=mtd; Path=/; Max-Age=${GATEWAY_AUTO_REFRESH_COOKIE_MAX_AGE}; SameSite=Lax`,

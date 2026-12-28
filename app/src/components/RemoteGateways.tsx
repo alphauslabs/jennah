@@ -35,7 +35,7 @@ export default function RemoteGateways({
   canRevoke,
   usage = null,
   usageLoading = false,
-  range = "24h",
+  range = "mtd",
   customRange,
   eventRetentionDays = 90,
   onRangeChange,

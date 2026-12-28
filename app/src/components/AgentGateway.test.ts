@@ -96,13 +96,18 @@ test("AgentGateway and GatewayUsageChart persist range, granularity, and metric 
   assert.match(pageSrc, /initialSeriesGranularity=\{initialSeriesGranularity\}/);
   assert.match(pageSrc, /initialSeriesMetric=\{initialSeriesMetric\}/);
 
-  assert.match(CODE, /useState<GatewayWindowRange>\(props\.initialRange \?\? "24h"\)/);
+  assert.match(CODE, /useState<GatewayWindowRange>\(props\.initialRange \?\? "mtd"\)/);
   assert.match(CODE, /useState<GatewayUsageGranularity>\(props\.initialSeriesGranularity \?\? "daily"\)/);
   assert.match(CODE, /serializeGatewayRangeCookie\(/);
   assert.match(CODE, /serializeGatewaySeriesGranularityCookie\(nextGranularity, window\.location\.protocol === "https:"\)/);
   assert.match(CODE, /initialMetric=\{props\.initialSeriesMetric\}/);
   assert.match(CODE, /<GatewayRangePicker/);
   assert.match(CODE, /<GatewayUsers/);
+
+  const pickerSrc = readFileSync(new URL("./GatewayRangePicker.tsx", import.meta.url), "utf8");
+  assert.match(pickerSrc, /gw-range-icon/);
+  assert.match(pickerSrc, /gw-range-chevron/);
+  assert.match(pickerSrc, /is-open/);
 
   const topoSrc = readFileSync(new URL("./GatewayTopology.tsx", import.meta.url), "utf8");
   assert.match(topoSrc, /BOUNDED_RANGES: readonly GatewayWindowRange\[\] = \["24h", "mtd", "last_month"\]/);

@@ -3533,8 +3533,45 @@ a.catalog-card:hover {
   display: inline-block;
 }
 .gw-range-trigger {
-  min-width: 72px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 112px;
   white-space: nowrap;
+  background: #fff;
+  border: 1px solid var(--border);
+  color: var(--fg);
+  font-weight: 500;
+}
+.gw-range-trigger:hover:not(:disabled) {
+  background: #fafbfc;
+  border-color: #c0c7d1;
+}
+.gw-range-trigger.is-open {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent-strong);
+}
+.gw-range-icon {
+  color: var(--muted);
+  flex: none;
+}
+.gw-range-trigger.is-open .gw-range-icon {
+  color: var(--accent-strong);
+}
+.gw-range-label {
+  flex: 1;
+  text-align: left;
+}
+.gw-range-chevron {
+  color: var(--muted);
+  flex: none;
+  transition: transform 0.15s ease;
+}
+.gw-range-chevron.is-open {
+  transform: rotate(180deg);
+  color: var(--accent-strong);
 }
 .gw-range-popover {
   position: absolute;

@@ -1346,6 +1346,10 @@ export function resolveGatewayWindow(
   if (range === "last_3m") {
     return { since: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 2, 1)).toISOString() };
   }
+  if (range === "24h") {
+    const flooredMs = Math.floor(now.getTime() / 60_000) * 60_000;
+    return { since: new Date(flooredMs - 24 * 3600 * 1000).toISOString() };
+  }
   if (range === "custom" && custom && isValidUtcDate(custom.start) && isValidUtcDate(custom.end) && custom.start <= custom.end) {
     const since = `${custom.start}T00:00:00.000Z`;
     if (custom.end === todayUtcDate(now)) {
@@ -1353,8 +1357,7 @@ export function resolveGatewayWindow(
     }
     return { since, until: `${nextUtcDay(custom.end)}T00:00:00.000Z` };
   }
-  const flooredMs = Math.floor(now.getTime() / 60_000) * 60_000;
-  return { since: new Date(flooredMs - 24 * 3600 * 1000).toISOString() };
+  return { since: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString() };
 }
 
 export function windowSinceIso(range: Exclude<GatewayWindowRange, "all">, now: Date = new Date(), custom?: GatewayCustomRange): string {
@@ -1391,7 +1394,7 @@ export function serializeGatewayAutoRefreshCookie(enabled: boolean, secure = fal
 export const GATEWAY_RANGE_COOKIE_NAME = "jennah_gateway_range";
 
 export function parseGatewayRangeCookie(value: string | undefined): GatewayRangeSelection {
-  if (!value) return { range: "24h" };
+  if (!value) return { range: "mtd" };
   const raw = decodeURIComponent(value).trim();
   switch (raw) {
     case "24h":
@@ -1414,7 +1417,7 @@ export function parseGatewayRangeCookie(value: string | undefined): GatewayRange
       return { range: "custom", custom: { start: parts[1], end: parts[2] } };
     }
   }
-  return { range: "24h" };
+  return { range: "mtd" };
 }
 
 export function parseGatewayRange(value: string | undefined): GatewayWindowRange {
@@ -1430,7 +1433,7 @@ export function serializeGatewayRangeCookie(
   if (range === "custom" && custom && isValidUtcDate(custom.start) && isValidUtcDate(custom.end) && custom.start <= custom.end) {
     encoded = `custom:${custom.start}:${custom.end}` as GatewayWindowRange;
   } else if (range === "custom") {
-    encoded = "24h";
+    encoded = "mtd";
   }
   return `${GATEWAY_RANGE_COOKIE_NAME}=${encodeURIComponent(encoded)}; Path=/; Max-Age=${GATEWAY_AUTO_REFRESH_COOKIE_MAX_AGE}; SameSite=Lax${secure ? "; Secure" : ""}`;
 }

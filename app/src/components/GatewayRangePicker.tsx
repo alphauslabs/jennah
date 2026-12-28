@@ -72,13 +72,43 @@ export default function GatewayRangePicker({
     <div className="gw-range-picker" ref={wrapRef}>
       <button
         type="button"
-        className="btn small gw-range-trigger"
+        className={`btn small gw-range-trigger${open ? " is-open" : ""}`}
         aria-haspopup="dialog"
         aria-expanded={open}
+        title="Select UTC time range"
         disabled={disabled}
         onClick={() => (open ? setOpen(false) : openPicker())}
       >
-        {gatewayWindowLabel(range, custom)}
+        <svg
+          className="gw-range-icon"
+          width="14"
+          height="14"
+          viewBox="0 0 16 16"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.6"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+        >
+          <rect x="2" y="3" width="12" height="11" rx="2" />
+          <path d="M5 1.75v2.5M11 1.75v2.5M2 6.5h12" />
+        </svg>
+        <span className="gw-range-label">{gatewayWindowLabel(range, custom)}</span>
+        <svg
+          className={`gw-range-chevron${open ? " is-open" : ""}`}
+          width="14"
+          height="14"
+          viewBox="0 0 16 16"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.6"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+        >
+          <polyline points="4 6 8 10 12 6" />
+        </svg>
       </button>
 
       {open && (
