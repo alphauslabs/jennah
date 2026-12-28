@@ -873,10 +873,84 @@ Generic `gen_ai.*` spans from OpenAI, Bedrock, Vertex, Anthropic SDKs, or an Ope
 - Passive OTLP telemetry does **not** increment inline fail-closed `GatewayBudgetUsage` unless `gateway.otlpSink.countTowardBudgets: true` is explicitly configured, and never feeds `TelemetryGapTracker`.
 - To avoid duplicate event rows, do not enable both `OTEL_LOGS_EXPORTER=otlp` and `OTEL_TRACES_EXPORTER=otlp` to Jennah for the same Claude Code process, and filter by `auth_type` or `gateway_token_id` when running both inline `agentgateway` and passive OTel export.
 
-### Opt-in Dataset capture (`gateway_traces` and `otel_metrics`)
+### Opt-in Dataset capture (`gateway_traces` and `otel_metrics`) { #opt-in-dataset-capture }
 
-Capture is resolved in order from: (1) item or resource attributes (`jennah.capture_dataset`, `jennah.capture_bodies`), (2) request headers (`x-jennah-capture-dataset`, `x-jennah-capture-bodies`), and (3) `gateway.otlpSink` operator defaults. Bodies are omitted unless `capture_bodies` is explicitly `true` with a non-empty dataset, and all captured text passes through `redact.Scrubber`.
+A Dataset is **not required** for OTLP ingestion. With just the endpoint and a `jennah_gw_` token, Jennah automatically records audit events, token counts, latency, status, and USD spend in `GatewayEvents` and `GatewayUsageDaily`.
 
-When capturing OTLP metrics (such as `claude_code.lines_of_code.count`, `claude_code.commit.count`, `claude_code.pull_request.count`, `claude_code.active_time.total`, `claude_code.session.count`, and `claude_code.code_edit_tool.decision`), create a ready table named `otel_metrics` (or your configured `gateway.otlpSink.metricsTable`) in the target Dataset with columns:
+Opt into Dataset capture only if you also want a queryable copy of trace rows (or optional prompt/response bodies, or Claude Code productivity metrics such as `claude_code.lines_of_code.count`, `claude_code.commit.count`, `claude_code.pull_request.count`, `claude_code.active_time.total`, `claude_code.session.count`, and `claude_code.code_edit_tool.decision`) inside your own Jennah Dataset.
 
-`metric_id`, `recorded_at`, `start_time`, `metric_name`, `metric_type`, `unit`, `value_double`, `value_int`, `session_id`, `user_email`, `model`, `attributes_json`.
+Capture settings are resolved in order from: (1) item or resource attributes (`jennah.capture_dataset`, `jennah.capture_bodies`), (2) request headers (`x-jennah-capture-dataset`, `x-jennah-capture-bodies`), and (3) `gateway.otlpSink` operator defaults. Bodies are omitted unless `capture_bodies` is explicitly `true` with a non-empty dataset, and all captured text passes through `redact.Scrubber`.
+
+!!! warning "Body redaction default"
+    The default `jennah` server wires `redact.None{}` (`body_redaction_active = false`). Leave `x-jennah-capture-bodies` off unless raw prompt and response storage is acceptable or your deployment configures a custom `redact.Scrubber`.
+
+1. **Create the Dataset** (any dataset ID works; wait until `jnh datasets get` shows `ACTIVE`):
+
+    ```bash
+    jnh datasets create anthropic-telemetry --name "Anthropic OTLP Telemetry"
+    ```
+
+2. **Declare `gateway_traces` (and optionally `otel_metrics`).** Save this as `otlp-schema.yaml` (omit `otel_metrics` if you do not send metrics):
+
+    ```yaml
+    tables:
+      - name: gateway_traces
+        primary_key: [event_id]
+        retention:
+          column: occurred_at
+          days: 90
+        columns:
+          - { name: event_id, type: string, nullable: false }
+          - { name: occurred_at, type: timestamp, nullable: false }
+          - { name: trace_id, type: string, nullable: true }
+          - { name: actor_id, type: string, nullable: true }
+          - { name: key_id, type: string, nullable: true }
+          - { name: model, type: string, nullable: true }
+          - { name: policy_id, type: string, nullable: true }
+          - { name: http_status, type: int64, nullable: true }
+          - { name: latency_ms, type: int64, nullable: true }
+          - { name: input_tokens, type: int64, nullable: true }
+          - { name: output_tokens, type: int64, nullable: true }
+          - { name: usd_micros, type: int64, nullable: true }
+          - { name: prompt_text, type: string, nullable: true }
+          - { name: response_text, type: string, nullable: true }
+          - { name: redaction_count, type: int64, nullable: true }
+      - name: otel_metrics
+        primary_key: [metric_id]
+        retention:
+          column: recorded_at
+          days: 90
+        columns:
+          - { name: metric_id, type: string, nullable: false }
+          - { name: recorded_at, type: timestamp, nullable: false }
+          - { name: start_time, type: timestamp, nullable: true }
+          - { name: metric_name, type: string, nullable: true }
+          - { name: metric_type, type: string, nullable: true }
+          - { name: unit, type: string, nullable: true }
+          - { name: value_double, type: float64, nullable: true }
+          - { name: value_int, type: int64, nullable: true }
+          - { name: session_id, type: string, nullable: true }
+          - { name: user_email, type: string, nullable: true }
+          - { name: model, type: string, nullable: true }
+          - { name: attributes_json, type: string, nullable: true }
+    ```
+
+    If your deployment overrides `gateway.otlpSink.metricsTable`, use that table name instead of `otel_metrics`. Apply the schema and wait for `READY`:
+
+    ```bash
+    jnh datasets schema declare anthropic-telemetry --from-file otlp-schema.yaml
+    ```
+
+3. **Add the capture header to your OTLP exporter:**
+    - **Claude Platform Console (server-side traces):** Add `x-jennah-capture-dataset: anthropic-telemetry` (and optionally `x-jennah-capture-bodies: true`) alongside `Authorization`.
+    - **Claude Code (client-side logs and metrics):**
+
+        ```bash
+        export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer $JENNAH_GATEWAY_TOKEN,x-jennah-capture-dataset=anthropic-telemetry"
+        ```
+
+4. **Query captured rows:**
+
+    ```bash
+    jnh datasets query anthropic-telemetry --table gateway_traces --limit 10
+    ```
