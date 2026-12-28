@@ -40,10 +40,15 @@ USD budgets and recorded spend take a model's price from the first of these that
 Admins can set prices in the Web Console (**Agent gateway**, then **Model prices**) or with the CLI, signed in with `jnh login` (API keys cannot change prices). Rates are in USD per 1M tokens:
 
 ```bash
-jnh gateway prices set gpt-6.2-sol --input-usd 1.80 --output-usd 14.40 --cached-input-usd 0.18
-jnh gateway prices set claude-sonnet-4-6 --input-usd 3.00 --output-usd 15.00 --cached-input-usd 0.30 --cache-write-input-usd 3.75
+jnh gateway prices set gpt-6.2-sol \
+  --input-usd 1.80 --output-usd 14.40 \
+  --cached-input-usd 0.18
+jnh gateway prices set claude-sonnet-4-6 \
+  --input-usd 3.00 --output-usd 15.00 \
+  --cached-input-usd 0.30 --cache-write-input-usd 3.75
 jnh gateway prices set 'our-vllm-*' --input-usd 0 --output-usd 0
-jnh gateway prices check gpt-6.2-sol # the price a model gets, and where it comes from
+# See the price a model gets, and where it comes from
+jnh gateway prices check gpt-6.2-sol
 jnh gateway prices history
 ```
 
@@ -304,11 +309,12 @@ Choose a provider config below for `agentgateway` v1.8.1. Every config keeps pro
     To try it locally with Docker (mounting your local ADC credentials):
 
     ```bash
+    ADC_FILE="$HOME/.config/gcloud/application_default_credentials.json"
     docker run --rm -p 3000:3000 \
       -e JENNAH_GATEWAY_TOKEN \
       -e GOOGLE_CLOUD_PROJECT -e GOOGLE_CLOUD_LOCATION \
       -e GOOGLE_APPLICATION_CREDENTIALS=/adc.json \
-      -v "$HOME/.config/gcloud/application_default_credentials.json:/adc.json:ro" \
+      -v "$ADC_FILE:/adc.json:ro" \
       -v "$PWD/agentgateway.yaml:/config.yaml:ro" \
       cr.agentgateway.dev/agentgateway:v1.8.1 -f /config.yaml
     ```
@@ -690,8 +696,8 @@ Add a route for each MCP server whose tools need approval. This one forwards the
       - path:
           pathPrefix: /tools
       policies:
-        # Do not turn on the extAuthz cache here. A cached answer would let one
-        # approval cover several calls.
+        # Do not turn on the extAuthz cache here. A cached
+        # answer would let one approval cover several calls.
         extAuthz:
           host: jennah-gw.example.com:443
           policies:
@@ -699,8 +705,8 @@ Add a route for each MCP server whose tools need approval. This one forwards the
             requestHeaderModifier:
               set:
                 x-jennah-gateway-secret: "$JENNAH_GATEWAY_TOKEN"
-            # Holding a call for approval takes a few seconds. The default
-            # timeout is shorter, and a check that times out is refused.
+            # Holding a call for approval takes a few seconds.
+            # The default timeout is shorter and refuses calls.
             http:
               requestTimeout: 10s
           protocol:
@@ -773,7 +779,8 @@ Then:
 
 ```bash
 export ANTHROPIC_BASE_URL=https://agw.internal
-export ANTHROPIC_AUTH_TOKEN="$JENNAH_API_KEY"   # sent as Authorization: Bearer
+# sent as Authorization: Bearer
+export ANTHROPIC_AUTH_TOKEN="$JENNAH_API_KEY"
 claude
 ```
 
@@ -804,12 +811,12 @@ jnh gateway policies set refunds \
   --approvers dana@acme.example \
   --approval-quorum any --approval-ttl 24h
 
-# Enforce a fail-closed daily USD spend cap (checked against recorded OTLP usage)
+# Enforce a fail-closed daily USD spend cap
 jnh gateway budgets set prod-daily-usd --scope enterprise \
   --period daily --max-usd 50.00
 jnh gateway budgets list
 
-# Inspect attributed traffic and spend (add --fresh to bypass per-node read cache)
+# Inspect attributed traffic and spend (add --fresh for strong read)
 jnh gateway events --limit 20
 jnh gateway usage --since 24h
 jnh gateway usage --since 24h --fresh
@@ -818,7 +825,7 @@ jnh gateway status --fresh
 # Inspect lifetime totals retained past eventRetentionDays
 jnh gateway usage --all
 
-# Inspect daily (default 30 UTC days) or monthly (default 12 UTC months) series
+# Inspect daily (30 UTC days) or monthly (12 UTC months) series
 jnh gateway usage --daily
 jnh gateway usage --monthly --model gpt-4o --key-id key_123
 ```
@@ -850,7 +857,8 @@ export OTEL_LOGS_EXPORTER=otlp
 export OTEL_METRICS_EXPORTER=otlp
 export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
 export OTEL_EXPORTER_OTLP_ENDPOINT="https://jennah.example.com"
-export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer $JENNAH_GATEWAY_TOKEN"
+export OTEL_EXPORTER_OTLP_HEADERS=\
+"Authorization=Bearer $JENNAH_GATEWAY_TOKEN"
 ```
 
 - `claude_code.api_request`, `claude_code.api_error`, `claude_code.api_refusal`, `claude_code.tool_result`, and rejected `claude_code.tool_decision` events land in `GatewayEvents` and `GatewayUsageDaily` with `auth_type = "otlp_claude_code"`, deterministic `(trace_id, span_id)` deduplication, and server-side pricing (client-reported `cost_usd` is ignored).
@@ -887,7 +895,8 @@ Capture settings are resolved in order from: (1) item or resource attributes (`j
 1. **Create the Dataset** (any dataset ID works; wait until `jnh datasets get` shows `ACTIVE`):
 
     ```bash
-    jnh datasets create anthropic-telemetry --name "Anthropic OTLP Telemetry"
+    jnh datasets create anthropic-telemetry \
+      --name "Anthropic OTLP Telemetry"
     ```
 
 2. **Declare `gateway_traces` (and optionally `otel_metrics`).** Save this as `otlp-schema.yaml` (omit `otel_metrics` if you do not send metrics):
@@ -938,7 +947,8 @@ Capture settings are resolved in order from: (1) item or resource attributes (`j
     If your deployment overrides `gateway.otlpSink.metricsTable`, use that table name instead of `otel_metrics`. Apply the schema and wait for `READY`:
 
     ```bash
-    jnh datasets schema declare anthropic-telemetry --from-file otlp-schema.yaml
+    jnh datasets schema declare anthropic-telemetry \
+      --from-file otlp-schema.yaml
     ```
 
 3. **Add the capture header to your OTLP exporter:**
@@ -946,11 +956,14 @@ Capture settings are resolved in order from: (1) item or resource attributes (`j
     - **Claude Code (client-side logs and metrics):**
 
         ```bash
-        export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer $JENNAH_GATEWAY_TOKEN,x-jennah-capture-dataset=anthropic-telemetry"
+        export OTEL_EXPORTER_OTLP_HEADERS=\
+        "Authorization=Bearer $JENNAH_GATEWAY_TOKEN,"\
+        "x-jennah-capture-dataset=anthropic-telemetry"
         ```
 
 4. **Query captured rows:**
 
     ```bash
-    jnh datasets query anthropic-telemetry --table gateway_traces --limit 10
+    jnh datasets query anthropic-telemetry \
+      --table gateway_traces --limit 10
     ```

@@ -62,3 +62,9 @@
   white-space: nowrap;
   word-break: normal;
 }
+
+/* Wrap long code block lines instead of showing a horizontal scrollbar. */
+.md-typeset pre > code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
