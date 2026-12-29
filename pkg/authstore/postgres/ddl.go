@@ -31,6 +31,8 @@ var ControlPlaneDDL = []string{
 	`CREATE INDEX IF NOT EXISTS idx_user_identities_by_user
 		ON user_identities (user_id)`,
 
+	`ALTER TABLE user_identities ADD COLUMN IF NOT EXISTS verified_domain TEXT`,
+
 	`CREATE TABLE IF NOT EXISTS enterprises (
 		enterprise_id                TEXT        NOT NULL,
 		name                         TEXT,
@@ -344,4 +346,25 @@ var ControlPlaneDDL = []string{
 
 	`CREATE INDEX IF NOT EXISTS idx_oauth_tokens_by_family
 		ON oauth_tokens (family_id)`,
+
+	// --- Verified email domains for explicit domain team join (add-domain-team-join) ---
+
+	`CREATE TABLE IF NOT EXISTS enterprise_domains (
+		domain_id          TEXT        NOT NULL,
+		enterprise_id      TEXT        NOT NULL,
+		domain             TEXT        NOT NULL,
+		status             TEXT        NOT NULL,
+		verification_token TEXT        NOT NULL,
+		created_by_user_id TEXT        NOT NULL,
+		verified_at        TIMESTAMPTZ,
+		created_at         TIMESTAMPTZ NOT NULL DEFAULT now(),
+		updated_at         TIMESTAMPTZ NOT NULL DEFAULT now(),
+		PRIMARY KEY (domain_id)
+	)`,
+
+	`CREATE UNIQUE INDEX IF NOT EXISTS idx_enterprise_domains_by_enterprise_domain
+		ON enterprise_domains (enterprise_id, domain)`,
+
+	`CREATE INDEX IF NOT EXISTS idx_enterprise_domains_by_domain
+		ON enterprise_domains (domain)`,
 }

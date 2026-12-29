@@ -219,6 +219,13 @@ type Entitlements struct {
 	// it keeps its gateway traffic for GatewayGrace, then the gateway refuses it.
 	GatewayGovernance bool
 
+	// DomainJoin allows an enterprise to register and verify email domains for
+	// explicit, opt-in self-join by verified organization users (add-domain-team-join).
+	// Granted on paid tiers only (pro, scale, team, and enterprise). Listing and
+	// removing existing domains stay ungated so downgraded enterprises can inspect
+	// and clean up previously configured domains.
+	DomainJoin bool
+
 	// --- Parameter group — clamped inside the handler ---
 
 	// MaxQueryResults is the largest result count a memory query may return. The
@@ -657,6 +664,7 @@ var catalog = map[Tier]tierDef{
 			Datasets:            true,
 			ByoFormationModel:   true,
 			GatewayGovernance:   true,
+			DomainJoin:          true,
 			MaxQueryResults:     500, // UNDECIDED
 			MaxDataQueryResults: 500, // UNDECIDED
 			// ~10x the 100 the pricing page advertises for Pro. Agents are a GUARDRAIL,
@@ -715,6 +723,7 @@ var catalog = map[Tier]tierDef{
 			Datasets:          true,
 			ByoFormationModel: true,
 			GatewayGovernance: true,
+			DomainJoin:        true,
 			// The rung the pricing page added because the Pro→Team jump was too big.
 			// Agents are the advertised number (500); keys and seats sit between Pro's
 			// 25 and Team's 100.
@@ -762,6 +771,7 @@ var catalog = map[Tier]tierDef{
 			Datasets:            true,
 			ByoFormationModel:   true,
 			GatewayGovernance:   true,
+			DomainJoin:          true,
 			MaxQueryResults:     1000, // UNDECIDED
 			MaxDataQueryResults: 1000, // UNDECIDED
 			// Headroom for the agent-per-end-user shape at real scale, where the count
@@ -811,6 +821,7 @@ var catalog = map[Tier]tierDef{
 			Datasets:                         true,
 			ByoFormationModel:                true,
 			GatewayGovernance:                true,
+			DomainJoin:                       true,
 			MaxQueryResults:                  2000,      // UNDECIDED
 			MaxDataQueryResults:              2000,      // UNDECIDED
 			MaxAgents:                        Unlimited, // UNDECIDED

@@ -42,6 +42,10 @@ var ControlPlaneInventory = schemachk.Inventory{
 			"CreatedAt", "DeviceCode", "ExpiresAt", "Provider", "Status",
 			"Tokens", "UserCode",
 		}},
+		{Name: "EnterpriseDomains", Columns: []string{
+			"CreatedAt", "CreatedByUserId", "Domain", "DomainId", "EnterpriseId",
+			"Status", "UpdatedAt", "VerificationToken", "VerifiedAt",
+		}},
 		{Name: "Enterprises", Columns: []string{
 			"AccessTokensInvalidBefore", "CreatedAt", "DeletedAt", "EnterpriseId", "GatewayPlanEndedAt",
 			"LastActiveAt", "LexicalEnabledAt", "LexicalReadyAt", "Name", "OverageMultipleHalves",
@@ -115,7 +119,7 @@ var ControlPlaneInventory = schemachk.Inventory{
 		}},
 		{Name: "UserIdentities", Columns: []string{
 			"CreatedAt", "Email", "EmailVerified", "Provider", "ProviderUid",
-			"UserId",
+			"UserId", "VerifiedDomain",
 		}},
 		{Name: "Users", Columns: []string{
 			"CreatedAt", "DisplayName", "EmailVerified", "PrimaryEmail", "UserId",
@@ -131,6 +135,8 @@ var ControlPlaneInventory = schemachk.Inventory{
 		"BillingUsageReportsByEnterprise",
 		"BillingUsageReportsByStateAndHour",
 		"DeviceGrantsByUserCode",
+		"EnterpriseDomainsByDomain",
+		"EnterpriseDomainsByEnterpriseDomain",
 		"InvitationsByEnterprise",
 		"InvitationsByTokenHash",
 		"MembershipsByEnterprise",

@@ -45,6 +45,15 @@ type Backend interface {
 	TransferRoot(ctx context.Context, enterpriseID, callerUserID, newRootUserID string) error
 	ForceTransferRoot(ctx context.Context, enterpriseID, newRootUserID string, allowNonMember bool) error
 
+	// Verified email domains and explicit domain team join.
+	AddEnterpriseDomain(ctx context.Context, enterpriseID, domain, createdByUserID string) (*EnterpriseDomain, error)
+	GetEnterpriseDomain(ctx context.Context, enterpriseID, domainID string) (*EnterpriseDomain, error)
+	MarkEnterpriseDomainVerified(ctx context.Context, enterpriseID, domainID string) (*EnterpriseDomain, error)
+	ListEnterpriseDomains(ctx context.Context, enterpriseID string) ([]*EnterpriseDomain, error)
+	RemoveEnterpriseDomain(ctx context.Context, enterpriseID, domainID string) error
+	ListJoinableEnterprises(ctx context.Context, userID string, now time.Time) ([]*JoinableEnterprise, error)
+	JoinEnterpriseByDomain(ctx context.Context, userID, enterpriseID string, now time.Time) (role string, err error)
+
 	// Custom RBAC roles and live grant resolution.
 	CreateRole(ctx context.Context, enterpriseID, name string, perms []string, selectors map[authz.Namespace][]string) (*Role, error)
 	UpdateRole(ctx context.Context, enterpriseID, roleID string, upd RoleUpdate) (*Role, error)

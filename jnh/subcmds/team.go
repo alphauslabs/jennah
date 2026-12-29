@@ -47,6 +47,9 @@ List custom roles with ` + "`jnh team roles`" + `, define and edit them with
 		teamSetRoleCmd(),
 		teamRemoveCmd(),
 		teamTransferRootCmd(),
+		teamDomainCmd(),
+		teamJoinableCmd(),
+		teamJoinCmd(),
 	)
 	return cmd
 }

@@ -446,6 +446,7 @@ type UpsertInput struct {
 	EmailVerified  bool
 	DisplayName    string
 	EnterpriseName string // name for the enterprise created on first signup (may be empty)
+	HostedDomain   string // Google Workspace `hd` claim; empty for other providers/consumer accounts
 }
 
 // Account is the result of UpsertAccount.
@@ -515,12 +516,13 @@ func (s *Store) UpsertAccount(ctx context.Context, in UpsertInput) (*Account, er
 					"CreatedAt":     spanner.CommitTimestamp,
 				}),
 				spanner.InsertMap("UserIdentities", map[string]any{
-					"Provider":      in.Provider,
-					"ProviderUid":   in.ProviderUID,
-					"UserId":        userID,
-					"Email":         in.Email,
-					"EmailVerified": in.EmailVerified,
-					"CreatedAt":     spanner.CommitTimestamp,
+					"Provider":       in.Provider,
+					"ProviderUid":    in.ProviderUID,
+					"UserId":         userID,
+					"Email":          in.Email,
+					"EmailVerified":  in.EmailVerified,
+					"VerifiedDomain": nullableDomainString(ComputeVerifiedDomain(in.Provider, in.EmailVerified, in.Email, in.HostedDomain)),
+					"CreatedAt":      spanner.CommitTimestamp,
 				}),
 				spanner.InsertMap("Enterprises", enterprise),
 				spanner.InsertMap("Memberships", map[string]any{
@@ -536,10 +538,11 @@ func (s *Store) UpsertAccount(ctx context.Context, in UpsertInput) (*Account, er
 		} else {
 			// Returning: refresh the identity's email/verified, pick active enterprise.
 			muts = append(muts, spanner.UpdateMap("UserIdentities", map[string]any{
-				"Provider":      in.Provider,
-				"ProviderUid":   in.ProviderUID,
-				"Email":         in.Email,
-				"EmailVerified": in.EmailVerified,
+				"Provider":       in.Provider,
+				"ProviderUid":    in.ProviderUID,
+				"Email":          in.Email,
+				"EmailVerified":  in.EmailVerified,
+				"VerifiedDomain": nullableDomainString(ComputeVerifiedDomain(in.Provider, in.EmailVerified, in.Email, in.HostedDomain)),
 			}))
 			active, err := activeEnterpriseInTxn(ctx, txn, userID)
 			if err != nil {
@@ -807,6 +810,7 @@ type EnterpriseDeletion struct {
 	APIKeys     int // ApiKeys rows deleted (the enterprise owns them directly)
 	Invitations int // Invitations rows deleted (all statuses; the enterprise owns them)
 	Roles       int // custom Roles tombstoned (the enterprise owns them)
+	Domains     int // EnterpriseDomains rows deleted (the enterprise owns them)
 }
 
 // DeleteEnterprise tears down an enterprise in one read-write transaction: it
@@ -972,6 +976,21 @@ func (s *Store) DeleteEnterprise(ctx context.Context, enterpriseID string) (out 
 			}
 			muts = append(muts, spanner.Delete("Invitations", spanner.Key{invID}))
 			out.Invitations++
+			return nil
+		}); derr != nil {
+			return derr
+		}
+
+		// EnterpriseDomains are owned by the enterprise; hard-delete them in the
+		// same transaction so a deleted enterprise never remains discoverable.
+		dit := txn.ReadUsingIndex(ctx, "EnterpriseDomains", "EnterpriseDomainsByEnterpriseDomain", spanner.Key{enterpriseID}, []string{"DomainId"})
+		if derr := dit.Do(func(r *spanner.Row) error {
+			var domID string
+			if cerr := r.Column(0, &domID); cerr != nil {
+				return cerr
+			}
+			muts = append(muts, spanner.Delete("EnterpriseDomains", spanner.Key{domID}))
+			out.Domains++
 			return nil
 		}); derr != nil {
 			return derr

@@ -44,9 +44,11 @@ var exemptWhenInactive = map[string]bool{
 	// self-identity call the console uses to detect the state (and the tier/trial
 	// fields on its response) so it can render an upgrade prompt. Blocking it would
 	// leave an inactive user unable to even learn why they are blocked.
-	authpb.AuthService_WhoAmI_FullMethodName:            true,
-	authpb.OAuthService_ListOAuthGrants_FullMethodName:  true,
-	authpb.OAuthService_RevokeOAuthGrant_FullMethodName: true,
+	authpb.AuthService_WhoAmI_FullMethodName:                  true,
+	authpb.AuthService_ListJoinableEnterprises_FullMethodName: true,
+	authpb.AuthService_JoinEnterpriseByDomain_FullMethodName:  true,
+	authpb.OAuthService_ListOAuthGrants_FullMethodName:        true,
+	authpb.OAuthService_RevokeOAuthGrant_FullMethodName:       true,
 
 	// Billing recovery. Reading the billing state tells a blocked caller which plan
 	// they are on and who owns it; binding attaches the purchase that restores
@@ -124,6 +126,14 @@ var capGatewayGovernance = Capability{
 	Grant: func(e entitlements.Entitlements) bool { return e.GatewayGovernance },
 }
 
+// capDomainJoin gates registering and verifying enterprise email domains for
+// explicit domain self-join (add-domain-team-join). Paid tiers only; listing
+// and removing stay ungated so downgraded enterprises can clean up.
+var capDomainJoin = Capability{
+	Name:  "DomainJoin",
+	Grant: func(e entitlements.Entitlements) bool { return e.DomainJoin },
+}
+
 // capabilityByMethod binds a full gRPC method name to the capability its caller's
 // tier must grant. Binding is by explicit method name, not by service prefix:
 // custom-role management shares AuthService with login and membership (the
@@ -165,6 +175,12 @@ var capabilityByMethod = map[string]Capability{
 	gatewaypb.GatewayService_UpsertGatewayBudget_FullMethodName: capGatewayGovernance,
 	gatewaypb.GatewayService_SetGatewayPrice_FullMethodName:     capGatewayGovernance,
 	gatewaypb.GatewayService_CreateGatewayToken_FullMethodName:  capGatewayGovernance,
+
+	// Verified email domains (add-domain-team-join): adding and verifying require
+	// the paid-only DomainJoin capability; listing and removing stay ungated below
+	// so downgraded enterprises can inspect and clean up existing domains.
+	authpb.AuthService_AddEnterpriseDomain_FullMethodName:    capDomainJoin,
+	authpb.AuthService_VerifyEnterpriseDomain_FullMethodName: capDomainJoin,
 }
 
 // ungatedMethods are the methods that deliberately require no capability. It is
@@ -215,6 +231,15 @@ var ungatedMethods = map[string]bool{
 	// Ownership transfer neither consumes a seat nor changes a tier — the member
 	// count is identical before and after, only which membership is root moves.
 	authpb.AuthService_TransferRoot_FullMethodName: true,
+
+	// Domain join (add-domain-team-join): listing and removing existing domains
+	// stay ungated for downgraded-tier cleanup. Discovery and self-join are also
+	// ungated on the caller's own tier (and exempt when inactive) because
+	// DomainJoin is enforced live against each target enterprise in authstore.
+	authpb.AuthService_ListEnterpriseDomains_FullMethodName:   true,
+	authpb.AuthService_RemoveEnterpriseDomain_FullMethodName:  true,
+	authpb.AuthService_ListJoinableEnterprises_FullMethodName: true,
+	authpb.AuthService_JoinEnterpriseByDomain_FullMethodName:  true,
 
 	// Memory vocabulary (add-memory-ontology): ungated, for the same reason the
 	// memory transport it steers is. Declaring a vocabulary does not unlock a

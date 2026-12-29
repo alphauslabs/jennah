@@ -552,3 +552,76 @@ func TestGatewayGovernanceCapability(t *testing.T) {
 		}
 	}
 }
+
+func TestDomainJoinCapabilityGating(t *testing.T) {
+	gated := []string{
+		authpb.AuthService_AddEnterpriseDomain_FullMethodName,
+		authpb.AuthService_VerifyEnterpriseDomain_FullMethodName,
+	}
+	cleanup := []string{
+		authpb.AuthService_ListEnterpriseDomains_FullMethodName,
+		authpb.AuthService_RemoveEnterpriseDomain_FullMethodName,
+	}
+	userJoin := []string{
+		authpb.AuthService_ListJoinableEnterprises_FullMethodName,
+		authpb.AuthService_JoinEnterpriseByDomain_FullMethodName,
+	}
+
+	// Paid tiers allow add and verify.
+	for _, tier := range []entitlements.Tier{entitlements.TierPro, entitlements.TierScale, entitlements.TierTeam, entitlements.TierEnterprise} {
+		for _, m := range gated {
+			id := &authctx.Identity{Tier: string(tier)}
+			if called, _, err := run(withIdentity(id), m); err != nil || !called {
+				t.Fatalf("%s on %s must be allowed (called=%v err=%v)", m, tier, called, err)
+			}
+		}
+	}
+
+	// Trial and free reject add and verify with ENTITLEMENT_REQUIRED naming DomainJoin.
+	for _, tier := range []entitlements.Tier{entitlements.TierTrial, entitlements.TierFree} {
+		for _, m := range gated {
+			id := &authctx.Identity{Tier: string(tier)}
+			if tier == entitlements.TierTrial {
+				id.TrialEndsAt = time.Now().Add(time.Hour)
+			}
+			called, _, err := run(withIdentity(id), m)
+			if called || err == nil {
+				t.Fatalf("%s on %s must be rejected", m, tier)
+			}
+			st, ok := status.FromError(err)
+			if !ok || st.Code() != codes.PermissionDenied {
+				t.Fatalf("%s on %s: code = %v, want PermissionDenied", m, tier, err)
+			}
+			var found bool
+			for _, d := range st.Details() {
+				if ei, ok := d.(*errdetails.ErrorInfo); ok {
+					found = ei.Reason == entitlements.ReasonEntitlementRequired && ei.Metadata[entitlements.MetadataEntitlement] == "DomainJoin"
+				}
+			}
+			if !found {
+				t.Fatalf("%s on %s: missing ErrorInfo DomainJoin detail: %v", m, tier, st.Details())
+			}
+		}
+	}
+
+	// Free and cancelled enterprises can still list and remove existing domains on free.
+	for _, m := range cleanup {
+		id := &authctx.Identity{Tier: string(entitlements.TierFree)}
+		if called, _, err := run(withIdentity(id), m); err != nil || !called {
+			t.Fatalf("%s on free must stay ungated (called=%v err=%v)", m, called, err)
+		}
+	}
+
+	// Discovery and join stay exempt even when caller's own enterprise is free, trial, or cancelled.
+	for _, tier := range []entitlements.Tier{entitlements.TierFree, entitlements.TierTrial, entitlements.TierCancelled} {
+		for _, m := range userJoin {
+			id := &authctx.Identity{Tier: string(tier)}
+			if tier == entitlements.TierTrial {
+				id.TrialEndsAt = time.Now().Add(time.Hour)
+			}
+			if called, _, err := run(withIdentity(id), m); err != nil || !called {
+				t.Fatalf("%s on %s must be exempt (called=%v err=%v)", m, tier, called, err)
+			}
+		}
+	}
+}

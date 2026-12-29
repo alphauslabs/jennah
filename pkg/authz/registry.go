@@ -105,6 +105,13 @@ var methodPermissions = map[string]Permission{
 	authpb.AuthService_ListMembers_FullMethodName:      IAMMembersRead,
 	authpb.AuthService_UpdateEnterprise_FullMethodName: SettingsEnterpriseUpdate,
 
+	// Enterprise verified email domains (add-domain-team-join): management-class
+	// iam.members:manage, automatically refused for API keys.
+	authpb.AuthService_AddEnterpriseDomain_FullMethodName:    IAMMembersManage,
+	authpb.AuthService_VerifyEnterpriseDomain_FullMethodName: IAMMembersManage,
+	authpb.AuthService_ListEnterpriseDomains_FullMethodName:  IAMMembersManage,
+	authpb.AuthService_RemoveEnterpriseDomain_FullMethodName: IAMMembersManage,
+
 	// Memory vocabulary (add-memory-ontology, re-homed by
 	// fix-vocabulary-permissions). The two WRITES sit on agent.vocabulary:manage,
 	// which is management-class and therefore on api-keys' exclusion list, so a
@@ -213,12 +220,14 @@ var methodPermissions = map[string]Permission{
 // authmw-exempt discovery/login RPCs — authmw, not this list, decides what is
 // callable unauthenticated.
 var noPermissionMethods = map[string]bool{
-	authpb.AuthService_WhoAmI_FullMethodName:           true,
-	authpb.AuthService_Logout_FullMethodName:           true,
-	authpb.AuthService_AcceptInvitation_FullMethodName: true,
-	authpb.AuthService_RemoveMember_FullMethodName:     true, // dynamic: handler decides
-	authpb.AuthService_TransferRoot_FullMethodName:     true, // dynamic: caller must be the live root; no permission confers this
-	authpb.AuthService_ListPermissions_FullMethodName:  true, // catalog is non-sensitive; any member may read it
+	authpb.AuthService_WhoAmI_FullMethodName:                  true,
+	authpb.AuthService_Logout_FullMethodName:                  true,
+	authpb.AuthService_AcceptInvitation_FullMethodName:        true,
+	authpb.AuthService_ListJoinableEnterprises_FullMethodName: true, // human-only; handler refuses delegated credentials
+	authpb.AuthService_JoinEnterpriseByDomain_FullMethodName:  true, // human-only; handler refuses delegated credentials
+	authpb.AuthService_RemoveMember_FullMethodName:            true, // dynamic: handler decides
+	authpb.AuthService_TransferRoot_FullMethodName:            true, // dynamic: caller must be the live root; no permission confers this
+	authpb.AuthService_ListPermissions_FullMethodName:         true, // catalog is non-sensitive; any member may read it
 
 	// authmw-exempt (no identity injected; pass through). Listed for coverage.
 	authpb.AuthService_StartLogin_FullMethodName:               true,

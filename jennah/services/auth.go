@@ -85,8 +85,9 @@ func responseModeString(m authpb.ResponseMode) string {
 
 // service implements the jennah/auth/v1 AuthService gRPC service.
 type service struct {
-	ctx     context.Context
-	appdata *app.Data
+	ctx       context.Context
+	appdata   *app.Data
+	txtLookup TXTLookup
 
 	authpb.UnimplementedAuthServiceServer
 }
@@ -191,6 +192,7 @@ func (s *service) CompleteLogin(ctx context.Context, in *authpb.CompleteLoginReq
 		EmailVerified:  ext.EmailVerified,
 		DisplayName:    ext.Name,
 		EnterpriseName: defaultEnterpriseName(ext.Name, ext.Email),
+		HostedDomain:   ext.HostedDomain,
 	})
 	if err != nil {
 		glog.Errorf("CompleteLogin: upsert account: %v", err)

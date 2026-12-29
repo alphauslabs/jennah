@@ -3369,3 +3369,89 @@ export async function revokeOAuthGrant(
   );
   return { revokedAt: String(j.revokedAt ?? j.revoked_at ?? "") };
 }
+
+// ---------------------------------------------------------------------------
+// Verified email domains & explicit domain team join (add-domain-team-join)
+// ---------------------------------------------------------------------------
+
+export interface EnterpriseDomain {
+  domainId: string;
+  enterpriseId: string;
+  domain: string;
+  status: string; // "pending" | "verified"
+  txtHost: string;
+  txtValue: string; // populated while pending; empty once verified
+  verifiedAt: string;
+  createdAt: string;
+}
+
+export interface JoinableEnterprise {
+  enterpriseId: string;
+  name: string;
+  domain: string;
+}
+
+function normalizeEnterpriseDomain(raw: unknown): EnterpriseDomain {
+  const o = (raw ?? {}) as Record<string, unknown>;
+  return {
+    domainId: pick(o, "domainId", "domain_id", ""),
+    enterpriseId: pick(o, "enterpriseId", "enterprise_id", ""),
+    domain: pick(o, "domain", "domain", ""),
+    status: pick(o, "status", "status", "pending"),
+    txtHost: pick(o, "txtHost", "txt_host", ""),
+    txtValue: pick(o, "txtValue", "txt_value", ""),
+    verifiedAt: pick(o, "verifiedAt", "verified_at", ""),
+    createdAt: pick(o, "createdAt", "created_at", ""),
+  };
+}
+
+export async function listEnterpriseDomains(accessToken: string): Promise<EnterpriseDomain[]> {
+  const j = await rpc(accessToken, "auth", "listEnterpriseDomains", {}, "list domains failed", "reason");
+  const rows = pick<unknown[]>(j, "domains", "domains", []);
+  return rows.map(normalizeEnterpriseDomain);
+}
+
+export async function addEnterpriseDomain(accessToken: string, domain: string): Promise<EnterpriseDomain> {
+  const j = await rpc(accessToken, "auth", "addEnterpriseDomain", { domain }, "add domain failed", "reason");
+  return normalizeEnterpriseDomain(pick(j, "domain", "domain", {}));
+}
+
+export async function verifyEnterpriseDomain(accessToken: string, domainId: string): Promise<EnterpriseDomain> {
+  const j = await rpc(accessToken, "auth", "verifyEnterpriseDomain", { domainId }, "verify domain failed", "reason");
+  return normalizeEnterpriseDomain(pick(j, "domain", "domain", {}));
+}
+
+export async function removeEnterpriseDomain(accessToken: string, domainId: string): Promise<void> {
+  await rpc(accessToken, "auth", "removeEnterpriseDomain", { domainId }, "remove domain failed", "reason");
+}
+
+export async function listJoinableEnterprises(accessToken: string): Promise<JoinableEnterprise[]> {
+  const j = await rpc(accessToken, "auth", "listJoinableEnterprises", {}, "list joinable enterprises failed", "reason");
+  const rows = pick<unknown[]>(j, "enterprises", "enterprises", []);
+  return rows.map((raw) => {
+    const o = (raw ?? {}) as Record<string, unknown>;
+    return {
+      enterpriseId: pick(o, "enterpriseId", "enterprise_id", ""),
+      name: pick(o, "name", "name", ""),
+      domain: pick(o, "domain", "domain", ""),
+    };
+  });
+}
+
+export async function joinEnterpriseByDomain(
+  accessToken: string,
+  enterpriseId: string,
+): Promise<{ enterpriseId: string; role: Role }> {
+  const j = await rpc(
+    accessToken,
+    "auth",
+    "joinEnterpriseByDomain",
+    { enterpriseId },
+    "join enterprise failed",
+    "reason",
+  );
+  return {
+    enterpriseId: pick(j, "enterpriseId", "enterprise_id", ""),
+    role: pick(j, "role", "role", "ROLE_MEMBER") as Role,
+  };
+}

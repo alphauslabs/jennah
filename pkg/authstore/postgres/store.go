@@ -185,9 +185,10 @@ func (s *Store) UpsertAccount(ctx context.Context, in authstore.UpsertInput) (*a
 			return nil, err
 		}
 		if _, err := tx.Exec(ctx,
-			`INSERT INTO user_identities (provider, provider_uid, user_id, email, email_verified, created_at)
-			 VALUES ($1, $2, $3, $4, $5, now())`,
+			`INSERT INTO user_identities (provider, provider_uid, user_id, email, email_verified, verified_domain, created_at)
+			 VALUES ($1, $2, $3, $4, $5, $6, now())`,
 			in.Provider, in.ProviderUID, userID, in.Email, in.EmailVerified,
+			nullableText(authstore.ComputeVerifiedDomain(in.Provider, in.EmailVerified, in.Email, in.HostedDomain)),
 		); err != nil {
 			return nil, err
 		}
@@ -209,9 +210,10 @@ func (s *Store) UpsertAccount(ctx context.Context, in authstore.UpsertInput) (*a
 		acc.ActiveEnterpriseID = entID
 	} else {
 		if _, err := tx.Exec(ctx,
-			`UPDATE user_identities SET email = $3, email_verified = $4
+			`UPDATE user_identities SET email = $3, email_verified = $4, verified_domain = $5
 			 WHERE provider = $1 AND provider_uid = $2`,
 			in.Provider, in.ProviderUID, in.Email, in.EmailVerified,
+			nullableText(authstore.ComputeVerifiedDomain(in.Provider, in.EmailVerified, in.Email, in.HostedDomain)),
 		); err != nil {
 			return nil, err
 		}
@@ -454,6 +456,12 @@ func (s *Store) DeleteEnterprise(ctx context.Context, enterpriseID string) (auth
 		return authstore.EnterpriseDeletion{}, err
 	}
 	out.Invitations = int(invTag.RowsAffected())
+
+	domTag, err := tx.Exec(ctx, `DELETE FROM enterprise_domains WHERE enterprise_id = $1`, enterpriseID)
+	if err != nil {
+		return authstore.EnterpriseDeletion{}, err
+	}
+	out.Domains = int(domTag.RowsAffected())
 
 	rTag, err := tx.Exec(ctx,
 		`UPDATE roles SET name = role_id, deleted_at = $2, updated_at = now() WHERE enterprise_id = $1`,

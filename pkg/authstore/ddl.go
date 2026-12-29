@@ -24,6 +24,11 @@ var DDL = []string{
 
 	`CREATE INDEX IF NOT EXISTS UserIdentitiesByUser ON UserIdentities (UserId)`,
 
+	// VerifiedDomain stores the lowercased provider-asserted organization domain
+	// (Google Workspace `hd` claim in v1), refreshed on every sign-in and cleared
+	// to NULL whenever the claim is absent or does not match the email domain.
+	`ALTER TABLE UserIdentities ADD COLUMN IF NOT EXISTS VerifiedDomain STRING(255)`,
+
 	`CREATE TABLE IF NOT EXISTS Enterprises (
 		EnterpriseId STRING(64) NOT NULL,
 		Name         STRING(256),
@@ -942,4 +947,27 @@ var DDL = []string{
 
 	`CREATE INDEX IF NOT EXISTS OAuthTokensByFamily
 		ON OAuthTokens (FamilyId)`,
+
+	// --- Verified email domains for explicit domain team join (add-domain-team-join) ---
+
+	// EnterpriseDomains stores DNS-TXT-verifiable email domains owned by an
+	// enterprise. Many-to-1 by design: there is no global unique index on Domain,
+	// so multiple enterprises may independently verify the same domain.
+	`CREATE TABLE IF NOT EXISTS EnterpriseDomains (
+		DomainId          STRING(64) NOT NULL,
+		EnterpriseId      STRING(64) NOT NULL,
+		Domain            STRING(255) NOT NULL,
+		Status            STRING(16) NOT NULL,
+		VerificationToken STRING(128) NOT NULL,
+		CreatedByUserId   STRING(64) NOT NULL,
+		VerifiedAt        TIMESTAMP,
+		CreatedAt         TIMESTAMP NOT NULL OPTIONS (allow_commit_timestamp=true),
+		UpdatedAt         TIMESTAMP NOT NULL OPTIONS (allow_commit_timestamp=true),
+	) PRIMARY KEY (DomainId)`,
+
+	`CREATE UNIQUE INDEX IF NOT EXISTS EnterpriseDomainsByEnterpriseDomain
+		ON EnterpriseDomains (EnterpriseId, Domain)`,
+
+	`CREATE INDEX IF NOT EXISTS EnterpriseDomainsByDomain
+		ON EnterpriseDomains (Domain)`,
 }

@@ -5,6 +5,8 @@ import { capabilitiesFor, type Capabilities } from "@/lib/perms";
 import AppShell from "@/components/AppShell";
 import Team from "@/components/Team";
 import ApproverAllowlist from "@/components/ApproverAllowlist";
+import EnterpriseDomains from "@/components/EnterpriseDomains";
+import { consoleExtensions } from "@/extensions";
 import { TableSkeleton } from "@/components/Skeletons";
 
 export const dynamic = "force-dynamic";
@@ -26,6 +28,7 @@ export default async function TeamPage() {
   const membership = id.memberships.find((m) => m.enterpriseId === active);
   const caps = capabilitiesFor(id.permissions, membership?.role ?? "ROLE_MEMBER");
   const activeName = membership?.enterpriseName ?? "";
+  const paid = ["pro", "scale", "team", "enterprise"].includes(id.entitlement.tier);
 
   return (
     <AppShell active="team" id={id} activeEnterprise={active} caps={caps}>
@@ -43,6 +46,7 @@ export default async function TeamPage() {
           token={session.accessToken!}
           caps={caps}
           selfUserId={id.userId}
+          planIncludesDomains={paid}
         />
       </Suspense>
     </AppShell>
@@ -59,12 +63,14 @@ async function TeamSection({
   token,
   caps,
   selfUserId,
+  planIncludesDomains,
 }: {
   token: string;
   caps: Capabilities;
   selfUserId: string;
+  planIncludesDomains: boolean;
 }) {
-  const [membersRes, invitesRes, rolesRes, permsRes, approversRes] = await Promise.allSettled([
+  const [membersRes, invitesRes, rolesRes, permsRes, approversRes, domainsRes] = await Promise.allSettled([
     caps.readMembers ? backend.listMembers(token) : Promise.resolve([]),
     caps.inviteMembers ? backend.listInvitations(token) : Promise.resolve([]),
     caps.readRoles ? backend.listRoles(token) : Promise.resolve([]),
@@ -74,6 +80,7 @@ async function TeamSection({
     // same question they do — who this enterprise trusts — and because the people
     // who manage members are the ones who should decide who an agent may email.
     caps.readApprovers ? backend.listApprovers(token) : Promise.resolve([]),
+    caps.manageMembers ? backend.listEnterpriseDomains(token) : Promise.resolve([]),
   ]);
 
   const members = membersRes.status === "fulfilled" ? membersRes.value : [];
@@ -87,6 +94,8 @@ async function TeamSection({
 
   const permissions = permsRes.status === "fulfilled" ? permsRes.value : [];
   const approvers = approversRes.status === "fulfilled" ? approversRes.value : [];
+  const domains = domainsRes.status === "fulfilled" ? domainsRes.value : [];
+  const domainsError = domainsRes.status === "rejected";
 
   return (
     <>
@@ -101,6 +110,14 @@ async function TeamSection({
       caps={caps}
       selfUserId={selfUserId}
     />
+    {caps.manageMembers && (
+      <EnterpriseDomains
+        initialDomains={domains}
+        loadError={domainsError}
+        planIncludesIt={planIncludesDomains}
+        billingHref={consoleExtensions.billingHref}
+      />
+    )}
     {caps.readApprovers && (
       <ApproverAllowlist initial={approvers} canManage={caps.manageApprovers} />
     )}

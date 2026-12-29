@@ -4,6 +4,7 @@ import { accessTokenFresh } from "@/lib/auth";
 import { refreshPagePath } from "@/lib/authcore";
 import { safeLocalPath } from "@/lib/http";
 import * as backend from "@/lib/backend";
+import JoinableEnterprises from "@/components/JoinableEnterprises";
 
 export const dynamic = "force-dynamic";
 
@@ -32,6 +33,7 @@ export default async function OnboardingPage({
   } catch {
     // non-fatal; still show the welcome
   }
+  const joinable = await backend.listJoinableEnterprises(session.accessToken!).catch(() => []);
   const enterprise = session.activeEnterpriseId || id?.activeEnterpriseId || "";
   const enterpriseName =
     id?.memberships.find((m) => m.enterpriseId === enterprise)?.enterpriseName ?? "";
@@ -48,6 +50,11 @@ export default async function OnboardingPage({
           made you its <strong>root</strong>. You can invite teammates later.
         </p>
       </div>
+      {joinable.length > 0 && (
+        <div className="card">
+          <JoinableEnterprises enterprises={joinable} returnTo={returnTo || "/"} />
+        </div>
+      )}
       <div className="card">
         <a className="btn primary" href={returnTo || "/"}>
           {returnTo ? "Continue" : "Continue to your console"}

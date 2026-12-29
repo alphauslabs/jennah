@@ -52,6 +52,9 @@ type ExternalIdentity struct {
 	EmailVerified bool
 	Name          string
 	Picture       string
+	// HostedDomain is the Google Workspace `hd` claim from a verified id_token.
+	// Empty for consumer Google accounts and non-Google providers.
+	HostedDomain string
 }
 
 // Provider is one OAuth2 provider's client config plus the logic to turn an
@@ -117,18 +120,24 @@ func (p *googleProvider) VerifyCode(ctx context.Context, code, verifier, nonce s
 	if err != nil {
 		return nil, fmt.Errorf("oauth: id_token invalid: %w", err)
 	}
+	return extractGoogleIdentity(payload, nonce)
+}
+
+func extractGoogleIdentity(payload *idtoken.Payload, nonce string) (*ExternalIdentity, error) {
 	if n, _ := payload.Claims["nonce"].(string); n != nonce {
 		return nil, errors.New("oauth: id_token nonce mismatch")
 	}
 	email, _ := payload.Claims["email"].(string)
 	name, _ := payload.Claims["name"].(string)
 	picture, _ := payload.Claims["picture"].(string)
+	hd, _ := payload.Claims["hd"].(string)
 	return &ExternalIdentity{
 		ProviderUID:   payload.Subject,
 		Email:         email,
 		EmailVerified: claimBool(payload.Claims["email_verified"]),
 		Name:          name,
 		Picture:       picture,
+		HostedDomain:  hd,
 	}, nil
 }
 

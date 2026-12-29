@@ -677,6 +677,7 @@ func Run(t *testing.T, newBackend func(t *testing.T) authstore.Backend) {
 
 	t.Run("GatewayGraceStart", func(t *testing.T) { gatewayGraceStart(t, newBackend(t)) })
 	t.Run("OAuthLifecycle", func(t *testing.T) { oauthLifecycle(t, newBackend(t)) })
+	t.Run("DomainTeamJoin", func(t *testing.T) { domainTeamJoin(t, newBackend(t)) })
 
 	t.Run("TierLexicalVocabularyFormationModelsAndBundleGrants", func(t *testing.T) {
 		b := newBackend(t)
@@ -1135,5 +1136,142 @@ func oauthLifecycle(t *testing.T, b authstore.Backend) {
 	}
 	if _, err := b.DenyOAuthAuthRequest(ctx, denyID, now); !errors.Is(err, authstore.ErrOAuthRequestConsumed) {
 		t.Fatalf("second DenyOAuthAuthRequest err = %v, want ErrOAuthRequestConsumed", err)
+	}
+}
+
+func domainTeamJoin(t *testing.T, b authstore.Backend) {
+	t.Helper()
+	ctx := context.Background()
+	now := time.Now().UTC()
+	dom := "acme-" + uuid.NewString()[:8] + ".example"
+
+	// Paid enterprise A and B both verify the same domain (many-to-1).
+	adminA, err := b.UpsertAccount(ctx, authstore.UpsertInput{
+		Provider: "google", ProviderUID: "dom-a-" + uuid.NewString(),
+		Email: "admin@" + dom, EmailVerified: true, HostedDomain: dom,
+		EnterpriseName: "Acme Prod",
+	})
+	if err != nil {
+		t.Fatalf("UpsertAccount adminA: %v", err)
+	}
+	if _, err := b.SetTier(ctx, adminA.ActiveEnterpriseID, authstore.TierChange{
+		Tier: entitlements.TierPro, Source: "test", OrderingToken: 1,
+	}); err != nil {
+		t.Fatalf("SetTier A: %v", err)
+	}
+	adminB, err := b.UpsertAccount(ctx, authstore.UpsertInput{
+		Provider: "google", ProviderUID: "dom-b-" + uuid.NewString(),
+		Email: "admin-b@" + dom, EmailVerified: true, HostedDomain: dom,
+		EnterpriseName: "Acme Staging",
+	})
+	if err != nil {
+		t.Fatalf("UpsertAccount adminB: %v", err)
+	}
+	if _, err := b.SetTier(ctx, adminB.ActiveEnterpriseID, authstore.TierChange{
+		Tier: entitlements.TierTeam, Source: "test", OrderingToken: 1,
+	}); err != nil {
+		t.Fatalf("SetTier B: %v", err)
+	}
+
+	dA, err := b.AddEnterpriseDomain(ctx, adminA.ActiveEnterpriseID, dom, adminA.UserID)
+	if err != nil {
+		t.Fatalf("AddEnterpriseDomain A: %v", err)
+	}
+	if _, err := b.AddEnterpriseDomain(ctx, adminA.ActiveEnterpriseID, dom, adminA.UserID); !errors.Is(err, authstore.ErrDomainAlreadyExists) {
+		t.Fatalf("duplicate domain A err = %v, want ErrDomainAlreadyExists", err)
+	}
+	dB, err := b.AddEnterpriseDomain(ctx, adminB.ActiveEnterpriseID, dom, adminB.UserID)
+	if err != nil {
+		t.Fatalf("AddEnterpriseDomain B: %v", err)
+	}
+	if dA.VerificationToken == dB.VerificationToken {
+		t.Fatal("two enterprises must receive distinct verification tokens")
+	}
+	if _, err := b.MarkEnterpriseDomainVerified(ctx, adminA.ActiveEnterpriseID, dA.DomainID); err != nil {
+		t.Fatalf("MarkEnterpriseDomainVerified A: %v", err)
+	}
+	if _, err := b.MarkEnterpriseDomainVerified(ctx, adminB.ActiveEnterpriseID, dB.DomainID); err != nil {
+		t.Fatalf("MarkEnterpriseDomainVerified B: %v", err)
+	}
+
+	// Workspace user sees both enterprises; non-Workspace user sees none.
+	wsUID := "dom-ws-" + uuid.NewString()
+	wsUser, err := b.UpsertAccount(ctx, authstore.UpsertInput{
+		Provider: "google", ProviderUID: wsUID,
+		Email: "alice@" + dom, EmailVerified: true, HostedDomain: dom,
+	})
+	if err != nil {
+		t.Fatalf("UpsertAccount wsUser: %v", err)
+	}
+	ghUser, err := b.UpsertAccount(ctx, authstore.UpsertInput{
+		Provider: "github", ProviderUID: "dom-gh-" + uuid.NewString(),
+		Email: "bob@" + dom, EmailVerified: true, HostedDomain: dom,
+	})
+	if err != nil {
+		t.Fatalf("UpsertAccount ghUser: %v", err)
+	}
+	if got, err := b.ListJoinableEnterprises(ctx, ghUser.UserID, now); err != nil || len(got) != 0 {
+		t.Fatalf("github ListJoinableEnterprises = (%+v, %v), want empty", got, err)
+	}
+	joinable, err := b.ListJoinableEnterprises(ctx, wsUser.UserID, now)
+	if err != nil || len(joinable) != 2 {
+		t.Fatalf("wsUser ListJoinableEnterprises = (%+v, %v), want 2", joinable, err)
+	}
+
+	// Join A as built-in member, then remove -> tombstoned member cannot rediscover or rejoin.
+	role, err := b.JoinEnterpriseByDomain(ctx, wsUser.UserID, adminA.ActiveEnterpriseID, now)
+	if err != nil || role != authstore.RoleMember {
+		t.Fatalf("JoinEnterpriseByDomain A = (%q, %v), want member", role, err)
+	}
+	if _, err := b.JoinEnterpriseByDomain(ctx, wsUser.UserID, adminA.ActiveEnterpriseID, now); !errors.Is(err, authstore.ErrAlreadyMember) {
+		t.Fatalf("re-join while active err = %v, want ErrAlreadyMember", err)
+	}
+	if err := b.RemoveMember(ctx, adminA.ActiveEnterpriseID, wsUser.UserID, now); err != nil {
+		t.Fatalf("RemoveMember: %v", err)
+	}
+	if _, err := b.JoinEnterpriseByDomain(ctx, wsUser.UserID, adminA.ActiveEnterpriseID, now); !errors.Is(err, authstore.ErrPreviouslyRemovedMember) {
+		t.Fatalf("join after removal err = %v, want ErrPreviouslyRemovedMember", err)
+	}
+	afterRemove, err := b.ListJoinableEnterprises(ctx, wsUser.UserID, now)
+	if err != nil || len(afterRemove) != 1 || afterRemove[0].EnterpriseID != adminB.ActiveEnterpriseID {
+		t.Fatalf("after removal ListJoinableEnterprises = (%+v, %v), want only B", afterRemove, err)
+	}
+
+	// Downgrading B to free excludes it from discovery and refuses join.
+	if _, err := b.SetTier(ctx, adminB.ActiveEnterpriseID, authstore.TierChange{
+		Tier: entitlements.TierFree, Source: "test", OrderingToken: 2,
+	}); err != nil {
+		t.Fatalf("downgrade B: %v", err)
+	}
+	if got, err := b.ListJoinableEnterprises(ctx, wsUser.UserID, now); err != nil || len(got) != 0 {
+		t.Fatalf("after downgrade ListJoinableEnterprises = (%+v, %v), want empty", got, err)
+	}
+	if _, err := b.JoinEnterpriseByDomain(ctx, wsUser.UserID, adminB.ActiveEnterpriseID, now); !errors.Is(err, authstore.ErrDomainNotJoinable) {
+		t.Fatalf("join downgraded B err = %v, want ErrDomainNotJoinable", err)
+	}
+
+	// Returning Google user whose hd claim disappears loses VerifiedDomain.
+	if _, err := b.UpsertAccount(ctx, authstore.UpsertInput{
+		Provider: "google", ProviderUID: wsUID,
+		Email: "alice@" + dom, EmailVerified: true, HostedDomain: "",
+	}); err != nil {
+		t.Fatalf("UpsertAccount clear hd: %v", err)
+	}
+	if _, err := b.SetTier(ctx, adminB.ActiveEnterpriseID, authstore.TierChange{
+		Tier: entitlements.TierTeam, Source: "test", OrderingToken: 3,
+	}); err != nil {
+		t.Fatalf("upgrade B: %v", err)
+	}
+	if got, err := b.ListJoinableEnterprises(ctx, wsUser.UserID, now); err != nil || len(got) != 0 {
+		t.Fatalf("after hd cleared ListJoinableEnterprises = (%+v, %v), want empty", got, err)
+	}
+
+	// DeleteEnterprise removes EnterpriseDomains rows.
+	del, err := b.DeleteEnterprise(ctx, adminA.ActiveEnterpriseID)
+	if err != nil {
+		t.Fatalf("DeleteEnterprise A: %v", err)
+	}
+	if del.Domains != 1 {
+		t.Fatalf("DeleteEnterprise A Domains = %d, want 1", del.Domains)
 	}
 }

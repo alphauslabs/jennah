@@ -510,6 +510,33 @@ func (c *apiClient) changeMemberRole(ctx context.Context, accessToken, userID st
 	return c.authedProto(ctx, http.MethodPost, path, accessToken, in, out)
 }
 
+func (c *apiClient) addEnterpriseDomain(ctx context.Context, accessToken string, in *authpb.AddEnterpriseDomainRequest, out *authpb.AddEnterpriseDomainResponse) (int, error) {
+	return c.authedProto(ctx, http.MethodPost, "/auth/v1/enterprise/domains", accessToken, in, out)
+}
+
+func (c *apiClient) verifyEnterpriseDomain(ctx context.Context, accessToken, domainID string, out *authpb.VerifyEnterpriseDomainResponse) (int, error) {
+	path := "/auth/v1/enterprise/domains/" + url.PathEscape(domainID) + ":verify"
+	return c.authedProto(ctx, http.MethodPost, path, accessToken, &authpb.VerifyEnterpriseDomainRequest{}, out)
+}
+
+func (c *apiClient) listEnterpriseDomains(ctx context.Context, accessToken string, out *authpb.ListEnterpriseDomainsResponse) (int, error) {
+	return c.authedProto(ctx, http.MethodGet, "/auth/v1/enterprise/domains", accessToken, nil, out)
+}
+
+func (c *apiClient) removeEnterpriseDomain(ctx context.Context, accessToken, domainID string, out *authpb.RemoveEnterpriseDomainResponse) (int, error) {
+	path := "/auth/v1/enterprise/domains/" + url.PathEscape(domainID)
+	return c.authedProto(ctx, http.MethodDelete, path, accessToken, nil, out)
+}
+
+func (c *apiClient) listJoinableEnterprises(ctx context.Context, accessToken string, out *authpb.ListJoinableEnterprisesResponse) (int, error) {
+	return c.authedProto(ctx, http.MethodGet, "/auth/v1/joinable-enterprises", accessToken, nil, out)
+}
+
+func (c *apiClient) joinEnterpriseByDomain(ctx context.Context, accessToken, enterpriseID string, out *authpb.JoinEnterpriseByDomainResponse) (int, error) {
+	path := "/auth/v1/joinable-enterprises/" + url.PathEscape(enterpriseID) + ":join"
+	return c.authedProto(ctx, http.MethodPost, path, accessToken, &authpb.JoinEnterpriseByDomainRequest{}, out)
+}
+
 // removeMember removes one member (DELETE /v1/members/{user_id}). Carries no
 // static permission: authorization is DYNAMIC, decided in the handler, because
 // self-removal is allowed without iam.members:manage.

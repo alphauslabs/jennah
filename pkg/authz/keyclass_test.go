@@ -35,6 +35,8 @@ import (
 // commitments — or renders a decision a named human was asked for.
 var keyRefusing = map[string]string{
 	"AcceptInvitation":            "joining an enterprise is a person's act; a key has no membership to gain",
+	"ListJoinableEnterprises":     "discovering joinable teams is a signed-in human action; a key has no VerifiedDomain",
+	"JoinEnterpriseByDomain":      "joining an enterprise by domain is a person's act; a key has no membership to gain",
 	"RemoveMember":                "self-removal is identity-based, and a key's identity is its creator's",
 	"TransferRoot":                "ownership transfer is authorized by being the live root, which a key would borrow",
 	"BindMarketplaceRegistration": "committing to a paid agreement must be attributable to a person",
@@ -116,7 +118,7 @@ func TestEveryPermissionFreeMethodIsClassifiedForAPIKeys(t *testing.T) {
 // got the check can demonstrate the line that was never written.
 func TestKeyRefusingHandlersActuallyRefuse(t *testing.T) {
 	var src strings.Builder
-	for _, f := range []string{"auth.go", "approval.go", "billing.go", "formationmodel.go", "oauth.go"} {
+	for _, f := range []string{"auth.go", "domains.go", "approval.go", "billing.go", "formationmodel.go", "oauth.go"} {
 		b, err := os.ReadFile("../../jennah/services/" + f)
 		if err != nil {
 			t.Fatalf("read %s: %v", f, err)

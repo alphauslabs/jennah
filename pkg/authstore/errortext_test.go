@@ -69,6 +69,13 @@ var exportedErrors = map[string]error{
 	"ErrOAuthTokenInvalid":         ErrOAuthTokenInvalid,
 	"ErrOAuthTokenReused":          ErrOAuthTokenReused,
 	"ErrOAuthGrantNotFound":        ErrOAuthGrantNotFound,
+	"ErrDomainInvalid":             ErrDomainInvalid,
+	"ErrDomainConsumer":            ErrDomainConsumer,
+	"ErrDomainAlreadyExists":       ErrDomainAlreadyExists,
+	"ErrDomainNotFound":            ErrDomainNotFound,
+	"ErrDomainLimitReached":        ErrDomainLimitReached,
+	"ErrDomainNotJoinable":         ErrDomainNotJoinable,
+	"ErrPreviouslyRemovedMember":   ErrPreviouslyRemovedMember,
 }
 
 // internalTerms may not appear in a caller-facing message: the package name, and

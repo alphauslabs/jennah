@@ -6,6 +6,7 @@ import AppShell from "@/components/AppShell";
 import ApiKeys from "@/components/ApiKeys";
 import EnterpriseName from "@/components/EnterpriseName";
 import EnterpriseSwitcher from "@/components/EnterpriseSwitcher";
+import JoinableEnterprises from "@/components/JoinableEnterprises";
 import FormationModel from "@/components/FormationModel";
 import MemoryVocabulary from "@/components/MemoryVocabulary";
 import { TableSkeleton } from "@/components/Skeletons";
@@ -41,6 +42,7 @@ export default async function SettingsPage({
   // The plans that include an own formation model. The backend gates prepare and
   // set the same way; this only decides whether to offer the form or an upgrade.
   const paid = ["pro", "scale", "team", "enterprise"].includes(id.entitlement.tier);
+  const joinable = await backend.listJoinableEnterprises(session.accessToken!).catch(() => []);
 
   return (
     <AppShell active="settings" id={id} activeEnterprise={active} caps={caps}>
@@ -97,6 +99,7 @@ export default async function SettingsPage({
           Every enterprise you belong to. Switch which one you&apos;re working in.
         </p>
         <EnterpriseSwitcher memberships={id.memberships} active={active} />
+        <JoinableEnterprises enterprises={joinable} />
       </section>
 
       <section className="card">
