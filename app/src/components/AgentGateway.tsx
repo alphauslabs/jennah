@@ -883,7 +883,7 @@ const client = new Anthropic({
               <div className="gw-kpi-value">{formatUsdMicros(usage?.usdMicros ?? 0)}</div>
               <div className="gw-kpi-sub">
                 {usage && usage.unpricedRequests > 0
-                  ? `${usage.unpricedRequests} unpriced model call(s)`
+                  ? `${usage.unpricedRequests.toLocaleString("en-US")} unpriced model call(s)`
                   : "From your model prices"}
               </div>
             </div>
@@ -1137,10 +1137,10 @@ const client = new Anthropic({
                       <th>Caller</th>
                       <th>Model / Tool</th>
                       <th>Policy / Reason</th>
-                      <th>HTTP</th>
-                      <th>Tokens</th>
-                      <th>USD</th>
-                      <th>Latency</th>
+                      <th className="gw-num">HTTP</th>
+                      <th className="gw-num">Tokens</th>
+                      <th className="gw-num">USD</th>
+                      <th className="gw-num">Latency</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -1171,16 +1171,18 @@ const client = new Anthropic({
                           {ev.policyId && <div>{ev.policyId}</div>}
                           {ev.reason && <div className="muted" style={{ fontSize: 12 }}>{ev.reason}</div>}
                         </td>
-                        <td style={{ whiteSpace: "nowrap" }}>{ev.httpStatus || "-"}</td>
-                        <td style={{ whiteSpace: "nowrap" }}>{formatTokenCount(eventTotalTokens(ev))}</td>
-                        <td style={{ whiteSpace: "nowrap" }}>
+                        <td className="gw-num" style={{ whiteSpace: "nowrap" }}>{ev.httpStatus || "-"}</td>
+                        <td className="gw-num" style={{ whiteSpace: "nowrap" }}>{formatTokenCount(eventTotalTokens(ev))}</td>
+                        <td className="gw-num" style={{ whiteSpace: "nowrap" }}>
                           {ev.pricingStatus === "unpriced"
                             ? "unpriced"
                             : ev.pricingStatus === "priced"
                               ? formatUsdMicros(ev.usdMicros)
                               : "-"}
                         </td>
-                        <td style={{ whiteSpace: "nowrap" }}>{ev.latencyMs > 0 ? `${ev.latencyMs}ms` : "-"}</td>
+                        <td className="gw-num" style={{ whiteSpace: "nowrap" }}>
+                          {ev.latencyMs > 0 ? `${ev.latencyMs.toLocaleString("en-US")}ms` : "-"}
+                        </td>
                       </tr>
                     ))}
                   </tbody>

@@ -138,3 +138,23 @@ test("AgentGateway refreshes API keys live with 403 latch, retains observed call
   assert.match(trafficSection, /callerLabel\(ev, apiKeys\)/);
   assert.match(trafficSection, /ev\.keyId && apiKeys\.find\(\(a\) => a\.keyId === ev\.keyId\)\?\.revokedAt/);
 });
+
+test("Gateway Overview and Users tables right-align numeric columns and format counts consistently", () => {
+  assert.match(CSS, /\.gw-table th\.gw-num,\s*\.gw-table td\.gw-num\s*\{[^}]*text-align:\s*right;[^}]*font-variant-numeric:\s*tabular-nums;/);
+  assert.match(CSS, /\.gw-table-breakdown th:nth-child\(n \+ 2\),\s*\.gw-table-breakdown td:nth-child\(n \+ 2\)\s*\{[^}]*text-align:\s*right;[^}]*font-variant-numeric:\s*tabular-nums;/);
+  assert.match(CSS, /\.gw-sort-btn\s*\{[^}]*text-align:\s*inherit;/);
+
+  assert.match(CODE, /<th className="gw-num">HTTP<\/th>/);
+  assert.match(CODE, /<th className="gw-num">Tokens<\/th>/);
+  assert.match(CODE, /<th className="gw-num">USD<\/th>/);
+  assert.match(CODE, /<th className="gw-num">Latency<\/th>/);
+  assert.match(CODE, /ev\.latencyMs\.toLocaleString\("en-US"\)/);
+  assert.match(CODE, /usage\.unpricedRequests\.toLocaleString\("en-US"\)/);
+
+  const usersSrc = readFileSync(new URL("./GatewayUsers.tsx", import.meta.url), "utf8");
+  assert.match(usersSrc, /<th className=\{view === "users" \? "gw-num" : undefined\}>\{view === "users" \? "Sources" : "Type"\}<\/th>/);
+  assert.match(usersSrc, /<td className="gw-num">\{u\.sources\.length\.toLocaleString\("en-US"\)\}<\/td>/);
+  for (const label of ["Requests", "Input", "Output", "Cache", "% spend", "Estimated USD"]) {
+    assert.match(usersSrc, new RegExp(`<th className="gw-num">\\s*<button[^>]*onClick=\\{\\(\\) => toggleSort\\([^)]+\\)\\}>\\s*${label}`));
+  }
+});

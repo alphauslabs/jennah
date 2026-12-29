@@ -92,12 +92,16 @@ test("formatUsdMicros formats zero, sub-cent, and dollar amounts cleanly", () =>
   assert.equal(formatUsdMicros(0), "$0.00");
   assert.equal(formatUsdMicros(450), "$0.0005");
   assert.equal(formatUsdMicros(12_500_000), "$12.50");
+  assert.equal(formatUsdMicros(1_234_560_000), "$1,234.56");
+  assert.equal(formatUsdMicros(15_000_000_000), "$15,000.00");
+  assert.equal(formatUsdMicros(-1_500_000_000), "-$1,500.00");
 });
 
 test("formatTokenCount abbreviates large counts and formats small counts", () => {
   assert.equal(formatTokenCount(1500), "1,500");
   assert.equal(formatTokenCount(25_400), "25.4k");
   assert.equal(formatTokenCount(1_250_000), "1.25M");
+  assert.equal(formatTokenCount(1_500_000_000), "1,500.00M");
 });
 
 test("budgetPercent and budgetState classify normal, warning, and exceeded caps", () => {
@@ -634,6 +638,7 @@ test("normalizeUsageSeries and chart layout handle daily, monthly, empty, and st
   assert.equal(usdLayout.bars[0].isCurrent, false);
   assert.equal(formatUsageAxisTick(0, "usd"), "$0");
   assert.equal(formatUsageAxisTick(1_500_000, "usd"), "$1.50");
+  assert.equal(formatUsageAxisTick(15_000_000_000, "usd"), "$15,000");
   assert.equal(formatUsageBucketLabel("2026-12-23T00:00:00Z", "daily"), "Dec 23");
   assert.equal(formatUsageBucketLabel("2026-12-01T00:00:00Z", "monthly"), "Dec '26");
   assert.equal(formatUsageBucketTooltipHeading("2026-12-25T00:00:00Z", "daily", true), "2026-12-25 UTC (in progress)");

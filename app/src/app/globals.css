@@ -3019,6 +3019,11 @@ a.catalog-card:hover {
   color: var(--muted);
   font-weight: 600;
 }
+.gw-table th.gw-num,
+.gw-table td.gw-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
 .gw-table-breakdown {
   table-layout: fixed;
   min-width: 860px;
@@ -3046,7 +3051,9 @@ a.catalog-card:hover {
 .gw-table-breakdown td:first-child {
   overflow-wrap: anywhere;
 }
+.gw-table-breakdown th:nth-child(n + 2),
 .gw-table-breakdown td:nth-child(n + 2) {
+  text-align: right;
   font-variant-numeric: tabular-nums;
 }
 .gw-pill {
@@ -3651,6 +3658,7 @@ a.catalog-card:hover {
   font: inherit;
   color: inherit;
   cursor: pointer;
+  text-align: inherit;
 }
 .gw-expand-btn {
   background: none;

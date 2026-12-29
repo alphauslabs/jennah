@@ -1178,12 +1178,14 @@ export function visibleGatewayTokens<T extends Pick<GatewayToken, "revokedAt">>(
 
 export function formatUsdMicros(micros: number): string {
   if (micros === 0) return "$0.00";
-  const usd = micros / 1_000_000;
-  if (Math.abs(micros) < 10_000) {
-    const rounded = Math.round(micros / 100) / 10_000;
-    return `$${rounded.toFixed(4)}`;
+  const sign = micros < 0 ? "-" : "";
+  const absMicros = Math.abs(micros);
+  if (absMicros < 10_000) {
+    const rounded = Math.round(absMicros / 100) / 10_000;
+    return `${sign}$${rounded.toFixed(4)}`;
   }
-  return `$${usd.toFixed(2)}`;
+  const usd = absMicros / 1_000_000;
+  return `${sign}$${usd.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
 // formatRate prints a rate exactly, with at least two decimals.
@@ -1270,8 +1272,12 @@ export function parsePriceForm(f: PriceForm): { terms: GatewayPriceTerms } | { e
 }
 
 export function formatTokenCount(tokens: number): string {
-  if (tokens >= 1_000_000) return `${(tokens / 1_000_000).toFixed(2)}M`;
-  if (tokens >= 10_000) return `${(tokens / 1_000).toFixed(1)}k`;
+  if (tokens >= 1_000_000) {
+    return `${(tokens / 1_000_000).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}M`;
+  }
+  if (tokens >= 10_000) {
+    return `${(tokens / 1_000).toLocaleString("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}k`;
+  }
   return tokens.toLocaleString("en-US");
 }
 
@@ -1797,7 +1803,7 @@ export function formatUsageAxisTick(value: number, metric: GatewayUsageMetric): 
   if (value <= 0) return metric === "usd" ? "$0" : "0";
   if (metric === "usd") {
     const dollars = value / 1_000_000;
-    if (dollars >= 100) return `$${Math.round(dollars)}`;
+    if (dollars >= 100) return `$${Math.round(dollars).toLocaleString("en-US")}`;
     if (dollars >= 1) return `$${dollars.toFixed(dollars >= 10 ? 1 : 2)}`;
     return `$${dollars.toFixed(dollars >= 0.01 ? 2 : 4)}`;
   }

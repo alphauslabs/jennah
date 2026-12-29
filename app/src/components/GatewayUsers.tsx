@@ -385,33 +385,33 @@ export default function GatewayUsers({
                     {view === "users" ? "User" : "Caller"}{sortIndicator("name")}
                   </button>
                 </th>
-                <th>{view === "users" ? "Sources" : "Type"}</th>
-                <th>
+                <th className={view === "users" ? "gw-num" : undefined}>{view === "users" ? "Sources" : "Type"}</th>
+                <th className="gw-num">
                   <button type="button" className="gw-sort-btn" onClick={() => toggleSort("requests")}>
                     Requests{sortIndicator("requests")}
                   </button>
                 </th>
-                <th>
+                <th className="gw-num">
                   <button type="button" className="gw-sort-btn" onClick={() => toggleSort("input")}>
                     Input{sortIndicator("input")}
                   </button>
                 </th>
-                <th>
+                <th className="gw-num">
                   <button type="button" className="gw-sort-btn" onClick={() => toggleSort("output")}>
                     Output{sortIndicator("output")}
                   </button>
                 </th>
-                <th>
+                <th className="gw-num">
                   <button type="button" className="gw-sort-btn" onClick={() => toggleSort("cache")}>
                     Cache{sortIndicator("cache")}
                   </button>
                 </th>
-                <th>
+                <th className="gw-num">
                   <button type="button" className="gw-sort-btn" onClick={() => toggleSort("pct")}>
                     % spend{sortIndicator("pct")}
                   </button>
                 </th>
-                <th>
+                <th className="gw-num">
                   <button type="button" className="gw-sort-btn" onClick={() => toggleSort("usd")}>
                     Estimated USD{sortIndicator("usd")}
                   </button>
@@ -451,13 +451,13 @@ export default function GatewayUsers({
                           </button>{" "}
                           <span className="gw-pill gw-pill-muted">{userKindLabel(u.kind)}</span>
                         </td>
-                        <td>{u.sources.length}</td>
-                        <td>{u.requestCount.toLocaleString("en-US")}</td>
-                        <td>{formatTokenCount(u.inputTokens)}</td>
-                        <td>{formatTokenCount(u.outputTokens)}</td>
-                        <td>{formatTokenCount(u.cachedTokens + u.cacheWriteTokens)}</td>
-                        <td>{pct}</td>
-                        <td>
+                        <td className="gw-num">{u.sources.length.toLocaleString("en-US")}</td>
+                        <td className="gw-num">{u.requestCount.toLocaleString("en-US")}</td>
+                        <td className="gw-num">{formatTokenCount(u.inputTokens)}</td>
+                        <td className="gw-num">{formatTokenCount(u.outputTokens)}</td>
+                        <td className="gw-num">{formatTokenCount(u.cachedTokens + u.cacheWriteTokens)}</td>
+                        <td className="gw-num">{pct}</td>
+                        <td className="gw-num">
                           {formatUsdMicros(u.usdMicros)}
                           {u.hasUnpriced && (
                             <span className="gw-pill gw-pill-muted" style={{ marginLeft: 6 }}>
@@ -491,13 +491,13 @@ export default function GatewayUsers({
                                 </>
                               )}
                             </td>
-                            <td className="muted">{s.kind === "api_key" ? "key" : "actor"}</td>
-                            <td>{s.requestCount.toLocaleString("en-US")}</td>
-                            <td>{formatTokenCount(s.inputTokens)}</td>
-                            <td>{formatTokenCount(s.outputTokens)}</td>
-                            <td>{formatTokenCount(s.cachedTokens + s.cacheWriteTokens)}</td>
-                            <td>{sPct}</td>
-                            <td>{formatUsdMicros(s.usdMicros)}</td>
+                            <td className="muted gw-num">{s.kind === "api_key" ? "key" : "actor"}</td>
+                            <td className="gw-num">{s.requestCount.toLocaleString("en-US")}</td>
+                            <td className="gw-num">{formatTokenCount(s.inputTokens)}</td>
+                            <td className="gw-num">{formatTokenCount(s.outputTokens)}</td>
+                            <td className="gw-num">{formatTokenCount(s.cachedTokens + s.cacheWriteTokens)}</td>
+                            <td className="gw-num">{sPct}</td>
+                            <td className="gw-num">{formatUsdMicros(s.usdMicros)}</td>
                           </tr>,
                         );
                       }
@@ -527,12 +527,12 @@ export default function GatewayUsers({
                       <td>
                         <span className="gw-pill gw-pill-muted">{r.isOtlp ? "OTLP" : r.kind === "key" ? "API key" : r.authType || "actor"}</span>
                       </td>
-                      <td>{r.requestCount.toLocaleString("en-US")}</td>
-                      <td>{formatTokenCount(r.inputTokens)}</td>
-                      <td>{formatTokenCount(r.outputTokens)}</td>
-                      <td>{formatTokenCount(r.cachedTokens + r.cacheWriteTokens)}</td>
-                      <td>{pct}</td>
-                      <td>
+                      <td className="gw-num">{r.requestCount.toLocaleString("en-US")}</td>
+                      <td className="gw-num">{formatTokenCount(r.inputTokens)}</td>
+                      <td className="gw-num">{formatTokenCount(r.outputTokens)}</td>
+                      <td className="gw-num">{formatTokenCount(r.cachedTokens + r.cacheWriteTokens)}</td>
+                      <td className="gw-num">{pct}</td>
+                      <td className="gw-num">
                         {formatUsdMicros(r.usdMicros)}
                         {r.hasUnpriced && (
                           <span className="gw-pill gw-pill-muted" style={{ marginLeft: 6 }}>
@@ -550,12 +550,12 @@ export default function GatewayUsers({
                 <tr className="gw-totals-row">
                   <td><strong>Period total</strong></td>
                   <td />
-                  <td><strong>{usage.totalRequests.toLocaleString("en-US")}</strong></td>
-                  <td><strong>{formatTokenCount(usage.inputTokens)}</strong></td>
-                  <td><strong>{formatTokenCount(usage.outputTokens)}</strong></td>
-                  <td><strong>{formatTokenCount(usage.cachedTokens + usage.cacheWriteTokens)}</strong></td>
-                  <td><strong>100.0%</strong></td>
-                  <td><strong>{formatUsdMicros(usage.usdMicros)}</strong></td>
+                  <td className="gw-num"><strong>{usage.totalRequests.toLocaleString("en-US")}</strong></td>
+                  <td className="gw-num"><strong>{formatTokenCount(usage.inputTokens)}</strong></td>
+                  <td className="gw-num"><strong>{formatTokenCount(usage.outputTokens)}</strong></td>
+                  <td className="gw-num"><strong>{formatTokenCount(usage.cachedTokens + usage.cacheWriteTokens)}</strong></td>
+                  <td className="gw-num"><strong>100.0%</strong></td>
+                  <td className="gw-num"><strong>{formatUsdMicros(usage.usdMicros)}</strong></td>
                 </tr>
               </tfoot>
             )}
