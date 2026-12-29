@@ -13,14 +13,18 @@ import (
 type Category string
 
 const (
-	CategoryMemory Category = "memory"
-	CategoryData   Category = "data"
-	CategoryTeam   Category = "team"
+	CategoryPlatform Category = "platform"
+	CategoryGateway  Category = "gateway"
+	CategoryMemory   Category = "memory"
+	CategoryData     Category = "data"
+	CategoryTeam     Category = "team"
 )
 
 // Categories is every category in registration order, which is also the order
 // `all` runs them in.
 var Categories = []Category{
+	CategoryPlatform,
+	CategoryGateway,
 	CategoryMemory,
 	CategoryData,
 	CategoryTeam,

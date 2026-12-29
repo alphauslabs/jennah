@@ -22,7 +22,6 @@ import (
 	agentpb "github.com/alphauslabs/jennah-sdk-go/jennah/agent/v1"
 	authpb "github.com/alphauslabs/jennah-sdk-go/jennah/auth/v1"
 	datastorepb "github.com/alphauslabs/jennah-sdk-go/jennah/datastore/v1"
-	platformpb "github.com/alphauslabs/jennah-sdk-go/jennah/platform/v1"
 	"github.com/alphauslabs/jennah/pkg/authz"
 	"github.com/google/uuid"
 	"google.golang.org/protobuf/types/known/structpb"
@@ -38,23 +37,6 @@ const (
 
 func init() {
 	Register(
-		// FIRST: everything after it is placed in a region this listing advertises,
-		// so a fleet that cannot describe itself is worth knowing about before a
-		// single resource is created.
-		Case{
-			ID:       "platform-locations",
-			Category: CategoryMemory,
-			Title:    "ListLocations advertises what each location is provisioned for",
-			Covers:   []string{platformpb.PlatformService_ListLocations_FullMethodName},
-			Run:      caseListLocations,
-		},
-		Case{
-			ID:       "platform-capabilities",
-			Category: CategoryMemory,
-			Title:    "GetCapabilities reports the active storage backend and capabilities",
-			Covers:   []string{platformpb.PlatformService_GetCapabilities_FullMethodName},
-			Run:      caseGetCapabilities,
-		},
 		Case{
 			ID:       "memory-agent-spawn",
 			Category: CategoryMemory,

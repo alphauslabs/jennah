@@ -19,6 +19,11 @@ type Config struct {
 	// Endpoint is the gateway origin (http/https URL).
 	Endpoint string
 
+	// GatewayEndpoint optionally overrides the gRPC ext_authz and OTLP endpoint
+	// (for example, https://jennah-gw.alphaus.cloud or 127.0.0.1:8085). When
+	// empty, gateway gRPC cases use GetGatewayStatus.controlPlaneEndpoint or skip.
+	GatewayEndpoint string
+
 	// Token is the Bearer credential every case starts from: a JWT access token or
 	// a jennah_sk_ API key for an entitled enterprise.
 	Token string

@@ -23,6 +23,8 @@ import (
 //
 // The suite is partitioned by category, and each category runs on its own:
 //
+//	jennah wire-smoke platform # PlatformService discovery endpoints
+//	jennah wire-smoke gateway  # GatewayService, OTLP/HTTP, and ext_authz/OTLP gRPC
 //	jennah wire-smoke memory   # AgentService, MemoryService, ScopeService
 //	jennah wire-smoke all      # every category
 //
@@ -45,8 +47,9 @@ import (
 // and names itself.
 //
 //	# straight at prod (the default target):
+//	jennah wire-smoke gateway --token "$JENNAH_TOKEN"
 //	jennah wire-smoke memory --token "$JENNAH_TOKEN"
-//	# or against a local stack — server + proxy, with the server's dataPlane
+//	# or against a local stack, server + proxy, with the server's dataPlane
 //	# pointed at the target DB by its config:
 //	jennah run --config /etc/jennah/config.yaml
 //	jennah-proxy --grpc-endpoint 127.0.0.1:8080
@@ -81,6 +84,7 @@ way it needs a token for an entitled enterprise.`,
 		// fail loudly rather than quietly run a subset of what it used to.
 		RunE: func(cmd *cobra.Command, args []string) error {
 			fmt.Fprintf(os.Stderr, "wire-smoke needs a category. Available: %s\n\n", strings.Join(categoryNames(), ", "))
+			fmt.Fprintf(os.Stderr, "  jennah wire-smoke gateway --token \"$JENNAH_TOKEN\"\n")
 			fmt.Fprintf(os.Stderr, "  jennah wire-smoke memory --token \"$JENNAH_TOKEN\"\n")
 			fmt.Fprintf(os.Stderr, "  jennah wire-smoke all --endpoint http://127.0.0.1:8090 --token \"$JENNAH_TOKEN\"\n\n")
 			fmt.Fprintf(os.Stderr, "NOTE: `wire-smoke` with no category used to run the memory cases. It no longer does.\n")
@@ -97,9 +101,10 @@ way it needs a token for an entitled enterprise.`,
 	cmd.PersistentFlags().StringVar(&cfg.Token, "token", "", "Bearer credential: a JWT access token or a jennah_sk_ API key (REQUIRED)")
 	cmd.PersistentFlags().StringVar(&cfg.Region, "region", "", "Jennah region id for the resources a run creates (empty = server defaultRegion)")
 	cmd.PersistentFlags().StringVar(&cfg.RegionB, "region-b", "", "Second region for the cross-region co-residency case (empty = auto-pick another agent location from /v1/locations, or skip if there is only one)")
-	cmd.PersistentFlags().IntVar(&cfg.Dim, "dim", 0, "Bring-your-own-vector width; 0 = managed embedding (needs a Vertex endpoint configured for the region)")
+	cmd.PersistentFlags().StringVar(&cfg.GatewayEndpoint, "gateway-endpoint", "", "Optional override for the gateway gRPC ext_authz and OTLP endpoint (for example, https://jennah-gw.alphaus.cloud or 127.0.0.1:8085); empty auto-discovers from GetGatewayStatus")
+	cmd.PersistentFlags().IntVar(&cfg.Dim, "dim", 0, "Memory category: bring-your-own-vector width; 0 = managed embedding (needs a Vertex endpoint configured for the region)")
 	cmd.PersistentFlags().BoolVar(&cfg.Keep, "keep", false, "Do not delete what the run created (leaves its memory in place); never suppresses revoking a minted credential")
-	cmd.PersistentFlags().BoolVar(&cfg.Formation, "formation", false, "Run the memory:form cases that SPEND REAL MODEL TOKENS (2 generative calls). The formation refusal cases, which prove the route is served, run without this")
+	cmd.PersistentFlags().BoolVar(&cfg.Formation, "formation", false, "Memory category: run the memory:form cases that SPEND REAL MODEL TOKENS (2 generative calls). The formation refusal cases, which prove the route is served, run without this")
 	cmd.PersistentFlags().StringVar(&outputFormat, "output", "text", "Output format: text, or json for one machine-readable object on stdout with the run log on stderr")
 
 	for _, category := range wiresmoke.Categories {

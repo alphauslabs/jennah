@@ -107,3 +107,38 @@ const InvitationAcceptPath = InvitationsPath + ":accept"
 
 // TransferRootPath is the transfer verb on the enterprise.
 const TransferRootPath = EnterprisePath + ":transferRoot"
+
+// The agent gateway governance and OTLP/HTTP routes.
+const (
+	GatewayStatusPath      = "/v1/gateway/status"
+	GatewayPoliciesPath    = "/v1/gateway/policies"
+	GatewayBudgetsPath     = "/v1/gateway/budgets"
+	GatewayPricesPath      = "/v1/gateway/prices"
+	GatewayEventsPath      = "/v1/gateway/events"
+	GatewayUsagePath       = "/v1/gateway/usage"
+	GatewayUsageSeriesPath = "/v1/gateway/usage/series"
+	GatewayTokensPath      = "/v1/gateway/tokens"
+
+	OTLPTracesPath  = "/v1/traces"
+	OTLPLogsPath    = "/v1/logs"
+	OTLPMetricsPath = "/v1/metrics"
+)
+
+// GatewayPolicyPath is the REST route for a single gateway policy.
+func GatewayPolicyPath(id string) string { return GatewayPoliciesPath + "/" + url.PathEscape(id) }
+
+// GatewayBudgetPath is the REST route for a single gateway budget.
+func GatewayBudgetPath(id string) string { return GatewayBudgetsPath + "/" + url.PathEscape(id) }
+
+// GatewayTokenPath is the REST route for a single gateway token.
+func GatewayTokenPath(id string) string { return GatewayTokensPath + "/" + url.PathEscape(id) }
+
+// GatewayPriceResolvePath resolves the effective price for model.
+func GatewayPriceResolvePath(model string) string {
+	return GatewayPricesPath + ":resolve?model=" + url.QueryEscape(model)
+}
+
+// GatewayPriceDeletePath deletes an enterprise price override by pattern.
+func GatewayPriceDeletePath(pattern string) string {
+	return GatewayPricesPath + "?pattern=" + url.QueryEscape(pattern)
+}

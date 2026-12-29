@@ -69,8 +69,19 @@ func Run(ctx context.Context, cfg Config, categories []Category) (*Summary, erro
 	env := NewEnv(cfg)
 	summary := &Summary{Categories: categories, RunID: env.RunID, Endpoint: env.Client.Endpoint()}
 
-	Printf("wire-smoke: endpoint=%s region=%q run=%s semantic=%s\n",
-		env.Client.Endpoint(), cfg.Region, env.RunID, cfg.SemanticMode())
+	hasMemory := false
+	for _, c := range categories {
+		if c == CategoryMemory {
+			hasMemory = true
+			break
+		}
+	}
+	if hasMemory {
+		Printf("wire-smoke: endpoint=%s region=%q run=%s semantic=%s\n",
+			env.Client.Endpoint(), cfg.Region, env.RunID, cfg.SemanticMode())
+	} else {
+		Printf("wire-smoke: endpoint=%s run=%s\n", env.Client.Endpoint(), env.RunID)
+	}
 
 	// Cleanup for the fixtures the cases of a category share outlives every case,
 	// so it is drained once at the end, and it is drained even when a case failed

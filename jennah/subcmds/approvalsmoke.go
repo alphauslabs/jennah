@@ -2,6 +2,8 @@ package subcmds
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
@@ -61,6 +63,10 @@ Then ask a question: describe it by token, prove approving it and naming a choic
 it never offered are both refused without spending the link, answer it, and read
 the answer back from the approval the way a waiting caller receives it.
 
+Then bind a gateway-held approval: resolve it by action digest, prove use is
+refused before approval, approve it, prove use succeeds once with the matching
+digest, and prove a second use is refused.
+
 Talks to the store layer directly (same as the RPC handlers) against mainDB.
 Run where ADC can reach the control-plane instance.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -115,6 +121,7 @@ type approvalSmoke struct {
 	email      string
 	approvalID string
 	questionID string
+	gatewayID  string
 }
 
 func (s *approvalSmoke) step(n int, format string, args ...any) {
@@ -354,8 +361,11 @@ func (s *approvalSmoke) run() error {
 	if err := s.runQuestion(); err != nil {
 		return err
 	}
+	if err := s.runGateway(); err != nil {
+		return err
+	}
 
-	fmt.Printf("approval-smoke: PASS (enterprise=%s approval=%s question=%s)\n", s.entID, s.approvalID, s.questionID)
+	fmt.Printf("approval-smoke: PASS (enterprise=%s approval=%s question=%s gateway=%s)\n", s.entID, s.approvalID, s.questionID, s.gatewayID)
 	return nil
 }
 
@@ -469,14 +479,88 @@ func (s *approvalSmoke) runQuestion() error {
 	}
 	s.step(16, "read back: %s (%s) %q, by %s", ans.ChoiceLabels[0], ans.ChoiceIDs[0], ans.Text, ans.ApproverID)
 
-	id := s.approvalID
-	s.approvalID = s.questionID
-	err = s.assertNoWorkOwed()
-	s.approvalID = id
-	if err != nil {
+	if err := s.assertNoWorkOwedFor(s.questionID); err != nil {
 		return err
 	}
 	s.step(17, "answered question owes no delivery and no expiry materialization")
+	return nil
+}
+
+// runGateway exercises gateway-approval binding: creating with the reserved
+// prefix and digest, lookup by action digest, refusal before approval, wrong
+// digest refusal, single-use admission, and steady-state sweep markers.
+func (s *approvalSmoke) runGateway() error {
+	sum := sha256.Sum256([]byte("approval-smoke:" + s.entID))
+	digest := hex.EncodeToString(sum[:])
+	otherSum := sha256.Sum256([]byte("approval-smoke-other:" + s.entID))
+	otherDigest := hex.EncodeToString(otherSum[:])
+
+	in := approvals.CreateInput{
+		EnterpriseID:           s.entID,
+		RequestKey:             approvals.GatewayRequestKeyPrefix + "smoke-" + uuid.NewString(),
+		GatewayActionDigest:    digest,
+		Title:                  "approval-smoke: authorize gateway tool call",
+		Summary:                "Raised by `jennah approval-smoke`. Safe to ignore.",
+		Approvers:              []approvals.ApproverInput{{Email: s.email}},
+		Quorum:                 approvals.QuorumAnyOne,
+		OnExpire:               approvals.OnExpireExpire,
+		TTL:                    time.Hour,
+		CreatedByKeyID:         "approval-smoke",
+		AllowExternalApprovers: false,
+	}
+	res, err := s.store.Create(s.ctx, in)
+	if err != nil {
+		return smokeFail("gateway create", err)
+	}
+	s.gatewayID = res.Approval.ApprovalID
+	if !res.Approval.FromGateway() {
+		return smokeFail("gateway create", fmt.Errorf("approval %s does not report FromGateway()=true", s.gatewayID))
+	}
+	if len(res.Tokens) != 1 {
+		return smokeFail("gateway create", fmt.Errorf("got %d token(s), want 1", len(res.Tokens)))
+	}
+	latest, err := s.store.LatestByGatewayAction(s.ctx, s.entID, digest)
+	if err != nil {
+		return smokeFail("gateway latest (pending)", err)
+	}
+	if latest == nil || latest.ApprovalID != s.gatewayID || !latest.UsedAt.IsZero() || latest.Status != approvals.StatusPending {
+		return smokeFail("gateway latest (pending)", fmt.Errorf("got %+v, want pending unused %s", latest, s.gatewayID))
+	}
+	if err := s.store.UseGatewayApproval(s.ctx, s.entID, s.gatewayID, digest); !errors.Is(err, approvals.ErrNotApproved) {
+		return smokeFail("gateway use before approve", fmt.Errorf("got %v, want ErrNotApproved", err))
+	}
+	s.step(18, "created gateway approval %s (pending, unused, use refused before approval)", s.gatewayID)
+
+	if _, err := s.store.Decide(s.ctx, approvals.DecideInput{
+		RawToken: res.Tokens[0].Raw,
+		Decision: approvals.DecisionApprove,
+		Comment:  "approved by approval-smoke",
+	}); err != nil {
+		return smokeFail("gateway decide", err)
+	}
+	if err := s.store.UseGatewayApproval(s.ctx, s.entID, s.gatewayID, otherDigest); !errors.Is(err, approvals.ErrNotFound) {
+		return smokeFail("gateway use wrong digest", fmt.Errorf("got %v, want ErrNotFound", err))
+	}
+	if err := s.store.UseGatewayApproval(s.ctx, s.entID, s.gatewayID, digest); err != nil {
+		return smokeFail("gateway use", err)
+	}
+	if err := s.store.UseGatewayApproval(s.ctx, s.entID, s.gatewayID, digest); !errors.Is(err, approvals.ErrAlreadyUsed) {
+		return smokeFail("gateway second use", fmt.Errorf("got %v, want ErrAlreadyUsed", err))
+	}
+	after, err := s.store.LatestByGatewayAction(s.ctx, s.entID, digest)
+	if err != nil {
+		return smokeFail("gateway latest (used)", err)
+	}
+	if after == nil || after.UsedAt.IsZero() || after.Status != approvals.StatusApproved {
+		return smokeFail("gateway latest (used)", fmt.Errorf("got %+v, want approved and used", after))
+	}
+	s.step(19, "gateway approval admitted once, wrong digest and reuse refused, used_at=%s",
+		after.UsedAt.UTC().Format(time.RFC3339))
+
+	if err := s.assertNoWorkOwedFor(s.gatewayID); err != nil {
+		return err
+	}
+	s.step(20, "used gateway approval owes no delivery and no expiry materialization")
 	return nil
 }
 
@@ -484,6 +568,10 @@ func (s *approvalSmoke) runQuestion() error {
 // markers. Scoped to this approval rather than the whole table, because a real
 // deployment legitimately has other work in flight.
 func (s *approvalSmoke) assertNoWorkOwed() error {
+	return s.assertNoWorkOwedFor(s.approvalID)
+}
+
+func (s *approvalSmoke) assertNoWorkOwedFor(approvalID string) error {
 	txn := s.sc.Single()
 	defer txn.Close()
 	iter := txn.Query(s.ctx, spanner.Statement{
@@ -492,7 +580,7 @@ func (s *approvalSmoke) assertNoWorkOwed() error {
 		          WHERE EnterpriseId = @ent AND ApprovalId = @id AND ExpirySweepAt IS NOT NULL),
 		        (SELECT COUNT(*) FROM ApprovalApprovers
 		          WHERE EnterpriseId = @ent AND ApprovalId = @id AND DeliverAfter IS NOT NULL)`,
-		Params: map[string]any{"ent": s.entID, "id": s.approvalID},
+		Params: map[string]any{"ent": s.entID, "id": approvalID},
 	})
 	defer iter.Stop()
 	row, err := iter.Next()
@@ -513,7 +601,7 @@ func (s *approvalSmoke) assertNoWorkOwed() error {
 // that passed but could not tidy up should say so, not report failure.
 func (s *approvalSmoke) cleanup() {
 	if s.keep {
-		fmt.Printf("approval-smoke: --keep set; leaving enterprise=%s approval=%s question=%s in place\n", s.entID, s.approvalID, s.questionID)
+		fmt.Printf("approval-smoke: --keep set; leaving enterprise=%s approval=%s question=%s gateway=%s in place\n", s.entID, s.approvalID, s.questionID, s.gatewayID)
 		return
 	}
 	if s.entID == "" {
@@ -525,7 +613,7 @@ func (s *approvalSmoke) cleanup() {
 	var ms []*spanner.Mutation
 	// ApprovalTokens is un-interleaved, so it does not cascade with the approval:
 	// delete its rows by hand, or the smoke leaves live token pointers behind.
-	for _, approvalID := range []string{s.approvalID, s.questionID} {
+	for _, approvalID := range []string{s.approvalID, s.questionID, s.gatewayID} {
 		if approvalID == "" {
 			continue
 		}
