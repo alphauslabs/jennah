@@ -53,9 +53,10 @@ paths = [
   '''^pkg/gateway/extauthz_test\.go$''',
   '''^pkg/gateway/extauthz_dynamic_test\.go$''',
   '''^pkg/gateway/pricing_test\.go$''',
+  '''^pkg/gateway/bench_test\.go$''',
 ]
 regexes = [
-  '''jennah_sk_(?:l_supersecretvalue|gateway_test_secret_[A-Za-z0-9_]+|testkey_budget_[12]|unpriced_[12])''',
+  '''jennah_sk_(?:l_supersecretvalue|gateway_test_secret_[A-Za-z0-9_]+|testkey_budget_[12]|unpriced_[12]|bench_secret_value|benchmark_key)''',
 ]
 
 [[allowlists]]
