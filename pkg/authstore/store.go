@@ -983,7 +983,10 @@ func (s *Store) DeleteEnterprise(ctx context.Context, enterpriseID string) (out 
 
 		// EnterpriseDomains are owned by the enterprise; hard-delete them in the
 		// same transaction so a deleted enterprise never remains discoverable.
-		dit := txn.ReadUsingIndex(ctx, "EnterpriseDomains", "EnterpriseDomainsByEnterpriseDomain", spanner.Key{enterpriseID}, []string{"DomainId"})
+		dit := txn.Query(ctx, spanner.Statement{
+			SQL:    `SELECT DomainId FROM EnterpriseDomains WHERE EnterpriseId = @ent`,
+			Params: map[string]any{"ent": enterpriseID},
+		})
 		if derr := dit.Do(func(r *spanner.Row) error {
 			var domID string
 			if cerr := r.Column(0, &domID); cerr != nil {

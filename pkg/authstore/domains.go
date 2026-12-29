@@ -273,17 +273,19 @@ func (s *Store) MarkEnterpriseDomainVerified(ctx context.Context, enterpriseID, 
 			out = d
 			return nil
 		}
+		now := time.Now().UTC()
 		if werr := txn.BufferWrite([]*spanner.Mutation{
 			spanner.UpdateMap("EnterpriseDomains", map[string]any{
 				"DomainId":   domainID,
 				"Status":     DomainStatusVerified,
-				"VerifiedAt": spanner.CommitTimestamp,
+				"VerifiedAt": now,
 				"UpdatedAt":  spanner.CommitTimestamp,
 			}),
 		}); werr != nil {
 			return werr
 		}
 		d.Status = DomainStatusVerified
+		d.VerifiedAt = now
 		out = d
 		return nil
 	})
@@ -359,15 +361,17 @@ func (s *Store) ListJoinableEnterprises(ctx context.Context, userID string, now 
 
 	// 1. Caller's distinct non-empty verified domains.
 	domSet := map[string]bool{}
-	idIter := ro.ReadUsingIndex(ctx, "UserIdentities", "UserIdentitiesByUser",
-		spanner.Key{userID}, []string{"VerifiedDomain"})
+	idIter := ro.Query(ctx, spanner.Statement{
+		SQL:    `SELECT VerifiedDomain FROM UserIdentities WHERE UserId = @uid AND VerifiedDomain IS NOT NULL AND VerifiedDomain != ''`,
+		Params: map[string]any{"uid": userID},
+	})
 	if err := idIter.Do(func(r *spanner.Row) error {
-		var vd spanner.NullString
+		var vd string
 		if err := r.Column(0, &vd); err != nil {
 			return err
 		}
-		if vd.Valid && vd.StringVal != "" {
-			domSet[vd.StringVal] = true
+		if vd != "" {
+			domSet[vd] = true
 		}
 		return nil
 	}); err != nil {
@@ -489,15 +493,17 @@ func (s *Store) JoinEnterpriseByDomain(ctx context.Context, userID, enterpriseID
 	err := s.readWriteTxn(ctx, "JoinEnterpriseByDomain", func(ctx context.Context, txn *spanner.ReadWriteTransaction) error {
 		// 1. Caller's verified domains.
 		domSet := map[string]bool{}
-		idIter := txn.ReadUsingIndex(ctx, "UserIdentities", "UserIdentitiesByUser",
-			spanner.Key{userID}, []string{"VerifiedDomain"})
+		idIter := txn.Query(ctx, spanner.Statement{
+			SQL:    `SELECT VerifiedDomain FROM UserIdentities WHERE UserId = @uid AND VerifiedDomain IS NOT NULL AND VerifiedDomain != ''`,
+			Params: map[string]any{"uid": userID},
+		})
 		if err := idIter.Do(func(r *spanner.Row) error {
-			var vd spanner.NullString
+			var vd string
 			if err := r.Column(0, &vd); err != nil {
 				return err
 			}
-			if vd.Valid && vd.StringVal != "" {
-				domSet[vd.StringVal] = true
+			if vd != "" {
+				domSet[vd] = true
 			}
 			return nil
 		}); err != nil {
