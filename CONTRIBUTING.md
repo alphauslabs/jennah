@@ -8,6 +8,7 @@ Before implementing a new feature, API addition, or architectural change, please
 
 - **Bug fixes and documentation improvements:** Small, well-tested fixes are welcome directly via pull request with reproduction steps and tests. They do not require an OpenSpec change.
 - **New features and behavior changes:** Open a GitHub Issue, Discussion, or spec-only pull request first using [OpenSpec](https://github.com/Fission-AI/OpenSpec) (`openspec/changes/<change-name>/` with `proposal.md`, delta `specs/`, `design.md`, and `tasks.md`). Unsolicited feature PRs without prior alignment may be closed without review to protect maintainer bandwidth.
+- **Picking up existing OpenSpec changes:** Active proposals live under `openspec/changes/` with checklists in `tasks.md`. Before starting work on one, open a brief GitHub Issue (or comment on an existing Discussion) naming the change and task numbers you plan to take, so maintainers can confirm it is still active and unclaimed. Smaller pull requests scoped to a section or single task are preferred; check off completed items in `tasks.md` in each PR, and leave archiving the change until all tasks are complete.
 
 Validate OpenSpec artifacts strictly before opening or updating a PR:
 
