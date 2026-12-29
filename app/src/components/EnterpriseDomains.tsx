@@ -127,16 +127,17 @@ export default function EnterpriseDomains({
       )}
 
       {planIncludesIt && (
-        <form onSubmit={addDomain} style={{ display: "flex", gap: 8, marginBottom: 16, flexWrap: "wrap" }}>
+        <form className="key-create" onSubmit={addDomain}>
           <input
+            className="input"
             type="text"
-            placeholder="acme.com"
+            placeholder="company.com"
             value={input}
             onChange={(e) => setInput(e.target.value)}
             disabled={adding}
             aria-label="Email domain"
           />
-          <button className="btn primary small" type="submit" disabled={adding || !input.trim()}>
+          <button className="btn primary" type="submit" disabled={adding || !input.trim()}>
             {adding ? "Adding…" : "Add domain"}
           </button>
         </form>
