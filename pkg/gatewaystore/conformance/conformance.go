@@ -24,6 +24,7 @@ func Run(t *testing.T, newEnv func(t *testing.T) Env) {
 	t.Run("BudgetsCRUDAndConflicts", func(t *testing.T) { testBudgets(t, newEnv(t)) })
 	t.Run("EventsDedupAndBudgetUsage", func(t *testing.T) { testEventsAndBudgetUsage(t, newEnv(t)) })
 	t.Run("RecordBudgetUsage", func(t *testing.T) { testRecordBudgetUsage(t, newEnv(t)) })
+	t.Run("BatchRecordEventsAndBudgetUsage", func(t *testing.T) { testBatchRecordEventsAndBudgetUsage(t, newEnv(t)) })
 	t.Run("PolicyApprovalTerms", func(t *testing.T) { testPolicyApproval(t, newEnv(t)) })
 	t.Run("ListEventsPaginationAndFilters", func(t *testing.T) { testListEvents(t, newEnv(t)) })
 	t.Run("GetUsageAggregation", func(t *testing.T) { testGetUsage(t, newEnv(t)) })
@@ -1386,5 +1387,198 @@ func testUsageSeriesCallerFilters(t *testing.T, env Env) {
 		ActorID:     "alice@example.com",
 	}); !errors.Is(err, gatewaystore.ErrInvalidRule) {
 		t.Fatalf("model+actor err = %v, want ErrInvalidRule", err)
+	}
+}
+
+func testBatchRecordEventsAndBudgetUsage(t *testing.T, env Env) {
+	ctx := context.Background()
+	st := env.Store
+	br, ok := st.(gatewaystore.BatchRecorder)
+	if !ok {
+		t.Fatalf("store %T does not implement gatewaystore.BatchRecorder", st)
+	}
+	ts := time.Date(2026, 12, 20, 10, 0, 0, 0, time.UTC)
+
+	// Empty batch is a no-op.
+	if ins, err := br.RecordEventsBatch(ctx, nil); err != nil || ins != nil {
+		t.Fatalf("empty RecordEventsBatch = (%v, %v), want (nil, nil)", ins, err)
+	}
+	if err := br.RecordBudgetUsageBatch(ctx, nil); err != nil {
+		t.Fatalf("empty RecordBudgetUsageBatch: %v", err)
+	}
+
+	// Validation error on any item rejects the whole batch before writing.
+	if _, err := br.RecordEventsBatch(ctx, []gatewaystore.BatchEvent{
+		{Event: gatewaystore.Event{EnterpriseID: "ent-batch-a", EventID: "bad-ok", OccurredAt: ts, Outcome: gatewaystore.OutcomeAllow}, IncrementBudgets: true},
+		{Event: gatewaystore.Event{EnterpriseID: "", EventID: "bad-missing-ent", OccurredAt: ts, Outcome: gatewaystore.OutcomeAllow}, IncrementBudgets: true},
+	}); !errors.Is(err, gatewaystore.ErrInvalidRule) {
+		t.Fatalf("missing enterprise_id err = %v, want ErrInvalidRule", err)
+	}
+	if _, err := br.RecordEventsBatch(ctx, []gatewaystore.BatchEvent{
+		{Event: gatewaystore.Event{EnterpriseID: "ent-batch-a", EventID: "", OccurredAt: ts, Outcome: gatewaystore.OutcomeAllow}, IncrementBudgets: true},
+	}); !errors.Is(err, gatewaystore.ErrInvalidRule) {
+		t.Fatalf("missing event_id err = %v, want ErrInvalidRule", err)
+	}
+	if page, err := st.ListEvents(ctx, "ent-batch-a", gatewaystore.EventFilter{}); err != nil || len(page.Events) != 0 {
+		t.Fatalf("validation error wrote events: (%+v, %v)", page.Events, err)
+	}
+
+	// Seed one existing event to test cross-batch trace/span dedupe.
+	if ins, err := st.RecordEvent(ctx, gatewaystore.Event{
+		EnterpriseID:  "ent-batch-a",
+		EventID:       "ev-existing",
+		OccurredAt:    ts,
+		TraceID:       "tr-existing",
+		SpanID:        "sp-existing",
+		KeyID:         "key-1",
+		Model:         "gpt-4o-mini",
+		Outcome:       gatewaystore.OutcomeAllow,
+		InputTokens:   100,
+		OutputTokens:  50,
+		USDMicros:     100,
+		PricingStatus: gatewaystore.PricingPriced,
+	}, true); err != nil || !ins {
+		t.Fatalf("seed event = (%v, %v), want (true, nil)", ins, err)
+	}
+
+	batch := []gatewaystore.BatchEvent{
+		// 0: key-1 event (inserted, counted in budget + daily).
+		{Event: gatewaystore.Event{
+			EnterpriseID: "ent-batch-a", EventID: "ev-1", OccurredAt: ts.Add(time.Second),
+			TraceID: "tr-1", SpanID: "sp-1", KeyID: "key-1", Model: "gpt-4o-mini",
+			Outcome: gatewaystore.OutcomeAllow, InputTokens: 1000, OutputTokens: 200,
+			CachedTokens: 100, CacheWriteTokens: 50, USDMicros: 500, PricingStatus: gatewaystore.PricingPriced,
+		}, IncrementBudgets: true},
+		// 1: intra-batch duplicate (trace_id, span_id) of index 0.
+		{Event: gatewaystore.Event{
+			EnterpriseID: "ent-batch-a", EventID: "ev-1-dup-trace", OccurredAt: ts.Add(2 * time.Second),
+			TraceID: "tr-1", SpanID: "sp-1", KeyID: "key-1", Model: "gpt-4o-mini",
+			Outcome: gatewaystore.OutcomeAllow, InputTokens: 9999, OutputTokens: 9999,
+			USDMicros: 9999, PricingStatus: gatewaystore.PricingPriced,
+		}, IncrementBudgets: true},
+		// 2: intra-batch duplicate PK of index 0.
+		{Event: gatewaystore.Event{
+			EnterpriseID: "ent-batch-a", EventID: "ev-1", OccurredAt: ts.Add(time.Second),
+			KeyID: "key-1", Model: "gpt-4o-mini",
+			Outcome: gatewaystore.OutcomeAllow, InputTokens: 8888, OutputTokens: 8888,
+			USDMicros: 8888, PricingStatus: gatewaystore.PricingPriced,
+		}, IncrementBudgets: true},
+		// 3: cross-batch duplicate (trace_id, span_id) of ev-existing.
+		{Event: gatewaystore.Event{
+			EnterpriseID: "ent-batch-a", EventID: "ev-existing-retry", OccurredAt: ts.Add(3 * time.Second),
+			TraceID: "tr-existing", SpanID: "sp-existing", KeyID: "key-1", Model: "gpt-4o-mini",
+			Outcome: gatewaystore.OutcomeAllow, InputTokens: 7777, OutputTokens: 7777,
+			USDMicros: 7777, PricingStatus: gatewaystore.PricingPriced,
+		}, IncrementBudgets: true},
+		// 4: non-key actor event in ent-batch-a (counted in budget + daily + actor).
+		{Event: gatewaystore.Event{
+			EnterpriseID: "ent-batch-a", EventID: "ev-actor", OccurredAt: ts.Add(4 * time.Second),
+			TraceID: "tr-actor", SpanID: "sp-actor", ActorID: "alice@example.com", AuthType: "otlp_claude_code",
+			Model: "claude-sonnet-4-6", Outcome: gatewaystore.OutcomeAllow,
+			InputTokens: 400, OutputTokens: 100, USDMicros: 300, PricingStatus: gatewaystore.PricingPriced,
+		}, IncrementBudgets: true},
+		// 5: enterprise B event in the same call (must stay isolated).
+		{Event: gatewaystore.Event{
+			EnterpriseID: "ent-batch-b", EventID: "ev-b-1", OccurredAt: ts.Add(5 * time.Second),
+			TraceID: "tr-b", SpanID: "sp-b", KeyID: "key-b", Model: "gpt-4o-mini",
+			Outcome: gatewaystore.OutcomeAllow, InputTokens: 300, OutputTokens: 100,
+			USDMicros: 200, PricingStatus: gatewaystore.PricingPriced,
+		}, IncrementBudgets: true},
+		// 6: denied event with IncrementBudgets=false (stored + daily, NOT budget).
+		{Event: gatewaystore.Event{
+			EnterpriseID: "ent-batch-a", EventID: "ev-deny", OccurredAt: ts.Add(6 * time.Second),
+			KeyID: "key-2", Model: "claude-opus-4", Outcome: gatewaystore.OutcomeDeny,
+			Reason: "policy_denied", PricingStatus: gatewaystore.PricingNotApplicable,
+		}, IncrementBudgets: false},
+		// 7: admission-only allow event (stored, NOT daily, NOT actor, NOT budget).
+		{Event: gatewaystore.Event{
+			EnterpriseID: "ent-batch-a", EventID: "ev-admit", OccurredAt: ts.Add(7 * time.Second),
+			ActorID: "bob@example.com", AuthType: "jwt", Outcome: gatewaystore.OutcomeAllow,
+			Reason: gatewaystore.AdmissionReasonPrefix + "apr-1", PricingStatus: gatewaystore.PricingNotApplicable,
+		}, IncrementBudgets: false},
+	}
+
+	gotIns, err := br.RecordEventsBatch(ctx, batch)
+	if err != nil {
+		t.Fatalf("RecordEventsBatch: %v", err)
+	}
+	wantIns := []bool{true, false, false, false, true, true, true, true}
+	if !slices.Equal(gotIns, wantIns) {
+		t.Fatalf("RecordEventsBatch inserted = %v, want %v", gotIns, wantIns)
+	}
+
+	// Verify ent-batch-a events: ev-existing, ev-1, ev-actor, ev-deny, ev-admit (5).
+	pageA, err := st.ListEvents(ctx, "ent-batch-a", gatewaystore.EventFilter{})
+	if err != nil {
+		t.Fatalf("ListEvents ent-batch-a: %v", err)
+	}
+	if len(pageA.Events) != 5 {
+		t.Fatalf("ent-batch-a events count = %d, want 5", len(pageA.Events))
+	}
+	pageB, err := st.ListEvents(ctx, "ent-batch-b", gatewaystore.EventFilter{})
+	if err != nil {
+		t.Fatalf("ListEvents ent-batch-b: %v", err)
+	}
+	if len(pageB.Events) != 1 || pageB.Events[0].EventID != "ev-b-1" {
+		t.Fatalf("ent-batch-b events = %+v, want [ev-b-1]", pageB.Events)
+	}
+
+	// Verify RecordBudgetUsageBatch (key + actor-only) adds rollups without inserting events.
+	if err := br.RecordBudgetUsageBatch(ctx, []gatewaystore.Event{
+		{EnterpriseID: "ent-batch-a", OccurredAt: ts.Add(10 * time.Second), KeyID: "key-1", Model: "gpt-4o-mini", InputTokens: 200, OutputTokens: 50, USDMicros: 150},
+		{EnterpriseID: "ent-batch-a", OccurredAt: ts.Add(11 * time.Second), ActorID: "alice@example.com", AuthType: "otlp_claude_code", Model: "claude-sonnet-4-6", InputTokens: 50, OutputTokens: 25, USDMicros: 50},
+		{EnterpriseID: "ent-batch-b", OccurredAt: ts.Add(12 * time.Second), KeyID: "key-b", Model: "gpt-4o-mini", InputTokens: 100, OutputTokens: 50, USDMicros: 75},
+	}); err != nil {
+		t.Fatalf("RecordBudgetUsageBatch: %v", err)
+	}
+
+	// Event count for ent-batch-a must remain 5.
+	pageAAfter, err := st.ListEvents(ctx, "ent-batch-a", gatewaystore.EventFilter{})
+	if err != nil || len(pageAAfter.Events) != 5 {
+		t.Fatalf("ent-batch-a events after budget batch = %d, err=%v; want 5", len(pageAAfter.Events), err)
+	}
+
+	// Verify ent-batch-a enterprise budget usage:
+	// ev-existing (100+50, $100) + ev-1 (1000+200, cw=50, $500) + ev-actor (400+100, $300)
+	// + budget batch key-1 (200+50, $150) + budget batch actor (50+25, $50)
+	// = in=1750, out=425, total=2175, cached=100, cw=50, usd=1100, req=5.
+	usagesA, err := st.ListBudgetUsage(ctx, "ent-batch-a", ts)
+	if err != nil {
+		t.Fatalf("ListBudgetUsage ent-batch-a: %v", err)
+	}
+	foundEntDaily := false
+	foundKey1Daily := false
+	for _, u := range usagesA {
+		if u.ScopeKind == gatewaystore.ScopeEnterprise && u.Period == gatewaystore.PeriodDaily {
+			foundEntDaily = true
+			if u.InputTokens != 1750 || u.OutputTokens != 425 || u.TotalTokens != 2175 ||
+				u.CachedTokens != 100 || u.CacheWriteTokens != 50 || u.USDMicros != 1100 || u.RequestCount != 5 {
+				t.Fatalf("ent-batch-a enterprise daily budget = %+v, want in=1750 out=425 total=2175 cached=100 cw=50 usd=1100 req=5", u)
+			}
+		}
+		if u.ScopeKind == gatewaystore.ScopeAPIKey && u.ScopeID == "key-1" && u.Period == gatewaystore.PeriodDaily {
+			foundKey1Daily = true
+			// ev-existing + ev-1 + budget batch key-1 = in=1300 out=300 total=1600 usd=750 req=3.
+			if u.InputTokens != 1300 || u.OutputTokens != 300 || u.TotalTokens != 1600 || u.USDMicros != 750 || u.RequestCount != 3 {
+				t.Fatalf("ent-batch-a key-1 daily budget = %+v, want in=1300 out=300 total=1600 usd=750 req=3", u)
+			}
+		}
+	}
+	if !foundEntDaily || !foundKey1Daily {
+		t.Fatalf("missing expected budget rows: entDaily=%v key1Daily=%v (%+v)", foundEntDaily, foundKey1Daily, usagesA)
+	}
+
+	// Verify ent-batch-a all-time daily rollup includes ev-deny (6 reqs total) and excludes ev-admit.
+	sumA, err := st.GetUsageAllTime(ctx, "ent-batch-a")
+	if err != nil {
+		t.Fatalf("GetUsageAllTime ent-batch-a: %v", err)
+	}
+	if sumA.TotalRequests != 6 || sumA.AllowedRequests != 5 || sumA.DeniedRequests != 1 ||
+		sumA.InputTokens != 1750 || sumA.OutputTokens != 425 || sumA.USDMicros != 1100 {
+		t.Fatalf("GetUsageAllTime ent-batch-a = %+v, want total=6 allow=5 deny=1 in=1750 out=425 usd=1100", sumA)
+	}
+	if len(sumA.ByActor) != 1 || sumA.ByActor[0].ActorID != "alice@example.com" ||
+		sumA.ByActor[0].RequestCount != 2 || sumA.ByActor[0].USDMicros != 350 {
+		t.Fatalf("GetUsageAllTime ent-batch-a ByActor = %+v, want alice (2 reqs, 350 usd)", sumA.ByActor)
 	}
 }

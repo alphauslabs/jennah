@@ -43,7 +43,19 @@ func (d *discardGatewayStore) RecordEvent(_ context.Context, _ gatewaystore.Even
 	return true, nil
 }
 
+func (d *discardGatewayStore) RecordEventsBatch(_ context.Context, events []gatewaystore.BatchEvent) ([]bool, error) {
+	out := make([]bool, len(events))
+	for i := range out {
+		out[i] = true
+	}
+	return out, nil
+}
+
 func (d *discardGatewayStore) RecordBudgetUsage(_ context.Context, _ gatewaystore.Event) error {
+	return nil
+}
+
+func (d *discardGatewayStore) RecordBudgetUsageBatch(_ context.Context, _ []gatewaystore.Event) error {
 	return nil
 }
 

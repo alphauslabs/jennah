@@ -36,11 +36,19 @@ func (r *OTLPReceiver) ExportLogs(ctx context.Context, req *collogspb.ExportLogs
 		return &collogspb.ExportLogsServiceResponse{}, nil
 	}
 
+	type pendingLog struct {
+		ev            gatewaystore.Event
+		captureBodies bool
+		promptText    string
+		respText      string
+	}
 	var rejected, mismatched, planDenied, accepted int64
 	var lastPlanErr error
 	updatedEnts := map[string]struct{}{}
 	plans := newOTLPPlanMemo(r)
 	incrementBudgets := r.cfg.OTLPSink.CountTowardBudgets
+	var pausedPending []pendingLog
+	var auditPending []pendingLog
 
 	for _, rl := range req.GetResourceLogs() {
 		resAttrs := attrsToMap(rl.GetResource().GetAttributes())
@@ -76,17 +84,7 @@ func (r *OTLPReceiver) ExportLogs(ctx context.Context, req *collogspb.ExportLogs
 				ev.GatewayTokenID = gw.TokenID
 				accepted++
 
-				if !recordAudit {
-					if r.cfg.S3Sink != nil {
-						r.cfg.S3Sink.Enqueue(ev)
-					}
-					if ev.CaptureDataset != "" && r.cfg.Capturer != nil {
-						r.cfg.Capturer.Capture(ctx, ev, captureBodies, promptText, respText)
-					}
-					continue
-				}
-
-				if r.cfg.Store == nil {
+				if !recordAudit || r.cfg.Store == nil {
 					if r.cfg.S3Sink != nil {
 						r.cfg.S3Sink.Enqueue(ev)
 					}
@@ -103,15 +101,16 @@ func (r *OTLPReceiver) ExportLogs(ctx context.Context, req *collogspb.ExportLogs
 					continue
 				}
 
+				item := pendingLog{
+					ev:            ev,
+					captureBodies: captureBodies,
+					promptText:    promptText,
+					respText:      respText,
+				}
 				if r.cfg.EventMeter != nil && r.cfg.EventMeter.AuditPaused(ctx, ev.EnterpriseID) {
 					if incrementBudgets {
-						if err := r.cfg.Store.RecordBudgetUsage(ctx, ev); err != nil {
-							glog.Warningf("gateway otlp logs: RecordBudgetUsage failed for enterprise %s trace=%s span=%s: %v",
-								ev.EnterpriseID, ev.TraceID, ev.SpanID, err)
-							rejected++
-							continue
-						}
-						updatedEnts[ev.EnterpriseID] = struct{}{}
+						pausedPending = append(pausedPending, item)
+						continue
 					}
 					if r.cfg.S3Sink != nil {
 						r.cfg.S3Sink.Enqueue(ev)
@@ -121,27 +120,108 @@ func (r *OTLPReceiver) ExportLogs(ctx context.Context, req *collogspb.ExportLogs
 					}
 					continue
 				}
+				auditPending = append(auditPending, item)
+			}
+		}
+	}
 
-				inserted, err := r.cfg.Store.RecordEvent(ctx, ev, incrementBudgets)
+	finishLog := func(it pendingLog) {
+		if incrementBudgets {
+			updatedEnts[it.ev.EnterpriseID] = struct{}{}
+		}
+		if r.cfg.S3Sink != nil {
+			r.cfg.S3Sink.Enqueue(it.ev)
+		}
+		if it.ev.CaptureDataset != "" && r.cfg.Capturer != nil {
+			r.cfg.Capturer.Capture(ctx, it.ev, it.captureBodies, it.promptText, it.respText)
+		}
+	}
+
+	if len(pausedPending) > 0 {
+		if br, ok := r.cfg.Store.(gatewaystore.BatchRecorder); ok {
+			entOrder := make([]string, 0, 1)
+			groups := make(map[string][]pendingLog)
+			for _, it := range pausedPending {
+				if _, seen := groups[it.ev.EnterpriseID]; !seen {
+					entOrder = append(entOrder, it.ev.EnterpriseID)
+				}
+				groups[it.ev.EnterpriseID] = append(groups[it.ev.EnterpriseID], it)
+			}
+			for _, entID := range entOrder {
+				group := groups[entID]
+				evs := make([]gatewaystore.Event, len(group))
+				for i, it := range group {
+					evs[i] = it.ev
+				}
+				if err := br.RecordBudgetUsageBatch(ctx, evs); err != nil {
+					glog.Warningf("gateway otlp logs: RecordBudgetUsageBatch failed for enterprise %s (%d records): %v",
+						entID, len(group), err)
+					rejected += int64(len(group))
+					continue
+				}
+				for _, it := range group {
+					finishLog(it)
+				}
+			}
+		} else {
+			for _, it := range pausedPending {
+				if err := r.cfg.Store.RecordBudgetUsage(ctx, it.ev); err != nil {
+					glog.Warningf("gateway otlp logs: RecordBudgetUsage failed for enterprise %s trace=%s span=%s: %v",
+						it.ev.EnterpriseID, it.ev.TraceID, it.ev.SpanID, err)
+					rejected++
+					continue
+				}
+				finishLog(it)
+			}
+		}
+	}
+
+	if len(auditPending) > 0 {
+		if br, ok := r.cfg.Store.(gatewaystore.BatchRecorder); ok {
+			entOrder := make([]string, 0, 1)
+			groups := make(map[string][]pendingLog)
+			for _, it := range auditPending {
+				if _, seen := groups[it.ev.EnterpriseID]; !seen {
+					entOrder = append(entOrder, it.ev.EnterpriseID)
+				}
+				groups[it.ev.EnterpriseID] = append(groups[it.ev.EnterpriseID], it)
+			}
+			for _, entID := range entOrder {
+				group := groups[entID]
+				batch := make([]gatewaystore.BatchEvent, len(group))
+				for i, it := range group {
+					batch[i] = gatewaystore.BatchEvent{
+						Event:            it.ev,
+						IncrementBudgets: incrementBudgets,
+					}
+				}
+				inserted, err := br.RecordEventsBatch(ctx, batch)
+				if err != nil {
+					glog.Warningf("gateway otlp logs: RecordEventsBatch failed for enterprise %s (%d records): %v",
+						entID, len(group), err)
+					rejected += int64(len(group))
+					continue
+				}
+				for i, it := range group {
+					if i >= len(inserted) || !inserted[i] {
+						continue
+					}
+					finishLog(it)
+				}
+			}
+		} else {
+			for _, it := range auditPending {
+				inserted, err := r.cfg.Store.RecordEvent(ctx, it.ev, incrementBudgets)
 				if err != nil {
 					glog.Warningf("gateway otlp logs: RecordEvent failed for enterprise %s trace=%s span=%s: %v",
-						ev.EnterpriseID, ev.TraceID, ev.SpanID, err)
+						it.ev.EnterpriseID, it.ev.TraceID, it.ev.SpanID, err)
 					rejected++
 					continue
 				}
 				if !inserted {
-					// Duplicate OTLP retry: already recorded.
 					continue
 				}
-				if incrementBudgets {
-					updatedEnts[ev.EnterpriseID] = struct{}{}
-				}
-				if r.cfg.S3Sink != nil {
-					r.cfg.S3Sink.Enqueue(ev)
-				}
-				if ev.CaptureDataset != "" && r.cfg.Capturer != nil {
-					r.cfg.Capturer.Capture(ctx, ev, captureBodies, promptText, respText)
-				}
+				finishLog(it)
 			}
 		}
 	}

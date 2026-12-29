@@ -84,6 +84,45 @@ func (s *Store) resolveAPIKeyCache(keyHash string, now time.Time) (rk *ResolvedA
 	return out, nil, true
 }
 
+// EntitlementForCached returns the enterprise's persisted tier and trial
+// deadline, answering from the in-process control-plane cache when enabled and
+// populated (zero Spanner reads). On a cache miss (or when the cache is
+// disabled), it reads Enterprises with bounded staleness (confirming NotFound
+// strongly) and populates the cache. Token mint/refresh paths must continue
+// using the strong EntitlementFor method.
+func (s *Store) EntitlementForCached(ctx context.Context, enterpriseID string) (out EnterpriseEntitlement, err error) {
+	if s.cache != nil {
+		if row, ok := s.cache.LookupEnterprise(enterpriseID); ok {
+			return EnterpriseEntitlement{
+				Tier:        tierOrTrial(row.Tier),
+				TrialEndsAt: row.TrialEndsAt,
+			}, nil
+		}
+	}
+	defer logRead("EntitlementForCached", readWeak, time.Now(), &err)
+	cols := []string{"TrialEndsAt", "Tier", "AccessTokensInvalidBefore", "LexicalEnabledAt", "LexicalReadyAt", "GatewayPlanEndedAt", "DeletedAt", "UpdatedAt"}
+	row, rerr := s.controlPlaneRead(readWeak).ReadRow(ctx, "Enterprises", spanner.Key{enterpriseID}, cols)
+	if spanner.ErrCode(rerr) == codes.NotFound && !s.strongByDefault() {
+		row, rerr = s.controlPlaneRead(readStrong).ReadRow(ctx, "Enterprises", spanner.Key{enterpriseID}, cols)
+	}
+	if rerr != nil {
+		return EnterpriseEntitlement{}, rerr
+	}
+	var (
+		te, invalidBefore, lexEnabled, lexReady, gwEnded, deleted, updated spanner.NullTime
+		tier                                                               spanner.NullString
+	)
+	if err = row.Columns(&te, &tier, &invalidBefore, &lexEnabled, &lexReady, &gwEnded, &deleted, &updated); err != nil {
+		return EnterpriseEntitlement{}, err
+	}
+	s.cacheEnterprise(enterpriseID, te, tier, invalidBefore, lexEnabled, lexReady, gwEnded, deleted, updated)
+	out.Tier = tierOrTrial(tier.StringVal)
+	if te.Valid {
+		out.TrialEndsAt = te.Time
+	}
+	return out, nil
+}
+
 // The two Count* resolvers below back counted-ceiling entitlement checks (live API
 // keys, occupied seats). Both are cache-first for the same reason as the resolvers
 // above — the cache is a full replica, so a populated cache answers with no

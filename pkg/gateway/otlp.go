@@ -68,6 +68,10 @@ type OTLPPlanLookup interface {
 	EntitlementFor(ctx context.Context, enterpriseID string) (authstore.EnterpriseEntitlement, error)
 }
 
+type cachedOTLPPlanLookup interface {
+	EntitlementForCached(ctx context.Context, enterpriseID string) (authstore.EnterpriseEntitlement, error)
+}
+
 // OTLPConfig wires dependencies into OTLPReceiver.
 type OTLPConfig struct {
 	// Auth authenticates the exporting agentgateway or OTLP client. Nil accepts
@@ -179,7 +183,15 @@ func (r *OTLPReceiver) checkPlan(ctx context.Context, enterpriseID string) error
 	if !r.cfg.EnforcePlan || r.cfg.Plans == nil || enterpriseID == "" {
 		return nil
 	}
-	ent, err := r.cfg.Plans.EntitlementFor(ctx, enterpriseID)
+	var (
+		ent authstore.EnterpriseEntitlement
+		err error
+	)
+	if cached, ok := r.cfg.Plans.(cachedOTLPPlanLookup); ok {
+		ent, err = cached.EntitlementForCached(ctx, enterpriseID)
+	} else {
+		ent, err = r.cfg.Plans.EntitlementFor(ctx, enterpriseID)
+	}
 	if err != nil {
 		glog.Errorf("gateway otlp: entitlement lookup failed for enterprise %s: %v", enterpriseID, err)
 		return status.Error(codes.Unavailable, "gateway plan store is temporarily unavailable")
@@ -348,10 +360,20 @@ func (r *OTLPReceiver) ExportTraces(ctx context.Context, req *coltracepb.ExportT
 		return &coltracepb.ExportTraceServiceResponse{}, nil
 	}
 
+	type pendingTrace struct {
+		ev               gatewaystore.Event
+		incrementBudgets bool
+		feedGap          bool
+		captureBodies    bool
+		promptText       string
+		respText         string
+	}
 	var rejected, mismatched, planDenied, accepted int64
 	var lastPlanErr error
 	updatedEnts := map[string]struct{}{}
 	plans := newOTLPPlanMemo(r)
+	var pausedPending []pendingTrace
+	var auditPending []pendingTrace
 
 	for _, rs := range req.GetResourceSpans() {
 		resAttrs := attrsToMap(rs.GetResource().GetAttributes())
@@ -405,18 +427,18 @@ func (r *OTLPReceiver) ExportTraces(ctx context.Context, req *coltracepb.ExportT
 					rejected++
 					continue
 				}
+				item := pendingTrace{
+					ev:               ev,
+					incrementBudgets: incrementBudgets,
+					feedGap:          feedGap,
+					captureBodies:    captureBodies,
+					promptText:       promptText,
+					respText:         respText,
+				}
 				if r.cfg.EventMeter != nil && r.cfg.EventMeter.AuditPaused(ctx, ev.EnterpriseID) {
 					if incrementBudgets {
-						if err := r.cfg.Store.RecordBudgetUsage(ctx, ev); err != nil {
-							glog.Warningf("gateway otlp: RecordBudgetUsage failed for enterprise %s trace=%s span=%s: %v",
-								ev.EnterpriseID, ev.TraceID, ev.SpanID, err)
-							if feedGap {
-								r.cfg.TelemetryGap.RecordOTLPPersistError(ev.EnterpriseID, ev.GatewayTokenID)
-							}
-							rejected++
-							continue
-						}
-						updatedEnts[ev.EnterpriseID] = struct{}{}
+						pausedPending = append(pausedPending, item)
+						continue
 					}
 					if feedGap {
 						r.cfg.TelemetryGap.RecordIngestedLLMSpan(ev.EnterpriseID, ev.GatewayTokenID, false)
@@ -429,35 +451,135 @@ func (r *OTLPReceiver) ExportTraces(ctx context.Context, req *coltracepb.ExportT
 					}
 					continue
 				}
-				inserted, err := r.cfg.Store.RecordEvent(ctx, ev, incrementBudgets)
+				auditPending = append(auditPending, item)
+			}
+		}
+	}
+
+	finishTrace := func(it pendingTrace) {
+		if it.feedGap {
+			r.cfg.TelemetryGap.RecordIngestedLLMSpan(it.ev.EnterpriseID, it.ev.GatewayTokenID, false)
+		}
+		if it.incrementBudgets {
+			updatedEnts[it.ev.EnterpriseID] = struct{}{}
+		}
+		if r.cfg.S3Sink != nil {
+			r.cfg.S3Sink.Enqueue(it.ev)
+		}
+		if it.ev.CaptureDataset != "" && r.cfg.Capturer != nil {
+			r.cfg.Capturer.Capture(ctx, it.ev, it.captureBodies, it.promptText, it.respText)
+		}
+	}
+
+	if len(pausedPending) > 0 {
+		if br, ok := r.cfg.Store.(gatewaystore.BatchRecorder); ok {
+			entOrder := make([]string, 0, 1)
+			groups := make(map[string][]pendingTrace)
+			for _, it := range pausedPending {
+				if _, seen := groups[it.ev.EnterpriseID]; !seen {
+					entOrder = append(entOrder, it.ev.EnterpriseID)
+				}
+				groups[it.ev.EnterpriseID] = append(groups[it.ev.EnterpriseID], it)
+			}
+			for _, entID := range entOrder {
+				group := groups[entID]
+				evs := make([]gatewaystore.Event, len(group))
+				for i, it := range group {
+					evs[i] = it.ev
+				}
+				if err := br.RecordBudgetUsageBatch(ctx, evs); err != nil {
+					glog.Warningf("gateway otlp: RecordBudgetUsageBatch failed for enterprise %s (%d spans): %v",
+						entID, len(group), err)
+					for _, it := range group {
+						if it.feedGap {
+							r.cfg.TelemetryGap.RecordOTLPPersistError(it.ev.EnterpriseID, it.ev.GatewayTokenID)
+						}
+					}
+					rejected += int64(len(group))
+					continue
+				}
+				for _, it := range group {
+					finishTrace(it)
+				}
+			}
+		} else {
+			for _, it := range pausedPending {
+				if err := r.cfg.Store.RecordBudgetUsage(ctx, it.ev); err != nil {
+					glog.Warningf("gateway otlp: RecordBudgetUsage failed for enterprise %s trace=%s span=%s: %v",
+						it.ev.EnterpriseID, it.ev.TraceID, it.ev.SpanID, err)
+					if it.feedGap {
+						r.cfg.TelemetryGap.RecordOTLPPersistError(it.ev.EnterpriseID, it.ev.GatewayTokenID)
+					}
+					rejected++
+					continue
+				}
+				finishTrace(it)
+			}
+		}
+	}
+
+	if len(auditPending) > 0 {
+		if br, ok := r.cfg.Store.(gatewaystore.BatchRecorder); ok {
+			entOrder := make([]string, 0, 1)
+			groups := make(map[string][]pendingTrace)
+			for _, it := range auditPending {
+				if _, seen := groups[it.ev.EnterpriseID]; !seen {
+					entOrder = append(entOrder, it.ev.EnterpriseID)
+				}
+				groups[it.ev.EnterpriseID] = append(groups[it.ev.EnterpriseID], it)
+			}
+			for _, entID := range entOrder {
+				group := groups[entID]
+				batch := make([]gatewaystore.BatchEvent, len(group))
+				for i, it := range group {
+					batch[i] = gatewaystore.BatchEvent{
+						Event:            it.ev,
+						IncrementBudgets: it.incrementBudgets,
+					}
+				}
+				inserted, err := br.RecordEventsBatch(ctx, batch)
+				if err != nil {
+					glog.Warningf("gateway otlp: RecordEventsBatch failed for enterprise %s (%d spans): %v",
+						entID, len(group), err)
+					for _, it := range group {
+						if it.feedGap {
+							r.cfg.TelemetryGap.RecordOTLPPersistError(it.ev.EnterpriseID, it.ev.GatewayTokenID)
+						}
+					}
+					rejected += int64(len(group))
+					continue
+				}
+				for i, it := range group {
+					if i >= len(inserted) || !inserted[i] {
+						// Duplicate OTLP retry: already recorded and counted.
+						if it.feedGap {
+							r.cfg.TelemetryGap.RecordIngestedLLMSpan(it.ev.EnterpriseID, it.ev.GatewayTokenID, true)
+						}
+						continue
+					}
+					finishTrace(it)
+				}
+			}
+		} else {
+			for _, it := range auditPending {
+				inserted, err := r.cfg.Store.RecordEvent(ctx, it.ev, it.incrementBudgets)
 				if err != nil {
 					glog.Warningf("gateway otlp: RecordEvent failed for enterprise %s trace=%s span=%s: %v",
-						ev.EnterpriseID, ev.TraceID, ev.SpanID, err)
-					if feedGap {
-						r.cfg.TelemetryGap.RecordOTLPPersistError(ev.EnterpriseID, ev.GatewayTokenID)
+						it.ev.EnterpriseID, it.ev.TraceID, it.ev.SpanID, err)
+					if it.feedGap {
+						r.cfg.TelemetryGap.RecordOTLPPersistError(it.ev.EnterpriseID, it.ev.GatewayTokenID)
 					}
 					rejected++
 					continue
 				}
 				if !inserted {
 					// Duplicate OTLP retry: already recorded and counted.
-					if feedGap {
-						r.cfg.TelemetryGap.RecordIngestedLLMSpan(ev.EnterpriseID, ev.GatewayTokenID, true)
+					if it.feedGap {
+						r.cfg.TelemetryGap.RecordIngestedLLMSpan(it.ev.EnterpriseID, it.ev.GatewayTokenID, true)
 					}
 					continue
 				}
-				if feedGap {
-					r.cfg.TelemetryGap.RecordIngestedLLMSpan(ev.EnterpriseID, ev.GatewayTokenID, false)
-				}
-				if incrementBudgets {
-					updatedEnts[ev.EnterpriseID] = struct{}{}
-				}
-				if r.cfg.S3Sink != nil {
-					r.cfg.S3Sink.Enqueue(ev)
-				}
-				if ev.CaptureDataset != "" && r.cfg.Capturer != nil {
-					r.cfg.Capturer.Capture(ctx, ev, captureBodies, promptText, respText)
-				}
+				finishTrace(it)
 			}
 		}
 	}

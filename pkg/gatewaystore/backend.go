@@ -680,6 +680,22 @@ func NormalizeReconcileDays(since, until time.Time) (time.Time, time.Time, error
 	return s, u, nil
 }
 
+// BatchEvent pairs an Event with its per-event budget increment flag for
+// RecordEventsBatch.
+type BatchEvent struct {
+	Event            Event
+	IncrementBudgets bool
+}
+
+// BatchRecorder is an optional interface implemented by Backend stores (Cloud
+// Spanner and PostgreSQL) that persists a batch of events or budget usage
+// updates in a single transaction per enterprise, pre-aggregating daily and
+// budget rollup deltas in memory to reduce row lock contention.
+type BatchRecorder interface {
+	RecordEventsBatch(ctx context.Context, events []BatchEvent) ([]bool, error)
+	RecordBudgetUsageBatch(ctx context.Context, events []Event) error
+}
+
 // Backend is the storage contract implemented by Cloud Spanner (this package)
 // and PostgreSQL (pkg/gatewaystore/postgres).
 type Backend interface {

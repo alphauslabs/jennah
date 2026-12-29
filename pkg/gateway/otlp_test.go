@@ -18,8 +18,11 @@ import (
 	"github.com/alphauslabs/jennah/pkg/gatewaystore"
 	"github.com/alphauslabs/jennah/pkg/token"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
+	collogspb "go.opentelemetry.io/proto/otlp/collector/logs/v1"
+	colmetricspb "go.opentelemetry.io/proto/otlp/collector/metrics/v1"
 	coltracepb "go.opentelemetry.io/proto/otlp/collector/trace/v1"
 	commonpb "go.opentelemetry.io/proto/otlp/common/v1"
+	logspb "go.opentelemetry.io/proto/otlp/logs/v1"
 	resourcepb "go.opentelemetry.io/proto/otlp/resource/v1"
 	tracepb "go.opentelemetry.io/proto/otlp/trace/v1"
 	"google.golang.org/grpc/codes"
@@ -952,5 +955,249 @@ func TestOTLPReceiverSkipsVersionForOTLPToken(t *testing.T) {
 	st.mu.Unlock()
 	if ver != "" {
 		t.Fatalf("stored LastSeenVersion = %q, want empty for OTLP token", ver)
+	}
+}
+
+type cachedFakeOTLPPlans struct {
+	ent            authstore.EnterpriseEntitlement
+	graceStart     time.Time
+	strongCalls    int
+	cachedCalls    int
+	graceCallCount int
+}
+
+func (f *cachedFakeOTLPPlans) EntitlementFor(_ context.Context, _ string) (authstore.EnterpriseEntitlement, error) {
+	f.strongCalls++
+	return f.ent, nil
+}
+
+func (f *cachedFakeOTLPPlans) EntitlementForCached(_ context.Context, _ string) (authstore.EnterpriseEntitlement, error) {
+	f.cachedCalls++
+	return f.ent, nil
+}
+
+func (f *cachedFakeOTLPPlans) GatewayGraceStart(_ context.Context, _ string) (time.Time, error) {
+	f.graceCallCount++
+	return f.graceStart, nil
+}
+
+func TestOTLPReceiverPrefersCachedEntitlementLookup(t *testing.T) {
+	plans := &cachedFakeOTLPPlans{
+		ent: authstore.EnterpriseEntitlement{Tier: entitlements.TierEnterprise},
+	}
+	tokens, raws := newFakeTokens(t, "ent-a/tok-gw")
+	auth := NewGatewayAuthenticator(GatewayAuthConfig{RequireAuth: true, Tokens: tokens})
+	rec := NewOTLPReceiver(OTLPConfig{
+		Auth:        auth,
+		EnforcePlan: true,
+		Plans:       plans,
+		Store:       newMemGatewayStore(),
+	})
+
+	ctx := metadata.NewIncomingContext(context.Background(), metadata.Pairs("authorization", "Bearer "+raws[0]))
+	if _, err := rec.ExportTraces(ctx, &coltracepb.ExportTraceServiceRequest{}); err != nil {
+		t.Fatalf("ExportTraces: %v", err)
+	}
+	if _, err := rec.ExportLogs(ctx, &collogspb.ExportLogsServiceRequest{}); err != nil {
+		t.Fatalf("ExportLogs: %v", err)
+	}
+	if _, err := rec.ExportMetrics(ctx, &colmetricspb.ExportMetricsServiceRequest{}); err != nil {
+		t.Fatalf("ExportMetrics: %v", err)
+	}
+	if plans.cachedCalls != 3 {
+		t.Fatalf("EntitlementForCached calls = %d, want 3", plans.cachedCalls)
+	}
+	if plans.strongCalls != 0 {
+		t.Fatalf("EntitlementFor strong calls = %d, want 0", plans.strongCalls)
+	}
+}
+
+type batchSpyGatewayStore struct {
+	*dedupMemStore
+	recordEventCalls      int
+	recordBatchCalls      int
+	lastBatchLen          int
+	recordBudgetCalls     int
+	recordBudgetBatchCall int
+	lastBudgetBatchLen    int
+}
+
+func (s *batchSpyGatewayStore) RecordEvent(ctx context.Context, ev gatewaystore.Event, inc bool) (bool, error) {
+	s.mu.Lock()
+	s.recordEventCalls++
+	s.mu.Unlock()
+	return s.dedupMemStore.RecordEvent(ctx, ev, inc)
+}
+
+func (s *batchSpyGatewayStore) RecordEventsBatch(ctx context.Context, events []gatewaystore.BatchEvent) ([]bool, error) {
+	s.mu.Lock()
+	s.recordBatchCalls++
+	s.lastBatchLen = len(events)
+	s.mu.Unlock()
+	out := make([]bool, len(events))
+	for i, it := range events {
+		ins, err := s.dedupMemStore.RecordEvent(ctx, it.Event, it.IncrementBudgets)
+		if err != nil {
+			return nil, err
+		}
+		out[i] = ins
+	}
+	return out, nil
+}
+
+func (s *batchSpyGatewayStore) RecordBudgetUsage(_ context.Context, _ gatewaystore.Event) error {
+	s.mu.Lock()
+	s.recordBudgetCalls++
+	s.mu.Unlock()
+	return nil
+}
+
+func (s *batchSpyGatewayStore) RecordBudgetUsageBatch(_ context.Context, events []gatewaystore.Event) error {
+	s.mu.Lock()
+	s.recordBudgetBatchCall++
+	s.lastBudgetBatchLen = len(events)
+	s.mu.Unlock()
+	return nil
+}
+
+func TestOTLPReceiverBatchesTraceAndLogPersistence(t *testing.T) {
+	now := time.Date(2026, 12, 29, 12, 0, 0, 0, time.UTC)
+	st := &batchSpyGatewayStore{
+		dedupMemStore: &dedupMemStore{memGatewayStore: newMemGatewayStore(), seen: map[string]bool{}},
+	}
+	s3Mock := &fakeS3Putter{}
+	sink := NewS3AuditSinkWithClient(AuditS3Config{
+		Bucket:        "audit-bucket",
+		Prefix:        "jennah-gw",
+		FlushInterval: time.Hour,
+		MaxBatchSize:  100,
+	}, s3Mock, func() time.Time { return now })
+
+	rec := NewOTLPReceiver(OTLPConfig{
+		Auth:   NewGatewayAuthenticator(GatewayAuthConfig{SharedSecret: "gw-secret"}),
+		Store:  st,
+		S3Sink: sink,
+		OTLPSink: OTLPSinkConfig{
+			CountTowardBudgets: true,
+		},
+		Now: func() time.Time { return now },
+	})
+	authCtx := metadata.NewIncomingContext(context.Background(), metadata.Pairs(HeaderGatewaySecret, "gw-secret"))
+	startNS := uint64(now.UnixNano())
+	endNS := uint64(now.Add(100 * time.Millisecond).UnixNano())
+
+	makeSpan := func(traceByte, spanByte byte) *tracepb.Span {
+		return &tracepb.Span{
+			TraceId:           []byte{traceByte, 0, 0, 1},
+			SpanId:            []byte{spanByte, 1},
+			StartTimeUnixNano: startNS,
+			EndTimeUnixNano:   endNS,
+			Attributes: []*commonpb.KeyValue{
+				strAttr(HeaderOrgID, "ent-a"),
+				strAttr(HeaderKeyID, "key-1"),
+				strAttr("gen_ai.request.model", "gpt-4o-mini"),
+				intAttr("gen_ai.usage.input_tokens", 10),
+				intAttr("gen_ai.usage.output_tokens", 5),
+			},
+		}
+	}
+
+	// 3 spans where the 3rd duplicates the 1st.
+	if _, err := rec.ExportTraces(authCtx, &coltracepb.ExportTraceServiceRequest{
+		ResourceSpans: []*tracepb.ResourceSpans{{
+			Resource: &resourcepb.Resource{Attributes: []*commonpb.KeyValue{strAttr("service.name", "agentgateway")}},
+			ScopeSpans: []*tracepb.ScopeSpans{{
+				Spans: []*tracepb.Span{makeSpan(1, 1), makeSpan(2, 2), makeSpan(1, 1)},
+			}},
+		}},
+	}); err != nil {
+		t.Fatalf("ExportTraces: %v", err)
+	}
+	if st.recordBatchCalls != 1 || st.lastBatchLen != 3 || st.recordEventCalls != 0 {
+		t.Fatalf("trace batch calls=%d len=%d singleCalls=%d, want 1/3/0",
+			st.recordBatchCalls, st.lastBatchLen, st.recordEventCalls)
+	}
+	if len(st.events) != 2 {
+		t.Fatalf("persisted trace events = %d, want 2 (duplicate dropped)", len(st.events))
+	}
+
+	// Close S3 sink to flush and ensure only the 2 non-duplicate spans were enqueued.
+	sink.Close()
+	if len(s3Mock.bodies) != 1 {
+		t.Fatalf("s3 puts = %d, want 1", len(s3Mock.bodies))
+	}
+	gz, err := gzip.NewReader(bytes.NewReader(s3Mock.bodies[0]))
+	if err != nil {
+		t.Fatalf("gzip.NewReader: %v", err)
+	}
+	bodyBytes, err := io.ReadAll(gz)
+	_ = gz.Close()
+	if err != nil {
+		t.Fatalf("read gunzipped s3 body: %v", err)
+	}
+	if lines := strings.Split(strings.TrimSpace(string(bodyBytes)), "\n"); len(lines) != 2 {
+		t.Fatalf("s3 body lines = %d, want 2 (%q)", len(lines), string(bodyBytes))
+	}
+
+	// AuditPaused routes traces to RecordBudgetUsageBatch in one call.
+	pausedRec := NewOTLPReceiver(OTLPConfig{
+		Auth:       NewGatewayAuthenticator(GatewayAuthConfig{SharedSecret: "gw-secret"}),
+		Store:      st,
+		EventMeter: fakeOTLPEventMeter{paused: map[string]bool{"ent-a": true}},
+		Now:        func() time.Time { return now },
+	})
+	if _, err := pausedRec.ExportTraces(authCtx, &coltracepb.ExportTraceServiceRequest{
+		ResourceSpans: []*tracepb.ResourceSpans{{
+			Resource: &resourcepb.Resource{Attributes: []*commonpb.KeyValue{strAttr("service.name", "agentgateway")}},
+			ScopeSpans: []*tracepb.ScopeSpans{{
+				Spans: []*tracepb.Span{makeSpan(3, 3), makeSpan(4, 4)},
+			}},
+		}},
+	}); err != nil {
+		t.Fatalf("paused ExportTraces: %v", err)
+	}
+	if st.recordBudgetBatchCall != 1 || st.lastBudgetBatchLen != 2 || st.recordBudgetCalls != 0 {
+		t.Fatalf("paused budget batch calls=%d len=%d singleCalls=%d, want 1/2/0",
+			st.recordBudgetBatchCall, st.lastBudgetBatchLen, st.recordBudgetCalls)
+	}
+
+	// ExportLogs batches multiple audit log records into 1 RecordEventsBatch call.
+	logRec := NewOTLPReceiver(OTLPConfig{
+		Auth:  NewGatewayAuthenticator(GatewayAuthConfig{SharedSecret: "gw-secret"}),
+		Store: st,
+		OTLPSink: OTLPSinkConfig{
+			CountTowardBudgets: true,
+		},
+		Now: func() time.Time { return now },
+	})
+	st.recordBatchCalls = 0
+	st.lastBatchLen = 0
+	st.recordEventCalls = 0
+	makeLog := func(id string) *logspb.LogRecord {
+		return &logspb.LogRecord{
+			TimeUnixNano: startNS,
+			Attributes: []*commonpb.KeyValue{
+				strAttr("event.name", "api_request"),
+				strAttr("jennah.org_id", "ent-a"),
+				strAttr("model", "claude-sonnet-4-6"),
+				strAttr("request_id", id),
+				intAttr("input_tokens", 10),
+				intAttr("output_tokens", 5),
+			},
+		}
+	}
+	if _, err := logRec.ExportLogs(authCtx, &collogspb.ExportLogsServiceRequest{
+		ResourceLogs: []*logspb.ResourceLogs{{
+			Resource: &resourcepb.Resource{Attributes: []*commonpb.KeyValue{strAttr("service.name", "claude-code")}},
+			ScopeLogs: []*logspb.ScopeLogs{{
+				LogRecords: []*logspb.LogRecord{makeLog("req-1"), makeLog("req-2")},
+			}},
+		}},
+	}); err != nil {
+		t.Fatalf("ExportLogs: %v", err)
+	}
+	if st.recordBatchCalls != 1 || st.lastBatchLen != 2 || st.recordEventCalls != 0 {
+		t.Fatalf("log batch calls=%d len=%d singleCalls=%d, want 1/2/0",
+			st.recordBatchCalls, st.lastBatchLen, st.recordEventCalls)
 	}
 }

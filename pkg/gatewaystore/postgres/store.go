@@ -13,7 +13,10 @@ type Store struct {
 	clock func() time.Time
 }
 
-var _ gatewaystore.Backend = (*Store)(nil)
+var (
+	_ gatewaystore.Backend       = (*Store)(nil)
+	_ gatewaystore.BatchRecorder = (*Store)(nil)
+)
 
 // New constructs a PostgreSQL gatewaystore Backend backed by pool.
 func New(pool *pgxpool.Pool) *Store {

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"cloud.google.com/go/spanner"
@@ -19,7 +20,10 @@ type Store struct {
 	readMaxStaleness time.Duration
 }
 
-var _ Backend = (*Store)(nil)
+var (
+	_ Backend       = (*Store)(nil)
+	_ BatchRecorder = (*Store)(nil)
+)
 
 // readMode selects strong vs bounded-staleness reads for Spanner queries.
 type readMode int
@@ -502,210 +506,616 @@ func (s *Store) DeleteBudget(ctx context.Context, enterpriseID, budgetID string)
 }
 
 // RecordEvent persists ev and, when inserted and incrementBudgets is true,
+const maxSpannerBatchEvents = 250
+
+type traceSpanKey struct {
+	traceID string
+	spanID  string
+}
+
+type eventPKKey struct {
+	occurredAt time.Time
+	eventID    string
+}
+
+type budgetBucketKey struct {
+	scopeKind BudgetScope
+	scopeID   string
+	period    BudgetPeriod
+	window    time.Time
+}
+
+type budgetDelta struct {
+	inTok         int64
+	outTok        int64
+	cachedTok     int64
+	cacheWriteTok int64
+	totalTok      int64
+	usdMicros     int64
+	reqCount      int64
+}
+
+type dailyRollupKey struct {
+	day   time.Time
+	model string
+	keyID string
+}
+
+type dailyActorRollupKey struct {
+	day      time.Time
+	actorID  string
+	authType string
+}
+
+func accumulateBudgetDelta(m map[budgetBucketKey]budgetDelta, ev Event) {
+	dailyWin := WindowStart(ev.OccurredAt, PeriodDaily)
+	monthlyWin := WindowStart(ev.OccurredAt, PeriodMonthly)
+	add := func(bk budgetBucketKey) {
+		d := m[bk]
+		d.inTok += ev.InputTokens
+		d.outTok += ev.OutputTokens
+		d.cachedTok += ev.CachedTokens
+		d.cacheWriteTok += ev.CacheWriteTokens
+		d.totalTok += ev.InputTokens + ev.OutputTokens
+		d.usdMicros += ev.USDMicros
+		d.reqCount++
+		m[bk] = d
+	}
+	add(budgetBucketKey{ScopeEnterprise, "", PeriodDaily, dailyWin})
+	add(budgetBucketKey{ScopeEnterprise, "", PeriodMonthly, monthlyWin})
+	if ev.KeyID != "" {
+		add(budgetBucketKey{ScopeAPIKey, ev.KeyID, PeriodDaily, dailyWin})
+		add(budgetBucketKey{ScopeAPIKey, ev.KeyID, PeriodMonthly, monthlyWin})
+	}
+}
+
+func accumulateDailyDelta(m map[dailyRollupKey]dailyUsageRow, ev Event, forceAllow bool) {
+	key := dailyRollupKey{
+		day:   WindowStart(ev.OccurredAt, PeriodDaily),
+		model: ev.Model,
+		keyID: ev.KeyID,
+	}
+	r := m[key]
+	addEventToDailyRow(&r, ev, forceAllow)
+	m[key] = r
+}
+
+func accumulateActorDelta(m map[dailyActorRollupKey]dailyUsageRow, ev Event, forceAllow bool) {
+	key := dailyActorRollupKey{
+		day:      WindowStart(ev.OccurredAt, PeriodDaily),
+		actorID:  ev.ActorID,
+		authType: ev.AuthType,
+	}
+	r := m[key]
+	addEventToDailyRow(&r, ev, forceAllow)
+	m[key] = r
+}
+
+// RecordEvent persists ev and, when inserted and incrementBudgets is true,
 // atomically increments matching UTC daily and monthly budget usage counters.
 func (s *Store) RecordEvent(ctx context.Context, ev Event, incrementBudgets bool) (bool, error) {
-	if strings.TrimSpace(ev.EnterpriseID) == "" || strings.TrimSpace(ev.EventID) == "" {
-		return false, fmt.Errorf("%w: enterprise_id and event_id are required", ErrInvalidRule)
+	inserted, err := s.RecordEventsBatch(ctx, []BatchEvent{{Event: ev, IncrementBudgets: incrementBudgets}})
+	if err != nil {
+		return false, err
+	}
+	if len(inserted) == 0 {
+		return false, nil
+	}
+	return inserted[0], nil
+}
+
+// RecordEventsBatch persists events using one ReadWriteTransaction per
+// enterprise (chunked to maxSpannerBatchEvents), deduplicating against both
+// existing rows and intra-batch duplicates and pre-aggregating rollup deltas in
+// memory so each hot rollup row is locked and written once per batch.
+func (s *Store) RecordEventsBatch(ctx context.Context, events []BatchEvent) ([]bool, error) {
+	if len(events) == 0 {
+		return nil, nil
 	}
 	now := s.now()
-	if ev.OccurredAt.IsZero() {
-		ev.OccurredAt = now
-	} else {
-		ev.OccurredAt = ev.OccurredAt.UTC().Truncate(time.Microsecond)
-	}
-	if ev.ExpiresAt.IsZero() {
-		ev.ExpiresAt = ev.OccurredAt.Add(time.Duration(DefaultEventRetentionDays) * 24 * time.Hour)
-	} else {
-		ev.ExpiresAt = ev.ExpiresAt.UTC().Truncate(time.Microsecond)
-	}
-	if ev.PricingStatus == "" {
-		ev.PricingStatus = PricingNotApplicable
+	norm := make([]BatchEvent, len(events))
+	entOrder := make([]string, 0, 1)
+	entGroups := make(map[string][]int)
+	for i, item := range events {
+		ev := item.Event
+		if strings.TrimSpace(ev.EnterpriseID) == "" || strings.TrimSpace(ev.EventID) == "" {
+			return nil, fmt.Errorf("%w: enterprise_id and event_id are required", ErrInvalidRule)
+		}
+		if ev.OccurredAt.IsZero() {
+			ev.OccurredAt = now
+		} else {
+			ev.OccurredAt = ev.OccurredAt.UTC().Truncate(time.Microsecond)
+		}
+		if ev.ExpiresAt.IsZero() {
+			ev.ExpiresAt = ev.OccurredAt.Add(time.Duration(DefaultEventRetentionDays) * 24 * time.Hour)
+		} else {
+			ev.ExpiresAt = ev.ExpiresAt.UTC().Truncate(time.Microsecond)
+		}
+		if ev.PricingStatus == "" {
+			ev.PricingStatus = PricingNotApplicable
+		}
+		norm[i] = BatchEvent{Event: ev, IncrementBudgets: item.IncrementBudgets}
+		if _, seen := entGroups[ev.EnterpriseID]; !seen {
+			entOrder = append(entOrder, ev.EnterpriseID)
+		}
+		entGroups[ev.EnterpriseID] = append(entGroups[ev.EnterpriseID], i)
 	}
 
-	var inserted bool
-	_, err := s.client.ReadWriteTransaction(ctx, func(ctx context.Context, tx *spanner.ReadWriteTransaction) error {
+	inserted := make([]bool, len(events))
+	for _, entID := range entOrder {
+		idxs := entGroups[entID]
+		for start := 0; start < len(idxs); start += maxSpannerBatchEvents {
+			end := start + maxSpannerBatchEvents
+			if end > len(idxs) {
+				end = len(idxs)
+			}
+			chunk := idxs[start:end]
+			chunkInserted, err := s.recordEventsChunk(ctx, entID, norm, chunk, now)
+			if err != nil {
+				return nil, fmt.Errorf("gatewaystore: record event: %w", err)
+			}
+			for ci, origIdx := range chunk {
+				inserted[origIdx] = chunkInserted[ci]
+			}
+		}
+	}
+	return inserted, nil
+}
+
+func (s *Store) recordEventsChunk(ctx context.Context, entID string, norm []BatchEvent, chunk []int, now time.Time) ([]bool, error) {
+	traceSeenKeys := make(map[traceSpanKey]struct{})
+	pkSeenKeys := make(map[eventPKKey]struct{}, len(chunk))
+	traceKeys := make([]spanner.Key, 0)
+	pkKeys := make([]spanner.Key, 0, len(chunk))
+	for _, idx := range chunk {
+		ev := norm[idx].Event
 		if ev.TraceID != "" && ev.SpanID != "" {
-			dedupStmt := spanner.Statement{
-				SQL: `SELECT EventId FROM GatewayEvents@{FORCE_INDEX=GatewayEventsByTraceSpan, spanner_emulator.disable_query_null_filtered_index_check=true}
-				      WHERE EnterpriseId = @ent
-				        AND TraceId IS NOT NULL AND TraceId = @tid
-				        AND SpanId IS NOT NULL AND SpanId = @sid
-				      LIMIT 1`,
-				Params: map[string]any{
-					"ent": ev.EnterpriseID,
-					"tid": ev.TraceID,
-					"sid": ev.SpanID,
-				},
-			}
-			iter := tx.Query(ctx, dedupStmt)
-			_, err := iter.Next()
-			iter.Stop()
-			if err == nil {
-				inserted = false
-				return nil
-			}
-			if err != iterator.Done {
-				return err
+			tk := traceSpanKey{ev.TraceID, ev.SpanID}
+			if _, ok := traceSeenKeys[tk]; !ok {
+				traceSeenKeys[tk] = struct{}{}
+				traceKeys = append(traceKeys, spanner.Key{entID, ev.TraceID, ev.SpanID})
 			}
 		}
+		pk := eventPKKey{ev.OccurredAt, ev.EventID}
+		if _, ok := pkSeenKeys[pk]; !ok {
+			pkSeenKeys[pk] = struct{}{}
+			pkKeys = append(pkKeys, spanner.Key{entID, ev.OccurredAt, ev.EventID})
+		}
+	}
 
-		// Also avoid duplicating identical primary key retries.
-		_, pkErr := tx.ReadRow(ctx, "GatewayEvents", spanner.Key{ev.EnterpriseID, ev.OccurredAt, ev.EventID}, []string{"EventId"})
-		if pkErr == nil {
-			inserted = false
-			return nil
+	var chunkInserted []bool
+	_, err := s.client.ReadWriteTransaction(ctx, func(ctx context.Context, tx *spanner.ReadWriteTransaction) error {
+		chunkInserted = make([]bool, len(chunk))
+		existingTraceSpan := make(map[traceSpanKey]struct{})
+		existingPK := make(map[eventPKKey]struct{})
+
+		var (
+			wg       sync.WaitGroup
+			traceErr error
+			pkErr    error
+		)
+		if len(traceKeys) > 0 {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				iter := tx.ReadUsingIndex(ctx, "GatewayEvents", "GatewayEventsByTraceSpan",
+					spanner.KeySetFromKeys(traceKeys...), []string{"TraceId", "SpanId"})
+				defer iter.Stop()
+				for {
+					row, err := iter.Next()
+					if err == iterator.Done {
+						return
+					}
+					if err != nil {
+						traceErr = err
+						return
+					}
+					var tid, sid spanner.NullString
+					if err := row.Columns(&tid, &sid); err != nil {
+						traceErr = err
+						return
+					}
+					if tid.Valid && sid.Valid {
+						existingTraceSpan[traceSpanKey{tid.StringVal, sid.StringVal}] = struct{}{}
+					}
+				}
+			}()
 		}
-		if spanner.ErrCode(pkErr) != codes.NotFound {
+		if len(pkKeys) > 0 {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				iter := tx.Read(ctx, "GatewayEvents", spanner.KeySetFromKeys(pkKeys...), []string{"OccurredAt", "EventId"})
+				defer iter.Stop()
+				for {
+					row, err := iter.Next()
+					if err == iterator.Done {
+						return
+					}
+					if err != nil {
+						pkErr = err
+						return
+					}
+					var occurredAt time.Time
+					var eventID string
+					if err := row.Columns(&occurredAt, &eventID); err != nil {
+						pkErr = err
+						return
+					}
+					existingPK[eventPKKey{occurredAt.UTC(), eventID}] = struct{}{}
+				}
+			}()
+		}
+		wg.Wait()
+		if traceErr != nil {
+			return traceErr
+		}
+		if pkErr != nil {
 			return pkErr
 		}
 
-		var muts []*spanner.Mutation
-		muts = append(muts, spanner.InsertMap("GatewayEvents", map[string]any{
-			"EnterpriseId":     ev.EnterpriseID,
-			"OccurredAt":       ev.OccurredAt,
-			"EventId":          ev.EventID,
-			"TraceId":          nullString(ev.TraceID),
-			"SpanId":           nullString(ev.SpanID),
-			"ActorId":          nullString(ev.ActorID),
-			"AuthType":         nullString(ev.AuthType),
-			"KeyId":            nullString(ev.KeyID),
-			"Role":             nullString(ev.Role),
-			"Method":           nullString(ev.Method),
-			"Path":             nullString(ev.Path),
-			"Model":            nullString(ev.Model),
-			"McpMethod":        nullString(ev.MCPMethod),
-			"McpTool":          nullString(ev.MCPTool),
-			"PolicyId":         nullString(ev.PolicyID),
-			"Outcome":          string(ev.Outcome),
-			"Reason":           nullString(ev.Reason),
-			"HttpStatus":       int64(ev.HTTPStatus),
-			"LatencyMs":        int64(ev.LatencyMS),
-			"InputTokens":      ev.InputTokens,
-			"OutputTokens":     ev.OutputTokens,
-			"CachedTokens":     ev.CachedTokens,
-			"CacheWriteTokens": ev.CacheWriteTokens,
-			"UsdMicros":        ev.USDMicros,
-			"PricingStatus":    string(ev.PricingStatus),
-			"CaptureDataset":   nullString(ev.CaptureDataset),
-			"GatewayTokenId":   nullString(ev.GatewayTokenID),
-			"ExpiresAt":        ev.ExpiresAt,
-		}))
+		seenTraceSpan := make(map[traceSpanKey]struct{}, len(traceKeys))
+		seenPK := make(map[eventPKKey]struct{}, len(pkKeys))
+		muts := make([]*spanner.Mutation, 0, len(chunk)+8)
+		budgetDeltas := make(map[budgetBucketKey]budgetDelta)
+		dailyDeltas := make(map[dailyRollupKey]dailyUsageRow)
+		actorDeltas := make(map[dailyActorRollupKey]dailyUsageRow)
 
-		if incrementBudgets {
-			budgetMuts, err := budgetUsageMutations(ctx, tx, ev, now)
-			if err != nil {
-				return err
-			}
-			muts = append(muts, budgetMuts...)
-		}
-		if !isAdmissionOnlyAllow(ev) {
-			dailyMut, err := dailyUsageMutation(ctx, tx, ev, now, false)
-			if err != nil {
-				return err
-			}
-			muts = append(muts, dailyMut)
-			if ev.KeyID == "" && ev.ActorID != "" {
-				actorMut, err := dailyActorUsageMutation(ctx, tx, ev, now, false)
-				if err != nil {
-					return err
+		insertedCount := 0
+		for ci, origIdx := range chunk {
+			item := norm[origIdx]
+			ev := item.Event
+			if ev.TraceID != "" && ev.SpanID != "" {
+				tk := traceSpanKey{ev.TraceID, ev.SpanID}
+				if _, dup := existingTraceSpan[tk]; dup {
+					continue
 				}
-				muts = append(muts, actorMut)
+				if _, dup := seenTraceSpan[tk]; dup {
+					continue
+				}
 			}
+			pk := eventPKKey{ev.OccurredAt, ev.EventID}
+			if _, dup := existingPK[pk]; dup {
+				continue
+			}
+			if _, dup := seenPK[pk]; dup {
+				continue
+			}
+			if ev.TraceID != "" && ev.SpanID != "" {
+				seenTraceSpan[traceSpanKey{ev.TraceID, ev.SpanID}] = struct{}{}
+			}
+			seenPK[pk] = struct{}{}
+
+			muts = append(muts, spanner.InsertMap("GatewayEvents", map[string]any{
+				"EnterpriseId":     ev.EnterpriseID,
+				"OccurredAt":       ev.OccurredAt,
+				"EventId":          ev.EventID,
+				"TraceId":          nullString(ev.TraceID),
+				"SpanId":           nullString(ev.SpanID),
+				"ActorId":          nullString(ev.ActorID),
+				"AuthType":         nullString(ev.AuthType),
+				"KeyId":            nullString(ev.KeyID),
+				"Role":             nullString(ev.Role),
+				"Method":           nullString(ev.Method),
+				"Path":             nullString(ev.Path),
+				"Model":            nullString(ev.Model),
+				"McpMethod":        nullString(ev.MCPMethod),
+				"McpTool":          nullString(ev.MCPTool),
+				"PolicyId":         nullString(ev.PolicyID),
+				"Outcome":          string(ev.Outcome),
+				"Reason":           nullString(ev.Reason),
+				"HttpStatus":       int64(ev.HTTPStatus),
+				"LatencyMs":        int64(ev.LatencyMS),
+				"InputTokens":      ev.InputTokens,
+				"OutputTokens":     ev.OutputTokens,
+				"CachedTokens":     ev.CachedTokens,
+				"CacheWriteTokens": ev.CacheWriteTokens,
+				"UsdMicros":        ev.USDMicros,
+				"PricingStatus":    string(ev.PricingStatus),
+				"CaptureDataset":   nullString(ev.CaptureDataset),
+				"GatewayTokenId":   nullString(ev.GatewayTokenID),
+				"ExpiresAt":        ev.ExpiresAt,
+			}))
+			if item.IncrementBudgets {
+				accumulateBudgetDelta(budgetDeltas, ev)
+			}
+			if !isAdmissionOnlyAllow(ev) {
+				accumulateDailyDelta(dailyDeltas, ev, false)
+				if ev.KeyID == "" && ev.ActorID != "" {
+					accumulateActorDelta(actorDeltas, ev, false)
+				}
+			}
+			chunkInserted[ci] = true
+			insertedCount++
+		}
+		if insertedCount == 0 {
+			return nil
 		}
 
-		inserted = true
+		rollupMuts, err := applyRollupDeltasTx(ctx, tx, entID, now, budgetDeltas, dailyDeltas, actorDeltas)
+		if err != nil {
+			return err
+		}
+		muts = append(muts, rollupMuts...)
 		return tx.BufferWrite(muts)
 	})
 	if err != nil {
-		return false, fmt.Errorf("gatewaystore: record event: %w", err)
+		return nil, err
 	}
-	return inserted, nil
+	return chunkInserted, nil
 }
 
 // RecordBudgetUsage increments matching UTC daily and monthly enterprise (and
 // API-key, when ev.KeyID is non-empty) GatewayBudgetUsage buckets without
 // inserting a GatewayEvents row.
 func (s *Store) RecordBudgetUsage(ctx context.Context, ev Event) error {
-	if strings.TrimSpace(ev.EnterpriseID) == "" {
-		return fmt.Errorf("%w: enterprise_id is required", ErrInvalidRule)
+	return s.RecordBudgetUsageBatch(ctx, []Event{ev})
+}
+
+// RecordBudgetUsageBatch increments matching GatewayBudgetUsage,
+// GatewayUsageDaily, and GatewayActorUsageDaily buckets for events using one
+// ReadWriteTransaction per enterprise, pre-aggregating deltas in memory.
+func (s *Store) RecordBudgetUsageBatch(ctx context.Context, events []Event) error {
+	if len(events) == 0 {
+		return nil
 	}
 	now := s.now()
-	if ev.OccurredAt.IsZero() {
-		ev.OccurredAt = now
-	} else {
-		ev.OccurredAt = ev.OccurredAt.UTC().Truncate(time.Microsecond)
+	norm := make([]Event, len(events))
+	entOrder := make([]string, 0, 1)
+	entGroups := make(map[string][]int)
+	for i, ev := range events {
+		if strings.TrimSpace(ev.EnterpriseID) == "" {
+			return fmt.Errorf("%w: enterprise_id is required", ErrInvalidRule)
+		}
+		if ev.OccurredAt.IsZero() {
+			ev.OccurredAt = now
+		} else {
+			ev.OccurredAt = ev.OccurredAt.UTC().Truncate(time.Microsecond)
+		}
+		norm[i] = ev
+		if _, seen := entGroups[ev.EnterpriseID]; !seen {
+			entOrder = append(entOrder, ev.EnterpriseID)
+		}
+		entGroups[ev.EnterpriseID] = append(entGroups[ev.EnterpriseID], i)
 	}
-	_, err := s.client.ReadWriteTransaction(ctx, func(ctx context.Context, tx *spanner.ReadWriteTransaction) error {
-		muts, err := budgetUsageMutations(ctx, tx, ev, now)
-		if err != nil {
-			return err
+
+	for _, entID := range entOrder {
+		idxs := entGroups[entID]
+		budgetDeltas := make(map[budgetBucketKey]budgetDelta)
+		dailyDeltas := make(map[dailyRollupKey]dailyUsageRow)
+		actorDeltas := make(map[dailyActorRollupKey]dailyUsageRow)
+		for _, idx := range idxs {
+			ev := norm[idx]
+			accumulateBudgetDelta(budgetDeltas, ev)
+			accumulateDailyDelta(dailyDeltas, ev, true)
+			if ev.KeyID == "" && ev.ActorID != "" {
+				accumulateActorDelta(actorDeltas, ev, true)
+			}
 		}
-		dailyMut, err := dailyUsageMutation(ctx, tx, ev, now, true)
-		if err != nil {
-			return err
-		}
-		muts = append(muts, dailyMut)
-		if ev.KeyID == "" && ev.ActorID != "" {
-			actorMut, err := dailyActorUsageMutation(ctx, tx, ev, now, true)
+		_, err := s.client.ReadWriteTransaction(ctx, func(ctx context.Context, tx *spanner.ReadWriteTransaction) error {
+			muts, err := applyRollupDeltasTx(ctx, tx, entID, now, budgetDeltas, dailyDeltas, actorDeltas)
 			if err != nil {
 				return err
 			}
-			muts = append(muts, actorMut)
+			return tx.BufferWrite(muts)
+		})
+		if err != nil {
+			return fmt.Errorf("gatewaystore: record budget usage: %w", err)
 		}
-		return tx.BufferWrite(muts)
-	})
-	if err != nil {
-		return fmt.Errorf("gatewaystore: record budget usage: %w", err)
 	}
 	return nil
 }
 
-func budgetUsageMutations(ctx context.Context, tx *spanner.ReadWriteTransaction, ev Event, now time.Time) ([]*spanner.Mutation, error) {
-	type bucket struct {
-		scopeKind BudgetScope
-		scopeID   string
-		period    BudgetPeriod
-		window    time.Time
-	}
-	buckets := []bucket{
-		{ScopeEnterprise, "", PeriodDaily, WindowStart(ev.OccurredAt, PeriodDaily)},
-		{ScopeEnterprise, "", PeriodMonthly, WindowStart(ev.OccurredAt, PeriodMonthly)},
-	}
-	if ev.KeyID != "" {
-		buckets = append(buckets,
-			bucket{ScopeAPIKey, ev.KeyID, PeriodDaily, WindowStart(ev.OccurredAt, PeriodDaily)},
-			bucket{ScopeAPIKey, ev.KeyID, PeriodMonthly, WindowStart(ev.OccurredAt, PeriodMonthly)},
-		)
-	}
-	totalTok := ev.InputTokens + ev.OutputTokens
-	muts := make([]*spanner.Mutation, 0, len(buckets))
-	for _, bk := range buckets {
-		var curIn, curOut, curCached, curTotal, curMicros, curReqs int64
-		var curCacheWrite spanner.NullInt64
-		row, err := tx.ReadRow(ctx, "GatewayBudgetUsage",
-			spanner.Key{ev.EnterpriseID, string(bk.scopeKind), bk.scopeID, string(bk.period), bk.window},
-			[]string{"InputTokens", "OutputTokens", "CachedTokens", "CacheWriteTokens", "TotalTokens", "UsdMicros", "RequestCount"},
-		)
-		if err == nil {
-			if scanErr := row.Columns(&curIn, &curOut, &curCached, &curCacheWrite, &curTotal, &curMicros, &curReqs); scanErr != nil {
-				return nil, scanErr
-			}
-		} else if spanner.ErrCode(err) != codes.NotFound {
-			return nil, err
+func applyRollupDeltasTx(
+	ctx context.Context,
+	tx *spanner.ReadWriteTransaction,
+	entID string,
+	now time.Time,
+	budgetDeltas map[budgetBucketKey]budgetDelta,
+	dailyDeltas map[dailyRollupKey]dailyUsageRow,
+	actorDeltas map[dailyActorRollupKey]dailyUsageRow,
+) ([]*spanner.Mutation, error) {
+	existingBudgets := make(map[budgetBucketKey]budgetDelta, len(budgetDeltas))
+	existingDaily := make(map[dailyRollupKey]dailyUsageRow, len(dailyDeltas))
+	existingActor := make(map[dailyActorRollupKey]dailyUsageRow, len(actorDeltas))
+
+	var (
+		wg        sync.WaitGroup
+		budgetErr error
+		dailyErr  error
+		actorErr  error
+	)
+	if len(budgetDeltas) > 0 {
+		keys := make([]spanner.Key, 0, len(budgetDeltas))
+		for bk := range budgetDeltas {
+			keys = append(keys, spanner.Key{entID, string(bk.scopeKind), bk.scopeID, string(bk.period), bk.window})
 		}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			iter := tx.Read(ctx, "GatewayBudgetUsage", spanner.KeySetFromKeys(keys...), []string{
+				"ScopeKind", "ScopeId", "Period", "WindowStart",
+				"InputTokens", "OutputTokens", "CachedTokens", "CacheWriteTokens", "TotalTokens", "UsdMicros", "RequestCount",
+			})
+			defer iter.Stop()
+			for {
+				row, err := iter.Next()
+				if err == iterator.Done {
+					return
+				}
+				if err != nil {
+					budgetErr = err
+					return
+				}
+				var (
+					scopeKind, scopeID, period string
+					window                     time.Time
+					cur                        budgetDelta
+					curCW                      spanner.NullInt64
+				)
+				if err := row.Columns(
+					&scopeKind, &scopeID, &period, &window,
+					&cur.inTok, &cur.outTok, &cur.cachedTok, &curCW, &cur.totalTok, &cur.usdMicros, &cur.reqCount,
+				); err != nil {
+					budgetErr = err
+					return
+				}
+				cur.cacheWriteTok = curCW.Int64
+				existingBudgets[budgetBucketKey{BudgetScope(scopeKind), scopeID, BudgetPeriod(period), window.UTC()}] = cur
+			}
+		}()
+	}
+	if len(dailyDeltas) > 0 {
+		keys := make([]spanner.Key, 0, len(dailyDeltas))
+		for dk := range dailyDeltas {
+			keys = append(keys, spanner.Key{entID, dk.day, dk.model, dk.keyID})
+		}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			iter := tx.Read(ctx, "GatewayUsageDaily", spanner.KeySetFromKeys(keys...), []string{
+				"Day", "Model", "KeyId",
+				"TotalRequests", "AllowedRequests", "DeniedRequests", "ErrorRequests", "UnpricedRequests",
+				"InputTokens", "OutputTokens", "CachedTokens", "CacheWriteTokens", "TotalTokens", "UsdMicros",
+			})
+			defer iter.Stop()
+			for {
+				row, err := iter.Next()
+				if err == iterator.Done {
+					return
+				}
+				if err != nil {
+					dailyErr = err
+					return
+				}
+				var (
+					day          time.Time
+					model, keyID string
+					cur          dailyUsageRow
+					curCW        spanner.NullInt64
+				)
+				if err := row.Columns(
+					&day, &model, &keyID,
+					&cur.total, &cur.allowed, &cur.denied, &cur.errReq, &cur.unpriced,
+					&cur.inTok, &cur.outTok, &cur.cTok, &curCW, &cur.totalTok, &cur.usd,
+				); err != nil {
+					dailyErr = err
+					return
+				}
+				cur.cwTok = curCW.Int64
+				existingDaily[dailyRollupKey{day.UTC(), model, keyID}] = cur
+			}
+		}()
+	}
+	if len(actorDeltas) > 0 {
+		keys := make([]spanner.Key, 0, len(actorDeltas))
+		for ak := range actorDeltas {
+			keys = append(keys, spanner.Key{entID, ak.day, ak.actorID, ak.authType})
+		}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			iter := tx.Read(ctx, "GatewayActorUsageDaily", spanner.KeySetFromKeys(keys...), []string{
+				"Day", "ActorId", "AuthType",
+				"TotalRequests", "AllowedRequests", "DeniedRequests", "ErrorRequests", "UnpricedRequests",
+				"InputTokens", "OutputTokens", "CachedTokens", "CacheWriteTokens", "TotalTokens", "UsdMicros",
+			})
+			defer iter.Stop()
+			for {
+				row, err := iter.Next()
+				if err == iterator.Done {
+					return
+				}
+				if err != nil {
+					actorErr = err
+					return
+				}
+				var (
+					day               time.Time
+					actorID, authType string
+					cur               dailyUsageRow
+				)
+				if err := row.Columns(
+					&day, &actorID, &authType,
+					&cur.total, &cur.allowed, &cur.denied, &cur.errReq, &cur.unpriced,
+					&cur.inTok, &cur.outTok, &cur.cTok, &cur.cwTok, &cur.totalTok, &cur.usd,
+				); err != nil {
+					actorErr = err
+					return
+				}
+				existingActor[dailyActorRollupKey{day.UTC(), actorID, authType}] = cur
+			}
+		}()
+	}
+	wg.Wait()
+	if budgetErr != nil {
+		return nil, budgetErr
+	}
+	if dailyErr != nil {
+		return nil, dailyErr
+	}
+	if actorErr != nil {
+		return nil, actorErr
+	}
+
+	muts := make([]*spanner.Mutation, 0, len(budgetDeltas)+len(dailyDeltas)+len(actorDeltas))
+	for bk, d := range budgetDeltas {
+		cur := existingBudgets[bk]
 		muts = append(muts, spanner.InsertOrUpdateMap("GatewayBudgetUsage", map[string]any{
-			"EnterpriseId":     ev.EnterpriseID,
+			"EnterpriseId":     entID,
 			"ScopeKind":        string(bk.scopeKind),
 			"ScopeId":          bk.scopeID,
 			"Period":           string(bk.period),
 			"WindowStart":      bk.window,
-			"InputTokens":      curIn + ev.InputTokens,
-			"OutputTokens":     curOut + ev.OutputTokens,
-			"CachedTokens":     curCached + ev.CachedTokens,
-			"CacheWriteTokens": curCacheWrite.Int64 + ev.CacheWriteTokens,
-			"TotalTokens":      curTotal + totalTok,
-			"UsdMicros":        curMicros + ev.USDMicros,
-			"RequestCount":     curReqs + 1,
+			"InputTokens":      cur.inTok + d.inTok,
+			"OutputTokens":     cur.outTok + d.outTok,
+			"CachedTokens":     cur.cachedTok + d.cachedTok,
+			"CacheWriteTokens": cur.cacheWriteTok + d.cacheWriteTok,
+			"TotalTokens":      cur.totalTok + d.totalTok,
+			"UsdMicros":        cur.usdMicros + d.usdMicros,
+			"RequestCount":     cur.reqCount + d.reqCount,
+			"UpdatedAt":        now,
+		}))
+	}
+	for dk, d := range dailyDeltas {
+		cur := existingDaily[dk]
+		muts = append(muts, spanner.InsertOrUpdateMap("GatewayUsageDaily", map[string]any{
+			"EnterpriseId":     entID,
+			"Day":              dk.day,
+			"Model":            dk.model,
+			"KeyId":            dk.keyID,
+			"TotalRequests":    cur.total + d.total,
+			"AllowedRequests":  cur.allowed + d.allowed,
+			"DeniedRequests":   cur.denied + d.denied,
+			"ErrorRequests":    cur.errReq + d.errReq,
+			"UnpricedRequests": cur.unpriced + d.unpriced,
+			"InputTokens":      cur.inTok + d.inTok,
+			"OutputTokens":     cur.outTok + d.outTok,
+			"CachedTokens":     cur.cTok + d.cTok,
+			"CacheWriteTokens": cur.cwTok + d.cwTok,
+			"TotalTokens":      cur.totalTok + d.totalTok,
+			"UsdMicros":        cur.usd + d.usd,
+			"UpdatedAt":        now,
+		}))
+	}
+	for ak, d := range actorDeltas {
+		cur := existingActor[ak]
+		muts = append(muts, spanner.InsertOrUpdateMap("GatewayActorUsageDaily", map[string]any{
+			"EnterpriseId":     entID,
+			"Day":              ak.day,
+			"ActorId":          ak.actorID,
+			"AuthType":         ak.authType,
+			"TotalRequests":    cur.total + d.total,
+			"AllowedRequests":  cur.allowed + d.allowed,
+			"DeniedRequests":   cur.denied + d.denied,
+			"ErrorRequests":    cur.errReq + d.errReq,
+			"UnpricedRequests": cur.unpriced + d.unpriced,
+			"InputTokens":      cur.inTok + d.inTok,
+			"OutputTokens":     cur.outTok + d.outTok,
+			"CachedTokens":     cur.cTok + d.cTok,
+			"CacheWriteTokens": cur.cwTok + d.cwTok,
+			"TotalTokens":      cur.totalTok + d.totalTok,
+			"UsdMicros":        cur.usd + d.usd,
 			"UpdatedAt":        now,
 		}))
 	}
@@ -1040,90 +1450,6 @@ func addEventToDailyRow(r *dailyUsageRow, ev Event, forceAllow bool) {
 	r.cwTok += ev.CacheWriteTokens
 	r.totalTok += ev.InputTokens + ev.OutputTokens
 	r.usd += ev.USDMicros
-}
-
-func dailyUsageMutation(ctx context.Context, tx *spanner.ReadWriteTransaction, ev Event, now time.Time, forceAllow bool) (*spanner.Mutation, error) {
-	day := WindowStart(ev.OccurredAt, PeriodDaily)
-	var cur dailyUsageRow
-	var curCW spanner.NullInt64
-	row, err := tx.ReadRow(ctx, "GatewayUsageDaily",
-		spanner.Key{ev.EnterpriseID, day, ev.Model, ev.KeyID},
-		[]string{
-			"TotalRequests", "AllowedRequests", "DeniedRequests", "ErrorRequests", "UnpricedRequests",
-			"InputTokens", "OutputTokens", "CachedTokens", "CacheWriteTokens", "TotalTokens", "UsdMicros",
-		},
-	)
-	if err == nil {
-		if scanErr := row.Columns(
-			&cur.total, &cur.allowed, &cur.denied, &cur.errReq, &cur.unpriced,
-			&cur.inTok, &cur.outTok, &cur.cTok, &curCW, &cur.totalTok, &cur.usd,
-		); scanErr != nil {
-			return nil, scanErr
-		}
-		cur.cwTok = curCW.Int64
-	} else if spanner.ErrCode(err) != codes.NotFound {
-		return nil, err
-	}
-	addEventToDailyRow(&cur, ev, forceAllow)
-	return spanner.InsertOrUpdateMap("GatewayUsageDaily", map[string]any{
-		"EnterpriseId":     ev.EnterpriseID,
-		"Day":              day,
-		"Model":            ev.Model,
-		"KeyId":            ev.KeyID,
-		"TotalRequests":    cur.total,
-		"AllowedRequests":  cur.allowed,
-		"DeniedRequests":   cur.denied,
-		"ErrorRequests":    cur.errReq,
-		"UnpricedRequests": cur.unpriced,
-		"InputTokens":      cur.inTok,
-		"OutputTokens":     cur.outTok,
-		"CachedTokens":     cur.cTok,
-		"CacheWriteTokens": cur.cwTok,
-		"TotalTokens":      cur.totalTok,
-		"UsdMicros":        cur.usd,
-		"UpdatedAt":        now,
-	}), nil
-}
-
-func dailyActorUsageMutation(ctx context.Context, tx *spanner.ReadWriteTransaction, ev Event, now time.Time, forceAllow bool) (*spanner.Mutation, error) {
-	day := WindowStart(ev.OccurredAt, PeriodDaily)
-	var cur dailyUsageRow
-	row, err := tx.ReadRow(ctx, "GatewayActorUsageDaily",
-		spanner.Key{ev.EnterpriseID, day, ev.ActorID, ev.AuthType},
-		[]string{
-			"TotalRequests", "AllowedRequests", "DeniedRequests", "ErrorRequests", "UnpricedRequests",
-			"InputTokens", "OutputTokens", "CachedTokens", "CacheWriteTokens", "TotalTokens", "UsdMicros",
-		},
-	)
-	if err == nil {
-		if scanErr := row.Columns(
-			&cur.total, &cur.allowed, &cur.denied, &cur.errReq, &cur.unpriced,
-			&cur.inTok, &cur.outTok, &cur.cTok, &cur.cwTok, &cur.totalTok, &cur.usd,
-		); scanErr != nil {
-			return nil, scanErr
-		}
-	} else if spanner.ErrCode(err) != codes.NotFound {
-		return nil, err
-	}
-	addEventToDailyRow(&cur, ev, forceAllow)
-	return spanner.InsertOrUpdateMap("GatewayActorUsageDaily", map[string]any{
-		"EnterpriseId":     ev.EnterpriseID,
-		"Day":              day,
-		"ActorId":          ev.ActorID,
-		"AuthType":         ev.AuthType,
-		"TotalRequests":    cur.total,
-		"AllowedRequests":  cur.allowed,
-		"DeniedRequests":   cur.denied,
-		"ErrorRequests":    cur.errReq,
-		"UnpricedRequests": cur.unpriced,
-		"InputTokens":      cur.inTok,
-		"OutputTokens":     cur.outTok,
-		"CachedTokens":     cur.cTok,
-		"CacheWriteTokens": cur.cwTok,
-		"TotalTokens":      cur.totalTok,
-		"UsdMicros":        cur.usd,
-		"UpdatedAt":        now,
-	}), nil
 }
 
 // GetUsageAllTime aggregates every row for enterpriseID from GatewayUsageDaily

@@ -203,6 +203,40 @@ func TestGatewayGraceStartCacheFirst(t *testing.T) {
 	}
 }
 
+func TestEntitlementForCachedHit(t *testing.T) {
+	s, c := storeWithCache(5 * time.Second)
+	trial := at(1500)
+
+	c.Apply(cpcache.Delta{
+		Table: cpcache.TableEnterprises,
+		Key:   "ent-pro",
+		Op:    cpcache.OpUpsert,
+		Row: cpcache.Row{
+			EnterpriseID: "ent-pro",
+			Tier:         "pro",
+			TrialEndsAt:  trial,
+		},
+		CommitTs: at(10),
+	})
+	got, err := s.EntitlementForCached(context.Background(), "ent-pro")
+	if err != nil {
+		t.Fatalf("EntitlementForCached(ent-pro): %v", err)
+	}
+	if got.Tier != "pro" || !got.TrialEndsAt.Equal(trial) {
+		t.Fatalf("EntitlementForCached(ent-pro) = %+v, want tier=pro trial=%v", got, trial)
+	}
+
+	// Empty tier falls back via tierOrTrial to trial tier.
+	c.Apply(entDelta("ent-default", trial, at(10)))
+	got, err = s.EntitlementForCached(context.Background(), "ent-default")
+	if err != nil {
+		t.Fatalf("EntitlementForCached(ent-default): %v", err)
+	}
+	if got.Tier != tierOrTrial("") || !got.TrialEndsAt.Equal(trial) {
+		t.Fatalf("EntitlementForCached(ent-default) = %+v, want tier=%s trial=%v", got, tierOrTrial(""), trial)
+	}
+}
+
 func TestRoleForCache(t *testing.T) {
 	s, c := storeWithCache(5 * time.Second)
 	key := cpcache.MembershipKey("u1", "e1")

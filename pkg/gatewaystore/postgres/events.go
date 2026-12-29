@@ -11,36 +11,8 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// RecordEvent persists ev and, when inserted and incrementBudgets is true,
-// atomically increments matching UTC daily and monthly budget usage counters
-// inside the same transaction.
-func (s *Store) RecordEvent(ctx context.Context, ev gatewaystore.Event, incrementBudgets bool) (bool, error) {
-	if strings.TrimSpace(ev.EnterpriseID) == "" || strings.TrimSpace(ev.EventID) == "" {
-		return false, fmt.Errorf("%w: enterprise_id and event_id are required", gatewaystore.ErrInvalidRule)
-	}
-	now := s.now()
-	if ev.OccurredAt.IsZero() {
-		ev.OccurredAt = now
-	} else {
-		ev.OccurredAt = ev.OccurredAt.UTC().Truncate(time.Microsecond)
-	}
-	if ev.ExpiresAt.IsZero() {
-		ev.ExpiresAt = ev.OccurredAt.Add(time.Duration(gatewaystore.DefaultEventRetentionDays) * 24 * time.Hour)
-	} else {
-		ev.ExpiresAt = ev.ExpiresAt.UTC().Truncate(time.Microsecond)
-	}
-	if ev.PricingStatus == "" {
-		ev.PricingStatus = gatewaystore.PricingNotApplicable
-	}
-
-	tx, err := s.pool.Begin(ctx)
-	if err != nil {
-		return false, fmt.Errorf("gatewaystore/postgres: begin record event: %w", err)
-	}
-	defer func() { _ = tx.Rollback(ctx) }()
-
-	tag, err := tx.Exec(ctx,
-		`INSERT INTO gateway_events (
+const (
+	insertGatewayEventSQL = `INSERT INTO gateway_events (
 			enterprise_id, event_id, occurred_at, trace_id, span_id,
 			actor_id, auth_type, key_id, role, method, path, model,
 			mcp_method, mcp_tool, policy_id, outcome, reason,
@@ -53,99 +25,9 @@ func (s *Store) RecordEvent(ctx context.Context, ev gatewaystore.Event, incremen
 			$18, $19, $20, $21, $22, $23,
 			$24, $25, $26, $27, $28
 		)
-		ON CONFLICT DO NOTHING`,
-		ev.EnterpriseID, ev.EventID, ev.OccurredAt, ev.TraceID, ev.SpanID,
-		ev.ActorID, ev.AuthType, ev.KeyID, ev.Role, ev.Method, ev.Path, ev.Model,
-		ev.MCPMethod, ev.MCPTool, ev.PolicyID, string(ev.Outcome), ev.Reason,
-		ev.HTTPStatus, ev.LatencyMS, ev.InputTokens, ev.OutputTokens, ev.CachedTokens, ev.CacheWriteTokens,
-		ev.USDMicros, string(ev.PricingStatus), ev.CaptureDataset, ev.GatewayTokenID, ev.ExpiresAt,
-	)
-	if err != nil {
-		return false, fmt.Errorf("gatewaystore/postgres: insert event: %w", err)
-	}
-	if tag.RowsAffected() == 0 {
-		return false, nil
-	}
+		ON CONFLICT DO NOTHING`
 
-	if incrementBudgets {
-		if err := incrementBudgetUsageTx(ctx, tx, ev, now); err != nil {
-			return false, err
-		}
-	}
-	if !gatewaystore.IsAdmissionOnlyAllow(ev) {
-		if err := incrementDailyUsageTx(ctx, tx, ev, now, false); err != nil {
-			return false, err
-		}
-		if ev.KeyID == "" && ev.ActorID != "" {
-			if err := incrementDailyActorUsageTx(ctx, tx, ev, now, false); err != nil {
-				return false, err
-			}
-		}
-	}
-
-	if err := tx.Commit(ctx); err != nil {
-		return false, fmt.Errorf("gatewaystore/postgres: commit record event: %w", err)
-	}
-	return true, nil
-}
-
-// RecordBudgetUsage increments matching UTC daily and monthly enterprise (and
-// API-key, when ev.KeyID is non-empty) budget usage buckets without inserting a
-// gateway_events row.
-func (s *Store) RecordBudgetUsage(ctx context.Context, ev gatewaystore.Event) error {
-	if strings.TrimSpace(ev.EnterpriseID) == "" {
-		return fmt.Errorf("%w: enterprise_id is required", gatewaystore.ErrInvalidRule)
-	}
-	now := s.now()
-	if ev.OccurredAt.IsZero() {
-		ev.OccurredAt = now
-	} else {
-		ev.OccurredAt = ev.OccurredAt.UTC().Truncate(time.Microsecond)
-	}
-	tx, err := s.pool.Begin(ctx)
-	if err != nil {
-		return fmt.Errorf("gatewaystore/postgres: begin record budget usage: %w", err)
-	}
-	defer func() { _ = tx.Rollback(ctx) }()
-
-	if err := incrementBudgetUsageTx(ctx, tx, ev, now); err != nil {
-		return err
-	}
-	if err := incrementDailyUsageTx(ctx, tx, ev, now, true); err != nil {
-		return err
-	}
-	if ev.KeyID == "" && ev.ActorID != "" {
-		if err := incrementDailyActorUsageTx(ctx, tx, ev, now, true); err != nil {
-			return err
-		}
-	}
-	if err := tx.Commit(ctx); err != nil {
-		return fmt.Errorf("gatewaystore/postgres: commit record budget usage: %w", err)
-	}
-	return nil
-}
-
-func incrementBudgetUsageTx(ctx context.Context, tx pgx.Tx, ev gatewaystore.Event, now time.Time) error {
-	type bucket struct {
-		scopeKind gatewaystore.BudgetScope
-		scopeID   string
-		period    gatewaystore.BudgetPeriod
-		window    time.Time
-	}
-	buckets := []bucket{
-		{gatewaystore.ScopeEnterprise, "", gatewaystore.PeriodDaily, gatewaystore.WindowStart(ev.OccurredAt, gatewaystore.PeriodDaily)},
-		{gatewaystore.ScopeEnterprise, "", gatewaystore.PeriodMonthly, gatewaystore.WindowStart(ev.OccurredAt, gatewaystore.PeriodMonthly)},
-	}
-	if ev.KeyID != "" {
-		buckets = append(buckets,
-			bucket{gatewaystore.ScopeAPIKey, ev.KeyID, gatewaystore.PeriodDaily, gatewaystore.WindowStart(ev.OccurredAt, gatewaystore.PeriodDaily)},
-			bucket{gatewaystore.ScopeAPIKey, ev.KeyID, gatewaystore.PeriodMonthly, gatewaystore.WindowStart(ev.OccurredAt, gatewaystore.PeriodMonthly)},
-		)
-	}
-	totalTok := ev.InputTokens + ev.OutputTokens
-	for _, bk := range buckets {
-		if _, err := tx.Exec(ctx,
-			`INSERT INTO gateway_budget_usage (
+	upsertBudgetUsageSQL = `INSERT INTO gateway_budget_usage (
 				enterprise_id, scope_kind, scope_id, period, window_start,
 				input_tokens, output_tokens, cached_tokens, cache_write_tokens, total_tokens,
 				usd_micros, request_count, updated_at
@@ -159,12 +41,421 @@ func incrementBudgetUsageTx(ctx context.Context, tx pgx.Tx, ev gatewaystore.Even
 				total_tokens       = gateway_budget_usage.total_tokens       + EXCLUDED.total_tokens,
 				usd_micros         = gateway_budget_usage.usd_micros         + EXCLUDED.usd_micros,
 				request_count      = gateway_budget_usage.request_count      + EXCLUDED.request_count,
-				updated_at         = EXCLUDED.updated_at`,
-			ev.EnterpriseID, string(bk.scopeKind), bk.scopeID, string(bk.period), bk.window,
-			ev.InputTokens, ev.OutputTokens, ev.CachedTokens, ev.CacheWriteTokens, totalTok,
-			ev.USDMicros, int64(1), now,
-		); err != nil {
-			return fmt.Errorf("gatewaystore/postgres: increment budget usage: %w", err)
+				updated_at         = EXCLUDED.updated_at`
+
+	upsertDailyUsageSQL = `INSERT INTO gateway_usage_daily (
+			enterprise_id, day, model, key_id,
+			total_requests, allowed_requests, denied_requests, error_requests, unpriced_requests,
+			input_tokens, output_tokens, cached_tokens, cache_write_tokens, total_tokens, usd_micros, updated_at
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
+		ON CONFLICT (enterprise_id, day, model, key_id)
+		DO UPDATE SET
+			total_requests     = gateway_usage_daily.total_requests     + EXCLUDED.total_requests,
+			allowed_requests   = gateway_usage_daily.allowed_requests   + EXCLUDED.allowed_requests,
+			denied_requests    = gateway_usage_daily.denied_requests    + EXCLUDED.denied_requests,
+			error_requests     = gateway_usage_daily.error_requests     + EXCLUDED.error_requests,
+			unpriced_requests  = gateway_usage_daily.unpriced_requests  + EXCLUDED.unpriced_requests,
+			input_tokens       = gateway_usage_daily.input_tokens       + EXCLUDED.input_tokens,
+			output_tokens      = gateway_usage_daily.output_tokens      + EXCLUDED.output_tokens,
+			cached_tokens      = gateway_usage_daily.cached_tokens      + EXCLUDED.cached_tokens,
+			cache_write_tokens = gateway_usage_daily.cache_write_tokens + EXCLUDED.cache_write_tokens,
+			total_tokens       = gateway_usage_daily.total_tokens       + EXCLUDED.total_tokens,
+			usd_micros         = gateway_usage_daily.usd_micros         + EXCLUDED.usd_micros,
+			updated_at         = EXCLUDED.updated_at`
+
+	upsertDailyActorUsageSQL = `INSERT INTO gateway_actor_usage_daily (
+			enterprise_id, day, actor_id, auth_type,
+			total_requests, allowed_requests, denied_requests, error_requests, unpriced_requests,
+			input_tokens, output_tokens, cached_tokens, cache_write_tokens, total_tokens, usd_micros, updated_at
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
+		ON CONFLICT (enterprise_id, day, actor_id, auth_type)
+		DO UPDATE SET
+			total_requests     = gateway_actor_usage_daily.total_requests     + EXCLUDED.total_requests,
+			allowed_requests   = gateway_actor_usage_daily.allowed_requests   + EXCLUDED.allowed_requests,
+			denied_requests    = gateway_actor_usage_daily.denied_requests    + EXCLUDED.denied_requests,
+			error_requests     = gateway_actor_usage_daily.error_requests     + EXCLUDED.error_requests,
+			unpriced_requests  = gateway_actor_usage_daily.unpriced_requests  + EXCLUDED.unpriced_requests,
+			input_tokens       = gateway_actor_usage_daily.input_tokens       + EXCLUDED.input_tokens,
+			output_tokens      = gateway_actor_usage_daily.output_tokens      + EXCLUDED.output_tokens,
+			cached_tokens      = gateway_actor_usage_daily.cached_tokens      + EXCLUDED.cached_tokens,
+			cache_write_tokens = gateway_actor_usage_daily.cache_write_tokens + EXCLUDED.cache_write_tokens,
+			total_tokens       = gateway_actor_usage_daily.total_tokens       + EXCLUDED.total_tokens,
+			usd_micros         = gateway_actor_usage_daily.usd_micros         + EXCLUDED.usd_micros,
+			updated_at         = EXCLUDED.updated_at`
+)
+
+type budgetBucketKey struct {
+	scopeKind gatewaystore.BudgetScope
+	scopeID   string
+	period    gatewaystore.BudgetPeriod
+	window    time.Time
+}
+
+type budgetDelta struct {
+	inTok         int64
+	outTok        int64
+	cachedTok     int64
+	cacheWriteTok int64
+	totalTok      int64
+	usdMicros     int64
+	reqCount      int64
+}
+
+type dailyRollupKey struct {
+	day   time.Time
+	model string
+	keyID string
+}
+
+type dailyActorRollupKey struct {
+	day      time.Time
+	actorID  string
+	authType string
+}
+
+type dailyDelta struct {
+	total    int64
+	allowed  int64
+	denied   int64
+	errReq   int64
+	unpriced int64
+	inTok    int64
+	outTok   int64
+	cTok     int64
+	cwTok    int64
+	totalTok int64
+	usd      int64
+}
+
+func accumulateBudgetDelta(m map[budgetBucketKey]budgetDelta, ev gatewaystore.Event) {
+	dailyWin := gatewaystore.WindowStart(ev.OccurredAt, gatewaystore.PeriodDaily)
+	monthlyWin := gatewaystore.WindowStart(ev.OccurredAt, gatewaystore.PeriodMonthly)
+	add := func(bk budgetBucketKey) {
+		d := m[bk]
+		d.inTok += ev.InputTokens
+		d.outTok += ev.OutputTokens
+		d.cachedTok += ev.CachedTokens
+		d.cacheWriteTok += ev.CacheWriteTokens
+		d.totalTok += ev.InputTokens + ev.OutputTokens
+		d.usdMicros += ev.USDMicros
+		d.reqCount++
+		m[bk] = d
+	}
+	add(budgetBucketKey{gatewaystore.ScopeEnterprise, "", gatewaystore.PeriodDaily, dailyWin})
+	add(budgetBucketKey{gatewaystore.ScopeEnterprise, "", gatewaystore.PeriodMonthly, monthlyWin})
+	if ev.KeyID != "" {
+		add(budgetBucketKey{gatewaystore.ScopeAPIKey, ev.KeyID, gatewaystore.PeriodDaily, dailyWin})
+		add(budgetBucketKey{gatewaystore.ScopeAPIKey, ev.KeyID, gatewaystore.PeriodMonthly, monthlyWin})
+	}
+}
+
+func addEventToDailyDelta(d *dailyDelta, ev gatewaystore.Event, forceAllow bool) {
+	d.total++
+	if forceAllow {
+		d.allowed++
+	} else {
+		switch ev.Outcome {
+		case gatewaystore.OutcomeAllow:
+			d.allowed++
+		case gatewaystore.OutcomeDeny:
+			d.denied++
+		case gatewaystore.OutcomeError:
+			d.errReq++
+		}
+	}
+	if ev.PricingStatus == gatewaystore.PricingUnpriced {
+		d.unpriced++
+	}
+	d.inTok += ev.InputTokens
+	d.outTok += ev.OutputTokens
+	d.cTok += ev.CachedTokens
+	d.cwTok += ev.CacheWriteTokens
+	d.totalTok += ev.InputTokens + ev.OutputTokens
+	d.usd += ev.USDMicros
+}
+
+func accumulateDailyDelta(m map[dailyRollupKey]dailyDelta, ev gatewaystore.Event, forceAllow bool) {
+	k := dailyRollupKey{
+		day:   gatewaystore.WindowStart(ev.OccurredAt, gatewaystore.PeriodDaily),
+		model: ev.Model,
+		keyID: ev.KeyID,
+	}
+	d := m[k]
+	addEventToDailyDelta(&d, ev, forceAllow)
+	m[k] = d
+}
+
+func accumulateActorDelta(m map[dailyActorRollupKey]dailyDelta, ev gatewaystore.Event, forceAllow bool) {
+	k := dailyActorRollupKey{
+		day:      gatewaystore.WindowStart(ev.OccurredAt, gatewaystore.PeriodDaily),
+		actorID:  ev.ActorID,
+		authType: ev.AuthType,
+	}
+	d := m[k]
+	addEventToDailyDelta(&d, ev, forceAllow)
+	m[k] = d
+}
+
+// RecordEvent persists ev and, when inserted and incrementBudgets is true,
+// atomically increments matching UTC daily and monthly budget usage counters
+// inside the same transaction.
+func (s *Store) RecordEvent(ctx context.Context, ev gatewaystore.Event, incrementBudgets bool) (bool, error) {
+	inserted, err := s.RecordEventsBatch(ctx, []gatewaystore.BatchEvent{{Event: ev, IncrementBudgets: incrementBudgets}})
+	if err != nil {
+		return false, err
+	}
+	if len(inserted) == 0 {
+		return false, nil
+	}
+	return inserted[0], nil
+}
+
+// RecordEventsBatch persists events inside one transaction per enterprise,
+// pre-aggregating daily and budget rollup deltas in memory and upserting rollup
+// rows in deterministic sorted key order to reduce lock contention and avoid
+// deadlocks.
+func (s *Store) RecordEventsBatch(ctx context.Context, events []gatewaystore.BatchEvent) ([]bool, error) {
+	if len(events) == 0 {
+		return nil, nil
+	}
+	now := s.now()
+	norm := make([]gatewaystore.BatchEvent, len(events))
+	entOrder := make([]string, 0, 1)
+	entGroups := make(map[string][]int)
+	for i, item := range events {
+		ev := item.Event
+		if strings.TrimSpace(ev.EnterpriseID) == "" || strings.TrimSpace(ev.EventID) == "" {
+			return nil, fmt.Errorf("%w: enterprise_id and event_id are required", gatewaystore.ErrInvalidRule)
+		}
+		if ev.OccurredAt.IsZero() {
+			ev.OccurredAt = now
+		} else {
+			ev.OccurredAt = ev.OccurredAt.UTC().Truncate(time.Microsecond)
+		}
+		if ev.ExpiresAt.IsZero() {
+			ev.ExpiresAt = ev.OccurredAt.Add(time.Duration(gatewaystore.DefaultEventRetentionDays) * 24 * time.Hour)
+		} else {
+			ev.ExpiresAt = ev.ExpiresAt.UTC().Truncate(time.Microsecond)
+		}
+		if ev.PricingStatus == "" {
+			ev.PricingStatus = gatewaystore.PricingNotApplicable
+		}
+		norm[i] = gatewaystore.BatchEvent{Event: ev, IncrementBudgets: item.IncrementBudgets}
+		if _, seen := entGroups[ev.EnterpriseID]; !seen {
+			entOrder = append(entOrder, ev.EnterpriseID)
+		}
+		entGroups[ev.EnterpriseID] = append(entGroups[ev.EnterpriseID], i)
+	}
+
+	inserted := make([]bool, len(events))
+	for _, entID := range entOrder {
+		idxs := entGroups[entID]
+		tx, err := s.pool.Begin(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("gatewaystore/postgres: begin record event: %w", err)
+		}
+		budgetDeltas := make(map[budgetBucketKey]budgetDelta)
+		dailyDeltas := make(map[dailyRollupKey]dailyDelta)
+		actorDeltas := make(map[dailyActorRollupKey]dailyDelta)
+		entInserted := make([]bool, len(idxs))
+		hasInserted := false
+
+		for ci, origIdx := range idxs {
+			item := norm[origIdx]
+			ev := item.Event
+			tag, err := tx.Exec(ctx, insertGatewayEventSQL,
+				ev.EnterpriseID, ev.EventID, ev.OccurredAt, ev.TraceID, ev.SpanID,
+				ev.ActorID, ev.AuthType, ev.KeyID, ev.Role, ev.Method, ev.Path, ev.Model,
+				ev.MCPMethod, ev.MCPTool, ev.PolicyID, string(ev.Outcome), ev.Reason,
+				ev.HTTPStatus, ev.LatencyMS, ev.InputTokens, ev.OutputTokens, ev.CachedTokens, ev.CacheWriteTokens,
+				ev.USDMicros, string(ev.PricingStatus), ev.CaptureDataset, ev.GatewayTokenID, ev.ExpiresAt,
+			)
+			if err != nil {
+				_ = tx.Rollback(ctx)
+				return nil, fmt.Errorf("gatewaystore/postgres: insert event: %w", err)
+			}
+			if tag.RowsAffected() == 0 {
+				continue
+			}
+			entInserted[ci] = true
+			hasInserted = true
+			if item.IncrementBudgets {
+				accumulateBudgetDelta(budgetDeltas, ev)
+			}
+			if !gatewaystore.IsAdmissionOnlyAllow(ev) {
+				accumulateDailyDelta(dailyDeltas, ev, false)
+				if ev.KeyID == "" && ev.ActorID != "" {
+					accumulateActorDelta(actorDeltas, ev, false)
+				}
+			}
+		}
+
+		if hasInserted {
+			if err := applyRollupDeltasTx(ctx, tx, entID, now, budgetDeltas, dailyDeltas, actorDeltas); err != nil {
+				_ = tx.Rollback(ctx)
+				return nil, err
+			}
+		}
+		if err := tx.Commit(ctx); err != nil {
+			_ = tx.Rollback(ctx)
+			return nil, fmt.Errorf("gatewaystore/postgres: commit record event: %w", err)
+		}
+		for ci, origIdx := range idxs {
+			inserted[origIdx] = entInserted[ci]
+		}
+	}
+	return inserted, nil
+}
+
+// RecordBudgetUsage increments matching UTC daily and monthly enterprise (and
+// API-key, when ev.KeyID is non-empty) budget usage buckets without inserting a
+// gateway_events row.
+func (s *Store) RecordBudgetUsage(ctx context.Context, ev gatewaystore.Event) error {
+	return s.RecordBudgetUsageBatch(ctx, []gatewaystore.Event{ev})
+}
+
+// RecordBudgetUsageBatch increments matching budget, daily, and actor rollup
+// buckets for events inside one transaction per enterprise.
+func (s *Store) RecordBudgetUsageBatch(ctx context.Context, events []gatewaystore.Event) error {
+	if len(events) == 0 {
+		return nil
+	}
+	now := s.now()
+	norm := make([]gatewaystore.Event, len(events))
+	entOrder := make([]string, 0, 1)
+	entGroups := make(map[string][]int)
+	for i, ev := range events {
+		if strings.TrimSpace(ev.EnterpriseID) == "" {
+			return fmt.Errorf("%w: enterprise_id is required", gatewaystore.ErrInvalidRule)
+		}
+		if ev.OccurredAt.IsZero() {
+			ev.OccurredAt = now
+		} else {
+			ev.OccurredAt = ev.OccurredAt.UTC().Truncate(time.Microsecond)
+		}
+		norm[i] = ev
+		if _, seen := entGroups[ev.EnterpriseID]; !seen {
+			entOrder = append(entOrder, ev.EnterpriseID)
+		}
+		entGroups[ev.EnterpriseID] = append(entGroups[ev.EnterpriseID], i)
+	}
+
+	for _, entID := range entOrder {
+		idxs := entGroups[entID]
+		budgetDeltas := make(map[budgetBucketKey]budgetDelta)
+		dailyDeltas := make(map[dailyRollupKey]dailyDelta)
+		actorDeltas := make(map[dailyActorRollupKey]dailyDelta)
+		for _, idx := range idxs {
+			ev := norm[idx]
+			accumulateBudgetDelta(budgetDeltas, ev)
+			accumulateDailyDelta(dailyDeltas, ev, true)
+			if ev.KeyID == "" && ev.ActorID != "" {
+				accumulateActorDelta(actorDeltas, ev, true)
+			}
+		}
+		tx, err := s.pool.Begin(ctx)
+		if err != nil {
+			return fmt.Errorf("gatewaystore/postgres: begin record budget usage: %w", err)
+		}
+		if err := applyRollupDeltasTx(ctx, tx, entID, now, budgetDeltas, dailyDeltas, actorDeltas); err != nil {
+			_ = tx.Rollback(ctx)
+			return err
+		}
+		if err := tx.Commit(ctx); err != nil {
+			_ = tx.Rollback(ctx)
+			return fmt.Errorf("gatewaystore/postgres: commit record budget usage: %w", err)
+		}
+	}
+	return nil
+}
+
+func applyRollupDeltasTx(
+	ctx context.Context,
+	tx pgx.Tx,
+	entID string,
+	now time.Time,
+	budgetDeltas map[budgetBucketKey]budgetDelta,
+	dailyDeltas map[dailyRollupKey]dailyDelta,
+	actorDeltas map[dailyActorRollupKey]dailyDelta,
+) error {
+	if len(budgetDeltas) > 0 {
+		keys := make([]budgetBucketKey, 0, len(budgetDeltas))
+		for k := range budgetDeltas {
+			keys = append(keys, k)
+		}
+		sort.Slice(keys, func(i, j int) bool {
+			if keys[i].scopeKind != keys[j].scopeKind {
+				return keys[i].scopeKind < keys[j].scopeKind
+			}
+			if keys[i].scopeID != keys[j].scopeID {
+				return keys[i].scopeID < keys[j].scopeID
+			}
+			if keys[i].period != keys[j].period {
+				return keys[i].period < keys[j].period
+			}
+			return keys[i].window.Before(keys[j].window)
+		})
+		for _, bk := range keys {
+			d := budgetDeltas[bk]
+			if _, err := tx.Exec(ctx, upsertBudgetUsageSQL,
+				entID, string(bk.scopeKind), bk.scopeID, string(bk.period), bk.window,
+				d.inTok, d.outTok, d.cachedTok, d.cacheWriteTok, d.totalTok,
+				d.usdMicros, d.reqCount, now,
+			); err != nil {
+				return fmt.Errorf("gatewaystore/postgres: increment budget usage: %w", err)
+			}
+		}
+	}
+
+	if len(dailyDeltas) > 0 {
+		keys := make([]dailyRollupKey, 0, len(dailyDeltas))
+		for k := range dailyDeltas {
+			keys = append(keys, k)
+		}
+		sort.Slice(keys, func(i, j int) bool {
+			if !keys[i].day.Equal(keys[j].day) {
+				return keys[i].day.Before(keys[j].day)
+			}
+			if keys[i].model != keys[j].model {
+				return keys[i].model < keys[j].model
+			}
+			return keys[i].keyID < keys[j].keyID
+		})
+		for _, dk := range keys {
+			d := dailyDeltas[dk]
+			if _, err := tx.Exec(ctx, upsertDailyUsageSQL,
+				entID, dk.day, dk.model, dk.keyID,
+				d.total, d.allowed, d.denied, d.errReq, d.unpriced,
+				d.inTok, d.outTok, d.cTok, d.cwTok, d.totalTok, d.usd, now,
+			); err != nil {
+				return fmt.Errorf("gatewaystore/postgres: increment daily usage: %w", err)
+			}
+		}
+	}
+
+	if len(actorDeltas) > 0 {
+		keys := make([]dailyActorRollupKey, 0, len(actorDeltas))
+		for k := range actorDeltas {
+			keys = append(keys, k)
+		}
+		sort.Slice(keys, func(i, j int) bool {
+			if !keys[i].day.Equal(keys[j].day) {
+				return keys[i].day.Before(keys[j].day)
+			}
+			if keys[i].actorID != keys[j].actorID {
+				return keys[i].actorID < keys[j].actorID
+			}
+			return keys[i].authType < keys[j].authType
+		})
+		for _, ak := range keys {
+			d := actorDeltas[ak]
+			if _, err := tx.Exec(ctx, upsertDailyActorUsageSQL,
+				entID, ak.day, ak.actorID, ak.authType,
+				d.total, d.allowed, d.denied, d.errReq, d.unpriced,
+				d.inTok, d.outTok, d.cTok, d.cwTok, d.totalTok, d.usd, now,
+			); err != nil {
+				return fmt.Errorf("gatewaystore/postgres: increment daily actor usage: %w", err)
+			}
 		}
 	}
 	return nil
@@ -482,102 +773,6 @@ func addEventToDailyRow(r *dailyUsageRow, ev gatewaystore.Event, forceAllow bool
 	r.cwTok += ev.CacheWriteTokens
 	r.totalTok += ev.InputTokens + ev.OutputTokens
 	r.usd += ev.USDMicros
-}
-
-func incrementDailyUsageTx(ctx context.Context, tx pgx.Tx, ev gatewaystore.Event, now time.Time, forceAllow bool) error {
-	var allowed, denied, errReq, unpriced int64
-	if forceAllow {
-		allowed = 1
-	} else {
-		switch ev.Outcome {
-		case gatewaystore.OutcomeAllow:
-			allowed = 1
-		case gatewaystore.OutcomeDeny:
-			denied = 1
-		case gatewaystore.OutcomeError:
-			errReq = 1
-		}
-	}
-	if ev.PricingStatus == gatewaystore.PricingUnpriced {
-		unpriced = 1
-	}
-	day := gatewaystore.WindowStart(ev.OccurredAt, gatewaystore.PeriodDaily)
-	totalTok := ev.InputTokens + ev.OutputTokens
-	if _, err := tx.Exec(ctx,
-		`INSERT INTO gateway_usage_daily (
-			enterprise_id, day, model, key_id,
-			total_requests, allowed_requests, denied_requests, error_requests, unpriced_requests,
-			input_tokens, output_tokens, cached_tokens, cache_write_tokens, total_tokens, usd_micros, updated_at
-		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
-		ON CONFLICT (enterprise_id, day, model, key_id)
-		DO UPDATE SET
-			total_requests     = gateway_usage_daily.total_requests     + EXCLUDED.total_requests,
-			allowed_requests   = gateway_usage_daily.allowed_requests   + EXCLUDED.allowed_requests,
-			denied_requests    = gateway_usage_daily.denied_requests    + EXCLUDED.denied_requests,
-			error_requests     = gateway_usage_daily.error_requests     + EXCLUDED.error_requests,
-			unpriced_requests  = gateway_usage_daily.unpriced_requests  + EXCLUDED.unpriced_requests,
-			input_tokens       = gateway_usage_daily.input_tokens       + EXCLUDED.input_tokens,
-			output_tokens      = gateway_usage_daily.output_tokens      + EXCLUDED.output_tokens,
-			cached_tokens      = gateway_usage_daily.cached_tokens      + EXCLUDED.cached_tokens,
-			cache_write_tokens = gateway_usage_daily.cache_write_tokens + EXCLUDED.cache_write_tokens,
-			total_tokens       = gateway_usage_daily.total_tokens       + EXCLUDED.total_tokens,
-			usd_micros         = gateway_usage_daily.usd_micros         + EXCLUDED.usd_micros,
-			updated_at         = EXCLUDED.updated_at`,
-		ev.EnterpriseID, day, ev.Model, ev.KeyID,
-		int64(1), allowed, denied, errReq, unpriced,
-		ev.InputTokens, ev.OutputTokens, ev.CachedTokens, ev.CacheWriteTokens, totalTok, ev.USDMicros, now,
-	); err != nil {
-		return fmt.Errorf("gatewaystore/postgres: increment daily usage: %w", err)
-	}
-	return nil
-}
-
-func incrementDailyActorUsageTx(ctx context.Context, tx pgx.Tx, ev gatewaystore.Event, now time.Time, forceAllow bool) error {
-	var allowed, denied, errReq, unpriced int64
-	if forceAllow {
-		allowed = 1
-	} else {
-		switch ev.Outcome {
-		case gatewaystore.OutcomeAllow:
-			allowed = 1
-		case gatewaystore.OutcomeDeny:
-			denied = 1
-		case gatewaystore.OutcomeError:
-			errReq = 1
-		}
-	}
-	if ev.PricingStatus == gatewaystore.PricingUnpriced {
-		unpriced = 1
-	}
-	day := gatewaystore.WindowStart(ev.OccurredAt, gatewaystore.PeriodDaily)
-	totalTok := ev.InputTokens + ev.OutputTokens
-	if _, err := tx.Exec(ctx,
-		`INSERT INTO gateway_actor_usage_daily (
-			enterprise_id, day, actor_id, auth_type,
-			total_requests, allowed_requests, denied_requests, error_requests, unpriced_requests,
-			input_tokens, output_tokens, cached_tokens, cache_write_tokens, total_tokens, usd_micros, updated_at
-		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
-		ON CONFLICT (enterprise_id, day, actor_id, auth_type)
-		DO UPDATE SET
-			total_requests     = gateway_actor_usage_daily.total_requests     + EXCLUDED.total_requests,
-			allowed_requests   = gateway_actor_usage_daily.allowed_requests   + EXCLUDED.allowed_requests,
-			denied_requests    = gateway_actor_usage_daily.denied_requests    + EXCLUDED.denied_requests,
-			error_requests     = gateway_actor_usage_daily.error_requests     + EXCLUDED.error_requests,
-			unpriced_requests  = gateway_actor_usage_daily.unpriced_requests  + EXCLUDED.unpriced_requests,
-			input_tokens       = gateway_actor_usage_daily.input_tokens       + EXCLUDED.input_tokens,
-			output_tokens      = gateway_actor_usage_daily.output_tokens      + EXCLUDED.output_tokens,
-			cached_tokens      = gateway_actor_usage_daily.cached_tokens      + EXCLUDED.cached_tokens,
-			cache_write_tokens = gateway_actor_usage_daily.cache_write_tokens + EXCLUDED.cache_write_tokens,
-			total_tokens       = gateway_actor_usage_daily.total_tokens       + EXCLUDED.total_tokens,
-			usd_micros         = gateway_actor_usage_daily.usd_micros         + EXCLUDED.usd_micros,
-			updated_at         = EXCLUDED.updated_at`,
-		ev.EnterpriseID, day, ev.ActorID, ev.AuthType,
-		int64(1), allowed, denied, errReq, unpriced,
-		ev.InputTokens, ev.OutputTokens, ev.CachedTokens, ev.CacheWriteTokens, totalTok, ev.USDMicros, now,
-	); err != nil {
-		return fmt.Errorf("gatewaystore/postgres: increment daily actor usage: %w", err)
-	}
-	return nil
 }
 
 // GetUsageAllTime aggregates every row for enterpriseID from gateway_usage_daily
