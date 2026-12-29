@@ -47,8 +47,11 @@ import {
   normalizeUsage,
   parseCallerFilterValue,
   parseCommaPatterns,
+  partitionUserSources,
   planIncludesGateway,
   remoteGatewayHost,
+  topCallerBadge,
+  userSourceDisplayLabel,
   GATEWAY_GUIDE_URL,
   GATEWAY_PRICING_DEFAULTS_URL,
   GATEWAY_PRICING_DOCS_URL,
@@ -939,4 +942,72 @@ test("normalizeUsage parses byActor and byGateway actors, mergeTopCallers ranks 
   assert.ok(observed.has("key:k-1"));
   assert.equal(observed.get("actor:alice@example.com")?.authType, "otlp_claude_code");
   assert.equal(observed.get("actor:8d0ee8fd-e6c6-41c7-a94f-cdebc61a3dc9")?.authType, "jwt");
+});
+
+test("userSourceDisplayLabel, partitionUserSources, and topCallerBadge attribute active API keys clearly", () => {
+  const mkKey = (keyId: string, keyLabel: string, keyRevoked: boolean, usdMicros: number) => ({
+    kind: "api_key" as const,
+    keyId,
+    keyLabel,
+    keyRevoked,
+    actorId: "",
+    authType: "",
+    requestCount: 1,
+    inputTokens: 10,
+    outputTokens: 5,
+    cachedTokens: 0,
+    cacheWriteTokens: 0,
+    totalTokens: 15,
+    usdMicros,
+    hasUnpriced: false,
+  });
+  const mkActor = (actorId: string, authType: string, usdMicros: number) => ({
+    kind: "actor" as const,
+    keyId: "",
+    keyLabel: "",
+    keyRevoked: false,
+    actorId,
+    authType,
+    requestCount: 1,
+    inputTokens: 10,
+    outputTokens: 5,
+    cachedTokens: 0,
+    cacheWriteTokens: 0,
+    totalTokens: 15,
+    usdMicros,
+    hasUnpriced: false,
+  });
+
+  // userSourceDisplayLabel
+  assert.equal(userSourceDisplayLabel(mkKey("k-1", "  ci-pipeline  ", false, 100)), "ci-pipeline");
+  assert.equal(userSourceDisplayLabel(mkKey("short-key", "", false, 100)), "short-key");
+  assert.equal(userSourceDisplayLabel(mkKey("1234567890abcdef", " ", false, 100)), "12345678...");
+  assert.equal(userSourceDisplayLabel(mkActor("alice@example.com", "otlp_claude_code", 100)), "alice@example.com");
+
+  // partitionUserSources preserves relative order, sums actor/revoked USD, and orders active -> actors -> revoked.
+  const kRev1 = mkKey("k-r1", "old-key-1", true, 500_000);
+  const a1 = mkActor("alice@example.com", "jwt", 200_000);
+  const kAct1 = mkKey("k-a1", "active-1", false, 1_000_000);
+  const kRev2 = mkKey("k-r2", "old-key-2", true, 300_000);
+  const a2 = mkActor("alice@example.com", "otlp_claude_code", 150_000);
+  const kAct2 = mkKey("k-a2", "active-2", false, 400_000);
+
+  const breakdown = partitionUserSources([kRev1, a1, kAct1, kRev2, a2, kAct2]);
+  assert.deepEqual(breakdown.activeApiKeys, [kAct1, kAct2]);
+  assert.deepEqual(breakdown.actors, [a1, a2]);
+  assert.deepEqual(breakdown.revokedApiKeys, [kRev1, kRev2]);
+  assert.equal(breakdown.actorsUsdMicros, 350_000);
+  assert.equal(breakdown.revokedUsdMicros, 800_000);
+  assert.deepEqual(breakdown.ordered, [kAct1, kAct2, a1, a2, kRev1, kRev2]);
+
+  // topCallerBadge
+  assert.equal(topCallerBadge({ kind: "member", sources: [kAct1] }), "via active-1");
+  assert.equal(topCallerBadge({ kind: "member", sources: [kAct1, kAct2] }), "2 active keys");
+  assert.equal(topCallerBadge({ kind: "member", sources: [kAct1, kRev1] }), "1 active key");
+  assert.equal(topCallerBadge({ kind: "member", sources: [a2] }), "OTLP");
+  assert.equal(topCallerBadge({ kind: "member", sources: [kRev1] }), "revoked");
+  assert.equal(topCallerBadge({ kind: "member", sources: [a1, a2] }), "2 sources");
+  assert.equal(topCallerBadge({ kind: "member", sources: [a1] }), null);
+  assert.equal(topCallerBadge({ kind: "unattributed_key", sources: [kAct1] }), "API key");
+  assert.equal(topCallerBadge({ kind: "unattributed_key", sources: [kRev1] }), "revoked");
 });

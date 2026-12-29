@@ -1720,6 +1720,86 @@ export function fallbackUsersFromCallers(
   return rows;
 }
 
+export interface UserSourceBreakdown {
+  activeApiKeys: GatewayUserUsageSource[];
+  actors: GatewayUserUsageSource[];
+  revokedApiKeys: GatewayUserUsageSource[];
+  actorsUsdMicros: number;
+  revokedUsdMicros: number;
+  ordered: GatewayUserUsageSource[];
+}
+
+export function userSourceDisplayLabel(s: GatewayUserUsageSource): string {
+  if (s.kind === "api_key") {
+    const label = s.keyLabel.trim();
+    if (label) return label;
+    return s.keyId.length > 12 ? `${s.keyId.slice(0, 8)}...` : s.keyId;
+  }
+  return s.actorId;
+}
+
+export function partitionUserSources(sources: readonly GatewayUserUsageSource[]): UserSourceBreakdown {
+  const activeApiKeys: GatewayUserUsageSource[] = [];
+  const actors: GatewayUserUsageSource[] = [];
+  const revokedApiKeys: GatewayUserUsageSource[] = [];
+  let actorsUsdMicros = 0;
+  let revokedUsdMicros = 0;
+
+  for (const s of sources) {
+    if (s.kind === "api_key") {
+      if (s.keyRevoked) {
+        revokedApiKeys.push(s);
+        revokedUsdMicros += s.usdMicros;
+      } else {
+        activeApiKeys.push(s);
+      }
+    } else {
+      actors.push(s);
+      actorsUsdMicros += s.usdMicros;
+    }
+  }
+
+  return {
+    activeApiKeys,
+    actors,
+    revokedApiKeys,
+    actorsUsdMicros,
+    revokedUsdMicros,
+    ordered: [...activeApiKeys, ...actors, ...revokedApiKeys],
+  };
+}
+
+export function topCallerBadge(row: Pick<GatewayUserUsage, "kind" | "sources">): string | null {
+  const { activeApiKeys, revokedApiKeys } = partitionUserSources(row.sources);
+
+  if (row.kind === "unattributed_key") {
+    if (activeApiKeys.length === 0 && revokedApiKeys.length > 0) return "revoked";
+    return "API key";
+  }
+
+  if (activeApiKeys.length > 0) {
+    if (activeApiKeys.length === 1 && row.sources.length === 1) {
+      return `via ${userSourceDisplayLabel(activeApiKeys[0])}`;
+    }
+    return `${activeApiKeys.length.toLocaleString("en-US")} active key${activeApiKeys.length === 1 ? "" : "s"}`;
+  }
+
+  if (row.sources.length > 1) {
+    return `${row.sources.length.toLocaleString("en-US")} sources`;
+  }
+  if (
+    row.sources.length === 1 &&
+    row.sources[0].kind === "actor" &&
+    row.sources[0].authType.toLowerCase().startsWith("otlp")
+  ) {
+    return "OTLP";
+  }
+  if (row.sources.length === 1 && row.sources[0].kind === "api_key" && row.sources[0].keyRevoked) {
+    return "revoked";
+  }
+  return null;
+}
+
 // showGetStarted decides whether the gateway overview opens with its setup
 // steps: while no request has reached the gateway in the retention window. A
 // filtered list that is empty says nothing about that, so it never shows then.

@@ -24,8 +24,7 @@ test("Top callers renders directly above Top models using byUser with N-1 fallba
   assert.match(CODE, /fallbackUsersFromCallers\(usage\.byKey,\s*usage\.byActor,\s*apiKeys\)/);
   assert.match(section, /resolvedUsers\.slice\(0,\s*10\)/);
   assert.match(section, /View all users/);
-  assert.match(section, /OTLP/);
-  assert.match(section, /revoked/);
+  assert.match(section, /topCallerBadge\(row\)/);
   assert.match(section, /<th>Caller<\/th>/);
   assert.match(section, /<th>Requests<\/th>/);
   assert.match(section, /<th>Input tokens<\/th>/);
@@ -152,8 +151,15 @@ test("Gateway Overview and Users tables right-align numeric columns and format c
   assert.match(CODE, /usage\.unpricedRequests\.toLocaleString\("en-US"\)/);
 
   const usersSrc = readFileSync(new URL("./GatewayUsers.tsx", import.meta.url), "utf8");
-  assert.match(usersSrc, /<th className=\{view === "users" \? "gw-num" : undefined\}>\{view === "users" \? "Sources" : "Type"\}<\/th>/);
-  assert.match(usersSrc, /<td className="gw-num">\{u\.sources\.length\.toLocaleString\("en-US"\)\}<\/td>/);
+  assert.match(usersSrc, /<th className=\{view === "users" \? "gw-num" : undefined\}>\{view === "users" \? "Active keys" : "Type"\}<\/th>/);
+  assert.match(usersSrc, /activeKeyCount > 0 \? activeKeyCount\.toLocaleString\("en-US"\) : "-"/);
+  assert.match(usersSrc, /!isOpen && u\.kind !== "unattributed_key" && activeKeyCount > 0[\s\S]*className="gw-user-keys"/);
+  assert.match(usersSrc, /function toggleExpandAll\(\)/);
+  assert.match(usersSrc, /allPageExpanded \? "Collapse all" : "Expand all"/);
+  assert.match(usersSrc, /partitionUserSources\(u\.sources\)/);
+  assert.match(usersSrc, /partitionUserSources\(drawerUser\.sources\)\.ordered/);
+  assert.match(CSS, /\.gw-user-keys\s*\{/);
+  assert.match(CSS, /\.gw-key-chip\s*\{/);
   for (const label of ["Requests", "Input", "Output", "Cache", "% spend", "Estimated USD"]) {
     assert.match(usersSrc, new RegExp(`<th className="gw-num">\\s*<button[^>]*onClick=\\{\\(\\) => toggleSort\\([^)]+\\)\\}>\\s*${label}`));
   }

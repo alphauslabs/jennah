@@ -30,6 +30,7 @@ import {
   serializeGatewayAutoRefreshCookie,
   serializeGatewayRangeCookie,
   serializeGatewaySeriesGranularityCookie,
+  topCallerBadge,
   type GatewayApiKeyRef,
   type GatewayApprovalQuorum,
   type GatewayBudget,
@@ -933,39 +934,32 @@ const client = new Anthropic({
                     </tr>
                   </thead>
                   <tbody>
-                    {resolvedUsers.slice(0, 10).map((row) => (
-                      <tr key={row.userKey}>
-                        <td title={row.userId || row.userKey || undefined}>
-                          {row.displayName}
-                          {row.sources.length > 1 && (
-                            <span className="gw-pill gw-pill-muted" style={{ marginLeft: 6 }}>
-                              {row.sources.length} sources
-                            </span>
-                          )}
-                          {row.sources.length === 1 && row.sources[0].kind === "actor" && row.sources[0].authType.toLowerCase().startsWith("otlp") && (
-                            <span className="gw-pill gw-pill-muted" style={{ marginLeft: 6 }}>
-                              OTLP
-                            </span>
-                          )}
-                          {row.sources.length === 1 && row.sources[0].kind === "api_key" && row.sources[0].keyRevoked && (
-                            <span className="gw-pill gw-pill-muted" style={{ marginLeft: 6 }}>
-                              revoked
-                            </span>
-                          )}
-                        </td>
-                        <td>{row.requestCount.toLocaleString("en-US")}</td>
-                        <td>{formatTokenCount(row.inputTokens)}</td>
-                        <td>{formatTokenCount(row.outputTokens)}</td>
-                        <td>
-                          {formatUsdMicros(row.usdMicros)}
-                          {row.hasUnpriced && (
-                            <span className="gw-pill gw-pill-muted" style={{ marginLeft: 6 }}>
-                              unpriced
-                            </span>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
+                    {resolvedUsers.slice(0, 10).map((row) => {
+                      const badge = topCallerBadge(row);
+                      return (
+                        <tr key={row.userKey}>
+                          <td title={row.userId || row.userKey || undefined}>
+                            {row.displayName}
+                            {badge && (
+                              <span className="gw-pill gw-pill-muted" style={{ marginLeft: 6 }}>
+                                {badge}
+                              </span>
+                            )}
+                          </td>
+                          <td>{row.requestCount.toLocaleString("en-US")}</td>
+                          <td>{formatTokenCount(row.inputTokens)}</td>
+                          <td>{formatTokenCount(row.outputTokens)}</td>
+                          <td>
+                            {formatUsdMicros(row.usdMicros)}
+                            {row.hasUnpriced && (
+                              <span className="gw-pill gw-pill-muted" style={{ marginLeft: 6 }}>
+                                unpriced
+                              </span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>

@@ -3684,6 +3684,69 @@ a.catalog-card:hover {
   background: var(--bg);
   font-size: 12.5px;
 }
+.gw-source-row-revoked td {
+  color: var(--muted);
+}
+.gw-user-primary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+.gw-user-keys {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  margin-top: 5px;
+  padding-left: 18px;
+  font-size: 12px;
+}
+.gw-user-keys-label {
+  color: var(--muted);
+  font-size: 11.5px;
+}
+.gw-key-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  font-size: 11.5px;
+  line-height: 1.4;
+  max-width: 240px;
+}
+.gw-key-chip-name {
+  color: var(--text);
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gw-key-chip-usd {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.gw-key-more-btn {
+  background: none;
+  border: 0;
+  padding: 1px 4px;
+  font: inherit;
+  font-size: 11.5px;
+  color: var(--accent-strong);
+  cursor: pointer;
+}
+.gw-key-more-btn:hover {
+  text-decoration: underline;
+}
+.gw-user-keys-extra {
+  color: var(--muted);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
 .gw-totals-row td {
   border-top: 2px solid var(--border);
 }

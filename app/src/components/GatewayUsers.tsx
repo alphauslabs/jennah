@@ -11,7 +11,9 @@ import {
   gatewayWindowHeadingLabel,
   mergeTopCallers,
   monthOptionsFromEarliest,
+  partitionUserSources,
   todayUtcDate,
+  userSourceDisplayLabel,
   type GatewayApiKeyRef,
   type GatewayCustomRange,
   type GatewayUsage,
@@ -26,6 +28,7 @@ type SortCol = "usd" | "requests" | "input" | "output" | "cache" | "pct" | "name
 type SortDir = "asc" | "desc";
 
 const PAGE_SIZE = 50;
+const MAX_INLINE_ACTIVE_KEYS = 3;
 
 function userKindLabel(kind: GatewayUserUsage["kind"]): string {
   switch (kind) {
@@ -268,6 +271,20 @@ export default function GatewayUsers({
     });
   }
 
+  const allPageExpanded = pageUsers.length > 0 && pageUsers.every((u) => expanded.has(u.userKey));
+
+  function toggleExpandAll() {
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      if (allPageExpanded) {
+        for (const u of pageUsers) next.delete(u.userKey);
+      } else {
+        for (const u of pageUsers) next.add(u.userKey);
+      }
+      return next;
+    });
+  }
+
   function exportCsv() {
     const csv = buildUserUsageCsv(filteredUsers, totalUsd);
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
@@ -369,6 +386,16 @@ export default function GatewayUsers({
               }}
             />
             {view === "users" && (
+              <button
+                type="button"
+                className="btn small"
+                onClick={toggleExpandAll}
+                disabled={pageUsers.length === 0}
+              >
+                {allPageExpanded ? "Collapse all" : "Expand all"}
+              </button>
+            )}
+            {view === "users" && (
               <button type="button" className="btn small" onClick={exportCsv} disabled={filteredUsers.length === 0}>
                 Export CSV
               </button>
@@ -385,7 +412,7 @@ export default function GatewayUsers({
                     {view === "users" ? "User" : "Caller"}{sortIndicator("name")}
                   </button>
                 </th>
-                <th className={view === "users" ? "gw-num" : undefined}>{view === "users" ? "Sources" : "Type"}</th>
+                <th className={view === "users" ? "gw-num" : undefined}>{view === "users" ? "Active keys" : "Type"}</th>
                 <th className="gw-num">
                   <button type="button" className="gw-sort-btn" onClick={() => toggleSort("requests")}>
                     Requests{sortIndicator("requests")}
@@ -429,29 +456,79 @@ export default function GatewayUsers({
                 ) : (
                   pageUsers.flatMap((u) => {
                     const isOpen = expanded.has(u.userKey);
+                    const breakdown = partitionUserSources(u.sources);
+                    const activeKeyCount = breakdown.activeApiKeys.length;
                     const pct = totalUsd > 0 ? `${((u.usdMicros / totalUsd) * 100).toFixed(1)}%` : "0.0%";
                     const rows = [
                       <tr key={u.userKey}>
                         <td>
-                          <button
-                            type="button"
-                            className="gw-expand-btn"
-                            aria-expanded={isOpen}
-                            aria-label={isOpen ? `Collapse ${u.displayName}` : `Expand ${u.displayName}`}
-                            onClick={() => toggleExpand(u.userKey)}
-                          >
-                            {isOpen ? "▾" : "▸"}
-                          </button>{" "}
-                          <button
-                            type="button"
-                            className="gw-link-btn"
-                            onClick={() => setDrawerUser(u)}
-                          >
-                            {u.displayName}
-                          </button>{" "}
-                          <span className="gw-pill gw-pill-muted">{userKindLabel(u.kind)}</span>
+                          <div className="gw-user-primary">
+                            <button
+                              type="button"
+                              className="gw-expand-btn"
+                              aria-expanded={isOpen}
+                              aria-label={isOpen ? `Collapse ${u.displayName}` : `Expand ${u.displayName}`}
+                              onClick={() => toggleExpand(u.userKey)}
+                            >
+                              {isOpen ? "▾" : "▸"}
+                            </button>{" "}
+                            <button
+                              type="button"
+                              className="gw-link-btn"
+                              onClick={() => setDrawerUser(u)}
+                            >
+                              {u.displayName}
+                            </button>{" "}
+                            <span className="gw-pill gw-pill-muted">{userKindLabel(u.kind)}</span>
+                          </div>
+                          {!isOpen && u.kind !== "unattributed_key" && activeKeyCount > 0 && (
+                            <div className="gw-user-keys">
+                              <span className="gw-user-keys-label">via keys:</span>
+                              {breakdown.activeApiKeys.slice(0, MAX_INLINE_ACTIVE_KEYS).map((k) => {
+                                const label = userSourceDisplayLabel(k);
+                                return (
+                                  <span
+                                    key={k.keyId}
+                                    className="gw-key-chip"
+                                    title={`${label}: ${k.requestCount.toLocaleString("en-US")} req, ${formatUsdMicros(k.usdMicros)}`}
+                                  >
+                                    <span className="gw-key-chip-name">{label}</span>
+                                    <span className="gw-key-chip-usd">{formatUsdMicros(k.usdMicros)}</span>
+                                  </span>
+                                );
+                              })}
+                              {activeKeyCount > MAX_INLINE_ACTIVE_KEYS && (
+                                <button
+                                  type="button"
+                                  className="gw-key-more-btn"
+                                  onClick={() => toggleExpand(u.userKey)}
+                                >
+                                  +{(activeKeyCount - MAX_INLINE_ACTIVE_KEYS).toLocaleString("en-US")} more
+                                </button>
+                              )}
+                              {breakdown.actors.length > 0 && (
+                                <span className="gw-user-keys-extra">
+                                  + direct ({formatUsdMicros(breakdown.actorsUsdMicros)})
+                                </span>
+                              )}
+                              {breakdown.revokedApiKeys.length > 0 && (
+                                <span className="gw-user-keys-extra">
+                                  + {breakdown.revokedApiKeys.length.toLocaleString("en-US")} revoked ({formatUsdMicros(breakdown.revokedUsdMicros)})
+                                </span>
+                              )}
+                            </div>
+                          )}
                         </td>
-                        <td className="gw-num">{u.sources.length.toLocaleString("en-US")}</td>
+                        <td
+                          className="gw-num"
+                          title={
+                            u.sources.length !== activeKeyCount
+                              ? `${u.sources.length.toLocaleString("en-US")} total source${u.sources.length === 1 ? "" : "s"}`
+                              : undefined
+                          }
+                        >
+                          {activeKeyCount > 0 ? activeKeyCount.toLocaleString("en-US") : "-"}
+                        </td>
                         <td className="gw-num">{u.requestCount.toLocaleString("en-US")}</td>
                         <td className="gw-num">{formatTokenCount(u.inputTokens)}</td>
                         <td className="gw-num">{formatTokenCount(u.outputTokens)}</td>
@@ -468,15 +545,18 @@ export default function GatewayUsers({
                       </tr>,
                     ];
                     if (isOpen) {
-                      for (let i = 0; i < u.sources.length; i++) {
-                        const s = u.sources[i];
+                      for (let i = 0; i < breakdown.ordered.length; i++) {
+                        const s = breakdown.ordered[i];
                         const sPct = totalUsd > 0 ? `${((s.usdMicros / totalUsd) * 100).toFixed(1)}%` : "0.0%";
                         rows.push(
-                          <tr key={`${u.userKey}:src:${i}`} className="gw-source-row">
+                          <tr
+                            key={`${u.userKey}:src:${i}`}
+                            className={`gw-source-row${s.kind === "api_key" && s.keyRevoked ? " gw-source-row-revoked" : ""}`}
+                          >
                             <td style={{ paddingLeft: 32 }}>
                               {s.kind === "api_key" ? (
                                 <>
-                                  {s.keyLabel || s.keyId}{" "}
+                                  {userSourceDisplayLabel(s)}{" "}
                                   <span className="gw-pill gw-pill-muted">API key</span>
                                   {s.keyRevoked && (
                                     <span className="gw-pill gw-pill-muted" style={{ marginLeft: 4 }}>
@@ -491,7 +571,9 @@ export default function GatewayUsers({
                                 </>
                               )}
                             </td>
-                            <td className="muted gw-num">{s.kind === "api_key" ? "key" : "actor"}</td>
+                            <td className="muted gw-num">
+                              {s.kind === "api_key" ? (s.keyRevoked ? "revoked" : "active") : "direct"}
+                            </td>
                             <td className="gw-num">{s.requestCount.toLocaleString("en-US")}</td>
                             <td className="gw-num">{formatTokenCount(s.inputTokens)}</td>
                             <td className="gw-num">{formatTokenCount(s.outputTokens)}</td>
@@ -646,11 +728,11 @@ export default function GatewayUsers({
               Contributing sources ({drawerUser.sources.length})
             </h3>
             <ul className="gw-drawer-sources">
-              {drawerUser.sources.map((s, i) => (
+              {partitionUserSources(drawerUser.sources).ordered.map((s, i) => (
                 <li key={i}>
                   <span>
                     {s.kind === "api_key"
-                      ? `${s.keyLabel || s.keyId}${s.keyRevoked ? " (revoked)" : ""}`
+                      ? `${userSourceDisplayLabel(s)}${s.keyRevoked ? " (revoked)" : ""}`
                       : `${s.actorId} (${s.authType || "actor"})`}
                   </span>
                   <span className="muted">
