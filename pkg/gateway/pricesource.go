@@ -248,9 +248,14 @@ func (e *EnterprisePrices) Lookup(model string) (ModelPrice, PriceOrigin) {
 	if m == "" {
 		return ModelPrice{}, PriceOriginNone
 	}
-	for _, name := range []string{m, undatedModel(m)} {
-		if p, ok := e.exact[name]; ok {
+	if len(e.exact) > 0 {
+		if p, ok := e.exact[m]; ok {
 			return p, PriceOriginEnterprise
+		}
+		if u := undatedModel(m); u != m {
+			if p, ok := e.exact[u]; ok {
+				return p, PriceOriginEnterprise
+			}
 		}
 	}
 	for _, p := range e.patterns {

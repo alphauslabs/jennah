@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -350,11 +352,110 @@ func TestEmbeddedDefaultPricingInvariants(t *testing.T) {
 		t.Fatalf("mergeDefaultPricing = %+v, want curated same-model (111) then embedded-only (222)", merged)
 	}
 	// A curated glob pattern must still beat an exact embedded pattern.
+	defIdx := buildPriceIndex([]ModelPrice{{Pattern: "*glob-precedence-1", InputMicrosPer1M: 111}})
+	embIdx := buildPriceIndex([]ModelPrice{{Pattern: "glob-precedence-1", InputMicrosPer1M: 999}})
 	tbl := &PricingTable{
-		defaults: []ModelPrice{{Pattern: "*glob-precedence-1", InputMicrosPer1M: 111}},
-		embedded: []ModelPrice{{Pattern: "glob-precedence-1", InputMicrosPer1M: 999}},
+		defaultsIdx: &defIdx,
+		embeddedIdx: &embIdx,
 	}
 	if p, origin := tbl.lookup("glob-precedence-1"); origin != PriceOriginBuiltIn || p.InputMicrosPer1M != 111 {
 		t.Fatalf("curated glob vs embedded exact = (%+v, %d), want 111 built-in", p, origin)
+	}
+}
+
+func referenceLookupSlice(entries []ModelPrice, lowerModel string, alsoExact ...string) (ModelPrice, bool) {
+	for _, name := range append([]string{lowerModel}, alsoExact...) {
+		for _, e := range entries {
+			if strings.ToLower(e.Pattern) == name {
+				return e, true
+			}
+		}
+	}
+	for _, e := range entries {
+		if GlobMatch(strings.ToLower(e.Pattern), lowerModel) {
+			return e, true
+		}
+	}
+	return ModelPrice{}, false
+}
+
+func TestPricingTableIndexEquivalence(t *testing.T) {
+	overrides := []ModelPrice{
+		{Pattern: "Custom-VLLM-*", InputMicrosPer1M: 50_000, OutputMicrosPer1M: 100_000},
+		{Pattern: "GPT-5.5", InputMicrosPer1M: 1_111_111, OutputMicrosPer1M: 2_222_222},
+		{Pattern: "gpt-5.5", InputMicrosPer1M: 9_999_999, OutputMicrosPer1M: 9_999_999}, // duplicate must lose to first
+	}
+	fallbacks := []ModelPrice{
+		{Pattern: "fallback-model", InputMicrosPer1M: 10_000, OutputMicrosPer1M: 20_000},
+		{Pattern: "fallback-*", InputMicrosPer1M: 30_000, OutputMicrosPer1M: 40_000},
+	}
+	pt := NewPricingTableWithFallbacks(overrides, fallbacks)
+
+	referenceLookup := func(model string) (ModelPrice, PriceOrigin) {
+		m := strings.ToLower(strings.TrimSpace(model))
+		if p, ok := referenceLookupSlice(overrides, m, undatedModel(m)); ok {
+			return p, PriceOriginServer
+		}
+		if p, ok := referenceLookupSlice(curatedModelPricing, m); ok {
+			return p, PriceOriginBuiltIn
+		}
+		if p, ok := referenceLookupSlice(embeddedModelPricing, m); ok {
+			return p, PriceOriginBuiltIn
+		}
+		if p, ok := referenceLookupSlice(fallbacks, m, undatedModel(m)); ok {
+			return p, PriceOriginServer
+		}
+		return ModelPrice{}, PriceOriginNone
+	}
+
+	samples := []string{
+		"custom-vllm-70b",
+		"gpt-5.5",
+		"gpt-5.5-2026-04-23",
+		"claude-sonnet-4-6",
+		"us.anthropic.claude-sonnet-4-20250514-v1:0",
+		"fallback-model",
+		"fallback-model-2026-05-01",
+		"fallback-custom",
+		"unknown-local-model-xyz",
+	}
+	if len(embeddedModelPricing) > 0 {
+		samples = append(samples, embeddedModelPricing[0].Pattern)
+	}
+	for _, model := range samples {
+		wantP, wantOrigin := referenceLookup(model)
+		gotP, gotOrigin := pt.lookup(strings.ToLower(strings.TrimSpace(model)))
+		if gotOrigin != wantOrigin || !reflect.DeepEqual(gotP, wantP) {
+			t.Errorf("lookup(%q) = (%+v, %d), want (%+v, %d)", model, gotP, gotOrigin, wantP, wantOrigin)
+		}
+		// Second call hits the cache and must match identically.
+		gotP2, gotOrigin2 := pt.lookup(strings.ToLower(strings.TrimSpace(model)))
+		if gotOrigin2 != wantOrigin || !reflect.DeepEqual(gotP2, wantP) {
+			t.Errorf("cached lookup(%q) = (%+v, %d), want (%+v, %d)", model, gotP2, gotOrigin2, wantP, wantOrigin)
+		}
+	}
+}
+
+func TestPricingTableCacheBoundedUnderUnknownModels(t *testing.T) {
+	pt := NewPricingTable(nil)
+	for i := 0; i < 6000; i++ {
+		if _, ok := pt.Lookup(fmt.Sprintf("unknown-model-%d", i)); ok {
+			t.Fatalf("unexpected match for unknown-model-%d", i)
+		}
+	}
+	pt.cacheMu.RLock()
+	size := len(pt.cache)
+	pt.cacheMu.RUnlock()
+	if size > maxPricingMissCacheThreshold {
+		t.Fatalf("miss cache grew to %d entries, want <= %d", size, maxPricingMissCacheThreshold)
+	}
+	if _, ok := pt.Lookup("claude-sonnet-4-6"); !ok {
+		t.Fatalf("expected known model claude-sonnet-4-6 to resolve after unknown flood")
+	}
+	pt.cacheMu.RLock()
+	_, cached := pt.cache["claude-sonnet-4-6"]
+	pt.cacheMu.RUnlock()
+	if !cached {
+		t.Fatalf("expected priced model to still be cacheable after unknown flood")
 	}
 }

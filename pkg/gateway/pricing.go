@@ -3,6 +3,7 @@ package gateway
 import (
 	"regexp"
 	"strings"
+	"sync"
 
 	"github.com/alphauslabs/jennah/pkg/gatewaystore"
 )
@@ -33,12 +34,80 @@ type LongContextPrice struct {
 	CacheWriteInputMicrosPer1M int64
 }
 
+type lowerModelPrice struct {
+	lowerPattern string
+	price        ModelPrice
+}
+
+type priceIndex struct {
+	exact map[string]ModelPrice // first entry per lowercased pattern
+	globs []lowerModelPrice     // entries containing '*', in original order, pre-lowercased
+}
+
+func buildPriceIndex(entries []ModelPrice) priceIndex {
+	if len(entries) == 0 {
+		return priceIndex{}
+	}
+	exact := make(map[string]ModelPrice, len(entries))
+	var globs []lowerModelPrice
+	for _, e := range entries {
+		lp := strings.ToLower(e.Pattern)
+		if _, exists := exact[lp]; !exists {
+			exact[lp] = e
+		}
+		if strings.Contains(lp, "*") {
+			globs = append(globs, lowerModelPrice{lowerPattern: lp, price: e})
+		}
+	}
+	return priceIndex{exact: exact, globs: globs}
+}
+
+func (idx *priceIndex) lookup(lowerModel, undated string) (ModelPrice, bool) {
+	if idx == nil || (len(idx.exact) == 0 && len(idx.globs) == 0) {
+		return ModelPrice{}, false
+	}
+	if p, ok := idx.exact[lowerModel]; ok {
+		return p, true
+	}
+	if undated != "" && undated != lowerModel {
+		if p, ok := idx.exact[undated]; ok {
+			return p, true
+		}
+	}
+	for _, g := range idx.globs {
+		if GlobMatch(g.lowerPattern, lowerModel) {
+			return g.price, true
+		}
+	}
+	return ModelPrice{}, false
+}
+
+type cachedPriceLookup struct {
+	price  ModelPrice
+	origin PriceOrigin
+}
+
+const (
+	maxPricingCacheEntries       = 4096
+	maxPricingMissCacheThreshold = 2048
+)
+
+var (
+	defaultCuratedIndex  = buildPriceIndex(curatedModelPricing)
+	defaultEmbeddedIndex = buildPriceIndex(embeddedModelPricing)
+	defaultPricingTable  = NewPricingTable(nil)
+)
+
 // PricingTable resolves model names to deterministic integer micro-USD costs.
 type PricingTable struct {
-	overrides []ModelPrice
-	defaults  []ModelPrice
-	embedded  []ModelPrice
-	fallbacks []ModelPrice
+	overrides   []ModelPrice
+	overrideIdx priceIndex
+	defaultsIdx *priceIndex
+	embeddedIdx *priceIndex
+	fallbackIdx priceIndex
+
+	cacheMu sync.RWMutex
+	cache   map[string]cachedPriceLookup
 }
 
 // NewPricingTable builds a PricingTable merging operator overrides ahead of
@@ -63,11 +132,14 @@ func NewPricingTableWithFallbacks(overrides, fallbacks []ModelPrice) *PricingTab
 		}
 		return cp
 	}
+	cleanOverrides := clean(overrides)
+	cleanFallbacks := clean(fallbacks)
 	return &PricingTable{
-		overrides: clean(overrides),
-		defaults:  curatedModelPricing,
-		embedded:  embeddedModelPricing,
-		fallbacks: clean(fallbacks),
+		overrides:   cleanOverrides,
+		overrideIdx: buildPriceIndex(cleanOverrides),
+		defaultsIdx: &defaultCuratedIndex,
+		embeddedIdx: &defaultEmbeddedIndex,
+		fallbackIdx: buildPriceIndex(cleanFallbacks),
 	}
 }
 
@@ -84,18 +156,43 @@ func (t *PricingTable) Lookup(model string) (ModelPrice, bool) {
 
 func (t *PricingTable) lookup(lowerModel string) (ModelPrice, PriceOrigin) {
 	if t == nil {
-		t = &PricingTable{defaults: curatedModelPricing, embedded: embeddedModelPricing}
+		return defaultPricingTable.lookup(lowerModel)
 	}
-	if p, ok := lookupSlice(t.overrides, lowerModel, undatedModel(lowerModel)); ok {
+	t.cacheMu.RLock()
+	if cached, ok := t.cache[lowerModel]; ok {
+		t.cacheMu.RUnlock()
+		return cached.price, cached.origin
+	}
+	t.cacheMu.RUnlock()
+
+	p, origin := t.lookupUncached(lowerModel)
+
+	t.cacheMu.Lock()
+	if t.cache == nil {
+		t.cache = make(map[string]cachedPriceLookup)
+	}
+	if len(t.cache) < maxPricingCacheEntries && (origin != PriceOriginNone || len(t.cache) < maxPricingMissCacheThreshold) {
+		t.cache[lowerModel] = cachedPriceLookup{price: p, origin: origin}
+	}
+	t.cacheMu.Unlock()
+	return p, origin
+}
+
+func (t *PricingTable) lookupUncached(lowerModel string) (ModelPrice, PriceOrigin) {
+	var undated string
+	if len(t.overrideIdx.exact) > 0 || len(t.fallbackIdx.exact) > 0 {
+		undated = undatedModel(lowerModel)
+	}
+	if p, ok := t.overrideIdx.lookup(lowerModel, undated); ok {
 		return p, PriceOriginServer
 	}
-	if p, ok := lookupSlice(t.defaults, lowerModel); ok {
+	if p, ok := t.defaultsIdx.lookup(lowerModel, ""); ok {
 		return p, PriceOriginBuiltIn
 	}
-	if p, ok := lookupSlice(t.embedded, lowerModel); ok {
+	if p, ok := t.embeddedIdx.lookup(lowerModel, ""); ok {
 		return p, PriceOriginBuiltIn
 	}
-	if p, ok := lookupSlice(t.fallbacks, lowerModel, undatedModel(lowerModel)); ok {
+	if p, ok := t.fallbackIdx.lookup(lowerModel, undated); ok {
 		return p, PriceOriginServer
 	}
 	return ModelPrice{}, PriceOriginNone
@@ -109,24 +206,6 @@ func undatedModel(model string) string {
 	return modelDateSuffix.ReplaceAllString(model, "")
 }
 
-// lookupSlice returns the entry named exactly lowerModel, then the one named by
-// each of alsoExact, then the first whose pattern matches lowerModel.
-func lookupSlice(entries []ModelPrice, lowerModel string, alsoExact ...string) (ModelPrice, bool) {
-	for _, name := range append([]string{lowerModel}, alsoExact...) {
-		for _, e := range entries {
-			if strings.ToLower(e.Pattern) == name {
-				return e, true
-			}
-		}
-	}
-	for _, e := range entries {
-		if GlobMatch(strings.ToLower(e.Pattern), lowerModel) {
-			return e, true
-		}
-	}
-	return ModelPrice{}, false
-}
-
 // Compute returns the micro-USD cost of one request; see computeCost. Non-LLM
 // or zero-token calls return PricingNotApplicable; unknown models with token
 // usage return (0, PricingUnpriced) and never fabricate cost.
@@ -137,7 +216,14 @@ func (t *PricingTable) Compute(model string, inputTokens, outputTokens, cachedTo
 // ComputeWithCacheWrite returns the micro-USD cost of one request including
 // prompt cache-write tokens; see computeCost.
 func (t *PricingTable) ComputeWithCacheWrite(model string, inputTokens, outputTokens, cachedTokens, cacheWriteTokens int64) (int64, gatewaystore.PricingStatus) {
-	return NewEnterprisePrices(t, nil).ComputeWithCacheWrite(model, inputTokens, outputTokens, cachedTokens, cacheWriteTokens)
+	if !chargeable(model, inputTokens, outputTokens, cachedTokens, cacheWriteTokens) {
+		return 0, gatewaystore.PricingNotApplicable
+	}
+	price, ok := t.Lookup(model)
+	if !ok {
+		return 0, gatewaystore.PricingUnpriced
+	}
+	return computeCost(price, inputTokens, outputTokens, cachedTokens, cacheWriteTokens), gatewaystore.PricingPriced
 }
 
 // chargeable reports whether a request used tokens of a model.
