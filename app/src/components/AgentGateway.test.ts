@@ -29,6 +29,8 @@ test("Top callers renders directly above Top models using byUser with N-1 fallba
   assert.match(section, /<th>Requests<\/th>/);
   assert.match(section, /<th>Input tokens<\/th>/);
   assert.match(section, /<th>Output tokens<\/th>/);
+  assert.match(section, /<th>Cache tokens<\/th>/);
+  assert.match(section, /formatTokenCount\(row\.cachedTokens \+ row\.cacheWriteTokens\)/);
   assert.match(section, /<th>Estimated USD<\/th>/);
   assert.match(section, /row\.hasUnpriced/);
   assert.match(section, /unpriced/);
@@ -44,8 +46,10 @@ test("Top callers and Top models share fixed breakdown column widths", () => {
 
   assert.match(callersSection, /className="gw-table gw-table-breakdown"/);
   assert.match(modelsSection, /className="gw-table gw-table-breakdown"/);
+  assert.match(modelsSection, /<th>Cache tokens<\/th>/);
+  assert.match(modelsSection, /formatTokenCount\(m\.cachedTokens \+ m\.cacheWriteTokens\)/);
   assert.match(CSS, /\.gw-table-breakdown\s*\{[^}]*table-layout:\s*fixed;/);
-  for (const col of [1, 2, 3, 4, 5]) {
+  for (const col of [1, 2, 3, 4, 5, 6]) {
     assert.match(CSS, new RegExp(`\\.gw-table-breakdown th:nth-child\\(${col}\\),\\s*\\.gw-table-breakdown td:nth-child\\(${col}\\)\\s*\\{[^}]*width:\\s*\\d+%;`));
   }
 });
