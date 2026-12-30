@@ -836,11 +836,9 @@ var decisionView = view[*approvalpb.ApprovalDecision]{
 			return decisionValueLabel(d.GetDecision())
 		}},
 		{name: "actor", header: "ACTOR", value: func(d *approvalpb.ApprovalDecision) string {
-			// Only a member has a user id. The approver id identifies anyone else.
-			if d.GetActorUserId() == "" {
-				return "external"
-			}
-			return d.GetActorUserId()
+			// Only a signed-in decision records a user id; a token decision leaves it
+			// empty whether the approver is internal or external.
+			return dashIfEmpty(d.GetActorUserId())
 		}},
 		{name: "via", header: "VIA", value: func(d *approvalpb.ApprovalDecision) string {
 			if d.GetViaToken() {

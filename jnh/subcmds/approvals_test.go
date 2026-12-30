@@ -205,7 +205,7 @@ func TestApprovalGetRendersDecisions(t *testing.T) {
 	if got := strings.Join(rowFields(t, out, "dec-1")[1:6], " "); got != "apr-1 approve user-7 session 2026-12-01T10:00:00Z" {
 		t.Errorf("dec-1 = %q", got)
 	}
-	if got := strings.Join(rowFields(t, out, "dec-2")[1:6], " "); got != "apr-2 reject external token 2026-12-01T11:00:00Z" {
+	if got := strings.Join(rowFields(t, out, "dec-2")[1:6], " "); got != "apr-2 reject - token 2026-12-01T11:00:00Z" {
 		t.Errorf("dec-2 = %q", got)
 	}
 	if !strings.Contains(out, "Checked against the invoice") || strings.Contains(out, "all of it matches") {
@@ -213,6 +213,15 @@ func TestApprovalGetRendersDecisions(t *testing.T) {
 	}
 	if strings.Contains(out, "ANSWER") {
 		t.Errorf("an approval shows an answer column:\n%s", out)
+	}
+
+	// An internal approver deciding via emailed link also has an empty
+	// actorUserId; ACTOR must show "-", not mislabel them as "external".
+	internalViaToken := strings.TrimSuffix(undecidedGet, "}") + `,"decisions":[
+		{"decisionId":"dec-3","approverId":"apr-1","decision":"DECISION_VALUE_APPROVE","viaToken":true,"decidedAt":"2026-12-01T12:00:00Z"}]}`
+	out = runGet(t, presentation{format: FormatTable}, internalViaToken)
+	if got := strings.Join(rowFields(t, out, "dec-3")[1:6], " "); got != "apr-1 approve - token 2026-12-01T12:00:00Z" {
+		t.Errorf("dec-3 = %q", got)
 	}
 }
 
