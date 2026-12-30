@@ -776,6 +776,12 @@ On Google Cloud, run Cloud Run with `INGRESS_TRAFFIC_INTERNAL_LOAD_BALANCER` and
 
 Agents call the gateway instead of the model provider, with the caller's own Jennah API key where the provider key would go. Jennah checks the key, removes it, and the gateway adds the provider key it holds. Below, `https://agw.internal` stands for your gateway's address.
 
+Mint a dedicated, gateway-only Jennah API key per user or app (omit `--agents`, `--datasets`, and `--subjects` so the key only reaches the gateway). A suggested label convention is `gw-<client>:<email>`, for example `gw-agy:alice@example.com`, `gw-claude:alice@example.com`, or `gw-librechat:<app-or-user>`:
+
+```bash
+jnh keys create --label "gw-agy:alice@example.com"
+```
+
 **OpenAI-compatible SDKs** work against the Bedrock, Vertex AI, or OpenAI `/v1/` routes (passing Bedrock model or inference profile IDs, Vertex model IDs, or OpenAI model IDs):
 
 ```python
