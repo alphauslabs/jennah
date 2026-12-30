@@ -34,7 +34,7 @@ test("mutating domain and join routes enforce same-origin checks", () => {
 test("EnterpriseDomains handles paid upgrade prompt and keeps TXT instructions on verify failure", () => {
   assert.match(DOMAINS_UI, /billingHref/);
   assert.match(DOMAINS_UI, /CopyBlock/);
-  assert.match(DOMAINS_UI, /confirm\(/);
+  assert.match(DOMAINS_UI, /ConfirmDialog/);
   assert.match(DOMAINS_UI, /verifyErrors\[d\.domainId\]/);
 });
 

@@ -1,8 +1,10 @@
+import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { requireIdentity } from "@/lib/guard";
 import { safeLocalPath } from "@/lib/http";
 import EnterprisePicker from "@/components/EnterprisePicker";
 
+export const metadata: Metadata = { title: "Choose enterprise" };
 export const dynamic = "force-dynamic";
 
 // Shown right after sign-in to a user who belongs to more than one enterprise and
@@ -42,12 +44,12 @@ export default async function ChooseEnterprisePage({
         </p>
 
         {error === "switch_failed" && (
-          <div className="auth-error">
+          <div className="auth-error" role="alert">
             Could not open that enterprise. You may no longer be a member.
           </div>
         )}
         {error === "missing_enterprise" && (
-          <div className="auth-error">Select an enterprise to continue.</div>
+          <div className="auth-error" role="alert">Select an enterprise to continue.</div>
         )}
 
         <EnterprisePicker

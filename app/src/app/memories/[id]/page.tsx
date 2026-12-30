@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { Suspense } from "react";
 import Link from "next/link";
 import { requireIdentity } from "@/lib/guard";
@@ -13,6 +14,15 @@ import AgentApprovals from "@/components/AgentApprovals";
 import ConnectMcp from "@/components/ConnectMcp";
 
 export const dynamic = "force-dynamic";
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}): Promise<Metadata> {
+  const { id } = await params;
+  return { title: `${id} — Agent memory` };
+}
 
 export default async function AgentDetailPage({
   params,

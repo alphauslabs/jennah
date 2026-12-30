@@ -17,14 +17,14 @@ export function TableSkeleton({
 }) {
   const cols = headers.length;
   return (
-    <div className="table" aria-busy="true" aria-hidden="true">
-      <div className={`table-head ${colClass}`.trim()}>
+    <div className="table" role="status" aria-busy="true">
+      <div className={`table-head ${colClass}`.trim()} aria-hidden="true">
         {headers.map((h) => (
           <span key={h}>{h}</span>
         ))}
       </div>
       {Array.from({ length: rows }).map((_, r) => (
-        <div className={`table-row ${colClass}`.trim()} key={r}>
+        <div className={`table-row ${colClass}`.trim()} key={r} aria-hidden="true">
           {Array.from({ length: cols }).map((_, c) => (
             <span key={c}>
               {/* Vary widths a little so rows don't look mechanically uniform. */}
@@ -45,10 +45,11 @@ export function TableSkeleton({
 // (e.g. a note or a short list) that are still loading.
 export function LinesSkeleton({ lines = 2 }: { lines?: number }) {
   return (
-    <div aria-busy="true" aria-hidden="true">
+    <div role="status" aria-busy="true">
       {Array.from({ length: lines }).map((_, i) => (
         <span
           key={i}
+          aria-hidden="true"
           className="skel-bar skel-line"
           style={{ maxWidth: `${70 - i * 12}%` }}
         />

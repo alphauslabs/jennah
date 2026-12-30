@@ -282,7 +282,7 @@ export default function GatewayTopology(props: Props) {
           className="gw-topo-svg"
           width={layout.width}
           height={layout.height}
-          role="img"
+          role="graphics-document"
           aria-label={
             layout.preview
               ? `Preview topology: your-gateway connects to Jennah control plane at ${cp.host}`

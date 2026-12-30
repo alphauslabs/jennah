@@ -232,7 +232,7 @@ export default function RemoteGateways({
       {error && <div className="gw-error" role="alert">{error}</div>}
 
       {loadFailed ? (
-        <p className="gw-error">Gateway tokens could not be loaded. Reload the page to try again.</p>
+        <p className="gw-error" role="alert">Gateway tokens could not be loaded. Reload the page to try again.</p>
       ) : tokens.length === 0 ? (
         <p className="muted">No gateway tokens yet.</p>
       ) : (

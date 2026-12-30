@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import CopyBlock from "@/components/CopyBlock";
 import GatewayRangePicker from "@/components/GatewayRangePicker";
 import GatewayUsageChart from "@/components/GatewayUsageChart";
 import GatewayUsers from "@/components/GatewayUsers";
@@ -120,6 +121,7 @@ export default function AgentGateway(props: Props) {
   const [events, setEvents] = useState<GatewayEvent[]>(props.initialEvents);
   const [nextPageToken, setNextPageToken] = useState(props.initialNextPageToken);
   const [eventsLoading, setEventsLoading] = useState(false);
+  const [overviewError, setOverviewError] = useState("");
   const [filterOutcome, setFilterOutcome] = useState("");
   const [filterModel, setFilterModel] = useState("");
   const [filterCaller, setFilterCaller] = useState("");
@@ -290,7 +292,10 @@ export default function AgentGateway(props: Props) {
       );
     }
     if (tasks.length > 0) {
-      if (fresh) setRefreshing(true);
+      if (fresh) {
+        setRefreshing(true);
+        setOverviewError("");
+      }
       try {
         await Promise.all(tasks);
         setLastRefreshed(fmtTimeLocal(new Date()));
@@ -300,24 +305,29 @@ export default function AgentGateway(props: Props) {
     }
   }, [tab, range, customRange, usersMonth, seriesGranularity, seriesUserKey, seriesFilterQuery, seriesUnsupported, pagedEvents, filterOutcome, filterModel, filterCaller, filterGateway, props.canReadEvents, props.canReadBudgets, props.canReadPolicies]);
 
+  const refreshLiveRef = useRef(refreshLive);
+  useEffect(() => {
+    refreshLiveRef.current = refreshLive;
+  }, [refreshLive]);
+
   useEffect(() => {
     if (!autoRefresh) return;
     if (tab !== "overview" && tab !== "budgets") return;
 
     const tick = () => {
       if (typeof document !== "undefined" && document.hidden) return;
-      void refreshLive({ fresh: false });
+      void refreshLiveRef.current({ fresh: false });
     };
     const id = setInterval(tick, 30_000);
     const onVis = () => {
-      if (!document.hidden) void refreshLive({ fresh: false });
+      if (!document.hidden) void refreshLiveRef.current({ fresh: false });
     };
     document.addEventListener("visibilitychange", onVis);
     return () => {
       clearInterval(id);
       document.removeEventListener("visibilitychange", onVis);
     };
-  }, [autoRefresh, tab, refreshLive]);
+  }, [autoRefresh, tab]);
 
   async function loadRange(nextRange: GatewayWindowRange, nextCustom?: GatewayCustomRange) {
     setRange(nextRange);
@@ -330,11 +340,16 @@ export default function AgentGateway(props: Props) {
     );
     if (!props.canReadEvents) return;
     setUsageLoading(true);
+    setOverviewError("");
     try {
       const res = await fetch(`/api/gateway/usage?${gatewayUsageQueryString(nextRange, nextCustom)}`);
       if (res.ok) {
         setUsage((await res.json()) as GatewayUsage);
+      } else {
+        setOverviewError(`Could not load gateway usage (${res.status}).`);
       }
+    } catch {
+      setOverviewError("Could not reach the platform to load gateway usage.");
     } finally {
       setUsageLoading(false);
     }
@@ -348,11 +363,16 @@ export default function AgentGateway(props: Props) {
     setUsersMonth(month);
     if (!props.canReadEvents) return;
     setUsageLoading(true);
+    setOverviewError("");
     try {
       const res = await fetch(`/api/gateway/usage?${gatewayUsageMonthQueryString(month)}`);
       if (res.ok) {
         setUsage((await res.json()) as GatewayUsage);
+      } else {
+        setOverviewError(`Could not load monthly gateway usage (${res.status}).`);
       }
+    } catch {
+      setOverviewError("Could not reach the platform to load monthly gateway usage.");
     } finally {
       setUsageLoading(false);
     }
@@ -363,6 +383,7 @@ export default function AgentGateway(props: Props) {
     document.cookie = serializeGatewaySeriesGranularityCookie(nextGranularity, window.location.protocol === "https:");
     if (!props.canReadEvents) return;
     setSeriesLoading(true);
+    setOverviewError("");
     try {
       const userQs = seriesFilterQuery(nextUserKey);
       const res = await fetch(`/api/gateway/usage/series?granularity=${nextGranularity}${userQs}`);
@@ -371,7 +392,11 @@ export default function AgentGateway(props: Props) {
         setUsageSeries(null);
       } else if (res.ok) {
         setUsageSeries((await res.json()) as GatewayUsageSeries);
+      } else {
+        setOverviewError(`Could not load usage chart (${res.status}).`);
       }
+    } catch {
+      setOverviewError("Could not reach the platform to load usage chart.");
     } finally {
       setSeriesLoading(false);
     }
@@ -381,6 +406,7 @@ export default function AgentGateway(props: Props) {
     setSeriesUserKey(nextUserKey);
     if (!props.canReadEvents) return;
     setSeriesLoading(true);
+    setOverviewError("");
     try {
       const userQs = seriesFilterQuery(nextUserKey);
       const res = await fetch(`/api/gateway/usage/series?granularity=${seriesGranularity}${userQs}`);
@@ -389,7 +415,11 @@ export default function AgentGateway(props: Props) {
         setUsageSeries(null);
       } else if (res.ok) {
         setUsageSeries((await res.json()) as GatewayUsageSeries);
+      } else {
+        setOverviewError(`Could not load usage chart (${res.status}).`);
       }
+    } catch {
+      setOverviewError("Could not reach the platform to load usage chart.");
     } finally {
       setSeriesLoading(false);
     }
@@ -398,6 +428,7 @@ export default function AgentGateway(props: Props) {
   async function fetchEvents(append: boolean) {
     if (!props.canReadEvents) return;
     setEventsLoading(true);
+    setOverviewError("");
     try {
       const qs = new URLSearchParams();
       qs.set("pageSize", "50");
@@ -414,7 +445,11 @@ export default function AgentGateway(props: Props) {
         setEvents(append ? [...events, ...page.events] : page.events);
         setNextPageToken(page.nextPageToken || "");
         setPagedEvents(append);
+      } else {
+        setOverviewError(`Could not load gateway events (${res.status}).`);
       }
+    } catch {
+      setOverviewError("Could not reach the platform to load gateway events.");
     } finally {
       setEventsLoading(false);
     }
@@ -426,6 +461,7 @@ export default function AgentGateway(props: Props) {
     setTab("overview");
     if (!props.canReadEvents) return;
     setEventsLoading(true);
+    setOverviewError("");
     try {
       const qs = new URLSearchParams();
       qs.set("pageSize", "50");
@@ -440,7 +476,42 @@ export default function AgentGateway(props: Props) {
         const page = (await res.json()) as { events: GatewayEvent[]; nextPageToken: string };
         setEvents(page.events);
         setNextPageToken(page.nextPageToken || "");
+      } else {
+        setOverviewError(`Could not load gateway events (${res.status}).`);
       }
+    } catch {
+      setOverviewError("Could not reach the platform to load gateway events.");
+    } finally {
+      setEventsLoading(false);
+    }
+  }
+
+  async function viewCallerEvents(callerValue: string) {
+    setFilterCaller(callerValue);
+    setPagedEvents(false);
+    setTab("overview");
+    if (!props.canReadEvents) return;
+    setEventsLoading(true);
+    setOverviewError("");
+    try {
+      const qs = new URLSearchParams();
+      qs.set("pageSize", "50");
+      if (filterOutcome) qs.set("outcome", filterOutcome);
+      if (filterModel.trim()) qs.set("model", filterModel.trim());
+      const callerFilter = parseCallerFilterValue(callerValue);
+      if (callerFilter.keyId) qs.set("keyId", callerFilter.keyId);
+      if (callerFilter.actorId) qs.set("actorId", callerFilter.actorId);
+      if (filterGateway) qs.set("gatewayTokenId", filterGateway);
+      const res = await fetch(`/api/gateway/events?${qs.toString()}`);
+      if (res.ok) {
+        const page = (await res.json()) as { events: GatewayEvent[]; nextPageToken: string };
+        setEvents(page.events);
+        setNextPageToken(page.nextPageToken || "");
+      } else {
+        setOverviewError(`Could not load gateway events (${res.status}).`);
+      }
+    } catch {
+      setOverviewError("Could not reach the platform to load gateway events.");
     } finally {
       setEventsLoading(false);
     }
@@ -744,6 +815,11 @@ const client = new Anthropic({
 
       {tab === "overview" && props.canReadEvents && (
         <div>
+          {overviewError && (
+            <div className="gw-error" role="alert">
+              {overviewError}
+            </div>
+          )}
           {props.status.auditStoragePaused && (
             <section className="card" role="status" style={{ borderColor: "var(--warn, #d97706)" }}>
               <p style={{ margin: 0 }}>
@@ -1019,7 +1095,13 @@ const client = new Anthropic({
 
           <section className="card">
             <h2>Recent traffic</h2>
-            <div className="gw-filters">
+            <form
+              className="gw-filters"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void fetchEvents(false);
+              }}
+            >
               <select
                 className="gw-select"
                 aria-label="Filter by outcome"
@@ -1033,6 +1115,7 @@ const client = new Anthropic({
               </select>
               <input
                 className="gw-input"
+                aria-label="Filter by model"
                 placeholder="Model (exact)"
                 value={filterModel}
                 onChange={(e) => setFilterModel(e.target.value)}
@@ -1067,6 +1150,7 @@ const client = new Anthropic({
               ) : (
                 <input
                   className="gw-input"
+                  aria-label="Filter by API key ID"
                   placeholder="API key ID"
                   value={filterCaller}
                   onChange={(e) => setFilterCaller(e.target.value)}
@@ -1107,14 +1191,13 @@ const client = new Anthropic({
                 );
               })()}
               <button
-                type="button"
+                type="submit"
                 className="btn small primary"
                 disabled={eventsLoading}
-                onClick={() => fetchEvents(false)}
               >
                 {eventsLoading ? "Loading..." : "Apply"}
               </button>
-            </div>
+            </form>
 
             {events.length === 0 ? (
               <p className="muted" style={{ marginBottom: 0 }}>
@@ -1244,7 +1327,7 @@ const client = new Anthropic({
 
           <section className="card">
             <h2>Enterprise policies</h2>
-            {polError && <div className="gw-error">{polError}</div>}
+            {polError && <div className="gw-error" role="alert">{polError}</div>}
             {policies.length === 0 ? (
               <p className="muted">
                 No enterprise policies yet. Requests fall through to deployment defaults ({props.status.defaultEffect}).
@@ -1544,7 +1627,7 @@ const client = new Anthropic({
 
       {tab === "budgets" && props.canReadBudgets && (
         <div>
-          {bgtError && <div className="gw-error">{bgtError}</div>}
+          {bgtError && <div className="gw-error" role="alert">{bgtError}</div>}
 
           {budgets.length > 0 ? (
             <div className="gw-budget-grid">
@@ -1743,8 +1826,7 @@ const client = new Anthropic({
           onRangeChange={(r, c) => void loadRange(r, c)}
           onMonthChange={(m) => void loadMonth(m)}
           onInspectTraffic={(callerValue) => {
-            setFilterCaller(callerValue);
-            setTab("overview");
+            void viewCallerEvents(callerValue);
           }}
         />
       )}
@@ -1784,13 +1866,13 @@ const client = new Anthropic({
           </p>
 
           <h3 style={{ fontSize: 14, marginBottom: 4 }}>curl</h3>
-          <pre className="gw-code">{curlSnippet}</pre>
+          <CopyBlock code={curlSnippet} />
 
           <h3 style={{ fontSize: 14, marginBottom: 4 }}>OpenAI SDK (TypeScript)</h3>
-          <pre className="gw-code">{openaiSnippet}</pre>
+          <CopyBlock code={openaiSnippet} />
 
           <h3 style={{ fontSize: 14, marginBottom: 4 }}>Anthropic SDK (TypeScript)</h3>
-          <pre className="gw-code">{anthropicSnippet}</pre>
+          <CopyBlock code={anthropicSnippet} />
 
           {props.status.otlpHttpEndpoint && (
             <>
@@ -1802,16 +1884,20 @@ const client = new Anthropic({
               </p>
 
               <h4 style={{ fontSize: 13.5, marginBottom: 4 }}>Claude Code (OTel logs and metrics)</h4>
-              <pre className="gw-code">{`export CLAUDE_CODE_ENABLE_TELEMETRY=1
+              <CopyBlock
+                code={`export CLAUDE_CODE_ENABLE_TELEMETRY=1
 export OTEL_LOGS_EXPORTER=otlp
 export OTEL_METRICS_EXPORTER=otlp
 export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
 export OTEL_EXPORTER_OTLP_ENDPOINT="${props.status.otlpHttpEndpoint}"
-export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer $JENNAH_GATEWAY_TOKEN"`}</pre>
+export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer $JENNAH_GATEWAY_TOKEN"`}
+              />
 
               <h4 style={{ fontSize: 13.5, marginBottom: 4 }}>Claude Platform Console (server-side traces)</h4>
-              <pre className="gw-code">{`Endpoint: ${props.status.otlpHttpEndpoint}/v1/traces
-Header:   Authorization: Bearer $JENNAH_GATEWAY_TOKEN`}</pre>
+              <CopyBlock
+                code={`Endpoint: ${props.status.otlpHttpEndpoint}/v1/traces
+Header:   Authorization: Bearer $JENNAH_GATEWAY_TOKEN`}
+              />
             </>
           )}
         </section>

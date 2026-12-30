@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { ApiKey, Permission } from "@/lib/backend";
 import type { Capabilities } from "@/lib/perms";
 import LocalTime from "@/components/LocalTime";
+import ConfirmDialog from "@/components/ConfirmDialog";
 import SecretDialog from "@/components/SecretDialog";
 import SelectorReach from "@/components/SelectorReach";
 import {
@@ -141,11 +142,11 @@ export default function ApiKeys({
     }
   }
 
-  async function revoke(keyId: string) {
+  const [pendingRevokeId, setPendingRevokeId] = useState<string | null>(null);
+
+  async function executeRevoke(keyId: string) {
     if (busy) return;
-    if (!confirm("Revoke this key? Any client using it will stop working immediately.")) {
-      return;
-    }
+    setPendingRevokeId(null);
     setError(null);
     setBusy(true);
     try {
@@ -165,8 +166,23 @@ export default function ApiKeys({
     }
   }
 
+  function revoke(keyId: string) {
+    if (busy) return;
+    setPendingRevokeId(keyId);
+  }
+
   return (
     <div>
+      {pendingRevokeId && (
+        <ConfirmDialog
+          title="Revoke API key?"
+          message="Revoke this key? Any client using it will stop working immediately."
+          confirmLabel="Revoke key"
+          busy={busy}
+          onCancel={() => setPendingRevokeId(null)}
+          onConfirm={() => void executeRevoke(pendingRevokeId)}
+        />
+      )}
       {newSecret && (
         <SecretDialog
           title="Your new API key"

@@ -122,7 +122,7 @@ export default function Agents({
   return (
     <>
       {error && (
-        <div className="auth-error" style={{ marginBottom: 12 }}>
+        <div className="auth-error" role="alert" style={{ marginBottom: 12 }}>
           {error}
         </div>
       )}

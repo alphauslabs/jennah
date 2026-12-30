@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { Suspense } from "react";
 import { requireIdentity } from "@/lib/guard";
 import * as backend from "@/lib/backend";
@@ -9,6 +10,7 @@ import EnterpriseDomains from "@/components/EnterpriseDomains";
 import { consoleExtensions } from "@/extensions";
 import { TableSkeleton } from "@/components/Skeletons";
 
+export const metadata: Metadata = { title: "Team" };
 export const dynamic = "force-dynamic";
 
 const MEMBER_COLS = ["Email", "Role", "Joined", ""];

@@ -12,6 +12,7 @@ import type {
 import type { Capabilities } from "@/lib/perms";
 import { roleLabel } from "@/lib/format";
 import LocalTime from "@/components/LocalTime";
+import ConfirmDialog from "@/components/ConfirmDialog";
 import Roles from "@/components/Roles";
 import SecretDialog from "@/components/SecretDialog";
 
@@ -75,9 +76,15 @@ export default function Team({
     }
   }
 
-  async function revokeInvite(invitationId: string) {
+  const [confirmAction, setConfirmAction] = useState<{
+    title: string;
+    message: string;
+    confirmLabel: string;
+    run: () => void;
+  } | null>(null);
+
+  async function executeRevokeInvite(invitationId: string) {
     if (busy) return;
-    if (!confirm("Revoke this invitation? Its link will stop working immediately.")) return;
     setError(null);
     setBusy(true);
     try {
@@ -91,6 +98,16 @@ export default function Team({
     } finally {
       setBusy(false);
     }
+  }
+
+  function revokeInvite(invitationId: string) {
+    if (busy) return;
+    setConfirmAction({
+      title: "Revoke invitation?",
+      message: "Revoke this invitation? Its link will stop working immediately.",
+      confirmLabel: "Revoke invitation",
+      run: () => void executeRevokeInvite(invitationId),
+    });
   }
 
   // changeRole assigns either a built-in role or a custom one. The <select>
@@ -135,16 +152,8 @@ export default function Team({
   // backend re-checks it against live state regardless of what this UI shows.
   const selfIsRoot = members.some((m) => m.userId === selfUserId && m.role === "ROLE_ROOT");
 
-  async function transferOwnership(userId: string, label: string) {
+  async function executeTransferOwnership(userId: string, label: string) {
     if (busy) return;
-    if (
-      !confirm(
-        `Make ${label} the owner of this enterprise?\n\n` +
-          `You will become an admin. Only the owner can transfer ownership, so ` +
-          `${label} would have to hand it back.`,
-      )
-    )
-      return;
     setError(null);
     setBusy(true);
     try {
@@ -180,9 +189,21 @@ export default function Team({
     }
   }
 
-  async function remove(userId: string, label: string) {
+  function transferOwnership(userId: string, label: string) {
     if (busy) return;
-    if (!confirm(`Remove ${label} from this enterprise? They will lose access immediately.`)) return;
+    setConfirmAction({
+      title: `Transfer ownership to ${label}?`,
+      message:
+        `Make ${label} the owner of this enterprise?\n\n` +
+        `You will become an admin. Only the owner can transfer ownership, so ` +
+        `${label} would have to hand it back.`,
+      confirmLabel: "Transfer ownership",
+      run: () => void executeTransferOwnership(userId, label),
+    });
+  }
+
+  async function executeRemove(userId: string) {
+    if (busy) return;
     setError(null);
     setBusy(true);
     try {
@@ -196,10 +217,34 @@ export default function Team({
     }
   }
 
+  function remove(userId: string, label: string) {
+    if (busy) return;
+    setConfirmAction({
+      title: `Remove ${label}?`,
+      message: `Remove ${label} from this enterprise? They will lose access immediately.`,
+      confirmLabel: "Remove member",
+      run: () => void executeRemove(userId),
+    });
+  }
+
   return (
     <div>
+      {confirmAction && (
+        <ConfirmDialog
+          title={confirmAction.title}
+          message={confirmAction.message}
+          confirmLabel={confirmAction.confirmLabel}
+          busy={busy}
+          onCancel={() => setConfirmAction(null)}
+          onConfirm={() => {
+            const action = confirmAction;
+            setConfirmAction(null);
+            action.run();
+          }}
+        />
+      )}
       {error && (
-        <div className="auth-error" style={{ marginBottom: 16 }}>
+        <div className="auth-error" role="alert" style={{ marginBottom: 16 }}>
           {error}
         </div>
       )}

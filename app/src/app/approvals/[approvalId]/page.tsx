@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { requireIdentity } from "@/lib/guard";
 import * as backend from "@/lib/backend";
@@ -20,6 +21,15 @@ import LongText from "@/components/LongText";
 import ApprovalCancel from "@/components/ApprovalCancel";
 
 export const dynamic = "force-dynamic";
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ approvalId: string }>;
+}): Promise<Metadata> {
+  const { approvalId } = await params;
+  return { title: `Approval ${approvalId}` };
+}
 
 // /approvals/<id> shows one approval (add-approval-detail-page). It reads the
 // approval by id, so an approval of any age opens here, where the list only holds

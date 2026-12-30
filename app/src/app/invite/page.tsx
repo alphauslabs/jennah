@@ -1,7 +1,9 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { getSession, isAuthenticated } from "@/lib/session";
 import AcceptInvite from "@/components/AcceptInvite";
 
+export const metadata: Metadata = { title: "Join enterprise" };
 export const dynamic = "force-dynamic";
 
 // /invite?token=... is the invitee's landing page for a shared invite link. The

@@ -63,7 +63,7 @@ export default function AcceptInvite({ token }: { token: string }) {
       <p className="auth-sub">
         Accept this invitation to join the enterprise with your current account.
       </p>
-      {error && <div className="auth-error">{error}</div>}
+      {error && <div className="auth-error" role="alert">{error}</div>}
       <div className="stack">
         <button className="btn primary" type="button" onClick={accept} disabled={busy}>
           {busy ? "Working…" : "Accept invitation"}

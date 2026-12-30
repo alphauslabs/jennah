@@ -130,16 +130,21 @@ export default function Subjects({
       setLookupError(bad);
       return;
     }
+    const miss =
+      "No subject with that ID is accessible. It may not exist, or your account may lack access.";
     setBusy(true);
     try {
       const res = await fetch(`/api/scopes/${encodeURIComponent(id)}`);
       if (res.status === 404 || res.status === 403) {
-        setLookupError(
-          `No subject with that ID is accessible. It may not exist, or your account may lack access.`,
-        );
+        setLookupError(miss);
         return;
       }
       if (!res.ok) throw new Error(`lookup failed (${res.status})`);
+      const j = (await res.json()) as { scope: MemoryScope };
+      if (j.scope.kind !== "SCOPE_KIND_SUBJECT") {
+        setLookupError(miss);
+        return;
+      }
       router.push(`/subjects/${encodeURIComponent(id)}`);
     } catch {
       setLookupError("Could not look that ID up. Try again.");
@@ -191,7 +196,7 @@ export default function Subjects({
   return (
     <>
       {error && (
-        <div className="auth-error" style={{ marginBottom: 12 }}>
+        <div className="auth-error" role="alert" style={{ marginBottom: 12 }}>
           {error}
         </div>
       )}
@@ -327,7 +332,7 @@ export default function Subjects({
               autoComplete="off"
             />
           </label>
-          {idError && <p className="ds-form-error">{idError}</p>}
+          {idError && <p className="ds-form-error" role="alert">{idError}</p>}
           <p className="muted ds-form-help">
             Dots act as hierarchy separators in access selectors (for example,{" "}
             <code>acme.user.*</code> matches <code>acme.user.4821</code>). IDs are shared

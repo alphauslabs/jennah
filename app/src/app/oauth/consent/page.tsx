@@ -1,9 +1,11 @@
+import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { refreshPagePath, resolveIdentityWith } from "@/lib/authcore";
 import * as backend from "@/lib/backend";
 import { getSession } from "@/lib/session";
 import OAuthConsent from "@/components/OAuthConsent";
 
+export const metadata: Metadata = { title: "Authorize application" };
 export const dynamic = "force-dynamic";
 
 export default async function OAuthConsentPage({
@@ -55,7 +57,7 @@ export default async function OAuthConsentPage({
         </div>
         <h1 className="auth-title">Authorize MCP App</h1>
         {loadError || !details ? (
-          <p className="auth-error">{loadError ?? "Authorization request not found."}</p>
+          <p className="auth-error" role="alert">{loadError ?? "Authorization request not found."}</p>
         ) : (
           <OAuthConsent
             request={{

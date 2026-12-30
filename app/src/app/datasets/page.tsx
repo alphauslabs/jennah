@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { Suspense } from "react";
 import { requireIdentity } from "@/lib/guard";
 import * as backend from "@/lib/backend";
@@ -9,6 +10,7 @@ import { TableSkeleton } from "@/components/Skeletons";
 import { parsePageSize } from "@/lib/paging";
 import { consoleExtensions } from "@/extensions";
 
+export const metadata: Metadata = { title: "Datasets" };
 export const dynamic = "force-dynamic";
 
 const DATASET_COLS = ["Dataset", "Name", "Location", "Status", "Created"];

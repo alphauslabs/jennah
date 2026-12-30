@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import {
   OPERATORS,
   bindValue,
@@ -19,6 +19,7 @@ import type { Schema, Table } from "./DatasetSchema";
 type Row = Record<string, unknown>;
 
 interface Filter {
+  id: number;
   column: string;
   operator: string;
   text: string;
@@ -359,7 +360,7 @@ export default function DataBrowser({
         </div>
 
         {filterError && (
-          <div className="auth-error" style={{ marginBottom: 12 }}>
+          <div className="auth-error" role="alert" style={{ marginBottom: 12 }}>
             {filterError}
           </div>
         )}
@@ -375,7 +376,7 @@ export default function DataBrowser({
       </form>
 
       {error && (
-        <div className="auth-error" style={{ margin: "12px 0" }}>
+        <div className="auth-error" role="alert" style={{ margin: "12px 0" }}>
           {error}
         </div>
       )}
@@ -505,21 +506,23 @@ function FilterRows({
     filterableType(c.type),
   );
 
-  function update(i: number, patch: Partial<Filter>) {
-    onChange(filters.map((f, n) => (n === i ? { ...f, ...patch } : f)));
+  const nextFilterId = useRef(1);
+
+  function update(id: number, patch: Partial<Filter>) {
+    onChange(filters.map((f) => (f.id === id ? { ...f, ...patch } : f)));
   }
 
   return (
     <div className="ds-filters">
       <span className="field-label">Filters</span>
-      {filters.map((f, i) => {
+      {filters.map((f) => {
         const col = table.columns.find((c) => c.name === f.column);
         return (
-          <div className="ds-query-row" key={i}>
+          <div className="ds-query-row" key={f.id}>
             <select
               className="input"
               value={f.column}
-              onChange={(e) => update(i, { column: e.target.value, text: "" })}
+              onChange={(e) => update(f.id, { column: e.target.value, text: "" })}
               style={{ flex: 1 }}
             >
               <option value="">Choose a column</option>
@@ -532,7 +535,7 @@ function FilterRows({
             <select
               className="input"
               value={f.operator}
-              onChange={(e) => update(i, { operator: e.target.value })}
+              onChange={(e) => update(f.id, { operator: e.target.value })}
               style={{ width: 90 }}
             >
               {OPERATORS.map((o) => (
@@ -544,7 +547,7 @@ function FilterRows({
             <input
               className="input"
               value={f.text}
-              onChange={(e) => update(i, { text: e.target.value })}
+              onChange={(e) => update(f.id, { text: e.target.value })}
               placeholder={placeholderFor(col?.type)}
               autoComplete="off"
               style={{ flex: 1 }}
@@ -552,7 +555,7 @@ function FilterRows({
             <button
               className="btn small"
               type="button"
-              onClick={() => onChange(filters.filter((_, n) => n !== i))}
+              onClick={() => onChange(filters.filter((row) => row.id !== f.id))}
             >
               Remove
             </button>
@@ -565,7 +568,7 @@ function FilterRows({
         onClick={() =>
           onChange([
             ...filters,
-            { column: "", operator: "OPERATOR_EQUALS", text: "" },
+            { id: nextFilterId.current++, column: "", operator: "OPERATOR_EQUALS", text: "" },
           ])
         }
       >

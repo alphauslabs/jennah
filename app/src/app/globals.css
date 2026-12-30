@@ -8,6 +8,8 @@
   --accent-ink: #14161f;
   --accent-soft: #f7f0dc;
   --accent-strong: #7e6410;
+  --danger: #b3261e;
+  --warn: #d97706;
   color-scheme: light;
 }
 
@@ -81,6 +83,17 @@ h2 {
      alignment. Without this, a .btn anchor and a .btn button sitting side by side
      in a .stack (a full-width column flex) render their labels differently. */
   text-align: center;
+}
+
+.btn:focus-visible,
+.nav-link:focus-visible,
+.copy-btn:focus-visible,
+.gw-tab:focus-visible,
+.gw-link-btn:focus-visible,
+.gw-sort-btn:focus-visible,
+a:focus-visible {
+  outline: 2px solid var(--accent-strong);
+  outline-offset: 2px;
 }
 
 .btn.primary {
@@ -294,7 +307,8 @@ h2 {
   background: var(--border);
 }
 
-.auth-error {
+.auth-error,
+.error {
   background: #fdeaea;
   border: 1px solid #f2b8b8;
   color: #b42318;
@@ -302,6 +316,20 @@ h2 {
   padding: 10px 12px;
   font-size: 13px;
   margin-bottom: 20px;
+}
+
+.confirm-dialog-body {
+  margin: 0 0 18px;
+  font-size: 14px;
+  color: var(--fg);
+}
+
+.confirm-dialog-body p {
+  margin: 0 0 10px;
+}
+
+.confirm-dialog-body p:last-child {
+  margin-bottom: 0;
 }
 
 /* ── Authenticated console: sidebar + content ─────────────────────────── */
@@ -358,6 +386,43 @@ h2 {
 .sidebar-toggle svg {
   width: 17px;
   height: 17px;
+}
+
+.mobile-nav-toggle {
+  display: none;
+  margin-left: auto;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--fg);
+  cursor: pointer;
+  flex: none;
+}
+
+.mobile-nav-toggle:hover {
+  background: #eef0f3;
+}
+
+.mobile-nav-toggle:focus-visible {
+  outline: 2px solid var(--accent-strong);
+  outline-offset: 1px;
+}
+
+.mobile-nav-toggle svg {
+  width: 18px;
+  height: 18px;
+}
+
+.sidebar-nav-wrap {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
 }
 
 .sidebar-nav {
@@ -916,9 +981,13 @@ h2 {
   font-size: 14px;
 }
 
-.input:focus {
-  outline: none;
-  border-color: var(--accent);
+.input:focus,
+.input:focus-visible,
+.gw-input:focus-visible,
+.gw-select:focus-visible {
+  outline: 2px solid var(--accent-strong);
+  outline-offset: 1px;
+  border-color: var(--accent-strong);
 }
 
 .key-create {
@@ -2186,14 +2255,28 @@ table.table tr:last-child td {
   .sidebar {
     position: static;
     height: auto;
+    padding: 12px 16px;
     border-right: none;
     border-bottom: 1px solid var(--border);
+  }
+  .sidebar-brand {
+    padding: 2px 4px;
+  }
+  .sidebar.is-mobile-open .sidebar-brand {
+    padding-bottom: 14px;
+  }
+  .sidebar:not(.is-mobile-open) .sidebar-nav-wrap,
+  .sidebar:not(.is-mobile-open) .sidebar-foot {
+    display: none;
   }
   .sidebar-nav {
     overflow-y: visible;
   }
   .sidebar-toggle {
     display: none;
+  }
+  .mobile-nav-toggle {
+    display: inline-flex;
   }
   .content {
     padding: 24px 16px;
@@ -2211,11 +2294,26 @@ table.table tr:last-child td {
   .table-row,
   .table-row.key-cols,
   .table-row.dataset-cols,
+  .table-row.member-cols,
+  .table-row.invite-cols,
+  .table-row.role-cols,
+  .table-row.answer-cols,
+  .table-row.approver-cols,
+  .table-row.vocab-class-cols,
+  .table-row.vocab-relation-cols,
+  .table-row.guardrail-cols,
+  .table-row.guardrail-event-cols,
+  .table-row.guardrail-scope-cols,
   /* Media queries add no specificity, so the subgrid rule would otherwise win
      here and keep the desktop columns on a phone. */
   .table.fit-cols > .table-row {
     grid-template-columns: 1fr 1fr;
   }
+}
+
+.ds-table-wrap {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
 }
 
 /* ── Human approvals ──────────────────────────────────────────────────── */
@@ -3719,7 +3817,7 @@ a.catalog-card:hover {
   max-width: 240px;
 }
 .gw-key-chip-name {
-  color: var(--text);
+  color: var(--fg);
   font-weight: 500;
   overflow: hidden;
   text-overflow: ellipsis;

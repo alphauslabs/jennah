@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { Suspense } from "react";
 import { requireIdentity } from "@/lib/guard";
 import * as backend from "@/lib/backend";
@@ -7,6 +8,7 @@ import AppShell from "@/components/AppShell";
 import ApprovalsInbox from "@/components/ApprovalsInbox";
 import { TableSkeleton } from "@/components/Skeletons";
 
+export const metadata: Metadata = { title: "Approvals" };
 export const dynamic = "force-dynamic";
 
 // /approvals is the signed-in view of human approvals, in two sections:

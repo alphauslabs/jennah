@@ -81,7 +81,7 @@ export default function CreateAgent({
 
   return (
     <form className="agent-create" onSubmit={create}>
-      {error && <div className="auth-error">{error}</div>}
+      {error && <div className="auth-error" role="alert">{error}</div>}
       <div className="agent-create-fields">
         <label className="field">
           <span className="field-label">Instance ID</span>

@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { Suspense } from "react";
 import { requireIdentity } from "@/lib/guard";
 import * as backend from "@/lib/backend";
@@ -8,6 +9,7 @@ import Subjects from "@/components/Subjects";
 import { TableSkeleton } from "@/components/Skeletons";
 import { parsePageSize } from "@/lib/paging";
 
+export const metadata: Metadata = { title: "Subjects" };
 export const dynamic = "force-dynamic";
 
 const SUBJECT_COLS = ["Subject", "Name", "Region", "Status", "Created"];

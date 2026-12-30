@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { getSession, isAuthenticated } from "@/lib/session";
 import { accessTokenFresh } from "@/lib/auth";
@@ -6,6 +7,7 @@ import { safeLocalPath } from "@/lib/http";
 import * as backend from "@/lib/backend";
 import JoinableEnterprises from "@/components/JoinableEnterprises";
 
+export const metadata: Metadata = { title: "Welcome" };
 export const dynamic = "force-dynamic";
 
 // Shown right after a first-time signup: the backend created the user's own

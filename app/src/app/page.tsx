@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { requireIdentity } from "@/lib/guard";
 import { capabilitiesFor } from "@/lib/perms";
@@ -20,6 +21,7 @@ import AppShell from "@/components/AppShell";
 import AgentGateway from "@/components/AgentGateway";
 import { consoleExtensions } from "@/extensions";
 
+export const metadata: Metadata = { title: "Agent Gateway" };
 export const dynamic = "force-dynamic";
 
 export default async function AgentGatewayPage() {

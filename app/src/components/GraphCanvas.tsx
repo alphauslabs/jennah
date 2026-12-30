@@ -86,9 +86,14 @@ export default function GraphCanvas({
 }) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
+  const [width, setWidth] = useState(760);
+  // Seeded via lazy state initializer so the first paint always has a layout
+  // without mutating refs during render.
+  const [layout, setLayout] = useState<Layout>(() =>
+    buildLayout(nodes, edges, null, 760, stageHeight(760)),
+  );
   const layoutRef = useRef<Layout | null>(null);
   const rafRef = useRef<number | null>(null);
-  const [width, setWidth] = useState(760);
   // The stage's live size, mirrored out of state because the animation loop reads it
   // from a callback that outlives the render it was created in. `width` alone is not
   // enough: `tick` re-queues ITSELF, so a loop started at the seed width of 760 kept
@@ -96,7 +101,7 @@ export default function GraphCanvas({
   // wide the stage actually got. That is what parked the graph in the top-left corner
   // of the real stage on every first load: the box being centered in and framed to was
   // a box a third the size of the one on screen.
-  const geomRef = useRef({ w: width, h: stageHeight(width) });
+  const geomRef = useRef({ w: 760, h: stageHeight(760) });
   // Bumped once per simulated frame purely to trigger a repaint.
   const [, setFrame] = useState(0);
   const [view, setView] = useState<View>({ x: 0, y: 0, k: 1 });
@@ -105,6 +110,7 @@ export default function GraphCanvas({
   // Once the viewer pans or zooms, stop auto-fitting: refitting under them would
   // yank the view away from whatever they were looking at.
   const userMoved = useRef(false);
+  const [hasMoved, setHasMoved] = useState(false);
   // True only while the first layout is still organizing. During that stretch the
   // view refits every frame, so the framing eases along with the nodes instead of
   // snapping once at the end. It latches off at the first settle and stays off:
@@ -112,7 +118,12 @@ export default function GraphCanvas({
   // view under the viewer. Fit and a resize still refit on demand.
   const autoFitting = useRef(true);
   const viewRef = useRef(view);
-  viewRef.current = view;
+  useLayoutEffect(() => {
+    layoutRef.current = layout;
+  }, [layout]);
+  useLayoutEffect(() => {
+    viewRef.current = view;
+  }, [view]);
   const dragRef = useRef<{
     node: SimNode;
     moved: boolean;
@@ -193,26 +204,26 @@ export default function GraphCanvas({
     [nodes, edges],
   );
 
-  // The layout is built during render, not in an effect: the first paint needs a
-  // layout to exist, or the canvas renders its empty state for a frame and the
-  // size observer never attaches to a mounted stage. buildLayout is pure and
-  // deterministic, so calling it here is safe.
-  const sigRef = useRef<string | null>(null);
-  if (sigRef.current !== signature) {
-    sigRef.current = signature;
-    layoutRef.current = buildLayout(
-      nodes,
-      edges,
-      layoutRef.current ? new Map(layoutRef.current.nodes.map((n) => [n.id, n])) : null,
-      geomRef.current.w,
-      geomRef.current.h,
-    );
-  }
-
-  // Start (or reheat) the simulation for the layout just built.
+  // Rebuild when the *set* of rows changes, then start (or reheat) the simulation.
+  const sigRef = useRef<string>(signature);
   useEffect(() => {
+    if (sigRef.current !== signature) {
+      sigRef.current = signature;
+      const prev = layoutRef.current;
+      const next = buildLayout(
+        nodes,
+        edges,
+        prev ? new Map(prev.nodes.map((n) => [n.id, n])) : null,
+        geomRef.current.w,
+        geomRef.current.h,
+      );
+      layoutRef.current = next;
+      setLayout(next);
+      kick(next.alpha);
+      return;
+    }
     kick(layoutRef.current?.alpha ?? 1);
-  }, [signature, kick]);
+  }, [signature, nodes, edges, kick]);
 
   useEffect(() => {
     if (!userMoved.current) fit();
@@ -246,6 +257,7 @@ export default function GraphCanvas({
       const k = clampZoom(cur.k * factor, cur.k);
       if (k === cur.k) return;
       userMoved.current = true;
+      setHasMoved(true);
       setView({
         k,
         x: sx - ((sx - cur.x) * k) / cur.k,
@@ -314,6 +326,7 @@ export default function GraphCanvas({
       const dy = ev.clientY - pan.sy;
       if (Math.abs(dx) + Math.abs(dy) > 2) {
         userMoved.current = true;
+        setHasMoved(true);
         gestureMoved.current = true;
       }
       setView({ ...pan.from, x: pan.from.x + dx, y: pan.from.y + dy });
@@ -337,6 +350,7 @@ export default function GraphCanvas({
       n.fy = null;
     }
     userMoved.current = false;
+    setHasMoved(false);
     // Re-layout is a fresh load, so let the framing track it again.
     autoFitting.current = true;
     kick(1);
@@ -347,6 +361,7 @@ export default function GraphCanvas({
     const k = clampZoom(cur.k * factor, cur.k);
     if (k === cur.k) return;
     userMoved.current = true;
+    setHasMoved(true);
     const cx = geomRef.current.w / 2;
     const cy = geomRef.current.h / 2;
     setView({
@@ -356,7 +371,6 @@ export default function GraphCanvas({
     });
   }, []);
 
-  const layout = layoutRef.current;
   const height = stageHeight(width);
   const active = hovered ?? selected;
   // Ids adjacent to the active node, for the focus dimming.
@@ -423,6 +437,7 @@ export default function GraphCanvas({
             type="button"
             onClick={() => {
               userMoved.current = false;
+              setHasMoved(false);
               fit();
             }}
             title="Fit the whole graph in view"
@@ -433,7 +448,7 @@ export default function GraphCanvas({
             className="btn small"
             type="button"
             onClick={resetLayout}
-            disabled={!pinned && layout.alpha <= ALPHA_MIN && !userMoved.current}
+            disabled={!pinned && layout.alpha <= ALPHA_MIN && !hasMoved}
             title="Release every pinned node and lay the graph out again"
           >
             Re-layout

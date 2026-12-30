@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import CopyBlock from "@/components/CopyBlock";
+import ConfirmDialog from "@/components/ConfirmDialog";
 import LocalTime from "@/components/LocalTime";
 import type { EnterpriseDomain } from "@/lib/backend";
 
@@ -77,9 +78,11 @@ export default function EnterpriseDomains({
     }
   }
 
-  async function removeDomain(d: EnterpriseDomain) {
+  const [pendingRemove, setPendingRemove] = useState<EnterpriseDomain | null>(null);
+
+  async function executeRemoveDomain(d: EnterpriseDomain) {
     if (busyId) return;
-    if (!confirm(`Remove verified domain "${d.domain}"? Future self-joins stop; existing members stay.`)) return;
+    setPendingRemove(null);
     setError(null);
     setBusyId(d.domainId);
     try {
@@ -101,6 +104,11 @@ export default function EnterpriseDomains({
     } finally {
       setBusyId(null);
     }
+  }
+
+  function removeDomain(d: EnterpriseDomain) {
+    if (busyId) return;
+    setPendingRemove(d);
   }
 
   return (
@@ -143,7 +151,7 @@ export default function EnterpriseDomains({
         </form>
       )}
 
-      {error && <p className="auth-error">{error}</p>}
+      {error && <p className="auth-error" role="alert">{error}</p>}
       {loadError && <p className="muted">Could not load verified email domains right now.</p>}
 
       {!loadError && domains.length === 0 && (
@@ -211,7 +219,7 @@ export default function EnterpriseDomains({
                 </>
               )}
               {verifyErrors[d.domainId] && (
-                <p className="auth-error" style={{ marginTop: 8, marginBottom: 0 }}>
+                <p className="auth-error" role="alert" style={{ marginTop: 8, marginBottom: 0 }}>
                   {verifyErrors[d.domainId]}
                 </p>
               )}
@@ -219,6 +227,17 @@ export default function EnterpriseDomains({
           )}
         </div>
       ))}
+
+      {pendingRemove && (
+        <ConfirmDialog
+          title={`Remove "${pendingRemove.domain}"?`}
+          message={`Remove verified domain "${pendingRemove.domain}"? Future self-joins stop; existing members stay.`}
+          confirmLabel="Remove domain"
+          busy={busyId === pendingRemove.domainId}
+          onCancel={() => setPendingRemove(null)}
+          onConfirm={() => void executeRemoveDomain(pendingRemove)}
+        />
+      )}
     </section>
   );
 }

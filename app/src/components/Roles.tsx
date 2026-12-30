@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import type { CustomRole, Permission } from "@/lib/backend";
 import type { Capabilities } from "@/lib/perms";
 import LocalTime from "@/components/LocalTime";
+import ConfirmDialog from "@/components/ConfirmDialog";
 import SelectorReach from "@/components/SelectorReach";
 import {
   BLANKET_SELECTOR,
@@ -138,15 +139,11 @@ export default function Roles({
     }
   }
 
-  async function remove(role: CustomRole) {
+  const [pendingDelete, setPendingDelete] = useState<CustomRole | null>(null);
+
+  async function executeRemove(role: CustomRole) {
     if (busy) return;
-    if (
-      !confirm(
-        `Delete the "${role.name}" role? This can't be undone. Members using it must be reassigned first.`,
-      )
-    ) {
-      return;
-    }
+    setPendingDelete(null);
     setBusy(true);
     setError(null);
     try {
@@ -169,10 +166,25 @@ export default function Roles({
     }
   }
 
+  function remove(role: CustomRole) {
+    if (busy) return;
+    setPendingDelete(role);
+  }
+
   return (
     <div>
+      {pendingDelete && (
+        <ConfirmDialog
+          title={`Delete "${pendingDelete.name}"?`}
+          message={`Delete the "${pendingDelete.name}" role? This can't be undone. Members using it must be reassigned first.`}
+          confirmLabel="Delete role"
+          busy={busy}
+          onCancel={() => setPendingDelete(null)}
+          onConfirm={() => void executeRemove(pendingDelete)}
+        />
+      )}
       {error && (
-        <div className="auth-error" style={{ marginBottom: 16 }}>
+        <div className="auth-error" role="alert" style={{ marginBottom: 16 }}>
           {error}
         </div>
       )}

@@ -25,6 +25,7 @@ interface Props {
   onUserFilterChange?: (userKey: string) => void;
   onSelectMonth?: (month: string) => void;
   compact?: boolean;
+  persistMetric?: boolean;
 }
 
 const DEFAULT_SVG_WIDTH = 720;
@@ -47,22 +48,29 @@ export default function GatewayUsageChart({
   onUserFilterChange,
   onSelectMonth,
   compact = false,
+  persistMetric = true,
 }: Props) {
   const [metric, setMetric] = useState<GatewayUsageMetric>(initialMetric ?? "usd");
 
   function selectMetric(next: GatewayUsageMetric) {
     setMetric(next);
-    document.cookie = serializeGatewaySeriesMetricCookie(next, window.location.protocol === "https:");
+    if (persistMetric) {
+      document.cookie = serializeGatewaySeriesMetricCookie(next, window.location.protocol === "https:");
+    }
   }
   const [activeIdx, setActiveIdx] = useState<number | null>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const [svgWidth, setSvgWidth] = useState(DEFAULT_SVG_WIDTH);
+  const [containerWidth, setContainerWidth] = useState(DEFAULT_SVG_WIDTH);
+  const [scrollLeft, setScrollLeft] = useState(0);
 
   useLayoutEffect(() => {
     const el = bodyRef.current;
     if (!el) return;
     const obs = new ResizeObserver(([entry]) => {
-      const w = Math.max(MIN_SVG_WIDTH, Math.round(entry.contentRect.width));
+      const cw = Math.round(entry.contentRect.width);
+      const w = Math.max(MIN_SVG_WIDTH, cw);
+      setContainerWidth((prev) => (Math.abs(prev - cw) > 1 ? cw : prev));
       setSvgWidth((prev) => (Math.abs(prev - w) > 1 ? w : prev));
     });
     obs.observe(el);
@@ -79,8 +87,7 @@ export default function GatewayUsageChart({
   const activeBar = activeIdx !== null && activeIdx >= 0 && activeIdx < count ? layout.bars[activeIdx] : null;
   let popoverStyle: { left?: number; right?: number; top: number } | null = null;
   if (activeBar && activeIdx !== null) {
-    const containerW = bodyRef.current?.clientWidth || svgWidth;
-    const scrollLeft = bodyRef.current?.scrollLeft || 0;
+    const containerW = containerWidth || svgWidth;
     const activeXCenter = PAD_LEFT + slotW * activeIdx + slotW / 2 - scrollLeft;
     const offset = Math.max(barW / 2, 10) + 8;
     popoverStyle =
@@ -160,13 +167,17 @@ export default function GatewayUsageChart({
       </div>
 
       <div className="gw-chart-stage">
-        <div className="gw-chart-body" ref={bodyRef}>
+        <div
+          className="gw-chart-body"
+          ref={bodyRef}
+          onScroll={(e) => setScrollLeft(e.currentTarget.scrollLeft)}
+        >
           <svg
             className="gw-chart-svg"
             width={svgWidth}
             height={SVG_HEIGHT}
             viewBox={`0 0 ${svgWidth} ${SVG_HEIGHT}`}
-            role="img"
+            role="graphics-document"
             aria-label={summaryLabel}
             onMouseLeave={() => setActiveIdx(null)}
           >

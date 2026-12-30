@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
+import ConfirmDialog from "@/components/ConfirmDialog";
 import {
   diffVocabulary,
   signatureLabel,
@@ -50,6 +51,12 @@ export default function MemoryVocabulary({
   const [pending, setPending] = useState<VocabularyChange[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [confirmAction, setConfirmAction] = useState<{
+    title: string;
+    message: string;
+    confirmLabel: string;
+    run: () => void;
+  } | null>(null);
 
   const status = vocabularyStatusOf(view, canRead, { scopeId, enterprise });
   const resolved = view?.resolved;
@@ -135,6 +142,15 @@ export default function MemoryVocabulary({
     }
   }
 
+  function promptRemove() {
+    setConfirmAction({
+      title: "Remove declaration?",
+      message: removalPrompt(scopeId, enterprise),
+      confirmLabel: "Remove declaration",
+      run: () => void remove(),
+    });
+  }
+
   const level = scopeId ? `scope ${scopeId}` : "this enterprise";
 
   return (
@@ -152,7 +168,11 @@ export default function MemoryVocabulary({
         {status.detail && <p className="muted">{status.detail}</p>}
       </div>
 
-      {error && <p className="error">{error}</p>}
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
 
       {status.state !== "withheld" && !editing && (
         <>
@@ -172,17 +192,18 @@ export default function MemoryVocabulary({
                   className="btn danger small"
                   type="button"
                   disabled={busy}
-                  onClick={() => {
-                    if (
-                      !confirm(
+                  onClick={() =>
+                    setConfirmAction({
+                      title: "Turn classification off?",
+                      message:
                         `Turn classification OFF for ${level}?\n\n` +
-                          `Entities formed there will be stored untyped. This is NOT the same as ` +
-                          `removing the declaration, which would restore inheritance.`,
-                      )
-                    )
-                      return;
-                    void apply({ vocabulary: { entityClasses: [], relationTypes: [] } }, setView);
-                  }}
+                        `Entities formed there will be stored untyped. This is NOT the same as ` +
+                        `removing the declaration, which would restore inheritance.`,
+                      confirmLabel: "Turn classification off",
+                      run: () =>
+                        void apply({ vocabulary: { entityClasses: [], relationTypes: [] } }, setView),
+                    })
+                  }
                 >
                   Turn classification off
                 </button>
@@ -196,10 +217,7 @@ export default function MemoryVocabulary({
                   className="btn danger small"
                   type="button"
                   disabled={busy}
-                  onClick={() => {
-                    if (!confirm(removalPrompt(scopeId, enterprise))) return;
-                    void remove();
-                  }}
+                  onClick={promptRemove}
                 >
                   Remove this declaration
                 </button>
@@ -211,6 +229,21 @@ export default function MemoryVocabulary({
             </p>
           )}
         </>
+      )}
+
+      {confirmAction && (
+        <ConfirmDialog
+          title={confirmAction.title}
+          message={confirmAction.message}
+          confirmLabel={confirmAction.confirmLabel}
+          busy={busy}
+          onCancel={() => setConfirmAction(null)}
+          onConfirm={() => {
+            const action = confirmAction;
+            setConfirmAction(null);
+            action.run();
+          }}
+        />
       )}
 
       {editing && draft && (
@@ -334,6 +367,17 @@ function VocabularyEditor({
   onCancel: () => void;
   onConfirm: () => void;
 }) {
+  // Parallel stable keys for draft rows so removing a row does not shift
+  // input focus or DOM state onto the next row, while keeping `draft` a plain
+  // Vocabulary with no synthetic fields on the wire.
+  const nextKey = useRef(draft.entityClasses.length + draft.relationTypes.length + 1);
+  const [classKeys, setClassKeys] = useState<number[]>(() =>
+    draft.entityClasses.map((_, idx) => idx + 1),
+  );
+  const [relationKeys, setRelationKeys] = useState<number[]>(() =>
+    draft.relationTypes.map((_, idx) => draft.entityClasses.length + idx + 1),
+  );
+
   function setClass(i: number, patch: Partial<EntityClass>) {
     const next = draft.entityClasses.map((c, j) => (i === j ? { ...c, ...patch } : c));
     setDraft({ ...draft, entityClasses: next });
@@ -352,7 +396,7 @@ function VocabularyEditor({
 
       <h3>Entity classes</h3>
       {draft.entityClasses.map((c, i) => (
-        <div key={i} className="vocab-row">
+        <div key={classKeys[i] ?? i} className="vocab-row">
           <input
             className="input"
             aria-label="class name"
@@ -370,9 +414,10 @@ function VocabularyEditor({
           <button
             className="btn danger small"
             type="button"
-            onClick={() =>
-              setDraft({ ...draft, entityClasses: draft.entityClasses.filter((_, j) => j !== i) })
-            }
+            onClick={() => {
+              setClassKeys((ks) => ks.filter((_, j) => j !== i));
+              setDraft({ ...draft, entityClasses: draft.entityClasses.filter((_, j) => j !== i) });
+            }}
           >
             Remove
           </button>
@@ -381,19 +426,20 @@ function VocabularyEditor({
       <button
         className="btn small"
         type="button"
-        onClick={() =>
+        onClick={() => {
+          setClassKeys((ks) => [...ks, nextKey.current++]);
           setDraft({
             ...draft,
             entityClasses: [...draft.entityClasses, { name: "", description: "" }],
-          })
-        }
+          });
+        }}
       >
         Add a class
       </button>
 
       <h3>Relation types</h3>
       {draft.relationTypes.map((r, i) => (
-        <div key={i} className="vocab-row">
+        <div key={relationKeys[i] ?? i} className="vocab-row">
           <input
             className="input"
             aria-label="relation name"
@@ -411,9 +457,10 @@ function VocabularyEditor({
           <button
             className="btn danger small"
             type="button"
-            onClick={() =>
-              setDraft({ ...draft, relationTypes: draft.relationTypes.filter((_, j) => j !== i) })
-            }
+            onClick={() => {
+              setRelationKeys((ks) => ks.filter((_, j) => j !== i));
+              setDraft({ ...draft, relationTypes: draft.relationTypes.filter((_, j) => j !== i) });
+            }}
           >
             Remove
           </button>
@@ -422,12 +469,13 @@ function VocabularyEditor({
       <button
         className="btn small"
         type="button"
-        onClick={() =>
+        onClick={() => {
+          setRelationKeys((ks) => [...ks, nextKey.current++]);
           setDraft({
             ...draft,
             relationTypes: [...draft.relationTypes, { name: "", description: "", signatures: [] }],
-          })
-        }
+          });
+        }}
       >
         Add a relation type
       </button>
