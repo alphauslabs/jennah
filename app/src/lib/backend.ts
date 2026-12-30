@@ -12,6 +12,7 @@ import {
   toJson,
 } from "jennah-sdk-ts";
 import { getConfig, callbackURL, type AppConfig } from "./config";
+import { TtlCache } from "./ttlcache";
 import { errorInfoReason, httpStatusFromCode, retryDelaySeconds } from "./grpcstatus";
 import { enumName, sortMapKeys } from "./wirejson";
 import { normalizeTags, type Tags, type WireFilter } from "./memory";
@@ -597,12 +598,25 @@ export interface Location {
   datasets: { isDefault: boolean; embeddingDimensions: number } | null;
 }
 
+// Operator placement topology is public and rarely changes, so a short TTL
+// avoids repeating GET /v1/locations on every navigation across /memories,
+// /subjects, /datasets, and /datasets/[datasetId].
+const LOCATIONS_TTL_MS = 60_000;
+const locationsCache = new TtlCache<Location[]>(LOCATIONS_TTL_MS, {
+  shouldRetryFollower: (e) => e instanceof BackendError && e.status === 401,
+});
+
 // listLocations returns the placement topology (GET /v1/locations). Public
 // discovery (operator topology, no tenant data), so the token is optional;
 // passing the session token is harmless and keeps it consistent with the other
-// reads. Throws BackendError on a non-2xx so the caller can decide whether to
-// degrade (e.g. fall back to a free-text field).
+// reads. Cached briefly in-process with in-flight coalescing. Throws BackendError
+// on a non-2xx so the caller can decide whether to degrade (e.g. fall back to a
+// free-text field).
 export async function listLocations(accessToken?: string): Promise<Location[]> {
+  return locationsCache.get(() => fetchLocations(accessToken));
+}
+
+async function fetchLocations(accessToken?: string): Promise<Location[]> {
   let j: Record<string, unknown>;
   if (accessToken) {
     j = await rpc(accessToken, "platform", "listLocations", {}, "list locations failed", "reason");

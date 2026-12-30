@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 import Link from "next/link";
 import { requireIdentity } from "@/lib/guard";
 import { capabilitiesFor } from "@/lib/perms";
@@ -6,6 +7,7 @@ import * as backend from "@/lib/backend";
 import AppShell from "@/components/AppShell";
 import ConnectMcp from "@/components/ConnectMcp";
 import ConnectedMcpApps from "@/components/ConnectedMcpApps";
+import { LinesSkeleton } from "@/components/Skeletons";
 
 export const metadata: Metadata = { title: "Connect via MCP" };
 export const dynamic = "force-dynamic";
@@ -18,14 +20,6 @@ export default async function McpPage() {
   const active = session.activeEnterpriseId || id.activeEnterpriseId;
   const membership = id.memberships.find((m) => m.enterpriseId === active);
   const caps = capabilitiesFor(id.permissions, membership?.role ?? "ROLE_MEMBER");
-  let initialGrants: backend.OAuthGrantRecord[] = [];
-  if (session.accessToken) {
-    try {
-      initialGrants = await backend.listOAuthGrants(session.accessToken, false);
-    } catch {
-      // Leave empty if OAuth service is unavailable.
-    }
-  }
   return (
     <AppShell active="settings" id={id} activeEnterprise={active} caps={caps}>
       <header className="page-head">
@@ -44,10 +38,44 @@ export default async function McpPage() {
           <p className="muted">Connecting a host creates an API key, which your role can&apos;t do.</p>
         </section>
       )}
-      <ConnectedMcpApps
-        initialGrants={initialGrants}
-        canViewEnterprise={caps.mintApiKeys}
-      />
+      <Suspense
+        fallback={
+          <section className="card">
+            <h2>Connected MCP apps</h2>
+            <LinesSkeleton lines={2} />
+          </section>
+        }
+      >
+        <ConnectedMcpAppsSection
+          token={session.accessToken ?? ""}
+          canViewEnterprise={caps.mintApiKeys}
+        />
+      </Suspense>
     </AppShell>
+  );
+}
+
+// ConnectedMcpAppsSection streams OAuth grants under <Suspense> so the shell and
+// ConnectMcp form paint immediately.
+async function ConnectedMcpAppsSection({
+  token,
+  canViewEnterprise,
+}: {
+  token: string;
+  canViewEnterprise: boolean;
+}) {
+  let initialGrants: backend.OAuthGrantRecord[] = [];
+  if (token) {
+    try {
+      initialGrants = await backend.listOAuthGrants(token, false);
+    } catch {
+      // Leave empty if OAuth service is unavailable.
+    }
+  }
+  return (
+    <ConnectedMcpApps
+      initialGrants={initialGrants}
+      canViewEnterprise={canViewEnterprise}
+    />
   );
 }

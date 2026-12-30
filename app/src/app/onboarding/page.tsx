@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getSession, isAuthenticated } from "@/lib/session";
 import { accessTokenFresh } from "@/lib/auth";
@@ -21,21 +22,29 @@ export default async function OnboardingPage({
 }) {
   const { returnTo: rawReturnTo } = await searchParams;
   const returnTo = safeLocalPath(rawReturnTo, "");
+  const onboardingPath = returnTo
+    ? `/onboarding?returnTo=${encodeURIComponent(returnTo)}`
+    : "/onboarding";
 
   const session = await getSession();
   if (!isAuthenticated(session)) redirect("/login");
   if (!accessTokenFresh(session)) {
-    const to = returnTo ? `/onboarding?returnTo=${encodeURIComponent(returnTo)}` : "/onboarding";
-    redirect(refreshPagePath(to));
+    redirect(refreshPagePath(onboardingPath));
   }
 
-  let id: backend.Identity | null = null;
-  try {
-    id = await backend.whoami(session.accessToken!);
-  } catch {
-    // non-fatal; still show the welcome
+  const [idRes, joinableRes] = await Promise.allSettled([
+    backend.whoami(session.accessToken!),
+    backend.listJoinableEnterprises(session.accessToken!),
+  ]);
+  if (
+    idRes.status === "rejected" &&
+    idRes.reason instanceof backend.BackendError &&
+    idRes.reason.status === 401
+  ) {
+    redirect(refreshPagePath(onboardingPath));
   }
-  const joinable = await backend.listJoinableEnterprises(session.accessToken!).catch(() => []);
+  const id = idRes.status === "fulfilled" ? idRes.value : null;
+  const joinable = joinableRes.status === "fulfilled" ? joinableRes.value : [];
   const enterprise = session.activeEnterpriseId || id?.activeEnterpriseId || "";
   const enterpriseName =
     id?.memberships.find((m) => m.enterpriseId === enterprise)?.enterpriseName ?? "";
@@ -58,9 +67,9 @@ export default async function OnboardingPage({
         </div>
       )}
       <div className="card">
-        <a className="btn primary" href={returnTo || "/"}>
+        <Link className="btn primary" href={returnTo || "/"}>
           {returnTo ? "Continue" : "Continue to your console"}
-        </a>
+        </Link>
       </div>
     </main>
   );

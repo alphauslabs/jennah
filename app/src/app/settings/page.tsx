@@ -44,7 +44,6 @@ export default async function SettingsPage({
   // The plans that include an own formation model. The backend gates prepare and
   // set the same way; this only decides whether to offer the form or an upgrade.
   const paid = ["pro", "scale", "team", "enterprise"].includes(id.entitlement.tier);
-  const joinable = await backend.listJoinableEnterprises(session.accessToken!).catch(() => []);
 
   return (
     <AppShell active="settings" id={id} activeEnterprise={active} caps={caps}>
@@ -101,7 +100,9 @@ export default async function SettingsPage({
           Every enterprise you belong to. Switch which one you&apos;re working in.
         </p>
         <EnterpriseSwitcher memberships={id.memberships} active={active} />
-        <JoinableEnterprises enterprises={joinable} />
+        <Suspense fallback={null}>
+          <JoinableEnterprisesSection token={session.accessToken!} />
+        </Suspense>
       </section>
 
       <section className="card">
@@ -198,4 +199,12 @@ async function FormationModelSection({ token, planIncludesIt }: { token: string;
   // section and no choice made in the old state survives into the new one.
   const modelKey = view.model ? `${view.model.provider}:${view.model.updateTime}` : "none";
   return <FormationModel key={modelKey} initial={view} planIncludesIt={planIncludesIt} billingHref={consoleExtensions.billingHref} />;
+}
+
+// JoinableEnterprisesSection streams domain-matched enterprises under <Suspense>
+// so the Settings shell and identity cards flush immediately. Renders nothing
+// when empty.
+async function JoinableEnterprisesSection({ token }: { token: string }) {
+  const joinable = await backend.listJoinableEnterprises(token).catch(() => []);
+  return <JoinableEnterprises enterprises={joinable} />;
 }
