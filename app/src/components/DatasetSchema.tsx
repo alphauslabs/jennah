@@ -76,6 +76,7 @@ export default function DatasetSchema({
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const fetching = useRef(false);
+  const abortRef = useRef<AbortController | null>(null);
 
   const pending = schema.tables.some(
     (t) => t.status === "SCHEMA_STATUS_PENDING",
@@ -85,11 +86,14 @@ export default function DatasetSchema({
     if (fetching.current) return;
     fetching.current = true;
     setBusy(true);
+    const ctrl = new AbortController();
+    abortRef.current = ctrl;
     try {
       const res = await fetch(
         `/api/datasets/${encodeURIComponent(datasetId)}/schema`,
-        { cache: "no-store" },
+        { cache: "no-store", signal: ctrl.signal },
       );
+      if (ctrl.signal.aborted) return;
       if (!res.ok) {
         setError(
           res.status === 403
@@ -101,15 +105,29 @@ export default function DatasetSchema({
         return;
       }
       const body = (await res.json()) as { schema: Schema };
+      if (ctrl.signal.aborted) return;
       setSchema(body.schema);
       setError(null);
     } catch {
-      setError("Couldn't refresh the schema.");
+      if (!ctrl.signal.aborted) setError("Couldn't refresh the schema.");
     } finally {
-      fetching.current = false;
-      setBusy(false);
+      if (abortRef.current === ctrl) {
+        abortRef.current = null;
+        fetching.current = false;
+      }
+      if (!ctrl.signal.aborted) setBusy(false);
     }
   }, [datasetId]);
+
+  useEffect(() => {
+    return () => {
+      if (abortRef.current) {
+        abortRef.current.abort();
+        abortRef.current = null;
+        fetching.current = false;
+      }
+    };
+  }, []);
 
   // Poll only while something is applying, and only while the tab is visible.
   useEffect(() => {
@@ -143,7 +161,7 @@ export default function DatasetSchema({
       </p>
 
       {error && (
-        <div className="auth-error" style={{ margin: "12px 0" }}>
+        <div className="auth-error" role="alert" style={{ margin: "12px 0" }}>
           {error}
         </div>
       )}
@@ -322,30 +340,32 @@ function TableCard({ table, usage }: { table: Table; usage: Usage }) {
 
       {keyRisk && <KeyRiskNote risk={keyRisk} />}
 
-      <table className="ds-table">
-        <thead>
-          <tr>
-            <th>Column</th>
-            <th>Type</th>
-            <th>Null</th>
-            <th>Notes</th>
-          </tr>
-        </thead>
-        <tbody>
-          {ordered.map((c) => (
-            <tr key={c.name}>
-              <td>
-                <code>{c.name}</code>
-              </td>
-              <td>{columnTypeLabel(c.type)}</td>
-              <td>{c.nullable ? "yes" : "no"}</td>
-              <td className="muted">
-                <ColumnNotes column={c} table={table} />
-              </td>
+      <div className="ds-table-wrap">
+        <table className="ds-table">
+          <thead>
+            <tr>
+              <th>Column</th>
+              <th>Type</th>
+              <th>Null</th>
+              <th>Notes</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {ordered.map((c) => (
+              <tr key={c.name}>
+                <td>
+                  <code>{c.name}</code>
+                </td>
+                <td>{columnTypeLabel(c.type)}</td>
+                <td>{c.nullable ? "yes" : "no"}</td>
+                <td className="muted">
+                  <ColumnNotes column={c} table={table} />
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
 
       {managedCount > 0 && (
         <p className="muted ds-note">
@@ -359,33 +379,35 @@ function TableCard({ table, usage }: { table: Table; usage: Usage }) {
       {table.indexes.length > 0 && (
         <>
           <h4 className="ds-subhead">Indexes</h4>
-          <table className="ds-table">
-            <thead>
-              <tr>
-                <th>Index</th>
-                <th>Columns</th>
-                <th>Unique</th>
-              </tr>
-            </thead>
-            <tbody>
-              {table.indexes.map((i) => (
-                <tr key={i.name}>
-                  <td>
-                    <code>{i.name}</code>
-                  </td>
-                  <td>
-                    {i.columns.map((c, n) => (
-                      <span key={c}>
-                        {n > 0 && ", "}
-                        <code>{c}</code>
-                      </span>
-                    ))}
-                  </td>
-                  <td>{i.unique ? "yes" : "no"}</td>
+          <div className="ds-table-wrap">
+            <table className="ds-table">
+              <thead>
+                <tr>
+                  <th>Index</th>
+                  <th>Columns</th>
+                  <th>Unique</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {table.indexes.map((i) => (
+                  <tr key={i.name}>
+                    <td>
+                      <code>{i.name}</code>
+                    </td>
+                    <td>
+                      {i.columns.map((c, n) => (
+                        <span key={c}>
+                          {n > 0 && ", "}
+                          <code>{c}</code>
+                        </span>
+                      ))}
+                    </td>
+                    <td>{i.unique ? "yes" : "no"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
           <p className="muted ds-note">
             A unique index is unique within this dataset, never across the
             platform: the dataset clamp leads the index key, so another dataset may

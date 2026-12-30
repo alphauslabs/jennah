@@ -2,7 +2,10 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Jennah Console",
+  title: {
+    default: "Jennah Console",
+    template: "%s — Jennah Console",
+  },
   description: "Jennah: the system of record for agent state",
 };
 

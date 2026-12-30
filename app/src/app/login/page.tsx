@@ -1,9 +1,12 @@
+import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { getConfig } from "@/lib/config";
 import { getSession, isAuthenticated } from "@/lib/session";
 import { safeLocalPath } from "@/lib/http";
 import ProviderButtons from "@/components/ProviderButtons";
 import { consoleExtensions } from "@/extensions";
+
+export const metadata: Metadata = { title: "Sign in" };
 
 const ERRORS: Record<string, string> = {
   unknown_provider: "Unknown sign-in provider.",
@@ -42,7 +45,7 @@ export default async function LoginPage({
           Sign in
         </h1>
 
-        {message && <div className="auth-error">{message}</div>}
+        {message && <div className="auth-error" role="alert">{message}</div>}
 
         <ProviderButtons
           returnTo={returnTo}

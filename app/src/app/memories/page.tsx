@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { Suspense } from "react";
 import { getConfig } from "@/lib/config";
 import { requireIdentity } from "@/lib/guard";
@@ -10,6 +11,7 @@ import CreateAgent from "@/components/CreateAgent";
 import { TableSkeleton } from "@/components/Skeletons";
 import { parsePageSize } from "@/lib/paging";
 
+export const metadata: Metadata = { title: "Agent memory" };
 export const dynamic = "force-dynamic";
 
 const DEFAULT_SAAS_ENDPOINT = "https://jennah.alphaus.cloud";

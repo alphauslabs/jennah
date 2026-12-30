@@ -71,14 +71,19 @@ export default function ApprovalsInbox({
 }) {
   const router = useRouter();
 
-  // Ids this session took to a terminal status. The two sections are rendered from
-  // one server read, so without this a row answered or withdrawn in place would
-  // update itself while the OTHER section went on listing it as outstanding: the
-  // page contradicting itself until a refresh. Tracking it here rather than
-  // refetching keeps the correction immediate and costs no round trip.
-  const [resolved, setResolved] = useState<Set<string>>(new Set());
-  const resolve = (id: string) =>
-    setResolved((prev) => (prev.has(id) ? prev : new Set(prev).add(id)));
+  // Statuses this session moved rows to. The two sections are rendered from one
+  // server read, so without this a row answered or withdrawn in place would update
+  // itself while the OTHER section went on listing it as "Waiting": the page
+  // contradicting itself until a refresh. Tracking both resolution and new status
+  // here keeps both sections consistent immediately with no extra round trip.
+  const [statusOverrides, setStatusOverrides] = useState<Map<string, string>>(() => new Map());
+  const resolve = (id: string, nextStatus: string) =>
+    setStatusOverrides((prev) => {
+      if (prev.get(id) === nextStatus) return prev;
+      const next = new Map(prev);
+      next.set(id, nextStatus);
+      return next;
+    });
 
   // Each listing grows a page at a time with "Load more", following the API's
   // keyset token at the selected page size. Rows are appended, never replaced, so
@@ -115,7 +120,7 @@ export default function ApprovalsInbox({
   // A resolved request is waiting on nobody, so it leaves the queue at once. The
   // ledger below keeps it, with its new status: that section is the record of what
   // was asked, not of what is outstanding.
-  const queue = mineRows.filter((a) => !resolved.has(a.approvalId));
+  const queue = mineRows.filter((a) => !statusOverrides.has(a.approvalId));
   const awaiting = new Set(queue.map((a) => a.approvalId));
 
   const [all, setAll] = useState<Approval[]>(firstPage);
@@ -187,7 +192,7 @@ export default function ApprovalsInbox({
         ) : (
           <>
             {mineLoadError && (
-              <div className="auth-error" style={{ marginBottom: 12 }}>
+              <div className="auth-error" role="alert" style={{ marginBottom: 12 }}>
                 {mineLoadError}
               </div>
             )}
@@ -283,7 +288,7 @@ export default function ApprovalsInbox({
         ) : (
           <>
             {loadError && (
-              <div className="auth-error" style={{ marginBottom: 12 }}>
+              <div className="auth-error" role="alert" style={{ marginBottom: 12 }}>
                 {loadError}
               </div>
             )}
@@ -320,6 +325,7 @@ export default function ApprovalsInbox({
               canCancel={canCancel}
               showApprovers
               awaiting={awaiting}
+              statusOverrides={statusOverrides}
               onResolved={resolve}
             />
             <div className="list-foot">
@@ -359,6 +365,7 @@ function ApprovalTable({
   showApprovers,
   canDecide = false,
   awaiting,
+  statusOverrides,
   onResolved,
 }: {
   rows: Approval[];
@@ -379,9 +386,10 @@ function ApprovalTable({
   // "Waiting" status already in the next column and lose the distinction the tag
   // exists to draw: the request is pending for everyone, and yours to answer.
   awaiting?: Set<string>;
-  // Called when a row reaches a terminal status in this session, so the page's
-  // other section stops describing it as outstanding.
-  onResolved: (approvalId: string) => void;
+  statusOverrides?: Map<string, string>;
+  // Called when a row is answered or withdrawn in this session, so the page's
+  // other section immediately reflects its new status.
+  onResolved: (approvalId: string, nextStatus: string) => void;
 }) {
   const showActions = canDecide || canCancel;
   const tableCols = showApprovers
@@ -407,6 +415,7 @@ function ApprovalTable({
           canDecide={canDecide}
           showActions={showActions}
           alsoAwaiting={awaiting?.has(a.approvalId) ?? false}
+          overrideStatus={statusOverrides?.get(a.approvalId)}
           onResolved={onResolved}
         />
       ))}
@@ -422,6 +431,7 @@ function ApprovalRow({
   canDecide,
   showActions,
   alsoAwaiting,
+  overrideStatus,
   onResolved,
 }: {
   a: Approval;
@@ -431,7 +441,8 @@ function ApprovalRow({
   canDecide: boolean;
   showActions: boolean;
   alsoAwaiting: boolean;
-  onResolved: (approvalId: string) => void;
+  overrideStatus?: string;
+  onResolved: (approvalId: string, nextStatus: string) => void;
 }) {
   const [status, setStatus] = useState(a.status);
   const [busy, setBusy] = useState(false);
@@ -439,7 +450,8 @@ function ApprovalRow({
   const [confirm, setConfirm] = useState<Choice | null>(null);
   const [answered, setAnswered] = useState(false);
   const [answering, setAnswering] = useState(false);
-  const pending = status === "APPROVAL_STATUS_PENDING";
+  const effectiveStatus = overrideStatus ?? status;
+  const pending = effectiveStatus === "APPROVAL_STATUS_PENDING";
   const question = isQuestion(a.kind) ? a.question : null;
 
   // decide is the AUTHENTICATED origin: no capability token, just the session and
@@ -487,7 +499,7 @@ function ApprovalRow({
       setAnswering(false);
       // Under ALL the request may still be PENDING for others, but it is no longer
       // waiting on THIS person, which is what the queue above is about.
-      onResolved(a.approvalId);
+      onResolved(a.approvalId, j.status);
     } finally {
       setBusy(false);
       setConfirm(null);
@@ -511,7 +523,7 @@ function ApprovalRow({
         return;
       }
       setStatus("APPROVAL_STATUS_CANCELLED");
-      onResolved(a.approvalId);
+      onResolved(a.approvalId, "APPROVAL_STATUS_CANCELLED");
     } finally {
       setBusy(false);
     }
@@ -542,7 +554,7 @@ function ApprovalRow({
         {question && answering && pending && !answered && (
           <QuestionForm question={question} busy={busy} compact onSubmit={(d) => decide(d)} />
         )}
-        {error && <div className="ds-form-error">{error}</div>}
+        {error && <div className="ds-form-error" role="alert">{error}</div>}
       </div>
 
       <span>{kindLabel(a.kind)}</span>
@@ -550,7 +562,9 @@ function ApprovalRow({
       <span className="muted">{a.expiresAt ? <LocalTime iso={a.expiresAt} /> : "-"}</span>
 
       <span>
-        <span className={`status ${statusClass(status)}`}>{statusLabel(status, a.kind)}</span>
+        <span className={`status ${statusClass(effectiveStatus)}`}>
+          {statusLabel(effectiveStatus, a.kind)}
+        </span>
       </span>
 
       {showApprovers && (

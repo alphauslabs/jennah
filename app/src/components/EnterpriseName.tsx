@@ -82,7 +82,7 @@ export default function EnterpriseName({
         (<code>{enterpriseId || "-"}</code>).
       </p>
       {error && (
-        <div className="auth-error" style={{ marginBottom: 16 }}>
+        <div className="auth-error" role="alert" style={{ marginBottom: 16 }}>
           {error}
         </div>
       )}

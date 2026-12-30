@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import GatewayRangePicker from "@/components/GatewayRangePicker";
 import GatewayUsageChart from "@/components/GatewayUsageChart";
 import {
@@ -71,12 +71,17 @@ export default function GatewayUsers({
   const [sortDir, setSortDir] = useState<SortDir>("desc");
   const [page, setPage] = useState(0);
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
-  const [drawerUser, setDrawerUser] = useState<GatewayUserUsage | null>(null);
+  const [drawerUserKey, setDrawerUserKey] = useState<string | null>(null);
+  const [drawerFallback, setDrawerFallback] = useState<GatewayUserUsage | null>(null);
   const [allTimeUsage, setAllTimeUsage] = useState<GatewayUsage | null>(null);
+  const [allTimeFailed, setAllTimeFailed] = useState(false);
   const [drawerSeries, setDrawerSeries] = useState<GatewayUsageSeries | null>(null);
   const [drawerGran, setDrawerGran] = useState<GatewayUsageGranularity>("monthly");
   const [drawerSeriesLoading, setDrawerSeriesLoading] = useState(false);
   const [drawerSeriesUnavailable, setDrawerSeriesUnavailable] = useState(false);
+  const drawerRef = useRef<HTMLElement>(null);
+  const drawerCloseRef = useRef<HTMLButtonElement>(null);
+  const drawerOpenerRef = useRef<HTMLElement | null>(null);
 
   const curMonth = todayUtcDate().slice(0, 7);
   const monthOptions = useMemo(
@@ -90,6 +95,29 @@ export default function GatewayUsers({
     if (usage.byUser.length > 0) return usage.byUser;
     return fallbackUsersFromCallers(usage.byKey, usage.byActor, apiKeys);
   }, [usage, apiKeys]);
+
+  // Derive the open drawer user from the live userRows so switching ranges or
+  // live polling updates the drawer instead of showing a stale snapshot.
+  const drawerUser = useMemo<GatewayUserUsage | null>(() => {
+    if (!drawerUserKey) return null;
+    return userRows.find((u) => u.userKey === drawerUserKey) ?? drawerFallback;
+  }, [drawerUserKey, userRows, drawerFallback]);
+
+  function openDrawer(u: GatewayUserUsage) {
+    drawerOpenerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setDrawerFallback(u);
+    setDrawerUserKey(u.userKey);
+  }
+
+  function closeDrawer() {
+    setDrawerUserKey(null);
+    setDrawerFallback(null);
+    const opener = drawerOpenerRef.current;
+    drawerOpenerRef.current = null;
+    if (opener && opener.isConnected) {
+      queueMicrotask(() => opener.focus());
+    }
+  }
 
   const callerRows = useMemo(() => {
     if (!usage) return [];
@@ -187,17 +215,29 @@ export default function GatewayUsers({
   const pageCallers = filteredCallers.slice(safePage * PAGE_SIZE, (safePage + 1) * PAGE_SIZE);
 
   useEffect(() => {
-    if (!drawerUser) return;
+    if (!drawerUserKey) return;
     if (range === "all" && !selectedMonth && usage) {
       setAllTimeUsage(usage);
-    } else if (!allTimeUsage) {
-      fetch("/api/gateway/usage?allTime=true")
-        .then(async (res) => {
-          if (res.ok) setAllTimeUsage((await res.json()) as GatewayUsage);
-        })
-        .catch(() => {});
+      setAllTimeFailed(false);
+      return;
     }
-  }, [drawerUser, range, selectedMonth, usage, allTimeUsage]);
+    if (allTimeUsage) return;
+    const ctrl = new AbortController();
+    setAllTimeFailed(false);
+    fetch("/api/gateway/usage?allTime=true", { signal: ctrl.signal })
+      .then(async (res) => {
+        if (ctrl.signal.aborted) return;
+        if (res.ok) {
+          setAllTimeUsage((await res.json()) as GatewayUsage);
+        } else {
+          setAllTimeFailed(true);
+        }
+      })
+      .catch(() => {
+        if (!ctrl.signal.aborted) setAllTimeFailed(true);
+      });
+    return () => ctrl.abort();
+  }, [drawerUserKey, range, selectedMonth, usage, allTimeUsage]);
 
   useEffect(() => {
     if (!drawerUser) {
@@ -215,12 +255,12 @@ export default function GatewayUsers({
       if (kIds.length > 0) qs.set("keyIds", kIds.join(","));
       if (aIds.length > 0) qs.set("actorIds", aIds.join(","));
     }
-    let cancelled = false;
+    const ctrl = new AbortController();
     setDrawerSeriesLoading(true);
     setDrawerSeriesUnavailable(false);
-    fetch(`/api/gateway/usage/series?${qs.toString()}`)
+    fetch(`/api/gateway/usage/series?${qs.toString()}`, { signal: ctrl.signal })
       .then(async (res) => {
-        if (cancelled) return;
+        if (ctrl.signal.aborted) return;
         if (res.status === 400 || res.status === 501) {
           setDrawerSeriesUnavailable(true);
           setDrawerSeries(null);
@@ -230,21 +270,39 @@ export default function GatewayUsers({
       })
       .catch(() => {})
       .finally(() => {
-        if (!cancelled) setDrawerSeriesLoading(false);
+        if (!ctrl.signal.aborted) setDrawerSeriesLoading(false);
       });
-    return () => {
-      cancelled = true;
-    };
+    return () => ctrl.abort();
   }, [drawerUser, drawerGran]);
 
   useEffect(() => {
-    if (!drawerUser) return;
+    if (!drawerUserKey) return;
+    drawerCloseRef.current?.focus();
     function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape") setDrawerUser(null);
+      if (e.key === "Escape") {
+        e.preventDefault();
+        closeDrawer();
+        return;
+      }
+      if (e.key === "Tab" && drawerRef.current) {
+        const focusables = drawerRef.current.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        );
+        if (focusables.length === 0) return;
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
     }
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [drawerUser]);
+  }, [drawerUserKey]);
 
   function toggleSort(col: SortCol) {
     if (sortCol === col) {
@@ -476,7 +534,7 @@ export default function GatewayUsers({
                             <button
                               type="button"
                               className="gw-link-btn"
-                              onClick={() => setDrawerUser(u)}
+                              onClick={() => openDrawer(u)}
                             >
                               {u.displayName}
                             </button>
@@ -674,11 +732,13 @@ export default function GatewayUsers({
         <div
           className="gw-users-drawer-backdrop"
           role="presentation"
-          onClick={() => setDrawerUser(null)}
+          onClick={closeDrawer}
         >
           <aside
+            ref={drawerRef}
             className="gw-users-drawer"
             role="dialog"
+            aria-modal="true"
             aria-label={`Usage details for ${drawerUser.displayName}`}
             onClick={(e) => e.stopPropagation()}
           >
@@ -687,7 +747,7 @@ export default function GatewayUsers({
                 <h2 style={{ marginBottom: drawerKindLabel ? 2 : 0 }}>{drawerUser.displayName}</h2>
                 {drawerKindLabel && <span className="gw-pill gw-pill-muted">{drawerKindLabel}</span>}
               </div>
-              <button type="button" className="btn small" onClick={() => setDrawerUser(null)}>
+              <button ref={drawerCloseRef} type="button" className="btn small" onClick={closeDrawer}>
                 Close
               </button>
             </div>
@@ -703,12 +763,22 @@ export default function GatewayUsers({
               <div className="gw-kpi">
                 <div className="gw-kpi-label">All time</div>
                 <div className="gw-kpi-value">
-                  {drawerAllTimeRow ? formatUsdMicros(drawerAllTimeRow.usdMicros) : "..."}
+                  {drawerAllTimeRow
+                    ? formatUsdMicros(drawerAllTimeRow.usdMicros)
+                    : allTimeFailed
+                      ? "Unavailable"
+                      : allTimeUsage
+                        ? "$0.00"
+                        : "..."}
                 </div>
                 <div className="gw-kpi-sub">
                   {drawerAllTimeRow
                     ? `${drawerAllTimeRow.requestCount.toLocaleString("en-US")} req · ${formatTokenCount(drawerAllTimeRow.totalTokens)} tok`
-                    : "Loading..."}
+                    : allTimeFailed
+                      ? "Could not load all-time usage"
+                      : allTimeUsage
+                        ? "0 req · 0 tok"
+                        : "Loading..."}
                 </div>
               </div>
             </div>
@@ -720,6 +790,7 @@ export default function GatewayUsers({
                   granularity={drawerGran}
                   loading={drawerSeriesLoading}
                   compact
+                  persistMetric={false}
                   onGranularityChange={setDrawerGran}
                 />
               </div>
@@ -729,8 +800,8 @@ export default function GatewayUsers({
               Contributing sources ({drawerUser.sources.length})
             </h3>
             <ul className="gw-drawer-sources">
-              {partitionUserSources(drawerUser.sources).ordered.map((s, i) => (
-                <li key={i}>
+              {partitionUserSources(drawerUser.sources).ordered.map((s) => (
+                <li key={s.kind === "api_key" ? `k:${s.keyId}` : `a:${s.actorId}`}>
                   <span>
                     {s.kind === "api_key"
                       ? `${userSourceDisplayLabel(s)}${s.keyRevoked ? " (revoked)" : ""}`
@@ -749,7 +820,7 @@ export default function GatewayUsers({
                   type="button"
                   className="btn small"
                   onClick={() => {
-                    setDrawerUser(null);
+                    closeDrawer();
                     onInspectTraffic(singleCallerFilter);
                   }}
                 >

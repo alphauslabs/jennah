@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import CopyBlock from "@/components/CopyBlock";
+import ConfirmDialog from "@/components/ConfirmDialog";
 import type { BedrockSetup, FormationModel as Model, FormationProvider, FormationModelView } from "@/lib/backend";
 
 // FormationModel is the settings section for the enterprise's own formation model
@@ -257,18 +258,10 @@ export default function FormationModel({
     }
   }
 
-  async function remove() {
-    if (
-      !confirm(
-        `Remove ${current ? label(current) : "the formation model"}?\n\n` +
-          "Formation will run on Jennah's model again from the next request, and consume formation units. " +
-          (current?.provider === "anthropic" || (current?.provider === "openai_compatible" && current.apiKeyHint)
-            ? "No memory is removed. The stored API key is destroyed, so setting a keyed model again needs a key."
-            : "No memory is removed, and the setup values stay, so setting a model again needs no change in your account."),
-      )
-    ) {
-      return;
-    }
+  const [confirmRemove, setConfirmRemove] = useState(false);
+
+  async function executeRemove() {
+    setConfirmRemove(false);
     setBusy("remove");
     setError(null);
     try {
@@ -284,6 +277,10 @@ export default function FormationModel({
     } finally {
       setBusy("");
     }
+  }
+
+  function remove() {
+    setConfirmRemove(true);
   }
 
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
@@ -340,7 +337,7 @@ export default function FormationModel({
             <span className="muted">Connection verified. Test calls are billed by your model provider.</span>
           </p>
         ) : (
-          <div className="auth-error">
+          <div className="auth-error" role="alert">
             Verification failed at the <strong>{checked.step}</strong> step. Formations will fail
             until resolved and do not fall back to Jennah&apos;s default model.
             <div style={{ marginTop: 8 }}>{checked.message}</div>
@@ -365,7 +362,7 @@ export default function FormationModel({
       ) : (
         <>
           {error && (
-            <div className="auth-error">
+            <div className="auth-error" role="alert">
               {error.text}
               {error.help ? <div style={{ marginTop: 8 }}>{error.help}</div> : null}
             </div>
@@ -612,6 +609,21 @@ export default function FormationModel({
             </form>
           )}
         </>
+      )}
+      {confirmRemove && (
+        <ConfirmDialog
+          title={`Remove ${current ? label(current) : "the formation model"}?`}
+          message={
+            "Formation will run on Jennah's model again from the next request, and consume formation units. " +
+            (current?.provider === "anthropic" || (current?.provider === "openai_compatible" && current.apiKeyHint)
+              ? "No memory is removed. The stored API key is destroyed, so setting a keyed model again needs a key."
+              : "No memory is removed, and the setup values stay, so setting a model again needs no change in your account.")
+          }
+          confirmLabel="Remove model"
+          busy={working}
+          onCancel={() => setConfirmRemove(false)}
+          onConfirm={() => void executeRemove()}
+        />
       )}
     </div>
   );

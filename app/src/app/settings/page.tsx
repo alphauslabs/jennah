@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { Suspense } from "react";
 import { requireIdentity } from "@/lib/guard";
 import * as backend from "@/lib/backend";
@@ -12,6 +13,7 @@ import MemoryVocabulary from "@/components/MemoryVocabulary";
 import { TableSkeleton } from "@/components/Skeletons";
 import { consoleExtensions } from "@/extensions";
 
+export const metadata: Metadata = { title: "Settings" };
 export const dynamic = "force-dynamic";
 
 const KEY_COLS = ["Label", "Key", "Access", "Created", "Last used", "Status", ""];
@@ -88,7 +90,7 @@ export default async function SettingsPage({
       </section>
 
       {error === "switch_failed" && (
-        <div className="card auth-error" style={{ border: 0 }}>
+        <div className="card auth-error" role="alert" style={{ border: 0 }}>
           Could not switch enterprise. You may not be a member.
         </div>
       )}

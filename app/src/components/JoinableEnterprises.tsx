@@ -60,7 +60,7 @@ export default function JoinableEnterprises({
         Verified enterprises matching your organization domain. Joining adds you as a{" "}
         <code>member</code>.
       </p>
-      {error && <p className="auth-error">{error}</p>}
+      {error && <p className="auth-error" role="alert">{error}</p>}
       {enterprises.map((ent) => (
         <div className="row" key={ent.enterpriseId}>
           <div>

@@ -105,7 +105,7 @@ export default function QuestionForm({
         </div>
       )}
 
-      {problem && <p className="auth-error">{problem}</p>}
+      {problem && <p className="auth-error" role="alert">{problem}</p>}
 
       {confirm === null ? (
         <div className="create-actions">

@@ -242,6 +242,7 @@ export default function MemoryInspector({
   const [autoScroll, setAutoScroll] = useState(true);
   // fetching guards against overlapping polls if one request runs long.
   const fetching = useRef(false);
+  const pollAbortRef = useRef<AbortController | null>(null);
   // The scrollable memory body; scrolled to top on new data when autoScroll is on.
   const bodyRef = useRef<HTMLDivElement>(null);
   // Signature of the newest entry per section; scroll only when it actually changes.
@@ -250,11 +251,14 @@ export default function MemoryInspector({
   const poll = useCallback(async () => {
     if (fetching.current) return;
     fetching.current = true;
+    const ctrl = new AbortController();
+    pollAbortRef.current = ctrl;
     try {
       const res = await fetch(
         `/api/scopes/${encodeURIComponent(scopeId)}/memory`,
-        { cache: "no-store" },
+        { cache: "no-store", signal: ctrl.signal },
       );
+      if (ctrl.signal.aborted) return;
       if (!res.ok) {
         const body = (await res.json().catch(() => ({}))) as {
           error?: string;
@@ -274,16 +278,20 @@ export default function MemoryInspector({
         return;
       }
       const body = (await res.json()) as { memory: Inspection };
+      if (ctrl.signal.aborted) return;
       // A live poll is one whole snapshot of the newest page, so it replaces any
       // accumulated pages and ends whatever walk was in progress.
       setData(body.memory);
       setPinnedAsOf(null);
       setError(null);
     } catch {
-      setError("Couldn't load memory. Retrying…");
+      if (!ctrl.signal.aborted) setError("Couldn't load memory. Retrying…");
     } finally {
-      fetching.current = false;
-      setLoading(false);
+      if (pollAbortRef.current === ctrl) {
+        pollAbortRef.current = null;
+        fetching.current = false;
+      }
+      if (!ctrl.signal.aborted) setLoading(false);
     }
   }, [scopeId]);
 
@@ -364,7 +372,14 @@ export default function MemoryInspector({
     const timer = setInterval(() => {
       if (document.visibilityState === "visible") poll();
     }, POLL_MS);
-    return () => clearInterval(timer);
+    return () => {
+      clearInterval(timer);
+      if (pollAbortRef.current) {
+        pollAbortRef.current.abort();
+        pollAbortRef.current = null;
+        fetching.current = false;
+      }
+    };
   }, [poll, paused, mode]);
 
   // When a poll surfaces new entries and autoScroll is on, snap the body back to
@@ -563,7 +578,7 @@ export default function MemoryInspector({
           </p>
 
           {error && (
-            <div className="auth-error" style={{ margin: "12px 0 0" }}>
+            <div className="auth-error" role="alert" style={{ margin: "12px 0 0" }}>
               {error}
             </div>
           )}
@@ -582,7 +597,9 @@ export default function MemoryInspector({
               filter-the-visible-rows convenience is ever wanted, it must say it
               filters THIS PAGE and must not sit anywhere a reader could take it for
               narrowing the scope. Prefer not having it. */}
-          {loading && !data ? (
+          {paused && !data ? (
+            <p className="muted mem-empty">Paused before memory loaded. Resume to load entries.</p>
+          ) : loading && !data ? (
             <p className="muted mem-empty">Loading memory…</p>
           ) : (
             <div className="mem-body" ref={bodyRef}>
@@ -1078,8 +1095,9 @@ function TagList({ tags }: { tags: Tags }) {
 //     present and inert. A note says so, because a reader would otherwise hunt for
 //     it; a note is not a control.
 function NarrowView({ scopeId }: { scopeId: string }) {
-  const [filters, setFilters] = useState<FilterRow[]>([
-    { key: "", operator: "OPERATOR_EQUALS", value: "" },
+  const nextFilterId = useRef(1);
+  const [filters, setFilters] = useState<(FilterRow & { id: number })[]>([
+    { id: 0, key: "", operator: "OPERATOR_EQUALS", value: "" },
   ]);
   const [text, setText] = useState("");
   const [semLimit, setSemLimit] = useState(10);
@@ -1156,8 +1174,8 @@ function NarrowView({ scopeId }: { scopeId: string }) {
     }
   }
 
-  function update(i: number, patch: Partial<FilterRow>) {
-    setFilters(filters.map((f, n) => (n === i ? { ...f, ...patch } : f)));
+  function update(id: number, patch: Partial<FilterRow>) {
+    setFilters((prev) => prev.map((f) => (f.id === id ? { ...f, ...patch } : f)));
   }
 
   return (
@@ -1167,12 +1185,12 @@ function NarrowView({ scopeId }: { scopeId: string }) {
       <form onSubmit={run} className="ds-query">
         <div className="ds-filters">
           <span className="field-label">Tag filters</span>
-          {filters.map((f, i) => (
-            <div className="ds-query-row" key={i}>
+          {filters.map((f) => (
+            <div className="ds-query-row" key={f.id}>
               <input
                 className="input"
                 value={f.key}
-                onChange={(e) => update(i, { key: e.target.value })}
+                onChange={(e) => update(f.id, { key: e.target.value })}
                 placeholder="key (e.g. session)"
                 autoComplete="off"
                 style={{ flex: 1 }}
@@ -1180,7 +1198,7 @@ function NarrowView({ scopeId }: { scopeId: string }) {
               <select
                 className="input"
                 value={f.operator}
-                onChange={(e) => update(i, { operator: e.target.value })}
+                onChange={(e) => update(f.id, { operator: e.target.value })}
                 style={{ width: 90 }}
               >
                 {OPERATORS.map((o) => (
@@ -1192,7 +1210,7 @@ function NarrowView({ scopeId }: { scopeId: string }) {
               <input
                 className="input"
                 value={f.value}
-                onChange={(e) => update(i, { value: e.target.value })}
+                onChange={(e) => update(f.id, { value: e.target.value })}
                 placeholder="value (e.g. s-991)"
                 autoComplete="off"
                 style={{ flex: 1 }}
@@ -1200,7 +1218,7 @@ function NarrowView({ scopeId }: { scopeId: string }) {
               <button
                 className="btn small"
                 type="button"
-                onClick={() => setFilters(filters.filter((_, n) => n !== i))}
+                onClick={() => setFilters((prev) => prev.filter((row) => row.id !== f.id))}
               >
                 Remove
               </button>
@@ -1210,12 +1228,13 @@ function NarrowView({ scopeId }: { scopeId: string }) {
             <button
               className="btn small"
               type="button"
-              onClick={() =>
-                setFilters([
-                  ...filters,
-                  { key: "", operator: "OPERATOR_EQUALS", value: "" },
-                ])
-              }
+              onClick={() => {
+                const id = nextFilterId.current++;
+                setFilters((prev) => [
+                  ...prev,
+                  { id, key: "", operator: "OPERATOR_EQUALS", value: "" },
+                ]);
+              }}
             >
               Add a filter
             </button>
@@ -1289,7 +1308,7 @@ function NarrowView({ scopeId }: { scopeId: string }) {
         </div>
 
         {error && (
-          <div className="auth-error" style={{ margin: "0 0 12px" }}>
+          <div className="auth-error" role="alert" style={{ margin: "0 0 12px" }}>
             {error}
           </div>
         )}

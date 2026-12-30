@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { requireIdentity } from "@/lib/guard";
 import * as backend from "@/lib/backend";
@@ -9,6 +10,15 @@ import DatasetSchema from "@/components/DatasetSchema";
 import LocalTime from "@/components/LocalTime";
 
 export const dynamic = "force-dynamic";
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ datasetId: string }>;
+}): Promise<Metadata> {
+  const { datasetId } = await params;
+  return { title: `${datasetId} — Datasets` };
+}
 
 // The dataset detail page: the dataset's own details, its schema, and its rows.
 //

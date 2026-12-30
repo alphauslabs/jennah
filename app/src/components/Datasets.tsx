@@ -283,7 +283,7 @@ export default function Datasets({
       )}
 
       {error && (
-        <div className="auth-error" style={{ marginBottom: 12 }}>
+        <div className="auth-error" role="alert" style={{ marginBottom: 12 }}>
           {error}
         </div>
       )}
@@ -501,7 +501,7 @@ export default function Datasets({
               required
             />
           </label>
-          {idError && <p className="ds-form-error">{idError}</p>}
+          {idError && <p className="ds-form-error" role="alert">{idError}</p>}
           <p className="muted ds-form-help">
             &ldquo;.&rdquo; is the hierarchy separator used when granting access, so{" "}
             <code>demo.dsnotes</code> can be reached by the selector{" "}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   readTokenFromFragment,
@@ -61,6 +61,7 @@ const KIND_APPROVAL = "APPROVAL_KIND_APPROVAL";
 //     distinguishing them would let a caller probe which tokens exist.
 export default function DecideApproval() {
   const [token, setToken] = useState<string | null>(null);
+  const tokenRef = useRef<string | null>(null);
   const [view, setView] = useState<View | null>(null);
   const [state, setState] = useState<LinkState | "loading" | "no-token">("loading");
   const [choice, setChoice] = useState<Choice | null>(null);
@@ -70,35 +71,46 @@ export default function DecideApproval() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    const t = readTokenFromFragment(window.location.hash);
+    // Hold the extracted token in a ref across React StrictMode's dev unmount/remount
+    // cycle: replaceState strips the fragment on the first mount, so a second mount
+    // reading window.location.hash directly would otherwise see an empty fragment.
+    const t = tokenRef.current ?? readTokenFromFragment(window.location.hash);
     if (!t) {
       setState("no-token");
       return;
     }
+    tokenRef.current = t;
     setToken(t);
     // Drop the fragment from the address bar once it is in memory. Hygiene rather
     // than protection, since the mail client already put it in this history entry,
     // but it keeps a live credential out of a screenshot or a shared screen.
-    window.history.replaceState(null, "", clearFragment(window.location.href));
+    if (window.location.hash) {
+      window.history.replaceState(null, "", clearFragment(window.location.href));
+    }
 
+    const ctrl = new AbortController();
     (async () => {
       try {
         const res = await fetch("/api/approvals/describe", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ token: t }),
+          signal: ctrl.signal,
         });
+        if (ctrl.signal.aborted) return;
         if (!res.ok) {
           setState("unusable");
           return;
         }
         const j = (await res.json()) as { view: View };
+        if (ctrl.signal.aborted) return;
         setView(j.view);
         setState(linkState(j.view));
       } catch {
-        setState("unusable");
+        if (!ctrl.signal.aborted) setState("unusable");
       }
     })();
+    return () => ctrl.abort();
   }, []);
 
   async function submit(d: QuestionDecision | { decision: Choice }) {
@@ -266,7 +278,7 @@ export default function DecideApproval() {
           </p>
         )}
         {view && <Request view={view} />}
-        {error && <p className="auth-error">{error}</p>}
+        {error && <p className="auth-error" role="alert">{error}</p>}
       </>
     );
   }
@@ -284,7 +296,7 @@ export default function DecideApproval() {
         </p>
         {view && <Request view={view} />}
         <QuestionForm question={question} busy={busy} onSubmit={(d) => submit(d)} />
-        {error && <p className="auth-error">{error}</p>}
+        {error && <p className="auth-error" role="alert">{error}</p>}
       </>
     );
   }
@@ -373,7 +385,7 @@ export default function DecideApproval() {
           </div>
         </div>
       )}
-      {error && <p className="auth-error">{error}</p>}
+      {error && <p className="auth-error" role="alert">{error}</p>}
     </>
   );
 }

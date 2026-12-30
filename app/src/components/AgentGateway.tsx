@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import CopyBlock from "@/components/CopyBlock";
 import GatewayRangePicker from "@/components/GatewayRangePicker";
 import GatewayUsageChart from "@/components/GatewayUsageChart";
 import GatewayUsers from "@/components/GatewayUsers";
@@ -120,6 +121,35 @@ export default function AgentGateway(props: Props) {
   const [events, setEvents] = useState<GatewayEvent[]>(props.initialEvents);
   const [nextPageToken, setNextPageToken] = useState(props.initialNextPageToken);
   const [eventsLoading, setEventsLoading] = useState(false);
+  const [overviewErrors, setOverviewErrors] = useState<Partial<Record<"usage" | "series" | "events" | "refresh", string>>>({});
+  const overviewError = Object.values(overviewErrors).filter(Boolean).join(" ");
+  const tabGenRef = useRef(0);
+  const sourceGenRef = useRef<Record<"usage" | "series" | "events" | "refresh", number>>({
+    usage: 0,
+    series: 0,
+    events: 0,
+    refresh: 0,
+  });
+  const beginSourceFetch = useCallback((source: "usage" | "series" | "events" | "refresh") => {
+    const tabGen = tabGenRef.current;
+    const srcGen = ++sourceGenRef.current[source];
+    setOverviewErrors((prev) => (prev[source] ? { ...prev, [source]: undefined } : prev));
+    return { tabGen, srcGen };
+  }, []);
+  const setSourceError = useCallback(
+    (source: "usage" | "series" | "events" | "refresh", token: { tabGen: number; srcGen: number }, message: string) => {
+      if (tabGenRef.current !== token.tabGen || sourceGenRef.current[source] !== token.srcGen) return;
+      setOverviewErrors((prev) => ({ ...prev, [source]: message }));
+    },
+    [],
+  );
+  const clearSourceError = useCallback(
+    (source: "usage" | "series" | "events" | "refresh", token: { tabGen: number; srcGen: number }) => {
+      if (tabGenRef.current !== token.tabGen || sourceGenRef.current[source] !== token.srcGen) return;
+      setOverviewErrors((prev) => (prev[source] ? { ...prev, [source]: undefined } : prev));
+    },
+    [],
+  );
   const [filterOutcome, setFilterOutcome] = useState("");
   const [filterModel, setFilterModel] = useState("");
   const [filterCaller, setFilterCaller] = useState("");
@@ -204,6 +234,11 @@ export default function AgentGateway(props: Props) {
 
   const refreshLive = useCallback(async (opts?: { fresh?: boolean }) => {
     const fresh = opts?.fresh === true;
+    const tabGen = tabGenRef.current;
+    const usageGen = sourceGenRef.current.usage;
+    const seriesGen = sourceGenRef.current.series;
+    const eventsGen = sourceGenRef.current.events;
+    let failures = 0;
     const tasks: Promise<void>[] = [];
     if (tab === "overview" && props.canReadEvents) {
       if (props.canReadPolicies) {
@@ -213,18 +248,32 @@ export default function AgentGateway(props: Props) {
               if (res.ok) {
                 const data = (await res.json()) as { tokens?: GatewayToken[] };
                 if (Array.isArray(data.tokens)) setTokens(data.tokens);
+              } else {
+                failures++;
               }
             })
-            .catch(() => {}),
+            .catch(() => {
+              failures++;
+            }),
         );
       }
       const usageQs = usersMonth ? gatewayUsageMonthQueryString(usersMonth) : gatewayUsageQueryString(range, customRange);
       tasks.push(
         fetch(`/api/gateway/usage?${usageQs}${fresh ? "&fresh=1" : ""}`)
           .then(async (res) => {
-            if (res.ok) setUsage((await res.json()) as GatewayUsage);
+            if (res.ok) {
+              const data = (await res.json()) as GatewayUsage;
+              if (sourceGenRef.current.usage === usageGen) {
+                setUsage(data);
+                clearSourceError("usage", { tabGen, srcGen: usageGen });
+              }
+            } else {
+              failures++;
+            }
           })
-          .catch(() => {}),
+          .catch(() => {
+            failures++;
+          }),
       );
       if (!seriesUnsupported) {
         const userQs = seriesFilterQuery(seriesUserKey);
@@ -232,13 +281,24 @@ export default function AgentGateway(props: Props) {
           fetch(`/api/gateway/usage/series?granularity=${seriesGranularity}${userQs}${fresh ? "&fresh=1" : ""}`)
             .then(async (res) => {
               if (res.status === 501) {
-                setSeriesUnsupported(true);
-                setUsageSeries(null);
+                if (sourceGenRef.current.series === seriesGen) {
+                  setSeriesUnsupported(true);
+                  setUsageSeries(null);
+                  clearSourceError("series", { tabGen, srcGen: seriesGen });
+                }
               } else if (res.ok) {
-                setUsageSeries((await res.json()) as GatewayUsageSeries);
+                const data = (await res.json()) as GatewayUsageSeries;
+                if (sourceGenRef.current.series === seriesGen) {
+                  setUsageSeries(data);
+                  clearSourceError("series", { tabGen, srcGen: seriesGen });
+                }
+              } else {
+                failures++;
               }
             })
-            .catch(() => {}),
+            .catch(() => {
+              failures++;
+            }),
         );
       }
       if (!apiKeysForbiddenRef.current) {
@@ -250,9 +310,13 @@ export default function AgentGateway(props: Props) {
               } else if (res.ok) {
                 const data = (await res.json()) as { keys?: GatewayApiKeyRef[] };
                 if (Array.isArray(data.keys)) setApiKeys(data.keys);
+              } else {
+                failures++;
               }
             })
-            .catch(() => {}),
+            .catch(() => {
+              failures++;
+            }),
         );
       }
       if (!pagedEvents) {
@@ -270,11 +334,18 @@ export default function AgentGateway(props: Props) {
             .then(async (res) => {
               if (res.ok) {
                 const page = (await res.json()) as { events: GatewayEvent[]; nextPageToken: string };
-                setEvents(page.events);
-                setNextPageToken(page.nextPageToken || "");
+                if (sourceGenRef.current.events === eventsGen) {
+                  setEvents(page.events);
+                  setNextPageToken(page.nextPageToken || "");
+                  clearSourceError("events", { tabGen, srcGen: eventsGen });
+                }
+              } else {
+                failures++;
               }
             })
-            .catch(() => {}),
+            .catch(() => {
+              failures++;
+            }),
         );
       }
     } else if (tab === "budgets" && props.canReadBudgets) {
@@ -284,21 +355,48 @@ export default function AgentGateway(props: Props) {
             if (res.ok) {
               const data = (await res.json()) as { budgets: GatewayBudget[] };
               setBudgets(data.budgets ?? []);
+            } else {
+              failures++;
             }
           })
-          .catch(() => {}),
+          .catch(() => {
+            failures++;
+          }),
       );
     }
     if (tasks.length > 0) {
-      if (fresh) setRefreshing(true);
+      const token = {
+        tabGen,
+        srcGen: ++sourceGenRef.current.refresh,
+      };
+      if (fresh) {
+        setRefreshing(true);
+        setOverviewErrors({});
+      }
       try {
         await Promise.all(tasks);
-        setLastRefreshed(fmtTimeLocal(new Date()));
+        if (failures > 0) {
+          setSourceError("refresh", token, "Could not refresh some gateway data. Please try again.");
+        } else {
+          clearSourceError("refresh", token);
+          setLastRefreshed(fmtTimeLocal(new Date()));
+        }
       } finally {
         if (fresh) setRefreshing(false);
       }
     }
-  }, [tab, range, customRange, usersMonth, seriesGranularity, seriesUserKey, seriesFilterQuery, seriesUnsupported, pagedEvents, filterOutcome, filterModel, filterCaller, filterGateway, props.canReadEvents, props.canReadBudgets, props.canReadPolicies]);
+  }, [tab, range, customRange, usersMonth, seriesGranularity, seriesUserKey, seriesFilterQuery, seriesUnsupported, pagedEvents, filterOutcome, filterModel, filterCaller, filterGateway, props.canReadEvents, props.canReadBudgets, props.canReadPolicies, setSourceError, clearSourceError]);
+
+  function switchTab(next: Tab) {
+    tabGenRef.current++;
+    setOverviewErrors({});
+    setTab(next);
+  }
+
+  const refreshLiveRef = useRef(refreshLive);
+  useEffect(() => {
+    refreshLiveRef.current = refreshLive;
+  }, [refreshLive]);
 
   useEffect(() => {
     if (!autoRefresh) return;
@@ -306,18 +404,18 @@ export default function AgentGateway(props: Props) {
 
     const tick = () => {
       if (typeof document !== "undefined" && document.hidden) return;
-      void refreshLive({ fresh: false });
+      void refreshLiveRef.current({ fresh: false });
     };
     const id = setInterval(tick, 30_000);
     const onVis = () => {
-      if (!document.hidden) void refreshLive({ fresh: false });
+      if (!document.hidden) void refreshLiveRef.current({ fresh: false });
     };
     document.addEventListener("visibilitychange", onVis);
     return () => {
       clearInterval(id);
       document.removeEventListener("visibilitychange", onVis);
     };
-  }, [autoRefresh, tab, refreshLive]);
+  }, [autoRefresh, tab]);
 
   async function loadRange(nextRange: GatewayWindowRange, nextCustom?: GatewayCustomRange) {
     setRange(nextRange);
@@ -330,11 +428,16 @@ export default function AgentGateway(props: Props) {
     );
     if (!props.canReadEvents) return;
     setUsageLoading(true);
+    const token = beginSourceFetch("usage");
     try {
       const res = await fetch(`/api/gateway/usage?${gatewayUsageQueryString(nextRange, nextCustom)}`);
       if (res.ok) {
         setUsage((await res.json()) as GatewayUsage);
+      } else {
+        setSourceError("usage", token, `Could not load gateway usage (${res.status}).`);
       }
+    } catch {
+      setSourceError("usage", token, "Could not reach the platform to load gateway usage.");
     } finally {
       setUsageLoading(false);
     }
@@ -348,11 +451,16 @@ export default function AgentGateway(props: Props) {
     setUsersMonth(month);
     if (!props.canReadEvents) return;
     setUsageLoading(true);
+    const token = beginSourceFetch("usage");
     try {
       const res = await fetch(`/api/gateway/usage?${gatewayUsageMonthQueryString(month)}`);
       if (res.ok) {
         setUsage((await res.json()) as GatewayUsage);
+      } else {
+        setSourceError("usage", token, `Could not load monthly gateway usage (${res.status}).`);
       }
+    } catch {
+      setSourceError("usage", token, "Could not reach the platform to load monthly gateway usage.");
     } finally {
       setUsageLoading(false);
     }
@@ -363,6 +471,7 @@ export default function AgentGateway(props: Props) {
     document.cookie = serializeGatewaySeriesGranularityCookie(nextGranularity, window.location.protocol === "https:");
     if (!props.canReadEvents) return;
     setSeriesLoading(true);
+    const token = beginSourceFetch("series");
     try {
       const userQs = seriesFilterQuery(nextUserKey);
       const res = await fetch(`/api/gateway/usage/series?granularity=${nextGranularity}${userQs}`);
@@ -371,7 +480,11 @@ export default function AgentGateway(props: Props) {
         setUsageSeries(null);
       } else if (res.ok) {
         setUsageSeries((await res.json()) as GatewayUsageSeries);
+      } else {
+        setSourceError("series", token, `Could not load usage chart (${res.status}).`);
       }
+    } catch {
+      setSourceError("series", token, "Could not reach the platform to load usage chart.");
     } finally {
       setSeriesLoading(false);
     }
@@ -381,6 +494,7 @@ export default function AgentGateway(props: Props) {
     setSeriesUserKey(nextUserKey);
     if (!props.canReadEvents) return;
     setSeriesLoading(true);
+    const token = beginSourceFetch("series");
     try {
       const userQs = seriesFilterQuery(nextUserKey);
       const res = await fetch(`/api/gateway/usage/series?granularity=${seriesGranularity}${userQs}`);
@@ -389,7 +503,11 @@ export default function AgentGateway(props: Props) {
         setUsageSeries(null);
       } else if (res.ok) {
         setUsageSeries((await res.json()) as GatewayUsageSeries);
+      } else {
+        setSourceError("series", token, `Could not load usage chart (${res.status}).`);
       }
+    } catch {
+      setSourceError("series", token, "Could not reach the platform to load usage chart.");
     } finally {
       setSeriesLoading(false);
     }
@@ -398,6 +516,7 @@ export default function AgentGateway(props: Props) {
   async function fetchEvents(append: boolean) {
     if (!props.canReadEvents) return;
     setEventsLoading(true);
+    const token = beginSourceFetch("events");
     try {
       const qs = new URLSearchParams();
       qs.set("pageSize", "50");
@@ -414,7 +533,11 @@ export default function AgentGateway(props: Props) {
         setEvents(append ? [...events, ...page.events] : page.events);
         setNextPageToken(page.nextPageToken || "");
         setPagedEvents(append);
+      } else {
+        setSourceError("events", token, `Could not load gateway events (${res.status}).`);
       }
+    } catch {
+      setSourceError("events", token, "Could not reach the platform to load gateway events.");
     } finally {
       setEventsLoading(false);
     }
@@ -423,9 +546,10 @@ export default function AgentGateway(props: Props) {
   async function viewGatewayEvents(tokenId: string) {
     setFilterGateway(tokenId);
     setPagedEvents(false);
-    setTab("overview");
+    switchTab("overview");
     if (!props.canReadEvents) return;
     setEventsLoading(true);
+    const token = beginSourceFetch("events");
     try {
       const qs = new URLSearchParams();
       qs.set("pageSize", "50");
@@ -440,7 +564,42 @@ export default function AgentGateway(props: Props) {
         const page = (await res.json()) as { events: GatewayEvent[]; nextPageToken: string };
         setEvents(page.events);
         setNextPageToken(page.nextPageToken || "");
+      } else {
+        setSourceError("events", token, `Could not load gateway events (${res.status}).`);
       }
+    } catch {
+      setSourceError("events", token, "Could not reach the platform to load gateway events.");
+    } finally {
+      setEventsLoading(false);
+    }
+  }
+
+  async function viewCallerEvents(callerValue: string) {
+    setFilterCaller(callerValue);
+    setPagedEvents(false);
+    switchTab("overview");
+    if (!props.canReadEvents) return;
+    setEventsLoading(true);
+    const token = beginSourceFetch("events");
+    try {
+      const qs = new URLSearchParams();
+      qs.set("pageSize", "50");
+      if (filterOutcome) qs.set("outcome", filterOutcome);
+      if (filterModel.trim()) qs.set("model", filterModel.trim());
+      const callerFilter = parseCallerFilterValue(callerValue);
+      if (callerFilter.keyId) qs.set("keyId", callerFilter.keyId);
+      if (callerFilter.actorId) qs.set("actorId", callerFilter.actorId);
+      if (filterGateway) qs.set("gatewayTokenId", filterGateway);
+      const res = await fetch(`/api/gateway/events?${qs.toString()}`);
+      if (res.ok) {
+        const page = (await res.json()) as { events: GatewayEvent[]; nextPageToken: string };
+        setEvents(page.events);
+        setNextPageToken(page.nextPageToken || "");
+      } else {
+        setSourceError("events", token, `Could not load gateway events (${res.status}).`);
+      }
+    } catch {
+      setSourceError("events", token, "Could not reach the platform to load gateway events.");
     } finally {
       setEventsLoading(false);
     }
@@ -665,7 +824,7 @@ const client = new Anthropic({
             role="tab"
             aria-selected={tab === "overview"}
             className={`btn small${tab === "overview" ? " is-on" : ""}`}
-            onClick={() => setTab("overview")}
+            onClick={() => switchTab("overview")}
           >
             Overview &amp; traffic
           </button>
@@ -676,7 +835,7 @@ const client = new Anthropic({
             role="tab"
             aria-selected={tab === "users"}
             className={`btn small${tab === "users" ? " is-on" : ""}`}
-            onClick={() => setTab("users")}
+            onClick={() => switchTab("users")}
           >
             Users
           </button>
@@ -689,7 +848,7 @@ const client = new Anthropic({
             role="tab"
             aria-selected={tab === "gateways"}
             className={`btn small${tab === "gateways" ? " is-on" : ""}`}
-            onClick={() => setTab("gateways")}
+            onClick={() => switchTab("gateways")}
           >
             Remote gateways ({activeTokens})
           </button>
@@ -699,7 +858,7 @@ const client = new Anthropic({
           role="tab"
           aria-selected={tab === "connect"}
           className={`btn small${tab === "connect" ? " is-on" : ""}`}
-          onClick={() => setTab("connect")}
+          onClick={() => switchTab("connect")}
         >
           Connect
         </button>
@@ -710,7 +869,7 @@ const client = new Anthropic({
             role="tab"
             aria-selected={tab === "policies"}
             className={`btn small${tab === "policies" ? " is-on" : ""}`}
-            onClick={() => setTab("policies")}
+            onClick={() => switchTab("policies")}
           >
             Policies ({policies.length + operatorPolicies.length})
           </button>
@@ -721,7 +880,7 @@ const client = new Anthropic({
             role="tab"
             aria-selected={tab === "budgets"}
             className={`btn small${tab === "budgets" ? " is-on" : ""}`}
-            onClick={() => setTab("budgets")}
+            onClick={() => switchTab("budgets")}
           >
             Budgets ({budgets.length})
           </button>
@@ -734,13 +893,19 @@ const client = new Anthropic({
             className={`btn small${tab === "prices" ? " is-on" : ""}`}
             onClick={() => {
               setPriceModel("");
-              setTab("prices");
+              switchTab("prices");
             }}
           >
             Model prices ({prices?.length ?? 0})
           </button>
         )}
       </div>
+
+      {overviewError && (
+        <div className="gw-error" role="alert">
+          {overviewError}
+        </div>
+      )}
 
       {tab === "overview" && props.canReadEvents && (
         <div>
@@ -780,7 +945,7 @@ const client = new Anthropic({
                   {props.canReadPolicies && (
                     <>
                       {" "}
-                      <button type="button" className="btn small" onClick={() => setTab("gateways")}>
+                      <button type="button" className="btn small" onClick={() => switchTab("gateways")}>
                         Remote gateways
                       </button>
                     </>
@@ -795,7 +960,7 @@ const client = new Anthropic({
                 </li>
                 <li>
                   <strong>Point your agents at it</strong>, with a Jennah API key where the provider key goes.{" "}
-                  <button type="button" className="btn small" onClick={() => setTab("connect")}>
+                  <button type="button" className="btn small" onClick={() => switchTab("connect")}>
                     Connect
                   </button>
                 </li>
@@ -901,7 +1066,7 @@ const client = new Anthropic({
               onUserFilterChange={(uk) => void loadSeriesUser(uk)}
               onGranularityChange={(g) => void loadSeriesGranularity(g)}
               onSelectMonth={(month) => {
-                setTab("users");
+                switchTab("users");
                 void loadMonth(month);
               }}
             />
@@ -916,7 +1081,7 @@ const client = new Anthropic({
                   className="btn small"
                   onClick={() => {
                     setUsersMonth("");
-                    setTab("users");
+                    switchTab("users");
                   }}
                 >
                   View all users
@@ -1006,7 +1171,7 @@ const client = new Anthropic({
                               aria-label={`Add a price for ${m.model}`}
                               onClick={() => {
                                 setPriceModel(m.model);
-                                setTab("prices");
+                                switchTab("prices");
                               }}
                             >
                               Add price
@@ -1023,7 +1188,13 @@ const client = new Anthropic({
 
           <section className="card">
             <h2>Recent traffic</h2>
-            <div className="gw-filters">
+            <form
+              className="gw-filters"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void fetchEvents(false);
+              }}
+            >
               <select
                 className="gw-select"
                 aria-label="Filter by outcome"
@@ -1037,6 +1208,7 @@ const client = new Anthropic({
               </select>
               <input
                 className="gw-input"
+                aria-label="Filter by model"
                 placeholder="Model (exact)"
                 value={filterModel}
                 onChange={(e) => setFilterModel(e.target.value)}
@@ -1071,6 +1243,7 @@ const client = new Anthropic({
               ) : (
                 <input
                   className="gw-input"
+                  aria-label="Filter by API key ID"
                   placeholder="API key ID"
                   value={filterCaller}
                   onChange={(e) => setFilterCaller(e.target.value)}
@@ -1111,14 +1284,13 @@ const client = new Anthropic({
                 );
               })()}
               <button
-                type="button"
+                type="submit"
                 className="btn small primary"
                 disabled={eventsLoading}
-                onClick={() => fetchEvents(false)}
               >
                 {eventsLoading ? "Loading..." : "Apply"}
               </button>
-            </div>
+            </form>
 
             {events.length === 0 ? (
               <p className="muted" style={{ marginBottom: 0 }}>
@@ -1248,7 +1420,7 @@ const client = new Anthropic({
 
           <section className="card">
             <h2>Enterprise policies</h2>
-            {polError && <div className="gw-error">{polError}</div>}
+            {polError && <div className="gw-error" role="alert">{polError}</div>}
             {policies.length === 0 ? (
               <p className="muted">
                 No enterprise policies yet. Requests fall through to deployment defaults ({props.status.defaultEffect}).
@@ -1548,7 +1720,7 @@ const client = new Anthropic({
 
       {tab === "budgets" && props.canReadBudgets && (
         <div>
-          {bgtError && <div className="gw-error">{bgtError}</div>}
+          {bgtError && <div className="gw-error" role="alert">{bgtError}</div>}
 
           {budgets.length > 0 ? (
             <div className="gw-budget-grid">
@@ -1747,8 +1919,7 @@ const client = new Anthropic({
           onRangeChange={(r, c) => void loadRange(r, c)}
           onMonthChange={(m) => void loadMonth(m)}
           onInspectTraffic={(callerValue) => {
-            setFilterCaller(callerValue);
-            setTab("overview");
+            void viewCallerEvents(callerValue);
           }}
         />
       )}
@@ -1788,13 +1959,13 @@ const client = new Anthropic({
           </p>
 
           <h3 style={{ fontSize: 14, marginBottom: 4 }}>curl</h3>
-          <pre className="gw-code">{curlSnippet}</pre>
+          <CopyBlock code={curlSnippet} />
 
           <h3 style={{ fontSize: 14, marginBottom: 4 }}>OpenAI SDK (TypeScript)</h3>
-          <pre className="gw-code">{openaiSnippet}</pre>
+          <CopyBlock code={openaiSnippet} />
 
           <h3 style={{ fontSize: 14, marginBottom: 4 }}>Anthropic SDK (TypeScript)</h3>
-          <pre className="gw-code">{anthropicSnippet}</pre>
+          <CopyBlock code={anthropicSnippet} />
 
           {props.status.otlpHttpEndpoint && (
             <>
@@ -1806,16 +1977,20 @@ const client = new Anthropic({
               </p>
 
               <h4 style={{ fontSize: 13.5, marginBottom: 4 }}>Claude Code (OTel logs and metrics)</h4>
-              <pre className="gw-code">{`export CLAUDE_CODE_ENABLE_TELEMETRY=1
+              <CopyBlock
+                code={`export CLAUDE_CODE_ENABLE_TELEMETRY=1
 export OTEL_LOGS_EXPORTER=otlp
 export OTEL_METRICS_EXPORTER=otlp
 export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
 export OTEL_EXPORTER_OTLP_ENDPOINT="${props.status.otlpHttpEndpoint}"
-export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer $JENNAH_GATEWAY_TOKEN"`}</pre>
+export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer $JENNAH_GATEWAY_TOKEN"`}
+              />
 
               <h4 style={{ fontSize: 13.5, marginBottom: 4 }}>Claude Platform Console (server-side traces)</h4>
-              <pre className="gw-code">{`Endpoint: ${props.status.otlpHttpEndpoint}/v1/traces
-Header:   Authorization: Bearer $JENNAH_GATEWAY_TOKEN`}</pre>
+              <CopyBlock
+                code={`Endpoint: ${props.status.otlpHttpEndpoint}/v1/traces
+Header:   Authorization: Bearer $JENNAH_GATEWAY_TOKEN`}
+              />
             </>
           )}
         </section>

@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { requireIdentity } from "@/lib/guard";
 import * as backend from "@/lib/backend";
@@ -11,6 +12,15 @@ import LocalTime from "@/components/LocalTime";
 import MemoryInspector from "@/components/MemoryInspector";
 
 export const dynamic = "force-dynamic";
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}): Promise<Metadata> {
+  const { id } = await params;
+  return { title: `${id} — Subjects` };
+}
 
 export default async function SubjectDetailPage({
   params,

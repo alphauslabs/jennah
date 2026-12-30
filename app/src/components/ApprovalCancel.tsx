@@ -32,7 +32,7 @@ export default function ApprovalCancel({ approvalId }: { approvalId: string }) {
       <button className="btn danger small" type="button" onClick={cancel} disabled={busy}>
         {busy ? "Withdrawing…" : "Withdraw"}
       </button>
-      {error && <div className="ds-form-error">{error}</div>}
+      {error && <div className="ds-form-error" role="alert">{error}</div>}
     </>
   );
 }

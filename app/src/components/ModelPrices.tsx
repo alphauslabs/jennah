@@ -200,7 +200,7 @@ export default function ModelPrices({
         {saved && <p role="status">{saved}</p>}
 
         {prices === null ? (
-          <p className="gw-error">Model prices could not be loaded. Reload the page to try again.</p>
+          <p className="gw-error" role="alert">Model prices could not be loaded. Reload the page to try again.</p>
         ) : prices.length === 0 ? (
           <p className="muted">
             No enterprise price overrides yet. Traffic uses server and built-in default list prices (use{" "}

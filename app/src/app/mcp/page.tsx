@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { requireIdentity } from "@/lib/guard";
 import { capabilitiesFor } from "@/lib/perms";
@@ -6,6 +7,7 @@ import AppShell from "@/components/AppShell";
 import ConnectMcp from "@/components/ConnectMcp";
 import ConnectedMcpApps from "@/components/ConnectedMcpApps";
 
+export const metadata: Metadata = { title: "Connect via MCP" };
 export const dynamic = "force-dynamic";
 
 // /mcp: connect an MCP host to Jennah (rebuild-mcp-surface): choose the agents'

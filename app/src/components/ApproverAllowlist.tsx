@@ -134,7 +134,7 @@ export default function ApproverAllowlist({
           A domain allows every address at that domain, including ones created later.
         </p>
       )}
-      {error && <p className="ds-form-error">{error}</p>}
+      {error && <p className="ds-form-error" role="alert">{error}</p>}
     </section>
   );
 }
