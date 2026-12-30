@@ -28,7 +28,7 @@ Key constraints in `jnh/subcmds/`:
 
 **Decision:** Pass `out.GetDecisions()` into `printApproval` (or a sibling helper called from `approvalGetCmd`).
 
-- Columns in `decisionView`: `decisionId`, `approverId`, `decision` (`approve`, `reject`, `answer`), `actor` (user ID, or `"external"` when `actor_user_id` is empty), `via` (`"token"` if `via_token` else `"session"`), `decidedAt`, `comment` (truncated to 48 chars in table mode), and `answer` (`omitEmpty: true`, via `answerLabel`).
+- Columns in `decisionView`: `decisionId`, `approverId`, `decision` (`approve`, `reject`, `answer`), `actor` (user ID, or `"-"` when `actor_user_id` is empty, since token decisions do not record a user ID), `via` (`"token"` if `via_token` else `"session"`), `decidedAt`, `comment` (truncated to 48 chars in table mode), and `answer` (`omitEmpty: true`, via `answerLabel`).
 - Table mode prints the decisions section only when `len(decisions) > 0` so pending approvals stay unchanged.
 - `-o ndjson` emits `streamTagged("decision", decisions)` after `"approver"`.
 - `--fields` and `-o name` continue targeting `approvalView` only, preserving existing script compatibility.

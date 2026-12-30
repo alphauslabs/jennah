@@ -147,6 +147,155 @@ func TestApprovalStreamTagsEachSection(t *testing.T) {
 	}
 }
 
+// runGet runs `jnh approvals get` against a server answering with body.
+func runGet(t *testing.T, p presentation, body string) string {
+	t.Helper()
+	resetPresentation(t)
+	pres = p
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/v1/approvals/ap-1" {
+			t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
+		}
+		fmt.Fprint(w, body)
+	}))
+	t.Cleanup(srv.Close)
+	params.APIKey, params.Endpoint = "jennah_sk_test", srv.URL
+	t.Cleanup(func() { params.APIKey, params.Endpoint = "", "" })
+
+	var err error
+	out := captureStdout(t, func() {
+		cmd := ApprovalsCmd()
+		cmd.SetArgs([]string{"get", "ap-1"})
+		cmd.SilenceUsage, cmd.SilenceErrors = true, true
+		err = cmd.Execute()
+	})
+	if err != nil {
+		t.Fatalf("get: %v", err)
+	}
+	return out
+}
+
+const undecidedGet = `{"approval":{"approvalId":"ap-1","kind":"APPROVAL_KIND_APPROVAL","title":"Refund","status":"APPROVAL_STATUS_PENDING",
+	"approvers":[{"approverId":"apr-1","email":"boss@example.com"},{"approverId":"apr-2","email":"client@partner.com","isExternal":true}]}}`
+
+// The long comment runs past the cell limit, and its tail must survive in the
+// structured formats.
+var decidedGet = strings.TrimSuffix(undecidedGet, "}") + `,"decisions":[
+	{"decisionId":"dec-1","approverId":"apr-1","decision":"DECISION_VALUE_APPROVE","actorUserId":"user-7","decidedAt":"2026-12-01T10:00:00Z",
+	 "comment":"Checked against the invoice and the original order, all of it matches"},
+	{"decisionId":"dec-2","approverId":"apr-2","decision":"DECISION_VALUE_REJECT","viaToken":true,"decidedAt":"2026-12-01T11:00:00Z"}]}`
+
+// rowFields returns the fields of the table row that starts with id.
+func rowFields(t *testing.T, out, id string) []string {
+	t.Helper()
+	for _, line := range strings.Split(out, "\n") {
+		if strings.HasPrefix(line, id+" ") {
+			return strings.Fields(line)
+		}
+	}
+	t.Fatalf("no row for %s:\n%s", id, out)
+	return nil
+}
+
+func TestApprovalGetRendersDecisions(t *testing.T) {
+	out := runGet(t, presentation{format: FormatTable}, decidedGet)
+	if strings.Index(out, "DECISION ID") < strings.Index(out, "client@partner.com") {
+		t.Errorf("decisions are not below the approvers:\n%s", out)
+	}
+	if got := strings.Join(rowFields(t, out, "dec-1")[1:6], " "); got != "apr-1 approve user-7 session 2026-12-01T10:00:00Z" {
+		t.Errorf("dec-1 = %q", got)
+	}
+	if got := strings.Join(rowFields(t, out, "dec-2")[1:6], " "); got != "apr-2 reject - token 2026-12-01T11:00:00Z" {
+		t.Errorf("dec-2 = %q", got)
+	}
+	if !strings.Contains(out, "Checked against the invoice") || strings.Contains(out, "all of it matches") {
+		t.Errorf("the comment is not truncated:\n%s", out)
+	}
+	if strings.Contains(out, "ANSWER") {
+		t.Errorf("an approval shows an answer column:\n%s", out)
+	}
+
+	// An internal approver deciding via emailed link also has an empty
+	// actorUserId; ACTOR must show "-", not mislabel them as "external".
+	internalViaToken := strings.TrimSuffix(undecidedGet, "}") + `,"decisions":[
+		{"decisionId":"dec-3","approverId":"apr-1","decision":"DECISION_VALUE_APPROVE","viaToken":true,"decidedAt":"2026-12-01T12:00:00Z"}]}`
+	out = runGet(t, presentation{format: FormatTable}, internalViaToken)
+	if got := strings.Join(rowFields(t, out, "dec-3")[1:6], " "); got != "apr-1 approve - token 2026-12-01T12:00:00Z" {
+		t.Errorf("dec-3 = %q", got)
+	}
+}
+
+func TestApprovalGetRendersQuestionAnswer(t *testing.T) {
+	out := runGet(t, presentation{format: FormatTable}, `{"approval":{"approvalId":"ap-1","kind":"APPROVAL_KIND_QUESTION","status":"APPROVAL_STATUS_ANSWERED"},
+		"decisions":[{"decisionId":"dec-1","approverId":"apr-1","decision":"DECISION_VALUE_ANSWER","actorUserId":"user-7",
+		"answer":{"choiceIds":["canary"],"choiceLabels":["Canary first"],"text":"ship monday"}}]}`)
+	row := strings.Join(rowFields(t, out, "dec-1"), " ")
+	if !strings.Contains(row, "answer user-7") || !strings.HasSuffix(row, `Canary first (canary); "ship monday"`) {
+		t.Errorf("row = %q, want the answer", row)
+	}
+}
+
+// With nobody having decided, get prints what create prints.
+func TestApprovalGetWithoutDecisionsIsUnchanged(t *testing.T) {
+	var resp approvalpb.GetApprovalResponse
+	if err := protojson.Unmarshal([]byte(undecidedGet), &resp); err != nil {
+		t.Fatal(err)
+	}
+	for _, format := range []Format{FormatTable, FormatNDJSON} {
+		got := runGet(t, presentation{format: format}, undecidedGet)
+		want := captureStdout(t, func() {
+			if err := printApproval(resp.GetApproval(), &resp); err != nil {
+				t.Fatal(err)
+			}
+		})
+		if got != want {
+			t.Errorf("%s output = %q, want %q", format, got, want)
+		}
+	}
+}
+
+func TestApprovalGetStructuredDecisions(t *testing.T) {
+	out := runGet(t, presentation{format: FormatNDJSON}, decidedGet)
+	var sections []string
+	for _, line := range strings.Split(strings.TrimSpace(out), "\n") {
+		var rec struct {
+			Section string `json:"section"`
+		}
+		if err := json.Unmarshal([]byte(line), &rec); err != nil {
+			t.Fatalf("line does not parse on its own: %v", err)
+		}
+		sections = append(sections, rec.Section)
+	}
+	if got := strings.Join(sections, " "); got != "approval approver approver decision decision" {
+		t.Errorf("sections = %q", got)
+	}
+	if !strings.Contains(out, "all of it matches") {
+		t.Errorf("the streamed comment is truncated:\n%s", out)
+	}
+
+	// One JSON document, with the decisions in it once.
+	out = runGet(t, presentation{format: FormatJSON}, decidedGet)
+	var doc approvalpb.GetApprovalResponse
+	if err := protojson.Unmarshal([]byte(out), &doc); err != nil {
+		t.Fatalf("json output is not the response: %v\n%s", err, out)
+	}
+	if len(doc.GetDecisions()) != 2 {
+		t.Errorf("json carries %d decisions, want 2", len(doc.GetDecisions()))
+	}
+}
+
+func TestApprovalGetProjectionLeavesOutDecisions(t *testing.T) {
+	for _, format := range []Format{FormatTable, FormatJSON, FormatNDJSON} {
+		out := runGet(t, presentation{format: format, fields: []string{"approvalId", "status"}}, decidedGet)
+		if !strings.Contains(out, "ap-1") || strings.Contains(out, "dec-1") {
+			t.Errorf("%s projection = %q, want approval fields alone", format, out)
+		}
+	}
+	if out := runGet(t, presentation{format: FormatName}, decidedGet); strings.TrimSpace(out) != "ap-1" {
+		t.Errorf("-o name = %q, want only the approval id", out)
+	}
+}
+
 // TestApproverViewPublishesNoToken verifies no output format can present a
 // decision token. The platform stores tokens as hashes and returns none, so a
 // column that looked like one would teach a caller to look where nothing is.
