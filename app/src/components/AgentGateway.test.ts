@@ -164,3 +164,19 @@ test("Gateway Overview and Users tables right-align numeric columns and format c
     assert.match(usersSrc, new RegExp(`<th className="gw-num">\\s*<button[^>]*onClick=\\{\\(\\) => toggleSort\\([^)]+\\)\\}>\\s*${label}`));
   }
 });
+
+test("GatewayUsers omits member and external pills while keeping former member and api key labels", () => {
+  const usersSrc = readFileSync(new URL("./GatewayUsers.tsx", import.meta.url), "utf8");
+  const fnMatch = usersSrc.match(/function userKindLabel[\s\S]*?\n\}/);
+  assert.ok(fnMatch, "userKindLabel helper must exist in GatewayUsers.tsx");
+  const fnBody = fnMatch[0];
+
+  assert.match(fnBody, /case "former_member":\s*return "former member";/);
+  assert.match(fnBody, /case "unattributed_key":\s*return "api key";/);
+  assert.match(fnBody, /case "member":\s*case "external_actor":\s*return null;/);
+  assert.doesNotMatch(fnBody, /return "member"/);
+  assert.doesNotMatch(fnBody, /return "external"/);
+
+  assert.match(usersSrc, /\{kindLabel && <span className="gw-pill gw-pill-muted">\{kindLabel\}<\/span>\}/);
+  assert.match(usersSrc, /\{drawerKindLabel && <span className="gw-pill gw-pill-muted">\{drawerKindLabel\}<\/span>\}/);
+});
