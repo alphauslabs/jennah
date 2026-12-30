@@ -119,7 +119,7 @@ Choose a provider config below for `agentgateway` v1.8.1. Every config keeps pro
 
 === "Amazon Bedrock"
 
-    Set `JENNAH_GATEWAY_TOKEN` and `AWS_REGION`, and give the gateway AWS credentials (an IAM task role on ECS, or `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, and `AWS_SESSION_TOKEN` locally).
+    Set `JENNAH_GATEWAY_TOKEN` and `AWS_REGION`, and give the gateway AWS credentials (an IAM task role on ECS, or `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, and `AWS_SESSION_TOKEN` locally). Mapping `/v1/chat/completions`, `/v1/messages`, and `/v1/messages/count_tokens` lets one route serve OpenAI-compatible SDKs, LibreChat, Anthropic SDKs, and Claude Code on Bedrock.
 
     ```yaml title="agentgateway.yaml"
     frontendPolicies:
@@ -198,6 +198,11 @@ Choose a provider config below for `agentgateway` v1.8.1. Every config keeps pro
                           ? json(request.body).params.name : ""
                       }
               failureMode: deny
+            ai:
+              routes:
+                "/v1/chat/completions": completions
+                "/v1/messages": messages
+                "/v1/messages/count_tokens": anthropicTokenCount
             backendAuth:
               aws: {}
           backends:
@@ -646,6 +651,109 @@ Choose a provider config below for `agentgateway` v1.8.1. Every config keeps pro
       cr.agentgateway.dev/agentgateway:v1.8.1 -f /config.yaml
     ```
 
+=== "Anthropic"
+
+    Set `JENNAH_GATEWAY_TOKEN` and `ANTHROPIC_API_KEY` in the gateway's environment for pay-as-you-go direct Anthropic API billing (`api.anthropic.com`). Matching `pathPrefix: /v1/messages` covers both `/v1/messages` and `/v1/messages/count_tokens`, and lets you place this route above an OpenAI `/v1/` route in the same gateway. `maxBufferSize` is set to 16 MiB (`16777216`) for coding agents such as Claude Code with large context windows.
+
+    ```yaml title="agentgateway.yaml"
+    frontendPolicies:
+      http:
+        # Longest request the gateway can check. A longer one
+        # is refused.
+        maxBufferSize: 16777216
+      tracing:
+        host: jennah-gw.example.com:443
+        policies:
+          backendTLS: {}
+          requestHeaderModifier:
+            set:
+              x-jennah-gateway-secret: "$JENNAH_GATEWAY_TOKEN"
+        protocol: grpc
+        randomSampling: true
+        clientSampling: true
+        parentNotSampled: true
+        attributes:
+          x-jennah-org-id: "extauthz.org_id"
+          x-jennah-actor-id: "extauthz.actor_id"
+          x-jennah-auth-type: "extauthz.auth_type"
+          x-jennah-key-id: "extauthz.key_id"
+          x-jennah-role: "extauthz.role"
+          x-jennah-policy-id: "extauthz.policy_id"
+          x-jennah-model: "extauthz.model"
+          x-jennah-mcp-tool: "extauthz.mcp_tool"
+          x-jennah-capture-dataset: "extauthz.capture_dataset"
+          x-jennah-capture-bodies: "extauthz.capture_bodies"
+
+    binds:
+    - port: 3000
+      listeners:
+      - routes:
+        - name: anthropic
+          matches:
+          - path:
+              pathPrefix: /v1/messages
+          policies:
+            # Give every route you add this extAuthz block.
+            extAuthz:
+              host: jennah-gw.example.com:443
+              policies:
+                backendTLS: {}
+                requestHeaderModifier:
+                  set:
+                    x-jennah-gateway-secret: "$JENNAH_GATEWAY_TOKEN"
+                # Holding a call for approval takes a few seconds.
+                # The default timeout is shorter, and a check that
+                # times out is refused.
+                http:
+                  requestTimeout: 10s
+              protocol:
+                grpc:
+                  context:
+                    jennah.request_source: metadata
+                  metadata:
+                    # Do not wrap this in default(...): it would
+                    # hide a body the gateway could not read, and
+                    # the request would go unchecked.
+                    jennah.request: |
+                      size(request.body) == 0
+                      ? {"body": "empty"}
+                      : type(json(request.body)) != map
+                      ? {"body": "other"}
+                      : {
+                        "body": "object",
+                        "model": has(json(request.body).model)
+                          ? json(request.body).model : "",
+                        "jsonrpc": has(json(request.body).jsonrpc)
+                          ? json(request.body).jsonrpc : "",
+                        "method": has(json(request.body).method)
+                          ? json(request.body).method : "",
+                        "tool": has(json(request.body).params)
+                          && has(json(request.body).params.name)
+                          ? json(request.body).params.name : ""
+                      }
+              failureMode: deny
+            ai:
+              routes:
+                "/v1/messages": messages
+                "/v1/messages/count_tokens": anthropicTokenCount
+            backendAuth:
+              key: "$ANTHROPIC_API_KEY"
+          backends:
+          - ai:
+              name: anthropic
+              provider:
+                anthropic: {}
+    ```
+
+    To try it locally with Docker:
+
+    ```bash
+    docker run --rm -p 3000:3000 \
+      -e JENNAH_GATEWAY_TOKEN -e ANTHROPIC_API_KEY \
+      -v "$PWD/agentgateway.yaml:/config.yaml:ro" \
+      cr.agentgateway.dev/agentgateway:v1.8.1 -f /config.yaml
+    ```
+
 A route without the `extAuthz` block is not checked at all, so give every route you add the same block. You can combine multiple providers in one gateway by adding routes under distinct path prefixes and setting all referenced environment variables.
 
 If you are running against the local Docker Compose stack (`deploy/postgres`) without `publicControlPlaneURL`, use `host: jennah:8085`, omit `backendTLS: {}`, and pass `--network postgres_default -p 3002:3000` to `docker run` so it can resolve `jennah` without conflicting with the stack's own gateway on port 3000.
@@ -796,36 +904,24 @@ client = OpenAI(
 
 Or set `OPENAI_BASE_URL=https://agw.internal/v1` and `OPENAI_API_KEY` to the Jennah API key.
 
-**Anthropic SDKs and Claude Code** work against either the Anthropic route below (add it to `routes` above the `llm` route, with the `extAuthz` block from the `llm` route, and set `ANTHROPIC_API_KEY` in the gateway's environment) or the Vertex AI `/v1/messages` route (no `ANTHROPIC_API_KEY` required on the gateway):
-
-```yaml title="Anthropic route"
-    - name: anthropic
-      matches:
-      - path:
-          pathPrefix: /v1/messages
-      policies:
-        # Add the extAuthz block from the llm route here.
-        backendAuth:
-          key: "$ANTHROPIC_API_KEY"
-      backends:
-      - ai:
-          name: anthropic
-          provider:
-            anthropic: {}
-```
-
-Then:
+**Anthropic SDKs and Claude Code (pay-as-you-go API mode)** work against any `/v1/messages` provider tab in [Run agentgateway](#3-run-agentgateway): **Anthropic** (direct `ANTHROPIC_API_KEY` on the gateway), **Amazon Bedrock**, **GCP Vertex AI**, or **Azure OpenAI / AI Foundry** (the cloud tabs require no `ANTHROPIC_API_KEY` on the gateway). For Claude Code sessions with large context windows, raise `maxBufferSize` to `16777216` (16 MiB) in `agentgateway.yaml`.
 
 ```bash
 export ANTHROPIC_BASE_URL=https://agw.internal
-# sent as Authorization: Bearer
+# sent as Authorization: Bearer; switches Claude Code to API mode
 export ANTHROPIC_AUTH_TOKEN="$JENNAH_API_KEY"
 # Optional: include when routing through an edge WAF header gate
 export ANTHROPIC_CUSTOM_HEADERS="X-Gateway-Edge: <EDGE_HEADER_SECRET>"
+# Optional: override model IDs for Bedrock inference profiles, Vertex AI, or Azure Foundry
+# export ANTHROPIC_MODEL="global.anthropic.claude-sonnet-4-5-20250929-v1:0"
+# export ANTHROPIC_SMALL_FAST_MODEL="global.anthropic.claude-haiku-4-5-20251001-v1:0"
 claude
 ```
 
-With the Anthropic SDKs, pass `base_url="https://agw.internal"` and the Jennah API key as `api_key`.
+With the Anthropic SDKs, pass `base_url="https://agw.internal"` (no trailing `/v1`) and the Jennah API key as `api_key`.
+
+!!! info "Pay-as-you-go API vs. Claude Pro, Max, Team, or Enterprise seat subscriptions"
+    Setting `ANTHROPIC_AUTH_TOKEN` puts Claude Code into pay-as-you-go API mode, where `agentgateway` supplies the upstream provider credential and Jennah enforces inline policies and USD budgets. Claude Pro, Max, Team, and Enterprise seat subscriptions authenticate with a `claude.ai` OAuth token in `Authorization`, which Jennah's `ext_authz` strips and rejects as an unknown Jennah credential. For seat-billed Claude Code deployments, keep the native subscription login and combine [Claude Code passive OTLP telemetry](#claude-code-client-side-otel-logs-metrics-and-traces) with inline `agentgateway` routes for your internal MCP servers.
 
 **Google Antigravity (`agy` CLI 1.2.15+, App, and IDE extensions)** supports Enterprise Gateway mode against a `/v1beta/` Vertex AI or Gemini route using `wireProtocol: "genai"`. Add the following to `~/.gemini/config/config.json` (no `sudo` or MDM required; omit `customHeaders` when no edge WAF header is used):
 
