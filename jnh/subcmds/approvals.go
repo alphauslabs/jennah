@@ -300,7 +300,10 @@ func approvalGetCmd() *cobra.Command {
 			}); err != nil {
 				return err
 			}
-			return printApproval(out.GetApproval(), &out)
+			if err := printApproval(out.GetApproval(), &out); err != nil {
+				return err
+			}
+			return printDecisions(&out)
 		},
 	}
 }
@@ -820,6 +823,83 @@ func printApproval(a *approvalpb.Approval, raw proto.Message) error {
 		empty:  "No approvers are recorded on this request.",
 		footer: approverFooter,
 	})
+}
+
+// decisionView is how one recorded decision presents: who decided, what they
+// said, and whether they were signed in or followed an emailed link.
+var decisionView = view[*approvalpb.ApprovalDecision]{
+	id: "decisionId",
+	cols: []column[*approvalpb.ApprovalDecision]{
+		{name: "decisionId", header: "DECISION ID", value: func(d *approvalpb.ApprovalDecision) string { return d.GetDecisionId() }},
+		{name: "approverId", header: "APPROVER", value: func(d *approvalpb.ApprovalDecision) string { return d.GetApproverId() }},
+		{name: "decision", header: "DECISION", value: func(d *approvalpb.ApprovalDecision) string {
+			return decisionValueLabel(d.GetDecision())
+		}},
+		{name: "actor", header: "ACTOR", value: func(d *approvalpb.ApprovalDecision) string {
+			// Only a member has a user id. The approver id identifies anyone else.
+			if d.GetActorUserId() == "" {
+				return "external"
+			}
+			return d.GetActorUserId()
+		}},
+		{name: "via", header: "VIA", value: func(d *approvalpb.ApprovalDecision) string {
+			if d.GetViaToken() {
+				return "token"
+			}
+			return "session"
+		}},
+		{name: "decidedAt", header: "DECIDED", value: func(d *approvalpb.ApprovalDecision) string {
+			return dashIfEmpty(formatTimestamp(d.GetDecidedAt()))
+		}},
+		{name: "comment", header: "COMMENT", value: func(d *approvalpb.ApprovalDecision) string {
+			return dashIfEmpty(truncateCell(d.GetComment(), decisionCellMax))
+		}},
+		{name: "answer", header: "ANSWER", value: func(d *approvalpb.ApprovalDecision) string {
+			return dashIfEmpty(truncateCell(answerLabel(d.GetAnswer()), decisionCellMax))
+		}},
+	},
+}
+
+// decisionCellMax bounds the comment and answer cells, which are the approver's
+// own prose. The whole strings are in the verbatim output.
+const decisionCellMax = 48
+
+// printDecisions adds the decisions on record beneath what printApproval wrote.
+// Only a get returns them, so the other approval commands do not call this.
+//
+// It adds nothing under a projection, which selects approval fields, or in JSON,
+// where the response already printed carries them.
+func printDecisions(out *approvalpb.GetApprovalResponse) error {
+	decisions := out.GetDecisions()
+	if len(decisions) == 0 || pres.projecting() || pres.format == FormatJSON {
+		return nil
+	}
+	if pres.format == FormatNDJSON {
+		return streamTagged("decision", decisions)
+	}
+	v := decisionView
+	if out.GetApproval().GetKind() != approvalpb.ApprovalKind_APPROVAL_KIND_QUESTION {
+		v = v.without("answer")
+	}
+	sectionBreak()
+	return printListing(v, decisions, out, listNotes{})
+}
+
+// decisionValueLabel maps a decision to a friendly label, passing anything
+// unrecognized through as its enum name.
+func decisionValueLabel(v approvalpb.DecisionValue) string {
+	switch v {
+	case approvalpb.DecisionValue_DECISION_VALUE_APPROVE:
+		return "approve"
+	case approvalpb.DecisionValue_DECISION_VALUE_REJECT:
+		return "reject"
+	case approvalpb.DecisionValue_DECISION_VALUE_ANSWER:
+		return "answer"
+	case approvalpb.DecisionValue_DECISION_VALUE_UNSPECIFIED:
+		return "unknown"
+	default:
+		return v.String()
+	}
 }
 
 // approverFooter says what a delivery state does and does not assert, once,

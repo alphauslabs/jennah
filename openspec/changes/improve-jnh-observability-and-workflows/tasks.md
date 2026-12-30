@@ -2,7 +2,7 @@
 
 ## 1. Approval decisions rendering
 
-- [ ] 1.1 Add `decisionView` and extend `printApproval` / `approvalGetCmd` in `jnh/subcmds/approvals.go` to render `GetApprovalResponse.decisions` below approvers in table mode (when non-empty) and emit `"decision"` NDJSON records after `"approver"`, while keeping `-o json` verbatim and `--fields`/`-o name` targeting `Approval`. Verify with unit tests in `jnh/subcmds/approvals_test.go`.
+- [x] 1.1 Add `decisionView` and extend `printApproval` / `approvalGetCmd` in `jnh/subcmds/approvals.go` to render `GetApprovalResponse.decisions` below approvers in table mode (when non-empty) and emit `"decision"` NDJSON records after `"approver"`, while keeping `-o json` verbatim and `--fields`/`-o name` targeting `Approval`. Verify with unit tests in `jnh/subcmds/approvals_test.go`.
 
 ## 2. Gateway status and usage telemetry
 
