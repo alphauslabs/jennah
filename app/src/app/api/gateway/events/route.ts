@@ -11,7 +11,11 @@ export async function GET(req: NextRequest) {
   }
 
   const sp = req.nextUrl.searchParams;
-  const pageSize = Number(sp.get("pageSize") ?? "50") || 50;
+  const pageSizeRaw = Number(sp.get("pageSize") ?? "50");
+  const pageSize =
+    Number.isFinite(pageSizeRaw) && pageSizeRaw > 0
+      ? Math.min(Math.floor(pageSizeRaw), 200)
+      : 50;
   const freshParam = sp.get("fresh")?.trim().toLowerCase();
   const bypassCache = freshParam === "1" || freshParam === "true";
   try {

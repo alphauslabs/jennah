@@ -1,4 +1,5 @@
 import { NextRequest } from "next/server";
+import { requireSameOrigin } from "@/lib/http";
 import { handleMcpConnect } from "@/lib/mcpconnecthandler";
 
 // POST /api/mcp-connect
@@ -8,5 +9,7 @@ import { handleMcpConnect } from "@/lib/mcpconnecthandler";
 // datasets named, and returns the endpoint URL with the write target and approval
 // policy, if any.
 export async function POST(req: NextRequest) {
+  const csrf = requireSameOrigin(req);
+  if (csrf) return csrf;
   return handleMcpConnect(req);
 }

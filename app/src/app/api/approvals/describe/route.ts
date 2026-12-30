@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { requireSameOrigin } from "@/lib/http";
 import * as backend from "@/lib/backend";
 
 // POST /api/approvals/describe  { token }
@@ -20,6 +21,8 @@ import * as backend from "@/lib/backend";
 // Read-only: fetching this changes nothing and spends nothing, so a mail scanner
 // that follows the emailed link leaves the approval exactly as it found it.
 export async function POST(req: NextRequest) {
+  const csrf = requireSameOrigin(req);
+  if (csrf) return csrf;
   let token = "";
   try {
     const body = await req.json();

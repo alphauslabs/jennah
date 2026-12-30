@@ -216,6 +216,8 @@ export function loginRedirectURL(provider: Provider, cfg: AppConfig = getConfig(
   return `${cfg.backendPublicBaseURL}/auth/${provider}/login?${params.toString()}`;
 }
 
+const FETCH_TIMEOUT_MS = 15_000;
+
 async function postJSON(path: string, body: unknown, bearer?: string): Promise<Response> {
   const cfg = getConfig();
   const headers: Record<string, string> = { "Content-Type": "application/json" };
@@ -225,6 +227,7 @@ async function postJSON(path: string, body: unknown, bearer?: string): Promise<R
     headers,
     body: JSON.stringify(body),
     cache: "no-store",
+    signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
   });
 }
 
@@ -237,7 +240,11 @@ async function getMaybeAuthed(
   const cfg = getConfig();
   const headers: Record<string, string> = {};
   if (bearer) headers["Authorization"] = `Bearer ${bearer}`;
-  return fetch(`${cfg.backendBaseURL}${path}`, { headers, cache: "no-store" });
+  return fetch(`${cfg.backendBaseURL}${path}`, {
+    headers,
+    cache: "no-store",
+    signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+  });
 }
 
 // --- The platform, through the SDK --------------------------------------------
@@ -370,6 +377,7 @@ export async function rippleLogin(
       response_mode: "code",
     }),
     cache: "no-store",
+    signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
   });
   let body: unknown = null;
   try {
@@ -391,6 +399,7 @@ export async function rippleEmailCode(username: string, clientIp: string): Promi
     headers,
     body: JSON.stringify({ username }),
     cache: "no-store",
+    signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
   });
   return res.status;
 }
@@ -1527,7 +1536,7 @@ export async function updateRole(
 // hard-fails (400 FailedPrecondition) when the role is still assigned to a
 // member; the caller must reassign those members first.
 export async function deleteRole(accessToken: string, roleId: string): Promise<void> {
-  await rpc(accessToken, "auth", "deleteRole", { role_id: roleId }, "delete role failed", "reason");
+  await rpc(accessToken, "auth", "deleteRole", { role_id: roleId }, "delete role failed", "message");
 }
 
 function normalizePermission(o: unknown): Permission {
@@ -2088,7 +2097,7 @@ export async function createDataset(
     // member-equivalent default scope, which is not the same as naming no scopes.
     if (apiKeyScopes.length > 0) body.api_key_scopes = apiKeyScopes;
   }
-  const j = await rpc(accessToken, "datasets", "createDataset", body, "create dataset failed", "reason");
+  const j = await rpc(accessToken, "datasets", "createDataset", body, "create dataset failed", "message");
   return {
     dataset: normalizeDataset(pick(j, "dataset", "dataset", {})),
     apiKeySecret: pick(j, "apiKeySecret", "api_key_secret", ""),
@@ -2704,7 +2713,7 @@ export async function addApprover(
   kind: "ALLOWLIST_KIND_EMAIL" | "ALLOWLIST_KIND_DOMAIN",
   value: string,
 ): Promise<ApproverAllowlistEntry> {
-  const j = await rpc(accessToken, "approvals", "addApprover", { kind, value }, "add approver failed", "reason");
+  const j = await rpc(accessToken, "approvals", "addApprover", { kind, value }, "add approver failed", "message");
   return normalizeAllowlistEntry(pick(j, "entry", "entry", {}));
 }
 
@@ -2783,7 +2792,7 @@ export async function declareMemoryVocabulary(
     "declareMemoryVocabulary",
     body,
     "declare memory vocabulary failed",
-    "reason",
+    "message",
   );
   return normalizeVocabulary(j["vocabulary"]);
 }
@@ -2999,7 +3008,7 @@ export async function upsertGatewayBudget(
       enabled: input.enabled,
     },
     "upsert gateway budget failed",
-    "reason",
+    "message",
   );
   return normalizeBudget(j["budget"]);
 }
@@ -3406,27 +3415,27 @@ function normalizeEnterpriseDomain(raw: unknown): EnterpriseDomain {
 }
 
 export async function listEnterpriseDomains(accessToken: string): Promise<EnterpriseDomain[]> {
-  const j = await rpc(accessToken, "auth", "listEnterpriseDomains", {}, "list domains failed", "reason");
+  const j = await rpc(accessToken, "auth", "listEnterpriseDomains", {}, "list domains failed", "message");
   const rows = pick<unknown[]>(j, "domains", "domains", []);
   return rows.map(normalizeEnterpriseDomain);
 }
 
 export async function addEnterpriseDomain(accessToken: string, domain: string): Promise<EnterpriseDomain> {
-  const j = await rpc(accessToken, "auth", "addEnterpriseDomain", { domain }, "add domain failed", "reason");
+  const j = await rpc(accessToken, "auth", "addEnterpriseDomain", { domain }, "add domain failed", "message");
   return normalizeEnterpriseDomain(pick(j, "domain", "domain", {}));
 }
 
 export async function verifyEnterpriseDomain(accessToken: string, domainId: string): Promise<EnterpriseDomain> {
-  const j = await rpc(accessToken, "auth", "verifyEnterpriseDomain", { domainId }, "verify domain failed", "reason");
+  const j = await rpc(accessToken, "auth", "verifyEnterpriseDomain", { domainId }, "verify domain failed", "message");
   return normalizeEnterpriseDomain(pick(j, "domain", "domain", {}));
 }
 
 export async function removeEnterpriseDomain(accessToken: string, domainId: string): Promise<void> {
-  await rpc(accessToken, "auth", "removeEnterpriseDomain", { domainId }, "remove domain failed", "reason");
+  await rpc(accessToken, "auth", "removeEnterpriseDomain", { domainId }, "remove domain failed", "message");
 }
 
 export async function listJoinableEnterprises(accessToken: string): Promise<JoinableEnterprise[]> {
-  const j = await rpc(accessToken, "auth", "listJoinableEnterprises", {}, "list joinable enterprises failed", "reason");
+  const j = await rpc(accessToken, "auth", "listJoinableEnterprises", {}, "list joinable enterprises failed", "message");
   const rows = pick<unknown[]>(j, "enterprises", "enterprises", []);
   return rows.map((raw) => {
     const o = (raw ?? {}) as Record<string, unknown>;
@@ -3448,7 +3457,7 @@ export async function joinEnterpriseByDomain(
     "joinEnterpriseByDomain",
     { enterpriseId },
     "join enterprise failed",
-    "reason",
+    "message",
   );
   return {
     enterpriseId: pick(j, "enterpriseId", "enterprise_id", ""),

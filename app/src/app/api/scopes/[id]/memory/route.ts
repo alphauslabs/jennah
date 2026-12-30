@@ -63,7 +63,7 @@ export async function GET(
   }
 
   const { id } = await params;
-  const scopeId = decodeURIComponent(id).trim();
+  const scopeId = id.trim();
   if (!scopeId) {
     return NextResponse.json({ error: "invalid" }, { status: 400 });
   }

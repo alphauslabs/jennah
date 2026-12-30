@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import * as backend from "@/lib/backend";
-import { externalOrigin, safeLocalPath, RETURN_TO_COOKIE } from "@/lib/http";
+import { externalOrigin, safeLocalPath, RETURN_TO_COOKIE, LOGIN_PENDING_COOKIE } from "@/lib/http";
 import { PREF_ENTERPRISE_COOKIE } from "@/lib/landing";
 import { establishSession } from "@/lib/signin";
 
@@ -33,6 +33,9 @@ export async function GET(req: NextRequest) {
   if (!code) {
     return loginError("missing_code");
   }
+  if (req.cookies.get(LOGIN_PENDING_COOKIE)?.value !== "1") {
+    return loginError("invalid_state");
+  }
 
   let tokens: backend.TokenBundle;
   try {
@@ -49,5 +52,6 @@ export async function GET(req: NextRequest) {
 
   const res = NextResponse.redirect(new URL(dest, origin));
   res.cookies.delete(RETURN_TO_COOKIE); // consumed
+  res.cookies.delete(LOGIN_PENDING_COOKIE); // consumed
   return res;
 }

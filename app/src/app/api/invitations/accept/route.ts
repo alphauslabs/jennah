@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/session";
 import { freshAccessToken } from "@/lib/auth";
+import { requireSameOrigin } from "@/lib/http";
 import * as backend from "@/lib/backend";
 
 // POST /api/invitations/accept  { token }
@@ -9,6 +10,8 @@ import * as backend from "@/lib/backend";
 // this is available to any authenticated caller. Returns the joined enterprise
 // and granted role; the caller then switches into it via /api/auth/switch.
 export async function POST(req: NextRequest) {
+  const csrf = requireSameOrigin(req);
+  if (csrf) return csrf;
   const session = await getSession();
   const token = await freshAccessToken(session);
   if (!token) {
@@ -30,9 +33,20 @@ export async function POST(req: NextRequest) {
     const r = await backend.acceptInvitation(token, inviteToken);
     return NextResponse.json(r);
   } catch (e) {
-    // A missing/expired/revoked/used invite is a clean 404 from the backend.
-    if (e instanceof backend.BackendError && e.status === 404) {
-      return NextResponse.json({ error: "invalid_invite" }, { status: 404 });
+    if (e instanceof backend.BackendError) {
+      // A missing/expired/revoked/used invite is a clean 404 from the backend.
+      if (e.status === 404) {
+        return NextResponse.json({ error: "invalid_invite" }, { status: 404 });
+      }
+      if (e.status === 403) {
+        return NextResponse.json({ error: "forbidden" }, { status: 403 });
+      }
+      if (e.status === 409) {
+        return NextResponse.json({ error: "conflict" }, { status: 409 });
+      }
+      if (e.status === 400) {
+        return NextResponse.json({ error: "invalid_invite" }, { status: 400 });
+      }
     }
     return NextResponse.json({ error: "accept_failed" }, { status: 502 });
   }

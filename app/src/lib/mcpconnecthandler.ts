@@ -33,11 +33,14 @@ export async function handleMcpConnect(req: NextRequest): Promise<NextResponse> 
   const plan = mcpKeyRequest(parsed.value);
   try {
     const { secret, key } = await backend.createApiKey(token, plan.label, undefined, plan.selectors, plan.scopes);
-    return NextResponse.json({
-      secret,
-      key,
-      url: mcpEndpointUrl(publicApiBase(process.env.JENNAH_PUBLIC_API_BASE), parsed.value),
-    });
+    return NextResponse.json(
+      {
+        secret,
+        key,
+        url: mcpEndpointUrl(publicApiBase(process.env.JENNAH_PUBLIC_API_BASE), parsed.value),
+      },
+      { headers: { "Cache-Control": "no-store" } },
+    );
   } catch (e) {
     // The platform's refusal names what the caller may not confer (reach over the
     // agent or a dataset, or a permission), so it is passed through as the key

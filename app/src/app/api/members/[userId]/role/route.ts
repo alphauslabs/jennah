@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/session";
 import { freshAccessToken } from "@/lib/auth";
+import { requireSameOrigin } from "@/lib/http";
 import * as backend from "@/lib/backend";
 
 // POST /api/members/{userId}/role  { role } | { customRoleId }
@@ -11,6 +12,8 @@ export async function POST(
   req: NextRequest,
   { params }: { params: Promise<{ userId: string }> },
 ) {
+  const csrf = requireSameOrigin(req);
+  if (csrf) return csrf;
   const session = await getSession();
   const token = await freshAccessToken(session);
   if (!token) {
@@ -22,19 +25,19 @@ export async function POST(
     return NextResponse.json({ error: "missing_user_id" }, { status: 400 });
   }
 
-  let assignment: backend.RoleAssignment = { role: "ROLE_MEMBER" };
+  let assignment: backend.RoleAssignment;
   try {
     const body = await req.json();
     const customRoleId = String(body?.customRoleId ?? "").trim();
     if (customRoleId) {
       assignment = { customRoleId };
+    } else if (body?.role === "ROLE_ADMIN" || body?.role === "ROLE_MEMBER") {
+      assignment = { role: body.role };
     } else {
-      assignment = {
-        role: body?.role === "ROLE_ADMIN" ? "ROLE_ADMIN" : "ROLE_MEMBER",
-      };
+      return NextResponse.json({ error: "invalid_role" }, { status: 400 });
     }
   } catch {
-    // invalid body → default member.
+    return NextResponse.json({ error: "invalid_json" }, { status: 400 });
   }
 
   try {

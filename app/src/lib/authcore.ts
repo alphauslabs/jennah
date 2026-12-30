@@ -2,6 +2,8 @@
 // Kept separate from auth.ts, guard.ts, and route handlers so Node's native
 // TypeScript test runner can test the real logic directly without Next.js.
 
+import { safeLocalPath } from "./httpcore";
+
 // Refresh slightly before actual expiry to avoid racing the boundary.
 export const REFRESH_SKEW_MS = 60_000;
 
@@ -178,19 +180,15 @@ export function sanitizeRefreshTarget(
   raw: string | null | undefined,
   fallback = "/",
 ): string {
-  if (
-    typeof raw !== "string" ||
-    !raw.startsWith("/") ||
-    raw.startsWith("//") ||
-    raw.startsWith("/\\")
-  ) {
+  const safe = safeLocalPath(raw, "");
+  if (!safe) {
     return fallback;
   }
-  const pathname = raw.split(/[?#]/, 1)[0];
+  const pathname = safe.split(/[?#]/, 1)[0];
   if (pathname === "/auth/refresh" || pathname === "/api" || pathname.startsWith("/api/")) {
     return fallback;
   }
-  return raw;
+  return safe;
 }
 
 // refreshPagePath builds the App Router bounce page URL for Server Component

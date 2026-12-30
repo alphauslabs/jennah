@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSession, isAuthenticated } from "@/lib/session";
 import { freshAccessToken } from "@/lib/auth";
+import { requireSameOrigin } from "@/lib/http";
 import * as backend from "@/lib/backend";
 import { parseDecideBody } from "@/lib/approvals";
 
@@ -24,6 +25,8 @@ import { parseDecideBody } from "@/lib/approvals";
 //
 // THE TOKEN IS NEVER LOGGED, for the same reason as the describe route.
 export async function POST(req: NextRequest) {
+  const csrf = requireSameOrigin(req);
+  if (csrf) return csrf;
   let raw: unknown = null;
   try {
     raw = await req.json();

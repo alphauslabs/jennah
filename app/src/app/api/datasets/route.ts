@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/session";
 import { freshAccessToken } from "@/lib/auth";
+import { requireSameOrigin } from "@/lib/http";
 import * as backend from "@/lib/backend";
 import { parseScopeList } from "@/lib/scopes";
 import { validateDatasetId } from "@/lib/selectors";
@@ -27,7 +28,7 @@ export async function GET(req: NextRequest) {
   try {
     const page = await backend.listDatasets(
       token,
-      Number.isFinite(size) && (size as number) > 0 ? size : undefined,
+      Number.isFinite(size) && (size as number) > 0 ? Math.min(Math.floor(size as number), 200) : undefined,
       pageToken,
     );
     return NextResponse.json(page);
@@ -49,6 +50,8 @@ export async function GET(req: NextRequest) {
 // enough shape for the client to say which action was refused rather than
 // flattening it to "create failed".
 export async function POST(req: NextRequest) {
+  const csrf = requireSameOrigin(req);
+  if (csrf) return csrf;
   const session = await getSession();
   const token = await freshAccessToken(session);
   if (!token) {
@@ -91,7 +94,7 @@ export async function POST(req: NextRequest) {
       createApiKey,
       apiKeyScopes,
     );
-    return NextResponse.json(created);
+    return NextResponse.json(created, { headers: { "Cache-Control": "no-store" } });
   } catch (e) {
     if (e instanceof backend.BackendError) {
       if (e.status === 409) {
@@ -112,7 +115,7 @@ export async function POST(req: NextRequest) {
         );
       }
       if (e.status === 400) {
-        return NextResponse.json({ error: "rejected", message: e.message }, { status: 400 });
+        return NextResponse.json({ error: "rejected", message: e.serverMessage }, { status: 400 });
       }
     }
     return NextResponse.json({ error: "create_failed" }, { status: 502 });

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/session";
 import { freshAccessToken } from "@/lib/auth";
+import { requireSameOrigin } from "@/lib/http";
 import * as backend from "@/lib/backend";
 import { parseScopeList } from "@/lib/scopes";
 import { normalizeSelectorSets, selectorNamespaces, type SelectorSets } from "@/lib/selectors";
@@ -38,6 +39,8 @@ export async function GET() {
 // plus its non-secret metadata. The browser calls this BFF route (never the
 // jennah backend directly); the access token stays server-side.
 export async function POST(req: NextRequest) {
+  const csrf = requireSameOrigin(req);
+  if (csrf) return csrf;
   const session = await getSession();
   const token = await freshAccessToken(session);
   if (!token) {
@@ -78,7 +81,7 @@ export async function POST(req: NextRequest) {
       selectors,
       scopes,
     );
-    return NextResponse.json({ secret, key });
+    return NextResponse.json({ secret, key }, { headers: { "Cache-Control": "no-store" } });
   } catch (e) {
     // Preserve the backend's status and its message rather than flattening every
     // failure to 502. Anti-escalation runs PER NAMESPACE, so a refusal already

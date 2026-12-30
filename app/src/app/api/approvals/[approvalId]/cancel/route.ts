@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/session";
 import { freshAccessToken } from "@/lib/auth";
+import { requireSameOrigin } from "@/lib/http";
 import * as backend from "@/lib/backend";
 
 // POST /api/approvals/{approvalId}/cancel
@@ -10,9 +11,11 @@ import * as backend from "@/lib/backend";
 // rather than a silent success: the caller asked to stop something that had
 // already happened, and needs to know which.
 export async function POST(
-  _req: NextRequest,
+  req: NextRequest,
   { params }: { params: Promise<{ approvalId: string }> },
 ) {
+  const csrf = requireSameOrigin(req);
+  if (csrf) return csrf;
   const { approvalId } = await params;
   const session = await getSession();
   const token = await freshAccessToken(session);

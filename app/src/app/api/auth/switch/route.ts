@@ -3,7 +3,7 @@ import { useSecureCookies } from "@/lib/config";
 import { getSession, isAuthenticated } from "@/lib/session";
 import { applyTokens } from "@/lib/auth";
 import * as backend from "@/lib/backend";
-import { externalOrigin, safeLocalPath } from "@/lib/http";
+import { externalOrigin, requireSameOrigin, safeLocalPath } from "@/lib/http";
 import {
   formatEnterprisePref,
   PREF_ENTERPRISE_COOKIE,
@@ -25,13 +25,20 @@ import {
 // there, leave any remembered enterprise alone), and the post-login chooser,
 // which lands on its own `return_to` and owns the preference cookie.
 export async function POST(req: NextRequest) {
+  const csrf = requireSameOrigin(req);
+  if (csrf) return csrf;
   const origin = externalOrigin(req);
   const session = await getSession();
   if (!isAuthenticated(session)) {
     return NextResponse.redirect(new URL("/login", origin), { status: 303 });
   }
 
-  const form = await req.formData();
+  let form: FormData;
+  try {
+    form = await req.formData();
+  } catch {
+    return NextResponse.json({ error: "invalid_form" }, { status: 400 });
+  }
   const enterpriseId = String(form.get("enterprise_id") || "");
   const fromPrompt = String(form.get("from_prompt") || "") === "1";
   const remember = form.get("remember") !== null;

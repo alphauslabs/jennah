@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/session";
 import { freshAccessToken } from "@/lib/auth";
+import { requireSameOrigin } from "@/lib/http";
 import * as backend from "@/lib/backend";
 import { namedScopeRefusal } from "@/lib/memoryscopes";
 
@@ -29,7 +30,7 @@ export async function GET(
   }
 
   const { id } = await params;
-  const scopeId = decodeURIComponent(id).trim();
+  const scopeId = id.trim();
   if (!scopeId) {
     return NextResponse.json({ error: "invalid" }, { status: 400 });
   }
@@ -62,9 +63,11 @@ export async function GET(
 // only for symmetry: an oracle closed on the read and left open on the destroy is not
 // closed, since probing for existence works as well with one verb as the other.
 export async function DELETE(
-  _req: NextRequest,
+  req: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
+  const csrf = requireSameOrigin(req);
+  if (csrf) return csrf;
   const session = await getSession();
   const token = await freshAccessToken(session);
   if (!token) {
@@ -72,7 +75,7 @@ export async function DELETE(
   }
 
   const { id } = await params;
-  const scopeId = decodeURIComponent(id).trim();
+  const scopeId = id.trim();
   if (!scopeId) {
     return NextResponse.json({ error: "invalid" }, { status: 400 });
   }

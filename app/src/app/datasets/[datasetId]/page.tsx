@@ -26,9 +26,8 @@ export default async function DatasetDetailPage({
 }: {
   params: Promise<{ datasetId: string }>;
 }) {
-  const { datasetId: raw } = await params;
-  const datasetId = decodeURIComponent(raw);
-  const { session, id } = await requireIdentity(`/datasets/${raw}`);
+  const { datasetId } = await params;
+  const { session, id } = await requireIdentity(`/datasets/${encodeURIComponent(datasetId)}`);
   const active = session.activeEnterpriseId || id.activeEnterpriseId;
 
   const membership = id.memberships.find((m) => m.enterpriseId === active);

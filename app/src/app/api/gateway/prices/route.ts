@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/session";
 import { freshAccessToken } from "@/lib/auth";
+import { requireSameOrigin } from "@/lib/http";
 import * as backend from "@/lib/backend";
 import { isPriceTerms } from "@/lib/gateway";
 
@@ -23,6 +24,8 @@ export async function GET(req: NextRequest) {
 
 // PUT /api/gateway/prices  { pattern, terms }
 export async function PUT(req: NextRequest) {
+  const csrf = requireSameOrigin(req);
+  if (csrf) return csrf;
   const session = await getSession();
   const token = await freshAccessToken(session);
   if (!token) {
@@ -62,6 +65,8 @@ export async function PUT(req: NextRequest) {
 
 // DELETE /api/gateway/prices?pattern=
 export async function DELETE(req: NextRequest) {
+  const csrf = requireSameOrigin(req);
+  if (csrf) return csrf;
   const session = await getSession();
   const token = await freshAccessToken(session);
   if (!token) {
