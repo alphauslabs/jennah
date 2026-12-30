@@ -111,14 +111,22 @@ export default function DatasetSchema({
     } catch {
       if (!ctrl.signal.aborted) setError("Couldn't refresh the schema.");
     } finally {
-      if (abortRef.current === ctrl) abortRef.current = null;
-      fetching.current = false;
+      if (abortRef.current === ctrl) {
+        abortRef.current = null;
+        fetching.current = false;
+      }
       if (!ctrl.signal.aborted) setBusy(false);
     }
   }, [datasetId]);
 
   useEffect(() => {
-    return () => abortRef.current?.abort();
+    return () => {
+      if (abortRef.current) {
+        abortRef.current.abort();
+        abortRef.current = null;
+        fetching.current = false;
+      }
+    };
   }, []);
 
   // Poll only while something is applying, and only while the tab is visible.

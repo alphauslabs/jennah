@@ -25,10 +25,14 @@ function walkFiles(dir: string, pred: (name: string) => boolean): string[] {
   return out;
 }
 
-test("App Router defines error, global-error, not-found, and loading boundaries", () => {
-  for (const f of ["error.tsx", "global-error.tsx", "not-found.tsx", "loading.tsx"]) {
+test("App Router defines error, global-error, and not-found boundaries without root loading.tsx", () => {
+  for (const f of ["error.tsx", "global-error.tsx", "not-found.tsx"]) {
     assert.ok(existsSync(join(APP_DIR, f)), `missing app/src/app/${f}`);
   }
+  assert.ok(
+    !existsSync(join(APP_DIR, "loading.tsx")),
+    "root loading.tsx would replace AppShell on every client navigation",
+  );
   const layout = readFileSync(join(APP_DIR, "layout.tsx"), "utf8");
   assert.match(layout, /template:\s*"%s — Jennah Console"/);
 });
@@ -121,4 +125,10 @@ test("console component bug fixes hold structurally", () => {
   const decide = stripComments(readFileSync(join(COMP_DIR, "DecideApproval.tsx"), "utf8"));
   assert.match(decide, /tokenRef\.current \?\? readTokenFromFragment/);
   assert.match(decide, /new AbortController\(\)/);
+
+  const confirmDlg = stripComments(readFileSync(join(COMP_DIR, "ConfirmDialog.tsx"), "utf8"));
+  assert.match(confirmDlg, /getBoundingClientRect\(\)/);
+
+  const mem = stripComments(readFileSync(join(COMP_DIR, "MemoryInspector.tsx"), "utf8"));
+  assert.match(mem, /pollAbortRef\.current\.abort\(\);\s*pollAbortRef\.current = null;\s*fetching\.current = false;/);
 });

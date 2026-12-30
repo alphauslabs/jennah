@@ -287,8 +287,10 @@ export default function MemoryInspector({
     } catch {
       if (!ctrl.signal.aborted) setError("Couldn't load memory. Retrying…");
     } finally {
-      if (pollAbortRef.current === ctrl) pollAbortRef.current = null;
-      fetching.current = false;
+      if (pollAbortRef.current === ctrl) {
+        pollAbortRef.current = null;
+        fetching.current = false;
+      }
       if (!ctrl.signal.aborted) setLoading(false);
     }
   }, [scopeId]);
@@ -365,14 +367,21 @@ export default function MemoryInspector({
   // 5-second poll would either replace it with a listing or silently re-run a query
   // that costs a vector scan.
   useEffect(() => {
-    if (paused || mode === "narrow") return;
+    if (paused || mode === "narrow") {
+      setLoading(false);
+      return;
+    }
     poll();
     const timer = setInterval(() => {
       if (document.visibilityState === "visible") poll();
     }, POLL_MS);
     return () => {
       clearInterval(timer);
-      pollAbortRef.current?.abort();
+      if (pollAbortRef.current) {
+        pollAbortRef.current.abort();
+        pollAbortRef.current = null;
+        fetching.current = false;
+      }
     };
   }, [poll, paused, mode]);
 

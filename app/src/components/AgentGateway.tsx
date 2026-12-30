@@ -813,13 +813,14 @@ const client = new Anthropic({
         )}
       </div>
 
+      {overviewError && (tab === "overview" || tab === "users" || tab === "gateways") && (
+        <div className="gw-error" role="alert">
+          {overviewError}
+        </div>
+      )}
+
       {tab === "overview" && props.canReadEvents && (
         <div>
-          {overviewError && (
-            <div className="gw-error" role="alert">
-              {overviewError}
-            </div>
-          )}
           {props.status.auditStoragePaused && (
             <section className="card" role="status" style={{ borderColor: "var(--warn, #d97706)" }}>
               <p style={{ margin: 0 }}>

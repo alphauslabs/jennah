@@ -49,7 +49,15 @@ export default function ConfirmDialog({
         if (!busy) onCancel();
       }}
       onClick={(e) => {
-        if (!busy && e.target === ref.current) onCancel();
+        if (busy || e.target !== ref.current) return;
+        if (e.clientX === 0 && e.clientY === 0) return;
+        const rect = ref.current.getBoundingClientRect();
+        const outside =
+          e.clientX < rect.left ||
+          e.clientX > rect.right ||
+          e.clientY < rect.top ||
+          e.clientY > rect.bottom;
+        if (outside) onCancel();
       }}
     >
       <h2 id={titleId}>{title}</h2>
