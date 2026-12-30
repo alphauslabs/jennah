@@ -74,9 +74,9 @@ place of the provider key, for example `OPENAI_BASE_URL=<gateway_url>/v1`. See
 
 By default the gateway runs [`../agentgateway.yaml`](../agentgateway.yaml), the
 config the Jennah console gives you: OpenAI chat completions, checked by Jennah,
-failing closed. To add routes (Gemini, Anthropic, Vertex AI, MCP servers), copy
-that file, add them as [Agent gateway](../../../docs/docs/gateway.md) describes,
-and pass it in:
+failing closed. To add routes (Amazon Bedrock, Gemini, Anthropic, Vertex AI, MCP
+servers), copy that file, add them as
+[Agent gateway](../../../docs/docs/gateway.md) describes, and pass it in:
 
 ```hcl
   config = file("${path.root}/agentgateway.yaml")
@@ -85,6 +85,33 @@ and pass it in:
 Give every route the same `extAuthz` block, keep `failureMode: deny`, and keep
 `requestTimeout` on it. Every `$NAME` the config uses must be a key in `secrets`,
 or the gateway does not start.
+
+### Amazon Bedrock routes
+
+The module creates the `<name>-task` IAM role with no permissions by default.
+When routing to Amazon Bedrock, attach a least-privilege policy to `<name>-task`
+granting `bedrock:InvokeModel`, `bedrock:InvokeModelWithResponseStream`, and
+`bedrock:CountTokens` — do **not** grant `aws-marketplace:Subscribe` to the task
+role.
+
+Before sending traffic to a new third-party Bedrock model (such as Anthropic
+Claude) for the first time in an AWS account:
+
+1. **Subscribe once** using an admin principal with
+   `aws-marketplace:ViewSubscriptions` and `aws-marketplace:Subscribe`
+   (`aws bedrock list-foundation-model-agreement-offers` +
+   `create-foundation-model-agreement`, then check `agreementAvailability.status`
+   is `AVAILABLE` with `get-foundation-model-availability`). If the task role
+   hits the `403` Marketplace error first, wait ~5 minutes for Bedrock's
+   cooldown to clear before retrying (even an admin call right after can fail
+   until it clears).
+2. **Enable `aws_review` data retention** in the target Region for Bedrock
+   Covered Models (such as Claude Opus 5.6), unless the account has ZDR:
+   `aws bedrock put-account-data-retention --mode aws_review --region <region>`.
+
+See the **Amazon Bedrock** tab in
+[Agent gateway](../../../docs/docs/gateway.md#3-run-agentgateway) for the full
+config and CLI commands.
 
 ### MCP servers on other ports
 

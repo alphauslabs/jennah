@@ -84,8 +84,34 @@ Only an interactively authenticated `root` or `admin` user can configure a custo
     ```
 
     For Claude Sonnet 5.5, `<model>` is `anthropic.claude-sonnet-5-5` and
-    `<profile>` is `global.anthropic.claude-sonnet-5-5`. Enable the model in the
-    Bedrock console for your account, in the region you will name.
+    `<profile>` is `global.anthropic.claude-sonnet-5-5`.
+
+    !!! note "First-time Bedrock model prerequisites"
+        Keep the formation IAM role least-privilege (`bedrock:InvokeModel` only; do not add `aws-marketplace:Subscribe`). Before running `jnh formation-model set` against a new third-party model (such as Anthropic Claude) in an AWS account:
+
+        1. **One-time AWS Marketplace subscription:** Subscribe once using an admin principal with `aws-marketplace:ViewSubscriptions` and `aws-marketplace:Subscribe`:
+
+            ```sh
+            OFFER_TOKEN=$(aws bedrock list-foundation-model-agreement-offers \
+              --region <region> \
+              --model-id anthropic.claude-sonnet-5-5 \
+              --query 'offers[0].offerToken' --output text)
+            aws bedrock create-foundation-model-agreement \
+              --region <region> \
+              --model-id anthropic.claude-sonnet-5-5 \
+              --offer-token "$OFFER_TOKEN"
+            aws bedrock get-foundation-model-availability \
+              --region <region> \
+              --model-id anthropic.claude-sonnet-5-5
+            ```
+
+            Wait until `agreementAvailability.status` is `AVAILABLE`. If the formation role hits the `403` Marketplace error first, Bedrock enforces a ~5-minute cooldown during which even an admin call right after can still fail until it clears.
+        2. **Data retention for Covered Models:** Covered Models (such as Claude Opus 5.6) return `ValidationException` unless account-level `aws_review` data retention (or AWS-approved ZDR) is enabled in that Region:
+
+            ```sh
+            aws bedrock put-account-data-retention \
+              --mode aws_review --region <region>
+            ```
 
 4. Set the model:
 
@@ -179,8 +205,8 @@ Before saving changes, `set` executes a validation formation call using the targ
 
 | Step | Meaning | Usual fix |
 |---|---|---|
-| `access` | The role could not be assumed, or the API key was rejected | Check the trust policy and external ID, or that the key is active and its workspace may use the model |
-| `model` | The model is not enabled, not found, or refused a setting | Enable the model in that region, check the ID, or lower `--max-output-tokens` |
+| `access` | The role could not be assumed, Bedrock denied access, or the API key was rejected | Check the trust policy and external ID, subscribe once to the third-party Bedrock model in AWS Marketplace (wait ~5 minutes after a `403`), or check that the API key is active and its workspace may use the model |
+| `model` | The model is not enabled, not found, or refused a setting | Enable the model (and `aws_review` data retention for Covered Models) in that region, check the ID, or lower `--max-output-tokens` |
 | `answer` | The model answered, but not with usable structured output | Choose a model that supports structured output |
 
 The check costs your provider one model call.
