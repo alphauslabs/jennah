@@ -139,6 +139,7 @@ test("console component bug fixes hold structurally", () => {
   assert.match(gw, /void viewCallerEvents\(callerValue\)/);
   assert.match(gw, /<form\s+className="gw-filters"/);
   assert.match(gw, /refreshLiveRef\.current/);
+  assert.match(gw, /overviewErrorGenRef\.current/);
   assert.match(gw, /<CopyBlock code=\{curlSnippet\} \/>/);
 
   const users = stripComments(readFileSync(join(COMP_DIR, "GatewayUsers.tsx"), "utf8"));
