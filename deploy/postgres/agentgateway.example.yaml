@@ -8,6 +8,8 @@ frontendPolicies:
     host: jennah:8085
     protocol: grpc
     randomSampling: true
+    clientSampling: true
+    parentNotSampled: true
     attributes:
       x-jennah-org-id: "extauthz.org_id"
       x-jennah-actor-id: "extauthz.actor_id"

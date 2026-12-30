@@ -136,6 +136,8 @@ Choose a provider config below for `agentgateway` v1.8.1. Every config keeps pro
               x-jennah-gateway-secret: "$JENNAH_GATEWAY_TOKEN"
         protocol: grpc
         randomSampling: true
+        clientSampling: true
+        parentNotSampled: true
         attributes:
           x-jennah-org-id: "extauthz.org_id"
           x-jennah-actor-id: "extauthz.actor_id"
@@ -219,7 +221,7 @@ Choose a provider config below for `agentgateway` v1.8.1. Every config keeps pro
 
 === "GCP Vertex AI"
 
-    Set `JENNAH_GATEWAY_TOKEN`, `GOOGLE_CLOUD_PROJECT`, and `GOOGLE_CLOUD_LOCATION`, and provide Google Cloud Application Default Credentials (an attached service account with `roles/aiplatform.user` on Cloud Run or GKE, or `gcloud auth application-default login` locally).
+    Set `JENNAH_GATEWAY_TOKEN`, `GOOGLE_CLOUD_PROJECT`, and `GOOGLE_CLOUD_LOCATION` (use `global` for global-only Gemini models), and provide Google Cloud Application Default Credentials (an attached service account with `roles/aiplatform.user` on Cloud Run or GKE, or `gcloud auth application-default login` locally). Matching both `/v1/` and `/v1beta/` lets one route serve OpenAI, Anthropic, and Gemini-wire clients (including Google Antigravity `agy` and Google GenAI SDKs).
 
     ```yaml title="agentgateway.yaml"
     frontendPolicies:
@@ -236,6 +238,8 @@ Choose a provider config below for `agentgateway` v1.8.1. Every config keeps pro
               x-jennah-gateway-secret: "$JENNAH_GATEWAY_TOKEN"
         protocol: grpc
         randomSampling: true
+        clientSampling: true
+        parentNotSampled: true
         attributes:
           x-jennah-org-id: "extauthz.org_id"
           x-jennah-actor-id: "extauthz.actor_id"
@@ -256,6 +260,8 @@ Choose a provider config below for `agentgateway` v1.8.1. Every config keeps pro
           matches:
           - path:
               pathPrefix: /v1/
+          - path:
+              pathPrefix: /v1beta/
           policies:
             # Give every route you add this extAuthz block.
             extAuthz:
@@ -300,6 +306,7 @@ Choose a provider config below for `agentgateway` v1.8.1. Every config keeps pro
               routes:
                 "/v1/chat/completions": completions
                 "/v1/messages": messages
+                "/v1/messages/count_tokens": anthropicTokenCount
                 ":generateContent": generateContent
                 ":streamGenerateContent": generateContent
                 ":countTokens": geminiCountTokens
@@ -347,6 +354,8 @@ Choose a provider config below for `agentgateway` v1.8.1. Every config keeps pro
               x-jennah-gateway-secret: "$JENNAH_GATEWAY_TOKEN"
         protocol: grpc
         randomSampling: true
+        clientSampling: true
+        parentNotSampled: true
         attributes:
           x-jennah-org-id: "extauthz.org_id"
           x-jennah-actor-id: "extauthz.actor_id"
@@ -453,6 +462,8 @@ Choose a provider config below for `agentgateway` v1.8.1. Every config keeps pro
               x-jennah-gateway-secret: "$JENNAH_GATEWAY_TOKEN"
         protocol: grpc
         randomSampling: true
+        clientSampling: true
+        parentNotSampled: true
         attributes:
           x-jennah-org-id: "extauthz.org_id"
           x-jennah-actor-id: "extauthz.actor_id"
@@ -555,6 +566,8 @@ Choose a provider config below for `agentgateway` v1.8.1. Every config keeps pro
               x-jennah-gateway-secret: "$JENNAH_GATEWAY_TOKEN"
         protocol: grpc
         randomSampling: true
+        clientSampling: true
+        parentNotSampled: true
         attributes:
           x-jennah-org-id: "extauthz.org_id"
           x-jennah-actor-id: "extauthz.actor_id"
@@ -679,7 +692,8 @@ Even when `gateway.failureMode` is `"allow"`, Jennah keeps the following checks 
 
 - **Keep `requestTimeout` in every `extAuthz` block.** When a tool call needs approval, Jennah creates the approval request before it answers, which takes a few seconds from another network. Without the setting, the gateway stops waiting sooner and refuses the call, so no approval is ever asked for.
 - **Do not wrap `jennah.request` in `default(...)`.** If the gateway cannot read a body, Jennah must see that and refuse the request. `default(...)` hides the failure, and the request passes without its model being checked.
-- **Large requests are refused.** `maxBufferSize` is the longest body the gateway can check, 4 MiB here. Longer bodies, JSON batches, and invalid JSON get HTTP `400`.
+- **Large requests are refused.** `maxBufferSize` is the longest body the gateway can check, 4 MiB here. Longer bodies, JSON batches, and invalid JSON get HTTP `400`. For coding agents with large context windows, raise `maxBufferSize` (for example, to `16777216`, 16 MiB) alongside container memory.
+- **Unsampled `traceparent` headers behind load balancers:** `agentgateway` v1.8.1 applies `randomSampling: true` only when no incoming W3C `traceparent` header is present. Upstream load balancers (such as Google Cloud's External Application Load Balancer) often inject `traceparent` with the unsampled `-00` flag, which silently drops OTLP spans and leaves usage uncounted unless `clientSampling: true` and `parentNotSampled: true` are set under `frontendPolicies.tracing`.
 - **Repeated JSON keys:** if a body has two `model` keys, the gateway reports the last one. A model server that uses the first would run a model Jennah did not check. If yours does, forward the body on that route instead, as below.
 - **Models Jennah cannot see:** tuned Gemini models (`/tunedModels/...`) and custom Vertex AI endpoints (`/endpoints/...`) do not name a model in the path. Unless the body names one, model rules do not match, and the default effect applies. Use a `paths` rule for them.
 - **MCP routes whose tools need approval must forward the body.** The approver has to see the tool's arguments, which the config above does not send. Without them, a tool call that needs approval gets HTTP `400`. See [MCP tools that need approval](#mcp-tools-that-need-approval).
@@ -741,7 +755,17 @@ Terraform for three managed platforms, each running two or more copies behind an
 - **Google Cloud:** [`deploy/agentgateway/gcp-cloud-run`](https://github.com/alphauslabs/jennah/tree/main/deploy/agentgateway/gcp-cloud-run), Cloud Run with internal ingress.
 - **Azure:** [`deploy/agentgateway/azure-container-apps`](https://github.com/alphauslabs/jennah/tree/main/deploy/agentgateway/azure-container-apps), Container Apps with an internal load balancer.
 
-Both run `deploy/agentgateway/agentgateway.yaml` (the OpenAI route) by default so they need no extra cloud IAM permissions out of the box. Pass your own config for Bedrock, Vertex AI, Gemini, or MCP routes.
+All three run `deploy/agentgateway/agentgateway.yaml` (the OpenAI route) by default so they need no extra cloud IAM permissions out of the box. Pass your own config for Bedrock, Vertex AI, Gemini, or MCP routes.
+
+#### Internet-facing edge gateway for laptops and external chat apps
+
+When developer laptops (for example, `agy` or Claude Code) or external chat apps (such as LibreChat) cannot reach a VPC-only internal gateway, deploy a dedicated **LLM-only** edge gateway with its own `jennah_gw_` token, separate from internal VPC MCP gateways.
+
+On Google Cloud, run Cloud Run with `INGRESS_TRAFFIC_INTERNAL_LOAD_BALANCER` and `timeout: 3600s` behind a Global External Application Load Balancer (with a Google-managed TLS certificate) and Cloud Armor Standard:
+
+- **Combine the edge gate header and rate limit in one Cloud Armor rule:** Match a shared bot-filter header (for example, `has(request.headers['x-gateway-edge']) && request.headers['x-gateway-edge'] == '...'`) together with `action = "throttle"` and `conform_action = "allow"`, backed by a default `deny(403)` rule. Cloud Armor's `throttle` allow action is terminal, so placing a wildcard throttle at a higher priority would bypass a lower-priority header check. Treat `X-Gateway-Edge` strictly as a scanner and DoS filter; caller identity, role policies, and USD budgets remain enforced cryptographically by each caller's `jennah_sk_` API key in `ext_authz`.
+- **Omit `timeout_sec` on the Serverless NEG backend service:** Google Cloud rejects `timeout_sec` on a `google_compute_backend_service` backed by a Serverless NEG with HTTP `400`, and applies a 3600s timeout automatically. Keep `timeout = "3600s"` on the Cloud Run service instead.
+- **Close direct bypasses:** On GCP, broad roles (`roles/owner` and `roles/editor`) grant direct Vertex AI access. Enforce gateway usage with a project-level IAM Deny policy on `aiplatform.googleapis.com/endpoints.predict` while exempting your gateway service accounts and verified non-human service accounts. For Google Antigravity (`agy`), also disable **Allow Antigravity** in Google Workspace admin where Workspace Starter Quota would otherwise bypass the gateway.
 
 ### Recipes and walkthroughs
 
@@ -766,7 +790,7 @@ client = OpenAI(
 
 Or set `OPENAI_BASE_URL=https://agw.internal/v1` and `OPENAI_API_KEY` to the Jennah API key.
 
-**Anthropic SDKs and Claude Code** need a route for Anthropic's Messages API. Add this to `routes` above the `llm` route, with the `extAuthz` block from the `llm` route, and set `ANTHROPIC_API_KEY` in the gateway's environment:
+**Anthropic SDKs and Claude Code** work against either the Anthropic route below (add it to `routes` above the `llm` route, with the `extAuthz` block from the `llm` route, and set `ANTHROPIC_API_KEY` in the gateway's environment) or the Vertex AI `/v1/messages` route (no `ANTHROPIC_API_KEY` required on the gateway):
 
 ```yaml title="Anthropic route"
     - name: anthropic
@@ -790,12 +814,77 @@ Then:
 export ANTHROPIC_BASE_URL=https://agw.internal
 # sent as Authorization: Bearer
 export ANTHROPIC_AUTH_TOKEN="$JENNAH_API_KEY"
+# Optional: include when routing through an edge WAF header gate
+export ANTHROPIC_CUSTOM_HEADERS="X-Gateway-Edge: <EDGE_HEADER_SECRET>"
 claude
 ```
 
 With the Anthropic SDKs, pass `base_url="https://agw.internal"` and the Jennah API key as `api_key`.
 
+**Google Antigravity (`agy` CLI 1.2.15+, App, and IDE extensions)** supports Enterprise Gateway mode against a `/v1beta/` Vertex AI or Gemini route using `wireProtocol: "genai"`. Add the following to `~/.gemini/config/config.json` (no `sudo` or MDM required; omit `customHeaders` when no edge WAF header is used):
+
+```json title="~/.gemini/config/config.json"
+{
+  "gateway": {
+    "enabled": true,
+    "url": "https://agw.internal",
+    "apiKey": "<YOUR_JENNAH_API_KEY>",
+    "wireProtocol": "genai",
+    "customHeaders": {
+      "X-Gateway-Edge": "<EDGE_HEADER_SECRET>"
+    }
+  },
+  "models": {
+    "defaultModelId": "gemini-4-neon",
+    "list": [
+      { "modelId": "gemini-4-neon" },
+      { "modelId": "gemini-helium" }
+    ]
+  }
+}
+```
+
+For isolated CLI sessions, set the equivalent environment variables (`AGY_LLM_GATEWAY_URL`, `AGY_LLM_GATEWAY_API_KEY`, `AGY_LLM_GATEWAY_WIRE_PROTOCOL=genai`, `AGY_LLM_GATEWAY_HEADERS`, and `AGY_LLM_GATEWAY_MODELS`). For fleet MDM enforcement, push the same JSON (omitting `gateway.apiKey`) as root-owned read-only `admin_settings.json` to `/Library/Application Support/Antigravity/admin_settings.json` (macOS), `/etc/antigravity/admin_settings.json` (Linux), or `%ProgramData%\Antigravity\admin_settings.json` (Windows), and have each user supply their personal key via `AGY_LLM_GATEWAY_API_KEY`.
+
+**LibreChat (`librechat.yaml`)** connects as a custom OpenAI-compatible endpoint. Set `models.fetch: false` because `/v1/models` is not routed, and list approved model IDs explicitly. Use `apiKey: "user_provided"` for per-user attribution, or `"${JENNAH_API_KEY}"` for a shared key (omit `headers` if no edge WAF header is configured):
+
+```yaml title="librechat.yaml"
+endpoints:
+  custom:
+    - name: "Jennah Vertex"
+      apiKey: "user_provided"
+      baseURL: "https://agw.internal/v1"
+      headers:
+        X-Gateway-Edge: "<EDGE_HEADER_SECRET>"
+      models:
+        default:
+          - "gemini-4-neon"
+          - "gemini-helium"
+        fetch: false
+      titleConvo: true
+      titleModel: "gemini-helium"
+      modelDisplayLabel: "Vertex (Jennah)"
+```
+
 **Vertex AI and Gemini SDKs** (the Vertex AI or Gemini route): set the base URL to the gateway and pass the Jennah API key as the API key or bearer token (`x-goog-api-key` or `Authorization: Bearer`).
+
+```python
+import os
+from google import genai
+from google.genai import types
+
+client = genai.Client(
+    api_key=os.environ["JENNAH_API_KEY"],
+    http_options=types.HttpOptions(
+        base_url="https://agw.internal",
+        headers={
+            "Authorization": f"Bearer {os.environ['JENNAH_API_KEY']}",
+            # Optional: include when routing through an edge WAF header gate
+            "X-Gateway-Edge": os.environ["GATEWAY_EDGE_SECRET"],
+        },
+    ),
+)
+```
 
 **MCP clients:** connect to the gateway's MCP route, such as `https://agw.internal/tools`, and send the Jennah API key in an `Authorization: Bearer` header. A tool call that needs approval comes back as a tool result that says so and names the approval; repeat the same call after it is approved.
 

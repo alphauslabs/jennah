@@ -6,6 +6,10 @@ requests are checked by your enterprise's policies, approvals, and budgets.
 Prompts, replies, and your provider keys stay in your project. See
 [Agent gateway](../../../docs/docs/gateway.md) for what Jennah receives.
 
+If you need an internet-facing endpoint for developer laptops (`agy`, Claude
+Code) or external chat apps (LibreChat) instead of internal-only ingress, see
+[Internet-facing edge gateway for laptops and external chat apps](../../../docs/docs/gateway.md#internet-facing-edge-gateway-for-laptops-and-external-chat-apps).
+
 It creates:
 
 - A Cloud Run service with internal ingress: only callers inside your Google
