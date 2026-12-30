@@ -420,17 +420,17 @@ export default function GatewayUsers({
                 </th>
                 <th className="gw-num">
                   <button type="button" className="gw-sort-btn" onClick={() => toggleSort("input")}>
-                    Input{sortIndicator("input")}
+                    Input tokens{sortIndicator("input")}
                   </button>
                 </th>
                 <th className="gw-num">
                   <button type="button" className="gw-sort-btn" onClick={() => toggleSort("output")}>
-                    Output{sortIndicator("output")}
+                    Output tokens{sortIndicator("output")}
                   </button>
                 </th>
                 <th className="gw-num">
                   <button type="button" className="gw-sort-btn" onClick={() => toggleSort("cache")}>
-                    Cache{sortIndicator("cache")}
+                    Cache tokens{sortIndicator("cache")}
                   </button>
                 </th>
                 <th className="gw-num">

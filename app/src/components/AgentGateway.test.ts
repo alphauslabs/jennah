@@ -164,7 +164,7 @@ test("Gateway Overview and Users tables right-align numeric columns and format c
   assert.match(usersSrc, /partitionUserSources\(drawerUser\.sources\)\.ordered/);
   assert.match(CSS, /\.gw-user-keys\s*\{/);
   assert.match(CSS, /\.gw-key-chip\s*\{/);
-  for (const label of ["Requests", "Input", "Output", "Cache", "% spend", "Estimated USD"]) {
+  for (const label of ["Requests", "Input tokens", "Output tokens", "Cache tokens", "% spend", "Estimated USD"]) {
     assert.match(usersSrc, new RegExp(`<th className="gw-num">\\s*<button[^>]*onClick=\\{\\(\\) => toggleSort\\([^)]+\\)\\}>\\s*${label}`));
   }
 });
