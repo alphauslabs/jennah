@@ -1,7 +1,13 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { isSameOriginRequest, resolveExternalOrigin, safeLocalPath } from "./httpcore";
+import {
+  isSameOriginRequest,
+  loginStateCookieName,
+  resolveExternalOrigin,
+  safeLocalPath,
+  timingSafeEqualStrings,
+} from "./httpcore";
 
-export { safeLocalPath };
+export { loginStateCookieName, safeLocalPath, timingSafeEqualStrings };
 
 // externalOrigin returns the public origin of this console, e.g.
 // "https://app.jennah.example.com".
@@ -37,13 +43,7 @@ export function requireSameOrigin(req: NextRequest): NextResponse | null {
 }
 
 // RETURN_TO_COOKIE holds the post-sign-in destination across the OAuth
-// round-trip. The backend login flow doesn't round-trip an OAuth `state`, so we
-// stash the (validated) local path in a short-lived first-party cookie set at
-// login-start and consumed at the callback. lax sameSite so it survives the
-// top-level navigation back from the provider/backend.
+// round-trip. Stashed in a short-lived first-party cookie set at login-start
+// and consumed at the callback; lax sameSite so it survives the top-level
+// navigation back from the provider/backend.
 export const RETURN_TO_COOKIE = "jennah_return_to";
-
-// LOGIN_PENDING_COOKIE binds /api/auth/callback to an OAuth flow initiated by
-// this browser via /api/auth/login, preventing login CSRF with an attacker's
-// unredeemed one-time code.
-export const LOGIN_PENDING_COOKIE = "jennah_login_pending";

@@ -4,9 +4,11 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import {
   isSameOriginRequest,
+  loginStateCookieName,
   normalizeOrigin,
   resolveExternalOrigin,
   safeLocalPath,
+  timingSafeEqualStrings,
 } from "./httpcore";
 
 test("normalizeOrigin accepts canonical http/https origins and rejects invalid or credentialed values", () => {
@@ -167,16 +169,34 @@ test("every mutating API route handler enforces requireSameOrigin", () => {
   assert.ok(checkedHandlers >= 30, `expected at least 30 mutating handlers, found ${checkedHandlers}`);
 });
 
-test("OAuth login/callback routes bind callback redemption to LOGIN_PENDING_COOKIE", () => {
+test("loginStateCookieName uses __Host- prefix on HTTPS and plain name on HTTP dev", () => {
+  assert.equal(loginStateCookieName(true), "__Host-jennah_login_state");
+  assert.equal(loginStateCookieName(false), "jennah_login_state");
+});
+
+test("timingSafeEqualStrings compares non-empty strings in constant time", () => {
+  assert.equal(timingSafeEqualStrings("abc123", "abc123"), true);
+  assert.equal(timingSafeEqualStrings("abc123", "abc124"), false);
+  assert.equal(timingSafeEqualStrings("abc123", "abc1234"), false);
+  assert.equal(timingSafeEqualStrings("", ""), false);
+  assert.equal(timingSafeEqualStrings(null, "abc"), false);
+  assert.equal(timingSafeEqualStrings("abc", undefined), false);
+});
+
+test("OAuth login/callback routes bind callback redemption to a per-flow random state nonce", () => {
   const loginSrc = stripComments(
     readFileSync(path.resolve(import.meta.dirname, "../app/api/auth/login/route.ts"), "utf8"),
   );
   const callbackSrc = stripComments(
     readFileSync(path.resolve(import.meta.dirname, "../app/api/auth/callback/route.ts"), "utf8"),
   );
-  assert.match(loginSrc, /cookies\.set\(LOGIN_PENDING_COOKIE/);
-  assert.match(callbackSrc, /cookies\.get\(LOGIN_PENDING_COOKIE\)/);
-  assert.match(callbackSrc, /cookies\.delete\(LOGIN_PENDING_COOKIE\)/);
+  assert.match(loginSrc, /randomBytes\(32\)/);
+  assert.match(loginSrc, /loginRedirectURL\([^)]*state\)/);
+  assert.match(loginSrc, /cookies\.set\(loginStateCookieName\(secure\),\s*state/);
+  assert.match(callbackSrc, /loginStateCookieName\(secure\)/);
+  assert.match(callbackSrc, /params\.get\("state"\)/);
+  assert.match(callbackSrc, /timingSafeEqualStrings\(/);
+  assert.match(callbackSrc, /maxAge:\s*0/);
 });
 
 test("refresh route sanitizes its redirect target through sanitizeRefreshTarget", () => {

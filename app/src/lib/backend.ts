@@ -208,10 +208,14 @@ async function errorReason(res: Response): Promise<string> {
 // loginRedirectURL is the backend login-start URL the browser is 302'd to. It
 // requests CODE response mode so tokens are delivered to this server (as a
 // one-time code), never to the browser.
-export function loginRedirectURL(provider: Provider, cfg: AppConfig = getConfig()): string {
+export function loginRedirectURL(
+  provider: Provider,
+  cfg: AppConfig = getConfig(),
+  state?: string,
+): string {
   const params = new URLSearchParams({
     response_mode: "code",
-    redirect_uri: callbackURL(cfg),
+    redirect_uri: callbackURL(cfg, state),
   });
   return `${cfg.backendPublicBaseURL}/auth/${provider}/login?${params.toString()}`;
 }

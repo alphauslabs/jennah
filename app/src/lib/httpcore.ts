@@ -2,7 +2,30 @@
 // helpers. Kept separate from http.ts so Node's native TypeScript test runner
 // can test the real logic directly without next/server.
 
+import { timingSafeEqual } from "node:crypto";
+
 const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
+
+// loginStateCookieName returns the OAuth login-CSRF cookie name. On HTTPS we
+// use the __Host- prefix so compromised sibling subdomains cannot cookie-toss a
+// known state value onto the console origin.
+export function loginStateCookieName(secure: boolean): string {
+  return secure ? "__Host-jennah_login_state" : "jennah_login_state";
+}
+
+// timingSafeEqualStrings compares two non-empty secret tokens in constant time.
+export function timingSafeEqualStrings(
+  a: string | null | undefined,
+  b: string | null | undefined,
+): boolean {
+  if (typeof a !== "string" || typeof b !== "string" || a.length === 0 || b.length === 0) {
+    return false;
+  }
+  const bufA = Buffer.from(a, "utf8");
+  const bufB = Buffer.from(b, "utf8");
+  if (bufA.length !== bufB.length) return false;
+  return timingSafeEqual(bufA, bufB);
+}
 
 // normalizeOrigin parses a URL or origin string and returns its canonical
 // `scheme://host[:port]` form for http/https origins without credentials, or
