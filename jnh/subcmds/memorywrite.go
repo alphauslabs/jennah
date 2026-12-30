@@ -558,6 +558,10 @@ func printMemoryCommitReceipt(resp *agentpb.CommitMemoryResponse) {
 	fmt.Fprintf(w, "vectors\t%d\n", resp.GetVectorRows())
 	fmt.Fprintf(w, "graph nodes\t%d\n", resp.GetGraphNodeRows())
 	fmt.Fprintf(w, "graph edges\t%d\n", resp.GetGraphEdgeRows())
+	if resp.GetEdgeSupersessions() > 0 || resp.GetChunkSupersessions() > 0 {
+		fmt.Fprintf(w, "edge supersessions\t%d\n", resp.GetEdgeSupersessions())
+		fmt.Fprintf(w, "chunk supersessions\t%d\n", resp.GetChunkSupersessions())
+	}
 	w.Flush()
 
 	truncated := resp.GetTruncatedChunkIds()

@@ -265,6 +265,85 @@ func TestFormReceiptRendering(t *testing.T) {
 	if strings.Contains(nothing, "DECISION") {
 		t.Error("an empty receipt printed a candidate table")
 	}
+	for _, absent := range []string{"Formation units", "WARNING", "Notice"} {
+		if strings.Contains(nothing, absent) {
+			t.Errorf("empty receipt unexpectedly printed %q:\n%s", absent, nothing)
+		}
+	}
+}
+
+// TestFormReceiptUnitsWarningsAndRedactions verifies formation units,
+// summarized-structure warnings, and egress redaction notices appear in table
+// receipts (for both form and finished formation) while structured output keeps
+// the response verbatim.
+func TestFormReceiptUnitsWarningsAndRedactions(t *testing.T) {
+	ts := timestamppb.New(time.Date(2026, 9, 30, 1, 2, 3, 0, time.UTC))
+	resp := &agentpb.FormMemoryResponse{
+		CommitTimestamp: ts,
+		ScopeId:         "bot-1",
+		VectorRows:      1,
+		FormationUnits:  3,
+		SummarizedStructures: []*agentpb.SummarizedStructure{
+			{TurnIndex: 2, Description: "1 table", SummarizedCount: 1},
+		},
+		Redactions: []*agentpb.RedactionRecord{
+			{TurnIndex: 0, MaskedCount: 2},
+		},
+	}
+
+	out := captureStdout(t, func() { printFormReceipt(resp, "jnh-abc") })
+	for _, want := range []string{
+		"Formation units: 3",
+		"WARNING:",
+		"turn 2: 1 structure(s) summarized (1 table)",
+		"memory commit",
+		"Notice:",
+		"turn 0: 2 masked replacement(s)",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("receipt missing %q:\n%s", want, out)
+		}
+	}
+
+	// Finished async formation receipts render the same sections in table mode.
+	resetPresentation(t)
+	finOut := captureStdout(t, func() {
+		err := printFormation(&agentpb.GetFormationResponse{
+			Formation: &agentpb.Formation{
+				FormationId: "fmt-1",
+				ScopeId:     "bot-1",
+				State:       agentpb.FormationState_FORMATION_STATE_FINISHED,
+				AcceptedAt:  ts,
+				FinishedAt:  ts,
+				Receipt:     resp,
+			},
+		})
+		if err != nil {
+			t.Fatalf("printFormation: %v", err)
+		}
+	})
+	for _, want := range []string{"Formation units: 3", "turn 2: 1 structure(s) summarized (1 table)", "turn 0: 2 masked replacement(s)"} {
+		if !strings.Contains(finOut, want) {
+			t.Errorf("finished formation receipt missing %q:\n%s", want, finOut)
+		}
+	}
+
+	// Structured JSON output preserves the proto fields verbatim without human prose.
+	resetPresentation(t)
+	pres = presentation{format: FormatJSON}
+	jsonOut := captureStdout(t, func() {
+		if err := printReceipt(resp, func() { printFormReceipt(resp, "jnh-abc") }); err != nil {
+			t.Fatalf("printReceipt: %v", err)
+		}
+	})
+	for _, want := range []string{`"formationUnits"`, `"summarizedStructures"`, `"1 table"`, `"redactions"`, `"maskedCount": 2`} {
+		if !strings.Contains(jsonOut, want) {
+			t.Errorf("json receipt missing %q:\n%s", want, jsonOut)
+		}
+	}
+	if strings.Contains(jsonOut, "WARNING:") {
+		t.Errorf("json receipt leaked table warning:\n%s", jsonOut)
+	}
 }
 
 // The failures a rerun can recover from carry the resend hint; a plan refusal
