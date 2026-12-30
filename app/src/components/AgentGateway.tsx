@@ -206,6 +206,7 @@ export default function AgentGateway(props: Props) {
 
   const refreshLive = useCallback(async (opts?: { fresh?: boolean }) => {
     const fresh = opts?.fresh === true;
+    let failures = 0;
     const tasks: Promise<void>[] = [];
     if (tab === "overview" && props.canReadEvents) {
       if (props.canReadPolicies) {
@@ -215,9 +216,13 @@ export default function AgentGateway(props: Props) {
               if (res.ok) {
                 const data = (await res.json()) as { tokens?: GatewayToken[] };
                 if (Array.isArray(data.tokens)) setTokens(data.tokens);
+              } else {
+                failures++;
               }
             })
-            .catch(() => {}),
+            .catch(() => {
+              failures++;
+            }),
         );
       }
       const usageQs = usersMonth ? gatewayUsageMonthQueryString(usersMonth) : gatewayUsageQueryString(range, customRange);
@@ -225,8 +230,11 @@ export default function AgentGateway(props: Props) {
         fetch(`/api/gateway/usage?${usageQs}${fresh ? "&fresh=1" : ""}`)
           .then(async (res) => {
             if (res.ok) setUsage((await res.json()) as GatewayUsage);
+            else failures++;
           })
-          .catch(() => {}),
+          .catch(() => {
+            failures++;
+          }),
       );
       if (!seriesUnsupported) {
         const userQs = seriesFilterQuery(seriesUserKey);
@@ -238,9 +246,13 @@ export default function AgentGateway(props: Props) {
                 setUsageSeries(null);
               } else if (res.ok) {
                 setUsageSeries((await res.json()) as GatewayUsageSeries);
+              } else {
+                failures++;
               }
             })
-            .catch(() => {}),
+            .catch(() => {
+              failures++;
+            }),
         );
       }
       if (!apiKeysForbiddenRef.current) {
@@ -252,9 +264,13 @@ export default function AgentGateway(props: Props) {
               } else if (res.ok) {
                 const data = (await res.json()) as { keys?: GatewayApiKeyRef[] };
                 if (Array.isArray(data.keys)) setApiKeys(data.keys);
+              } else {
+                failures++;
               }
             })
-            .catch(() => {}),
+            .catch(() => {
+              failures++;
+            }),
         );
       }
       if (!pagedEvents) {
@@ -274,9 +290,13 @@ export default function AgentGateway(props: Props) {
                 const page = (await res.json()) as { events: GatewayEvent[]; nextPageToken: string };
                 setEvents(page.events);
                 setNextPageToken(page.nextPageToken || "");
+              } else {
+                failures++;
               }
             })
-            .catch(() => {}),
+            .catch(() => {
+              failures++;
+            }),
         );
       }
     } else if (tab === "budgets" && props.canReadBudgets) {
@@ -286,9 +306,13 @@ export default function AgentGateway(props: Props) {
             if (res.ok) {
               const data = (await res.json()) as { budgets: GatewayBudget[] };
               setBudgets(data.budgets ?? []);
+            } else {
+              failures++;
             }
           })
-          .catch(() => {}),
+          .catch(() => {
+            failures++;
+          }),
       );
     }
     if (tasks.length > 0) {
@@ -298,12 +322,22 @@ export default function AgentGateway(props: Props) {
       }
       try {
         await Promise.all(tasks);
-        setLastRefreshed(fmtTimeLocal(new Date()));
+        if (failures > 0) {
+          setOverviewError("Could not refresh some gateway data. Please try again.");
+        } else {
+          setOverviewError("");
+          setLastRefreshed(fmtTimeLocal(new Date()));
+        }
       } finally {
         if (fresh) setRefreshing(false);
       }
     }
   }, [tab, range, customRange, usersMonth, seriesGranularity, seriesUserKey, seriesFilterQuery, seriesUnsupported, pagedEvents, filterOutcome, filterModel, filterCaller, filterGateway, props.canReadEvents, props.canReadBudgets, props.canReadPolicies]);
+
+  function switchTab(next: Tab) {
+    setOverviewError("");
+    setTab(next);
+  }
 
   const refreshLiveRef = useRef(refreshLive);
   useEffect(() => {
@@ -458,7 +492,7 @@ export default function AgentGateway(props: Props) {
   async function viewGatewayEvents(tokenId: string) {
     setFilterGateway(tokenId);
     setPagedEvents(false);
-    setTab("overview");
+    switchTab("overview");
     if (!props.canReadEvents) return;
     setEventsLoading(true);
     setOverviewError("");
@@ -489,7 +523,7 @@ export default function AgentGateway(props: Props) {
   async function viewCallerEvents(callerValue: string) {
     setFilterCaller(callerValue);
     setPagedEvents(false);
-    setTab("overview");
+    switchTab("overview");
     if (!props.canReadEvents) return;
     setEventsLoading(true);
     setOverviewError("");
@@ -736,7 +770,7 @@ const client = new Anthropic({
             role="tab"
             aria-selected={tab === "overview"}
             className={`btn small${tab === "overview" ? " is-on" : ""}`}
-            onClick={() => setTab("overview")}
+            onClick={() => switchTab("overview")}
           >
             Overview &amp; traffic
           </button>
@@ -747,7 +781,7 @@ const client = new Anthropic({
             role="tab"
             aria-selected={tab === "users"}
             className={`btn small${tab === "users" ? " is-on" : ""}`}
-            onClick={() => setTab("users")}
+            onClick={() => switchTab("users")}
           >
             Users
           </button>
@@ -760,7 +794,7 @@ const client = new Anthropic({
             role="tab"
             aria-selected={tab === "gateways"}
             className={`btn small${tab === "gateways" ? " is-on" : ""}`}
-            onClick={() => setTab("gateways")}
+            onClick={() => switchTab("gateways")}
           >
             Remote gateways ({activeTokens})
           </button>
@@ -770,7 +804,7 @@ const client = new Anthropic({
           role="tab"
           aria-selected={tab === "connect"}
           className={`btn small${tab === "connect" ? " is-on" : ""}`}
-          onClick={() => setTab("connect")}
+          onClick={() => switchTab("connect")}
         >
           Connect
         </button>
@@ -781,7 +815,7 @@ const client = new Anthropic({
             role="tab"
             aria-selected={tab === "policies"}
             className={`btn small${tab === "policies" ? " is-on" : ""}`}
-            onClick={() => setTab("policies")}
+            onClick={() => switchTab("policies")}
           >
             Policies ({policies.length + operatorPolicies.length})
           </button>
@@ -792,7 +826,7 @@ const client = new Anthropic({
             role="tab"
             aria-selected={tab === "budgets"}
             className={`btn small${tab === "budgets" ? " is-on" : ""}`}
-            onClick={() => setTab("budgets")}
+            onClick={() => switchTab("budgets")}
           >
             Budgets ({budgets.length})
           </button>
@@ -805,7 +839,7 @@ const client = new Anthropic({
             className={`btn small${tab === "prices" ? " is-on" : ""}`}
             onClick={() => {
               setPriceModel("");
-              setTab("prices");
+              switchTab("prices");
             }}
           >
             Model prices ({prices?.length ?? 0})
@@ -813,7 +847,7 @@ const client = new Anthropic({
         )}
       </div>
 
-      {overviewError && (tab === "overview" || tab === "users" || tab === "gateways") && (
+      {overviewError && (
         <div className="gw-error" role="alert">
           {overviewError}
         </div>
@@ -857,7 +891,7 @@ const client = new Anthropic({
                   {props.canReadPolicies && (
                     <>
                       {" "}
-                      <button type="button" className="btn small" onClick={() => setTab("gateways")}>
+                      <button type="button" className="btn small" onClick={() => switchTab("gateways")}>
                         Remote gateways
                       </button>
                     </>
@@ -872,7 +906,7 @@ const client = new Anthropic({
                 </li>
                 <li>
                   <strong>Point your agents at it</strong>, with a Jennah API key where the provider key goes.{" "}
-                  <button type="button" className="btn small" onClick={() => setTab("connect")}>
+                  <button type="button" className="btn small" onClick={() => switchTab("connect")}>
                     Connect
                   </button>
                 </li>
@@ -978,7 +1012,7 @@ const client = new Anthropic({
               onUserFilterChange={(uk) => void loadSeriesUser(uk)}
               onGranularityChange={(g) => void loadSeriesGranularity(g)}
               onSelectMonth={(month) => {
-                setTab("users");
+                switchTab("users");
                 void loadMonth(month);
               }}
             />
@@ -993,7 +1027,7 @@ const client = new Anthropic({
                   className="btn small"
                   onClick={() => {
                     setUsersMonth("");
-                    setTab("users");
+                    switchTab("users");
                   }}
                 >
                   View all users
@@ -1079,7 +1113,7 @@ const client = new Anthropic({
                               aria-label={`Add a price for ${m.model}`}
                               onClick={() => {
                                 setPriceModel(m.model);
-                                setTab("prices");
+                                switchTab("prices");
                               }}
                             >
                               Add price

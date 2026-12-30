@@ -2297,13 +2297,6 @@ table.table tr:last-child td {
   .table-row.member-cols,
   .table-row.invite-cols,
   .table-row.role-cols,
-  .table-row.answer-cols,
-  .table-row.approver-cols,
-  .table-row.vocab-class-cols,
-  .table-row.vocab-relation-cols,
-  .table-row.guardrail-cols,
-  .table-row.guardrail-event-cols,
-  .table-row.guardrail-scope-cols,
   /* Media queries add no specificity, so the subgrid rule would otherwise win
      here and keep the desktop columns on a phone. */
   .table.fit-cols > .table-row {
@@ -2856,6 +2849,18 @@ a.catalog-card:hover {
 .table-head.guardrail-scope-cols,
 .table-row.guardrail-scope-cols {
   grid-template-columns: 1.4fr 0.7fr 1.1fr 0.9fr 1.2fr;
+}
+/* Placed after the desktop rules above so the mobile override wins at equal specificity. */
+@media (max-width: 720px) {
+  .table-row.answer-cols,
+  .table-row.approver-cols,
+  .table-row.vocab-class-cols,
+  .table-row.vocab-relation-cols,
+  .table-row.guardrail-cols,
+  .table-row.guardrail-event-cols,
+  .table-row.guardrail-scope-cols {
+    grid-template-columns: 1fr 1fr;
+  }
 }
 /* Status labels, such as "beta" on a catalog card. Blue on purpose, apart from
    the brand gold, so they read as a status rather than an accent. */

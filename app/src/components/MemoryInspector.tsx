@@ -367,10 +367,7 @@ export default function MemoryInspector({
   // 5-second poll would either replace it with a listing or silently re-run a query
   // that costs a vector scan.
   useEffect(() => {
-    if (paused || mode === "narrow") {
-      setLoading(false);
-      return;
-    }
+    if (paused || mode === "narrow") return;
     poll();
     const timer = setInterval(() => {
       if (document.visibilityState === "visible") poll();
@@ -600,7 +597,9 @@ export default function MemoryInspector({
               filter-the-visible-rows convenience is ever wanted, it must say it
               filters THIS PAGE and must not sit anywhere a reader could take it for
               narrowing the scope. Prefer not having it. */}
-          {loading && !data ? (
+          {paused && !data ? (
+            <p className="muted mem-empty">Paused before memory loaded. Resume to load entries.</p>
+          ) : loading && !data ? (
             <p className="muted mem-empty">Loading memory…</p>
           ) : (
             <div className="mem-body" ref={bodyRef}>

@@ -68,9 +68,26 @@ test("globals.css defines error/status tokens, avoids undefined --text, and hand
   assert.match(CSS, /\.auth-error,\s*\n\.error\s*\{/);
   assert.match(CSS, /\.ds-table-wrap\s*\{[^}]*overflow-x:\s*auto;/);
 
-  const mobileIdx = CSS.indexOf("@media (max-width: 720px)");
-  assert.ok(mobileIdx > 0);
-  const mobileBlock = CSS.slice(mobileIdx, mobileIdx + 2200);
+  // Verify every table column variant has a @media (max-width: 720px) override
+  // placed AFTER its desktop rule so equal-specificity rules cascade properly.
+  const mobileBlocks: { start: number; body: string }[] = [];
+  for (const m of CSS.matchAll(/@media\s*\(max-width:\s*720px\)\s*\{/g)) {
+    const start = m.index ?? 0;
+    let depth = 0;
+    let end = start;
+    for (let i = CSS.indexOf("{", start); i < CSS.length; i++) {
+      if (CSS[i] === "{") depth++;
+      else if (CSS[i] === "}") {
+        depth--;
+        if (depth === 0) {
+          end = i + 1;
+          break;
+        }
+      }
+    }
+    mobileBlocks.push({ start, body: CSS.slice(start, end) });
+  }
+  assert.ok(mobileBlocks.length >= 2, "expected mobile media query blocks");
   for (const cls of [
     "member-cols",
     "invite-cols",
@@ -83,7 +100,14 @@ test("globals.css defines error/status tokens, avoids undefined --text, and hand
     "guardrail-event-cols",
     "guardrail-scope-cols",
   ]) {
-    assert.match(mobileBlock, new RegExp(`\\.table-row\\.${cls}\\b`), `missing mobile rule for .${cls}`);
+    const desktopRe = new RegExp(`\\.table-head\\.${cls},\\s*\\n\\.table-row\\.${cls}\\s*\\{`);
+    const desktopMatch = CSS.match(desktopRe);
+    assert.ok(desktopMatch && desktopMatch.index !== undefined, `missing desktop rule for .${cls}`);
+    const mobileRe = new RegExp(`\\.table-row\\.${cls}\\b`);
+    const afterDesktop = mobileBlocks.some(
+      (b) => b.start > desktopMatch.index! && mobileRe.test(b.body),
+    );
+    assert.ok(afterDesktop, `mobile override for .${cls} must appear after its desktop rule`);
   }
 });
 
