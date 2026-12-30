@@ -121,18 +121,35 @@ export default function AgentGateway(props: Props) {
   const [events, setEvents] = useState<GatewayEvent[]>(props.initialEvents);
   const [nextPageToken, setNextPageToken] = useState(props.initialNextPageToken);
   const [eventsLoading, setEventsLoading] = useState(false);
-  const [overviewError, setOverviewError] = useState("");
-  const overviewErrorGenRef = useRef(0);
-  const claimOverviewError = useCallback(() => {
-    const gen = ++overviewErrorGenRef.current;
-    setOverviewError("");
-    return gen;
+  const [overviewErrors, setOverviewErrors] = useState<Partial<Record<"usage" | "series" | "events" | "refresh", string>>>({});
+  const overviewError = Object.values(overviewErrors).filter(Boolean).join(" ");
+  const tabGenRef = useRef(0);
+  const sourceGenRef = useRef<Record<"usage" | "series" | "events" | "refresh", number>>({
+    usage: 0,
+    series: 0,
+    events: 0,
+    refresh: 0,
+  });
+  const beginSourceFetch = useCallback((source: "usage" | "series" | "events" | "refresh") => {
+    const tabGen = tabGenRef.current;
+    const srcGen = ++sourceGenRef.current[source];
+    setOverviewErrors((prev) => (prev[source] ? { ...prev, [source]: undefined } : prev));
+    return { tabGen, srcGen };
   }, []);
-  const reportOverviewError = useCallback((gen: number, message: string) => {
-    if (overviewErrorGenRef.current !== gen) return;
-    overviewErrorGenRef.current++;
-    setOverviewError(message);
-  }, []);
+  const setSourceError = useCallback(
+    (source: "usage" | "series" | "events" | "refresh", token: { tabGen: number; srcGen: number }, message: string) => {
+      if (tabGenRef.current !== token.tabGen || sourceGenRef.current[source] !== token.srcGen) return;
+      setOverviewErrors((prev) => ({ ...prev, [source]: message }));
+    },
+    [],
+  );
+  const clearSourceError = useCallback(
+    (source: "usage" | "series" | "events" | "refresh", token: { tabGen: number; srcGen: number }) => {
+      if (tabGenRef.current !== token.tabGen || sourceGenRef.current[source] !== token.srcGen) return;
+      setOverviewErrors((prev) => (prev[source] ? { ...prev, [source]: undefined } : prev));
+    },
+    [],
+  );
   const [filterOutcome, setFilterOutcome] = useState("");
   const [filterModel, setFilterModel] = useState("");
   const [filterCaller, setFilterCaller] = useState("");
@@ -217,6 +234,10 @@ export default function AgentGateway(props: Props) {
 
   const refreshLive = useCallback(async (opts?: { fresh?: boolean }) => {
     const fresh = opts?.fresh === true;
+    const tabGen = tabGenRef.current;
+    const usageGen = sourceGenRef.current.usage;
+    const seriesGen = sourceGenRef.current.series;
+    const eventsGen = sourceGenRef.current.events;
     let failures = 0;
     const tasks: Promise<void>[] = [];
     if (tab === "overview" && props.canReadEvents) {
@@ -240,8 +261,15 @@ export default function AgentGateway(props: Props) {
       tasks.push(
         fetch(`/api/gateway/usage?${usageQs}${fresh ? "&fresh=1" : ""}`)
           .then(async (res) => {
-            if (res.ok) setUsage((await res.json()) as GatewayUsage);
-            else failures++;
+            if (res.ok) {
+              const data = (await res.json()) as GatewayUsage;
+              if (sourceGenRef.current.usage === usageGen) {
+                setUsage(data);
+                clearSourceError("usage", { tabGen, srcGen: usageGen });
+              }
+            } else {
+              failures++;
+            }
           })
           .catch(() => {
             failures++;
@@ -253,10 +281,17 @@ export default function AgentGateway(props: Props) {
           fetch(`/api/gateway/usage/series?granularity=${seriesGranularity}${userQs}${fresh ? "&fresh=1" : ""}`)
             .then(async (res) => {
               if (res.status === 501) {
-                setSeriesUnsupported(true);
-                setUsageSeries(null);
+                if (sourceGenRef.current.series === seriesGen) {
+                  setSeriesUnsupported(true);
+                  setUsageSeries(null);
+                  clearSourceError("series", { tabGen, srcGen: seriesGen });
+                }
               } else if (res.ok) {
-                setUsageSeries((await res.json()) as GatewayUsageSeries);
+                const data = (await res.json()) as GatewayUsageSeries;
+                if (sourceGenRef.current.series === seriesGen) {
+                  setUsageSeries(data);
+                  clearSourceError("series", { tabGen, srcGen: seriesGen });
+                }
               } else {
                 failures++;
               }
@@ -299,8 +334,11 @@ export default function AgentGateway(props: Props) {
             .then(async (res) => {
               if (res.ok) {
                 const page = (await res.json()) as { events: GatewayEvent[]; nextPageToken: string };
-                setEvents(page.events);
-                setNextPageToken(page.nextPageToken || "");
+                if (sourceGenRef.current.events === eventsGen) {
+                  setEvents(page.events);
+                  setNextPageToken(page.nextPageToken || "");
+                  clearSourceError("events", { tabGen, srcGen: eventsGen });
+                }
               } else {
                 failures++;
               }
@@ -327,28 +365,31 @@ export default function AgentGateway(props: Props) {
       );
     }
     if (tasks.length > 0) {
-      const gen = fresh ? claimOverviewError() : overviewErrorGenRef.current;
+      const token = {
+        tabGen,
+        srcGen: ++sourceGenRef.current.refresh,
+      };
       if (fresh) {
         setRefreshing(true);
+        setOverviewErrors({});
       }
       try {
         await Promise.all(tasks);
         if (failures > 0) {
-          reportOverviewError(gen, "Could not refresh some gateway data. Please try again.");
+          setSourceError("refresh", token, "Could not refresh some gateway data. Please try again.");
         } else {
-          if (overviewErrorGenRef.current === gen) {
-            setOverviewError("");
-          }
+          clearSourceError("refresh", token);
           setLastRefreshed(fmtTimeLocal(new Date()));
         }
       } finally {
         if (fresh) setRefreshing(false);
       }
     }
-  }, [tab, range, customRange, usersMonth, seriesGranularity, seriesUserKey, seriesFilterQuery, seriesUnsupported, pagedEvents, filterOutcome, filterModel, filterCaller, filterGateway, props.canReadEvents, props.canReadBudgets, props.canReadPolicies, claimOverviewError, reportOverviewError]);
+  }, [tab, range, customRange, usersMonth, seriesGranularity, seriesUserKey, seriesFilterQuery, seriesUnsupported, pagedEvents, filterOutcome, filterModel, filterCaller, filterGateway, props.canReadEvents, props.canReadBudgets, props.canReadPolicies, setSourceError, clearSourceError]);
 
   function switchTab(next: Tab) {
-    claimOverviewError();
+    tabGenRef.current++;
+    setOverviewErrors({});
     setTab(next);
   }
 
@@ -387,16 +428,16 @@ export default function AgentGateway(props: Props) {
     );
     if (!props.canReadEvents) return;
     setUsageLoading(true);
-    const gen = claimOverviewError();
+    const token = beginSourceFetch("usage");
     try {
       const res = await fetch(`/api/gateway/usage?${gatewayUsageQueryString(nextRange, nextCustom)}`);
       if (res.ok) {
         setUsage((await res.json()) as GatewayUsage);
       } else {
-        reportOverviewError(gen, `Could not load gateway usage (${res.status}).`);
+        setSourceError("usage", token, `Could not load gateway usage (${res.status}).`);
       }
     } catch {
-      reportOverviewError(gen, "Could not reach the platform to load gateway usage.");
+      setSourceError("usage", token, "Could not reach the platform to load gateway usage.");
     } finally {
       setUsageLoading(false);
     }
@@ -410,16 +451,16 @@ export default function AgentGateway(props: Props) {
     setUsersMonth(month);
     if (!props.canReadEvents) return;
     setUsageLoading(true);
-    const gen = claimOverviewError();
+    const token = beginSourceFetch("usage");
     try {
       const res = await fetch(`/api/gateway/usage?${gatewayUsageMonthQueryString(month)}`);
       if (res.ok) {
         setUsage((await res.json()) as GatewayUsage);
       } else {
-        reportOverviewError(gen, `Could not load monthly gateway usage (${res.status}).`);
+        setSourceError("usage", token, `Could not load monthly gateway usage (${res.status}).`);
       }
     } catch {
-      reportOverviewError(gen, "Could not reach the platform to load monthly gateway usage.");
+      setSourceError("usage", token, "Could not reach the platform to load monthly gateway usage.");
     } finally {
       setUsageLoading(false);
     }
@@ -430,7 +471,7 @@ export default function AgentGateway(props: Props) {
     document.cookie = serializeGatewaySeriesGranularityCookie(nextGranularity, window.location.protocol === "https:");
     if (!props.canReadEvents) return;
     setSeriesLoading(true);
-    const gen = claimOverviewError();
+    const token = beginSourceFetch("series");
     try {
       const userQs = seriesFilterQuery(nextUserKey);
       const res = await fetch(`/api/gateway/usage/series?granularity=${nextGranularity}${userQs}`);
@@ -440,10 +481,10 @@ export default function AgentGateway(props: Props) {
       } else if (res.ok) {
         setUsageSeries((await res.json()) as GatewayUsageSeries);
       } else {
-        reportOverviewError(gen, `Could not load usage chart (${res.status}).`);
+        setSourceError("series", token, `Could not load usage chart (${res.status}).`);
       }
     } catch {
-      reportOverviewError(gen, "Could not reach the platform to load usage chart.");
+      setSourceError("series", token, "Could not reach the platform to load usage chart.");
     } finally {
       setSeriesLoading(false);
     }
@@ -453,7 +494,7 @@ export default function AgentGateway(props: Props) {
     setSeriesUserKey(nextUserKey);
     if (!props.canReadEvents) return;
     setSeriesLoading(true);
-    const gen = claimOverviewError();
+    const token = beginSourceFetch("series");
     try {
       const userQs = seriesFilterQuery(nextUserKey);
       const res = await fetch(`/api/gateway/usage/series?granularity=${seriesGranularity}${userQs}`);
@@ -463,10 +504,10 @@ export default function AgentGateway(props: Props) {
       } else if (res.ok) {
         setUsageSeries((await res.json()) as GatewayUsageSeries);
       } else {
-        reportOverviewError(gen, `Could not load usage chart (${res.status}).`);
+        setSourceError("series", token, `Could not load usage chart (${res.status}).`);
       }
     } catch {
-      reportOverviewError(gen, "Could not reach the platform to load usage chart.");
+      setSourceError("series", token, "Could not reach the platform to load usage chart.");
     } finally {
       setSeriesLoading(false);
     }
@@ -475,7 +516,7 @@ export default function AgentGateway(props: Props) {
   async function fetchEvents(append: boolean) {
     if (!props.canReadEvents) return;
     setEventsLoading(true);
-    const gen = claimOverviewError();
+    const token = beginSourceFetch("events");
     try {
       const qs = new URLSearchParams();
       qs.set("pageSize", "50");
@@ -493,10 +534,10 @@ export default function AgentGateway(props: Props) {
         setNextPageToken(page.nextPageToken || "");
         setPagedEvents(append);
       } else {
-        reportOverviewError(gen, `Could not load gateway events (${res.status}).`);
+        setSourceError("events", token, `Could not load gateway events (${res.status}).`);
       }
     } catch {
-      reportOverviewError(gen, "Could not reach the platform to load gateway events.");
+      setSourceError("events", token, "Could not reach the platform to load gateway events.");
     } finally {
       setEventsLoading(false);
     }
@@ -508,7 +549,7 @@ export default function AgentGateway(props: Props) {
     switchTab("overview");
     if (!props.canReadEvents) return;
     setEventsLoading(true);
-    const gen = claimOverviewError();
+    const token = beginSourceFetch("events");
     try {
       const qs = new URLSearchParams();
       qs.set("pageSize", "50");
@@ -524,10 +565,10 @@ export default function AgentGateway(props: Props) {
         setEvents(page.events);
         setNextPageToken(page.nextPageToken || "");
       } else {
-        reportOverviewError(gen, `Could not load gateway events (${res.status}).`);
+        setSourceError("events", token, `Could not load gateway events (${res.status}).`);
       }
     } catch {
-      reportOverviewError(gen, "Could not reach the platform to load gateway events.");
+      setSourceError("events", token, "Could not reach the platform to load gateway events.");
     } finally {
       setEventsLoading(false);
     }
@@ -539,7 +580,7 @@ export default function AgentGateway(props: Props) {
     switchTab("overview");
     if (!props.canReadEvents) return;
     setEventsLoading(true);
-    const gen = claimOverviewError();
+    const token = beginSourceFetch("events");
     try {
       const qs = new URLSearchParams();
       qs.set("pageSize", "50");
@@ -555,10 +596,10 @@ export default function AgentGateway(props: Props) {
         setEvents(page.events);
         setNextPageToken(page.nextPageToken || "");
       } else {
-        reportOverviewError(gen, `Could not load gateway events (${res.status}).`);
+        setSourceError("events", token, `Could not load gateway events (${res.status}).`);
       }
     } catch {
-      reportOverviewError(gen, "Could not reach the platform to load gateway events.");
+      setSourceError("events", token, "Could not reach the platform to load gateway events.");
     } finally {
       setEventsLoading(false);
     }
