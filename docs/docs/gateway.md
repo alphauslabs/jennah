@@ -852,16 +852,19 @@ With the Anthropic SDKs, pass `base_url="https://agw.internal"` and the Jennah A
 
 For isolated CLI sessions, set the equivalent environment variables (`AGY_LLM_GATEWAY_URL`, `AGY_LLM_GATEWAY_API_KEY`, `AGY_LLM_GATEWAY_WIRE_PROTOCOL=genai`, `AGY_LLM_GATEWAY_HEADERS`, and `AGY_LLM_GATEWAY_MODELS`). For fleet MDM enforcement, push the same JSON (omitting `gateway.apiKey`) as root-owned read-only `admin_settings.json` to `/Library/Application Support/Antigravity/admin_settings.json` (macOS), `/etc/antigravity/admin_settings.json` (Linux), or `%ProgramData%\Antigravity\admin_settings.json` (Windows), and have each user supply their personal key via `AGY_LLM_GATEWAY_API_KEY`.
 
-**LibreChat (`librechat.yaml`)** connects as a custom OpenAI-compatible endpoint. Set `models.fetch: false` because `/v1/models` is not routed, and list approved model IDs explicitly. Use `apiKey: "user_provided"` for per-user attribution, or `"${JENNAH_API_KEY}"` for a shared key (omit `headers` if no edge WAF header is configured):
+**LibreChat (`librechat.yaml`)** connects as a custom OpenAI-compatible endpoint. Set `models.fetch: false` because `/v1/models` is not routed, and list approved model IDs explicitly. Use `apiKey: "user_provided"` for per-user attribution, or `"${JENNAH_API_KEY}"` for a shared key (omit `headers` if no edge WAF header is configured). Tested with LibreChat `v0.8.9`:
 
 ```yaml title="librechat.yaml"
+version: 1.3.19
+cache: true
+
 endpoints:
   custom:
     - name: "Jennah Vertex"
-      apiKey: "user_provided"
+      apiKey: "user_provided" # Or "${JENNAH_API_KEY}" for a shared key
       baseURL: "https://agw.internal/v1"
       headers:
-        X-Gateway-Edge: "<EDGE_HEADER_SECRET>"
+        X-Gateway-Edge: "${GATEWAY_EDGE_SECRET}"
       models:
         default:
           - "gemini-4-neon"
@@ -871,6 +874,83 @@ endpoints:
       titleModel: "gemini-helium"
       modelDisplayLabel: "Vertex (Jennah)"
 ```
+
+??? tip "Try LibreChat locally with Docker Compose"
+
+    Save `librechat.yaml` above alongside this minimal two-container `docker-compose.yml` (LibreChat `v0.8.9` and MongoDB `8.0`, bound to `127.0.0.1:3080`):
+
+    ```yaml title="docker-compose.yml"
+    services:
+      api:
+        image: ghcr.io/librechat-ai/librechat:v0.8.9
+        container_name: librechat-jennah-test
+        restart: unless-stopped
+        stop_grace_period: 30s
+        ports:
+          - "127.0.0.1:3080:3080"
+        depends_on:
+          - mongodb
+        env_file:
+          - .env
+        environment:
+          - HOST=0.0.0.0
+          - PORT=3080
+          - MONGO_URI=mongodb://mongodb:27017/LibreChat
+          - LIBRECHAT_TEMP_CREDENTIALS_PATH=/app/data/.env.temp
+        volumes:
+          - ./librechat.yaml:/app/librechat.yaml:ro
+          - librechat-data:/app/data
+          - librechat-uploads:/app/uploads
+          - librechat-images:/app/client/public/images
+          - librechat-logs:/app/logs
+
+      mongodb:
+        image: mongo:8.0
+        container_name: librechat-jennah-mongo
+        restart: unless-stopped
+        command: mongod --noauth
+        volumes:
+          - mongodb-data:/data/db
+
+    volumes:
+      librechat-data:
+      librechat-uploads:
+      librechat-images:
+      librechat-logs:
+      mongodb-data:
+    ```
+
+    Generate `.env` with fresh security keys and your gateway credentials (set `GATEWAY_EDGE_SECRET` only when routing through an edge WAF header gate):
+
+    ```bash
+    umask 077
+    cat > .env <<EOF
+    CREDS_KEY=$(openssl rand -hex 32)
+    CREDS_IV=$(openssl rand -hex 16)
+    JWT_SECRET=$(openssl rand -hex 32)
+    JWT_REFRESH_SECRET=$(openssl rand -hex 32)
+    DOMAIN_CLIENT=http://localhost:3080
+    DOMAIN_SERVER=http://localhost:3080
+    APP_TITLE=LibreChat (Jennah Gateway)
+    ALLOW_REGISTRATION=true
+    ALLOW_EMAIL_LOGIN=true
+    ALLOW_UNVERIFIED_EMAIL_LOGIN=true
+    SEARCH=false
+    NO_INDEX=true
+    ENDPOINTS=custom
+    JENNAH_API_KEY=${JENNAH_API_KEY}
+    GATEWAY_EDGE_SECRET=${GATEWAY_EDGE_SECRET:-}
+    EOF
+    chmod 600 .env
+    ```
+
+    Start the stack, open `http://localhost:3080`, click **Sign up** to create a local account (stored only in your local MongoDB container), select **Jennah Vertex**, and send a message. Tear down all containers and volumes when done:
+
+    ```bash
+    docker compose up -d
+    # ... test in browser, verify with jnh gateway events --fresh ...
+    docker compose down -v
+    ```
 
 **Vertex AI and Gemini SDKs** (the Vertex AI or Gemini route): set the base URL to the gateway and pass the Jennah API key as the API key or bearer token (`x-goog-api-key` or `Authorization: Bearer`).
 
