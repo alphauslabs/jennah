@@ -11,8 +11,8 @@
 
 ## 3. Memory formation and commit receipt completeness
 
-- [ ] 3.1 Update `printFormReceipt` in `jnh/subcmds/memoryform.go` to print `formation_units` (when > 0), `summarized_structures` warnings, and `redactions` notices in table mode. Verify with unit tests in `jnh/subcmds/memoryform_test.go`.
-- [ ] 3.2 Update `printMemoryCommitReceipt` in `jnh/subcmds/memorywrite.go` to print `edge supersessions` and `chunk supersessions` rows when either count is greater than zero, leaving zero-supersession output unchanged. Verify with unit tests in `jnh/subcmds/memory_write_test.go`.
+- [x] 3.1 Update `printFormReceipt` in `jnh/subcmds/memoryform.go` to print `formation_units` (when > 0), `summarized_structures` warnings, and `redactions` notices in table mode. Verify with unit tests in `jnh/subcmds/memoryform_test.go`.
+- [x] 3.2 Update `printMemoryCommitReceipt` in `jnh/subcmds/memorywrite.go` to print `edge supersessions` and `chunk supersessions` rows when either count is greater than zero, leaving zero-supersession output unchanged. Verify with unit tests in `jnh/subcmds/memory_write_test.go`.
 
 ## 4. Scope and dataset create --wait polling
 

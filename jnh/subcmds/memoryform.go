@@ -399,6 +399,9 @@ func printFormReceipt(resp *agentpb.FormMemoryResponse, key string) {
 	if scope := resp.GetScopeId(); scope != "" {
 		fmt.Fprintf(stdout, "Scope %s\n", scope)
 	}
+	if units := resp.GetFormationUnits(); units > 0 {
+		fmt.Fprintf(stdout, "Formation units: %d\n", units)
+	}
 	w := tabwriter.NewWriter(stdout, 0, 2, 2, ' ', 0)
 	fmt.Fprintln(w, "SECTION\tROWS")
 	fmt.Fprintf(w, "log\t%d\n", resp.GetExecutionLogRows())
@@ -421,6 +424,23 @@ func printFormReceipt(resp *agentpb.FormMemoryResponse, key string) {
 	}
 	if d := resp.GetCandidatesDropped(); d > 0 {
 		fmt.Fprintf(stdout, "\n%d candidate(s) were DROPPED past the cap of %d per formation; split the conversation to keep them.\n", d, resp.GetCandidateCap())
+	}
+	if summarized := resp.GetSummarizedStructures(); len(summarized) > 0 {
+		fmt.Fprintln(stdout, "\nWARNING: structured content was summarized away and is not retrievable verbatim:")
+		for _, s := range summarized {
+			if desc := cell(s.GetDescription()); desc != "" {
+				fmt.Fprintf(stdout, "  turn %d: %d structure(s) summarized (%s)\n", s.GetTurnIndex(), s.GetSummarizedCount(), desc)
+			} else {
+				fmt.Fprintf(stdout, "  turn %d: %d structure(s) summarized\n", s.GetTurnIndex(), s.GetSummarizedCount())
+			}
+		}
+		fmt.Fprintln(stdout, "Use `memory commit` for verbatim retention.")
+	}
+	if redactions := resp.GetRedactions(); len(redactions) > 0 {
+		fmt.Fprintln(stdout, "\nNotice: egress redaction masked content before it reached the model:")
+		for _, r := range redactions {
+			fmt.Fprintf(stdout, "  turn %d: %d masked replacement(s)\n", r.GetTurnIndex(), r.GetMaskedCount())
+		}
 	}
 	if key != "" {
 		fmt.Fprintf(stdout, "\nFormation key %s\n", key)

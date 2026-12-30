@@ -127,6 +127,74 @@ func TestPrintMemoryCommitReceiptReportsTruncation(t *testing.T) {
 	}
 }
 
+// TestPrintMemoryCommitReceiptSupersessions verifies supersession rows appear
+// when either counter is non-zero and are omitted when both are zero.
+func TestPrintMemoryCommitReceiptSupersessions(t *testing.T) {
+	ts := timestamppb.New(time.Date(2026, 8, 17, 9, 0, 0, 0, time.UTC))
+
+	t.Run("both non-zero", func(t *testing.T) {
+		resp := &agentpb.CommitMemoryResponse{
+			CommitTimestamp:    ts,
+			ScopeId:            "bot-1",
+			VectorRows:         1,
+			EdgeSupersessions:  2,
+			ChunkSupersessions: 1,
+		}
+		out := captureStdout(t, func() { printMemoryCommitReceipt(resp) })
+		for _, want := range []string{"edge supersessions   2", "chunk supersessions  1"} {
+			if !strings.Contains(out, want) {
+				t.Errorf("receipt missing %q:\n%s", want, out)
+			}
+		}
+	})
+
+	t.Run("only one non-zero prints both rows", func(t *testing.T) {
+		for _, tc := range []struct {
+			name   string
+			edges  int64
+			chunks int64
+			wants  []string
+		}{
+			{"edge only", 3, 0, []string{"edge supersessions   3", "chunk supersessions  0"}},
+			{"chunk only", 0, 4, []string{"edge supersessions   0", "chunk supersessions  4"}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				resp := &agentpb.CommitMemoryResponse{
+					CommitTimestamp:    ts,
+					EdgeSupersessions:  tc.edges,
+					ChunkSupersessions: tc.chunks,
+				}
+				out := captureStdout(t, func() { printMemoryCommitReceipt(resp) })
+				for _, want := range tc.wants {
+					if !strings.Contains(out, want) {
+						t.Errorf("receipt missing %q:\n%s", want, out)
+					}
+				}
+			})
+		}
+	})
+
+	t.Run("both zero omits supersession rows", func(t *testing.T) {
+		resp := &agentpb.CommitMemoryResponse{
+			CommitTimestamp: ts,
+			ScopeId:         "bot-1",
+			VectorRows:      2,
+			GraphEdgeRows:   1,
+		}
+		out := captureStdout(t, func() { printMemoryCommitReceipt(resp) })
+		want := "Committed at 2026-08-17T09:00:00Z\n" +
+			"Wrote scope bot-1\n" +
+			"SECTION      ROWS\n" +
+			"log          0\n" +
+			"vectors      2\n" +
+			"graph nodes  0\n" +
+			"graph edges  1\n"
+		if out != want {
+			t.Errorf("zero-supersession receipt changed:\ngot:\n%s\nwant:\n%s", out, want)
+		}
+	})
+}
+
 // TestAddStepBuildsLogSectionOnly verifies the flag form writes one step and
 // nothing else: a commit writes only the sections it carries, so an empty
 // vector or graph section must stay absent rather than arriving empty.
