@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { externalOrigin } from "@/lib/http";
+import { externalOrigin, safeLocalPath } from "@/lib/http";
 
 // Fast-path guard: if the session cookie is absent on a protected page, redirect
 // to sign-in before rendering. This is a UX optimization; the page server
@@ -10,6 +10,15 @@ const COOKIE = process.env.SESSION_COOKIE_NAME || "jennah_session";
 export function proxy(req: NextRequest) {
   if (!req.cookies.has(COOKIE)) {
     const url = new URL("/login", externalOrigin(req));
+    const dest = safeLocalPath(`${req.nextUrl.pathname}${req.nextUrl.search}`, "");
+    if (
+      dest &&
+      dest !== "/" &&
+      !dest.startsWith("/choose-enterprise") &&
+      !dest.startsWith("/onboarding")
+    ) {
+      url.searchParams.set("returnTo", dest);
+    }
     return NextResponse.redirect(url);
   }
   return NextResponse.next();
@@ -40,6 +49,8 @@ export const config = {
     "/memories/:path*",
     "/subjects/:path*",
     "/datasets/:path*",
+    "/team/:path*",
+    "/mcp/:path*",
     "/settings/:path*",
     "/onboarding/:path*",
     "/choose-enterprise",

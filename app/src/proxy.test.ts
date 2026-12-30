@@ -95,6 +95,8 @@ test("the wildcard entries still protect their subtrees", () => {
     "/subjects",
     "/subjects/acme.user.4821",
     "/datasets/x/y",
+    "/team",
+    "/mcp",
     "/settings",
     "/onboarding",
   ]) {

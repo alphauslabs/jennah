@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/session";
 import { freshAccessToken } from "@/lib/auth";
+import { requireSameOrigin } from "@/lib/http";
 import * as backend from "@/lib/backend";
 
 // Never cached: a listing must reflect the caller's own completed writes.
@@ -52,6 +53,8 @@ export async function GET(req: NextRequest) {
 // server-side. Backend errors are mapped to a machine-readable `code` so the
 // form can show a specific message.
 export async function POST(req: NextRequest) {
+  const csrf = requireSameOrigin(req);
+  if (csrf) return csrf;
   const session = await getSession();
   const token = await freshAccessToken(session);
   if (!token) {
@@ -91,6 +94,9 @@ export async function POST(req: NextRequest) {
           { error: "conflict", code: "id_taken" },
           { status: 409 },
         );
+      }
+      if (e.status === 403) {
+        return NextResponse.json({ error: "forbidden" }, { status: 403 });
       }
       if (e.status === 400) {
         return NextResponse.json(

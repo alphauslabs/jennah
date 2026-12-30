@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { freshAccessToken } from "@/lib/auth";
 import * as backend from "@/lib/backend";
+import { requireSameOrigin } from "@/lib/http";
 import { buildOAuthApprovePayload, parseOAuthConsent } from "@/lib/oauthconsent";
 import { getSession } from "@/lib/session";
 
@@ -8,6 +9,8 @@ export async function POST(
   req: NextRequest,
   context: { params: Promise<{ requestId: string }> },
 ) {
+  const csrf = requireSameOrigin(req);
+  if (csrf) return csrf;
   const session = await getSession();
   const token = await freshAccessToken(session);
   if (!token) {
@@ -32,7 +35,7 @@ export async function POST(
     );
     return NextResponse.json(out);
   } catch (e) {
-    if (e instanceof backend.BackendError) {
+    if (e instanceof backend.BackendError && e.status >= 400 && e.status < 500) {
       return NextResponse.json(
         { error: "approve_failed", message: e.serverMessage },
         { status: e.status },

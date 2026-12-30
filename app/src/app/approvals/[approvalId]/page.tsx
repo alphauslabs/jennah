@@ -28,8 +28,7 @@ export const dynamic = "force-dynamic";
 // approver see their own; anyone else is told it isn't one they can see, in the same
 // words whether or not it exists.
 export default async function ApprovalPage({ params }: { params: Promise<{ approvalId: string }> }) {
-  const { approvalId: raw } = await params;
-  const approvalId = decodeURIComponent(raw);
+  const { approvalId } = await params;
   const path = `/approvals/${encodeURIComponent(approvalId)}`;
   const { session, id } = await requireIdentity(path);
   const active = session.activeEnterpriseId || id.activeEnterpriseId;

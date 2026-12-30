@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/session";
 import { freshAccessToken } from "@/lib/auth";
+import { requireSameOrigin } from "@/lib/http";
 import * as backend from "@/lib/backend";
 
 // The enterprise's own formation model (add-byo-formation-model).
@@ -40,6 +41,8 @@ function provider(v: unknown): backend.FormationProvider | null {
 }
 
 export async function POST(req: NextRequest) {
+  const csrf = requireSameOrigin(req);
+  if (csrf) return csrf;
   const tok = await token();
   if (!tok) return NextResponse.json({ error: "unauthenticated" }, { status: 401 });
   const body = await req.json().catch(() => ({}));
@@ -62,13 +65,21 @@ export async function POST(req: NextRequest) {
 }
 
 export async function PUT(req: NextRequest) {
+  const csrf = requireSameOrigin(req);
+  if (csrf) return csrf;
   const tok = await token();
   if (!tok) return NextResponse.json({ error: "unauthenticated" }, { status: 401 });
   const body = await req.json().catch(() => ({}));
   const p = provider(body?.provider);
   const str = (k: string) => String(body?.[k] ?? "").trim();
   const maxOutputTokens = Number(body?.maxOutputTokens ?? 0);
-  if (!p || !str("model") || !Number.isInteger(maxOutputTokens) || (p === "openai_compatible" && !str("baseUrl"))) {
+  if (
+    !p ||
+    !str("model") ||
+    !Number.isInteger(maxOutputTokens) ||
+    maxOutputTokens < 0 ||
+    (p === "openai_compatible" && !str("baseUrl"))
+  ) {
     return NextResponse.json({ error: "invalid_request" }, { status: 400 });
   }
   try {
@@ -91,7 +102,9 @@ export async function PUT(req: NextRequest) {
   }
 }
 
-export async function DELETE() {
+export async function DELETE(req: NextRequest) {
+  const csrf = requireSameOrigin(req);
+  if (csrf) return csrf;
   const tok = await token();
   if (!tok) return NextResponse.json({ error: "unauthenticated" }, { status: 401 });
   try {

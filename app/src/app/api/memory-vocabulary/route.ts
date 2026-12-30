@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/session";
 import { freshAccessToken } from "@/lib/auth";
+import { requireSameOrigin } from "@/lib/http";
 import * as backend from "@/lib/backend";
 import { namedScopeRefusal } from "@/lib/memoryscopes";
 import type { MemoryVocabulary } from "@/lib/vocabulary";
@@ -63,7 +64,7 @@ function relayBackendError(e: unknown, fallback: string, scopeId?: string): Next
       // The platform's own validation message: the bounds, the name charset and
       // the signature rules are defined there and nowhere else, so its wording is
       // what the caller needs to fix the declaration.
-      return NextResponse.json({ error: "invalid", message: e.message }, { status: 400 });
+      return NextResponse.json({ error: "invalid", message: e.serverMessage || e.message }, { status: 400 });
     }
   }
   return NextResponse.json({ error: fallback }, { status: 502 });
@@ -88,6 +89,8 @@ export async function GET(req: NextRequest) {
 }
 
 export async function PUT(req: NextRequest) {
+  const csrf = requireSameOrigin(req);
+  if (csrf) return csrf;
   const session = await getSession();
   const token = await freshAccessToken(session);
   if (!token) {
@@ -122,6 +125,8 @@ export async function PUT(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
+  const csrf = requireSameOrigin(req);
+  if (csrf) return csrf;
   const session = await getSession();
   const token = await freshAccessToken(session);
   if (!token) {

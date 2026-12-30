@@ -9,6 +9,7 @@ const ERRORS: Record<string, string> = {
   unknown_provider: "Unknown sign-in provider.",
   provider_disabled: "That sign-in provider is not configured on this deployment.",
   missing_code: "Sign-in did not complete. Please try again.",
+  invalid_state: "Your sign-in session expired. Please try again.",
   exchange_failed: "Could not complete sign-in. Please try again.",
 };
 

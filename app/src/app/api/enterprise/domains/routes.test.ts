@@ -25,10 +25,10 @@ test("domain management and join routes never leak access tokens or log them", (
 });
 
 test("mutating domain and join routes enforce same-origin checks", () => {
-  assert.match(DOMAINS_ROUTE, /externalOrigin/);
-  assert.match(VERIFY_ROUTE, /externalOrigin/);
-  assert.match(REMOVE_ROUTE, /externalOrigin/);
-  assert.match(JOIN_ROUTE, /externalOrigin/);
+  assert.match(DOMAINS_ROUTE, /requireSameOrigin/);
+  assert.match(VERIFY_ROUTE, /requireSameOrigin/);
+  assert.match(REMOVE_ROUTE, /requireSameOrigin/);
+  assert.match(JOIN_ROUTE, /requireSameOrigin/);
 });
 
 test("EnterpriseDomains handles paid upgrade prompt and keeps TXT instructions on verify failure", () => {

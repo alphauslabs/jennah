@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/session";
 import { freshAccessToken } from "@/lib/auth";
+import { requireSameOrigin } from "@/lib/http";
 import * as backend from "@/lib/backend";
 
 // DELETE /api/datasets/{dataset_id}
@@ -15,9 +16,11 @@ import * as backend from "@/lib/backend";
 // data surfaces will nest here too: they are properties OF a dataset, not
 // separate destinations, and the URL shape is what keeps that true.
 export async function DELETE(
-  _req: NextRequest,
+  req: NextRequest,
   { params }: { params: Promise<{ datasetId: string }> },
 ) {
+  const csrf = requireSameOrigin(req);
+  if (csrf) return csrf;
   const session = await getSession();
   const token = await freshAccessToken(session);
   if (!token) {
@@ -25,7 +28,7 @@ export async function DELETE(
   }
 
   const { datasetId } = await params;
-  const id = decodeURIComponent(datasetId).trim();
+  const id = datasetId.trim();
   if (!id) {
     return NextResponse.json({ error: "invalid" }, { status: 400 });
   }

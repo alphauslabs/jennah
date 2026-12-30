@@ -1,17 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/session";
 import { freshAccessToken } from "@/lib/auth";
-import { externalOrigin } from "@/lib/http";
+import { requireSameOrigin } from "@/lib/http";
 import * as backend from "@/lib/backend";
 
 export async function DELETE(
   req: NextRequest,
   context: { params: Promise<{ domainId: string }> },
 ) {
-  const origin = req.headers.get("origin");
-  if (origin && origin !== externalOrigin(req)) {
-    return NextResponse.json({ error: "cross_origin" }, { status: 403 });
-  }
+  const csrf = requireSameOrigin(req);
+  if (csrf) return csrf;
   const token = await freshAccessToken(await getSession());
   if (!token) {
     return NextResponse.json({ error: "unauthenticated" }, { status: 401 });

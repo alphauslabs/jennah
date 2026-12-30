@@ -28,7 +28,7 @@ export async function GET(
   }
 
   const { datasetId } = await params;
-  const id = decodeURIComponent(datasetId).trim();
+  const id = datasetId.trim();
   if (!id) {
     return NextResponse.json({ error: "invalid" }, { status: 400 });
   }

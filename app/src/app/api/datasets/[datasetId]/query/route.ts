@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/session";
 import { freshAccessToken } from "@/lib/auth";
+import { requireSameOrigin } from "@/lib/http";
 import * as backend from "@/lib/backend";
 import { isOperator, isValue } from "@/lib/datastore";
 
@@ -32,6 +33,8 @@ export async function POST(
   req: NextRequest,
   { params }: { params: Promise<{ datasetId: string }> },
 ) {
+  const csrf = requireSameOrigin(req);
+  if (csrf) return csrf;
   const session = await getSession();
   const token = await freshAccessToken(session);
   if (!token) {
@@ -39,7 +42,7 @@ export async function POST(
   }
 
   const { datasetId } = await params;
-  const id = decodeURIComponent(datasetId).trim();
+  const id = datasetId.trim();
   if (!id) {
     return NextResponse.json({ error: "invalid" }, { status: 400 });
   }

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/session";
 import { freshAccessToken } from "@/lib/auth";
+import { requireSameOrigin } from "@/lib/http";
 import * as backend from "@/lib/backend";
 
 // POST /api/members/{userId}/root
@@ -12,9 +13,11 @@ import * as backend from "@/lib/backend";
 // deliberately performs no role check of its own: a client-side or BFF-side check
 // would be advisory at best, and duplicating it here invites the two from drifting.
 export async function POST(
-  _req: NextRequest,
+  req: NextRequest,
   { params }: { params: Promise<{ userId: string }> },
 ) {
+  const csrf = requireSameOrigin(req);
+  if (csrf) return csrf;
   const session = await getSession();
   const token = await freshAccessToken(session);
   if (!token) {
@@ -42,11 +45,8 @@ export async function POST(
           return NextResponse.json({ error: "not_found" }, { status: 404 });
       }
     }
-    // Anything else is unexpected. Forward the backend's own message rather than
-    // swallowing it: an opaque status code here is what made the first 404 in
-    // testing look like a permissions bug instead of a stale member row.
     const detail = e instanceof backend.BackendError ? e.message : String(e);
     console.error(`transferRoot(${userId}) failed: ${detail}`);
-    return NextResponse.json({ error: "transfer_root_failed", message: detail }, { status: 502 });
+    return NextResponse.json({ error: "transfer_root_failed" }, { status: 502 });
   }
 }

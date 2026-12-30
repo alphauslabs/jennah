@@ -1,14 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/session";
 import { freshAccessToken } from "@/lib/auth";
-import { externalOrigin } from "@/lib/http";
+import { requireSameOrigin } from "@/lib/http";
 import * as backend from "@/lib/backend";
-
-function sameOrigin(req: NextRequest): boolean {
-  const origin = req.headers.get("origin");
-  if (!origin) return true;
-  return origin === externalOrigin(req);
-}
 
 function failure(e: unknown, error: string) {
   if (e instanceof backend.BackendError) {
@@ -34,9 +28,8 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
-  if (!sameOrigin(req)) {
-    return NextResponse.json({ error: "cross_origin" }, { status: 403 });
-  }
+  const csrf = requireSameOrigin(req);
+  if (csrf) return csrf;
   const token = await freshAccessToken(await getSession());
   if (!token) {
     return NextResponse.json({ error: "unauthenticated" }, { status: 401 });

@@ -72,7 +72,9 @@ export function useSecureCookies(cfg: AppConfig = getConfig()): boolean {
 
 // The OAuth callback the backend redirects the browser back to (in CODE mode,
 // carrying a one-time ?code). Must be a registered allowedAppOrigin on the
-// backend.
-export function callbackURL(cfg: AppConfig): string {
-  return `${cfg.uiOrigin}/api/auth/callback`;
+// backend. When `state` is given, it is attached as a query param that the
+// backend seals inside its OAuth state and preserves when appending `&code=`.
+export function callbackURL(cfg: AppConfig, state?: string): string {
+  const base = `${cfg.uiOrigin}/api/auth/callback`;
+  return state ? `${base}?state=${encodeURIComponent(state)}` : base;
 }

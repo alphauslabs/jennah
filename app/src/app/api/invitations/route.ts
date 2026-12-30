@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/session";
 import { freshAccessToken } from "@/lib/auth";
+import { requireSameOrigin } from "@/lib/http";
 import * as backend from "@/lib/backend";
 
 // POST /api/invitations  { email, role }
@@ -9,6 +10,8 @@ import * as backend from "@/lib/backend";
 // BFF route (never the jennah backend directly); the access token stays
 // server-side. role is normalized to a grantable wire enum.
 export async function POST(req: NextRequest) {
+  const csrf = requireSameOrigin(req);
+  if (csrf) return csrf;
   const session = await getSession();
   const token = await freshAccessToken(session);
   if (!token) {
@@ -30,7 +33,10 @@ export async function POST(req: NextRequest) {
 
   try {
     const { token: inviteToken, invitation } = await backend.inviteMember(token, email, role);
-    return NextResponse.json({ token: inviteToken, invitation });
+    return NextResponse.json(
+      { token: inviteToken, invitation },
+      { headers: { "Cache-Control": "no-store" } },
+    );
   } catch (e) {
     if (e instanceof backend.BackendError) {
       // Surface a clean conflict (already a member / pending invite exists) or a

@@ -14,7 +14,7 @@ export async function GET(req: NextRequest) {
     const grants = await backend.listOAuthGrants(token, includeEnterprise);
     return NextResponse.json({ grants });
   } catch (e) {
-    if (e instanceof backend.BackendError) {
+    if (e instanceof backend.BackendError && e.status >= 400 && e.status < 500) {
       return NextResponse.json(
         { error: "list_failed", message: e.serverMessage },
         { status: e.status },

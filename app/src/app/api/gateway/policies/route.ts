@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/session";
 import { freshAccessToken } from "@/lib/auth";
+import { requireSameOrigin } from "@/lib/http";
 import * as backend from "@/lib/backend";
 import { normalizeQuorum, parseCommaPatterns } from "@/lib/gateway";
 
@@ -22,6 +23,8 @@ export async function GET() {
 }
 
 export async function PUT(req: NextRequest) {
+  const csrf = requireSameOrigin(req);
+  if (csrf) return csrf;
   const session = await getSession();
   const token = await freshAccessToken(session);
   if (!token) {
@@ -51,10 +54,15 @@ export async function PUT(req: NextRequest) {
         ? parseCommaPatterns(v)
         : [];
 
+  const rawPriority = body.priority === undefined || body.priority === null || body.priority === ""
+    ? 100
+    : Number(body.priority);
+  const rawTtl = Number(body.approvalTtlSeconds ?? 0);
+
   try {
     const policy = await backend.upsertGatewayPolicy(token, {
       policyId,
-      priority: Number(body.priority ?? 100) || 100,
+      priority: Number.isFinite(rawPriority) ? Math.trunc(rawPriority) : 100,
       enabled: body.enabled !== false,
       effect,
       description: String(body.description ?? "").trim(),
@@ -66,7 +74,7 @@ export async function PUT(req: NextRequest) {
       requireApproval: body.requireApproval === true,
       approvers: toList(body.approvers),
       approvalQuorum: normalizeQuorum(body.approvalQuorum),
-      approvalTtlSeconds: Number(body.approvalTtlSeconds) || 0,
+      approvalTtlSeconds: Number.isFinite(rawTtl) && rawTtl >= 0 ? Math.trunc(rawTtl) : 0,
       captureDataset: String(body.captureDataset ?? "").trim(),
       captureBodies: body.captureBodies === true,
     });
@@ -86,6 +94,8 @@ export async function PUT(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
+  const csrf = requireSameOrigin(req);
+  if (csrf) return csrf;
   const session = await getSession();
   const token = await freshAccessToken(session);
   if (!token) {

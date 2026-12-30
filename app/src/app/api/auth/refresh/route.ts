@@ -2,9 +2,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { useSecureCookies } from "@/lib/config";
 import { getSession, isAuthenticated } from "@/lib/session";
 import { applyTokens } from "@/lib/auth";
-import { escapeHtml, handleRefreshRoute } from "@/lib/authcore";
+import { escapeHtml, handleRefreshRoute, sanitizeRefreshTarget } from "@/lib/authcore";
 import * as backend from "@/lib/backend";
-import { externalOrigin, safeLocalPath } from "@/lib/http";
+import { externalOrigin } from "@/lib/http";
 
 // GET /api/auth/refresh?to=<local-path>
 // Refreshes the access token in place (route handlers may set cookies, page
@@ -29,7 +29,7 @@ const RETRY_COOKIE = "jennah_refresh_retry";
 export async function GET(req: NextRequest) {
   const origin = externalOrigin(req);
   const session = await getSession();
-  const dest0 = safeLocalPath(req.nextUrl.searchParams.get("to"));
+  const dest0 = sanitizeRefreshTarget(req.nextUrl.searchParams.get("to"));
 
   const outcome = await handleRefreshRoute({
     retryMatchesDest: req.cookies.get(RETRY_COOKIE)?.value === dest0,
