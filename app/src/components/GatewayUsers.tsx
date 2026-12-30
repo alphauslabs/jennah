@@ -30,16 +30,15 @@ type SortDir = "asc" | "desc";
 const PAGE_SIZE = 50;
 const MAX_INLINE_ACTIVE_KEYS = 3;
 
-function userKindLabel(kind: GatewayUserUsage["kind"]): string {
+function userKindLabel(kind: GatewayUserUsage["kind"]): string | null {
   switch (kind) {
-    case "member":
-      return "member";
     case "former_member":
       return "former member";
-    case "external_actor":
-      return "external";
     case "unattributed_key":
       return "api key";
+    case "member":
+    case "external_actor":
+      return null;
   }
 }
 
@@ -313,6 +312,7 @@ export default function GatewayUsers({
       ? `k:${drawerUser.sources[0].keyId}`
       : `a:${drawerUser.sources[0].actorId}`
     : "";
+  const drawerKindLabel = drawerUser ? userKindLabel(drawerUser.kind) : null;
 
   return (
     <div>
@@ -458,6 +458,7 @@ export default function GatewayUsers({
                     const isOpen = expanded.has(u.userKey);
                     const breakdown = partitionUserSources(u.sources);
                     const activeKeyCount = breakdown.activeApiKeys.length;
+                    const kindLabel = userKindLabel(u.kind);
                     const pct = totalUsd > 0 ? `${((u.usdMicros / totalUsd) * 100).toFixed(1)}%` : "0.0%";
                     const rows = [
                       <tr key={u.userKey}>
@@ -478,8 +479,8 @@ export default function GatewayUsers({
                               onClick={() => setDrawerUser(u)}
                             >
                               {u.displayName}
-                            </button>{" "}
-                            <span className="gw-pill gw-pill-muted">{userKindLabel(u.kind)}</span>
+                            </button>
+                            {kindLabel && <span className="gw-pill gw-pill-muted">{kindLabel}</span>}
                           </div>
                           {!isOpen && u.kind !== "unattributed_key" && activeKeyCount > 0 && (
                             <div className="gw-user-keys">
@@ -683,8 +684,8 @@ export default function GatewayUsers({
           >
             <div className="gw-users-drawer-head">
               <div>
-                <h2 style={{ marginBottom: 2 }}>{drawerUser.displayName}</h2>
-                <span className="gw-pill gw-pill-muted">{userKindLabel(drawerUser.kind)}</span>
+                <h2 style={{ marginBottom: drawerKindLabel ? 2 : 0 }}>{drawerUser.displayName}</h2>
+                {drawerKindLabel && <span className="gw-pill gw-pill-muted">{drawerKindLabel}</span>}
               </div>
               <button type="button" className="btn small" onClick={() => setDrawerUser(null)}>
                 Close

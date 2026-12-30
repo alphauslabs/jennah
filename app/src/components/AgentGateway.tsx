@@ -930,6 +930,7 @@ const client = new Anthropic({
                       <th>Requests</th>
                       <th>Input tokens</th>
                       <th>Output tokens</th>
+                      <th>Cache tokens</th>
                       <th>Estimated USD</th>
                     </tr>
                   </thead>
@@ -949,6 +950,7 @@ const client = new Anthropic({
                           <td>{row.requestCount.toLocaleString("en-US")}</td>
                           <td>{formatTokenCount(row.inputTokens)}</td>
                           <td>{formatTokenCount(row.outputTokens)}</td>
+                          <td>{formatTokenCount(row.cachedTokens + row.cacheWriteTokens)}</td>
                           <td>
                             {formatUsdMicros(row.usdMicros)}
                             {row.hasUnpriced && (
@@ -977,6 +979,7 @@ const client = new Anthropic({
                       <th>Requests</th>
                       <th>Input tokens</th>
                       <th>Output tokens</th>
+                      <th>Cache tokens</th>
                       <th>Estimated USD</th>
                     </tr>
                   </thead>
@@ -987,6 +990,7 @@ const client = new Anthropic({
                         <td>{m.requestCount.toLocaleString("en-US")}</td>
                         <td>{formatTokenCount(m.inputTokens)}</td>
                         <td>{formatTokenCount(m.outputTokens)}</td>
+                        <td>{formatTokenCount(m.cachedTokens + m.cacheWriteTokens)}</td>
                         <td>
                           {formatUsdMicros(m.usdMicros)}
                           {m.hasUnpriced && (

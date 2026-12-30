@@ -3026,27 +3026,31 @@ a.catalog-card:hover {
 }
 .gw-table-breakdown {
   table-layout: fixed;
-  min-width: 860px;
+  min-width: 960px;
 }
 .gw-table-breakdown th:nth-child(1),
 .gw-table-breakdown td:nth-child(1) {
-  width: 34%;
+  width: 28%;
 }
 .gw-table-breakdown th:nth-child(2),
 .gw-table-breakdown td:nth-child(2) {
-  width: 13%;
+  width: 11%;
 }
 .gw-table-breakdown th:nth-child(3),
 .gw-table-breakdown td:nth-child(3) {
-  width: 16%;
+  width: 14%;
 }
 .gw-table-breakdown th:nth-child(4),
 .gw-table-breakdown td:nth-child(4) {
-  width: 16%;
+  width: 14%;
 }
 .gw-table-breakdown th:nth-child(5),
 .gw-table-breakdown td:nth-child(5) {
-  width: 21%;
+  width: 14%;
+}
+.gw-table-breakdown th:nth-child(6),
+.gw-table-breakdown td:nth-child(6) {
+  width: 19%;
 }
 .gw-table-breakdown td:first-child {
   overflow-wrap: anywhere;
