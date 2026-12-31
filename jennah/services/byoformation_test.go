@@ -530,4 +530,20 @@ func TestBedrockMarketplaceAccessHint(t *testing.T) {
 			t.Errorf("message %q unexpectedly includes Marketplace hint", msg)
 		}
 	})
+
+	t.Run("payment instrument error does not trigger subscribe hint", func(t *testing.T) {
+		paymentErr := fmt.Errorf("%w: model %s in %s: Model access is denied due to INVALID_PAYMENT_INSTRUMENT: A valid payment instrument must be provided. Your AWS Marketplace subscription for this model cannot be completed at this time.",
+			cognition.ErrModelAccessDenied, ep.Model, ep.AWSRegion)
+		mapped, ok := byoFormationError(paymentErr, r)
+		if !ok {
+			t.Fatal("expected payment access error to be mapped")
+		}
+		msg := wantNoInternalNames(t, "bedrock payment", mapped, codes.FailedPrecondition)
+		if strings.Contains(msg, "one-time AWS Marketplace subscription") || strings.Contains(msg, "5 minutes") {
+			t.Errorf("message %q should not emit subscribe/cooldown hint for payment errors", msg)
+		}
+		if !strings.Contains(msg, "INVALID_PAYMENT_INSTRUMENT") {
+			t.Errorf("message %q dropped provider detail", msg)
+		}
+	})
 }

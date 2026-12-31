@@ -196,14 +196,16 @@ func accessHint(p cognition.Provider, err error) string {
 }
 
 // isBedrockMarketplaceDenied reports whether a Bedrock AccessDenied error came
-// from an unsubscribed third-party AWS Marketplace model rather than an IAM
-// role or trust-policy failure.
+// from missing AWS Marketplace subscription permissions on an unsubscribed
+// third-party model, rather than an IAM role/trust-policy or billing failure.
 func isBedrockMarketplaceDenied(err error) bool {
 	if err == nil {
 		return false
 	}
 	msg := strings.ToLower(err.Error())
-	return strings.Contains(msg, "aws-marketplace:") || strings.Contains(msg, "aws marketplace")
+	return strings.Contains(msg, "aws-marketplace:subscribe") ||
+		strings.Contains(msg, "aws-marketplace:viewsubscriptions") ||
+		strings.Contains(msg, "required aws marketplace actions")
 }
 
 // byoWhere is where the endpoint is called, for a message.
