@@ -33,11 +33,13 @@ export default function FormDialog({
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const unmounting = useRef(false);
   const pointerDownOnBackdrop = useRef(false);
   const titleId = useId();
   const subtitleId = useId();
 
   useEffect(() => {
+    unmounting.current = false;
     const d = ref.current;
     if (!d) return;
     if (!d.open) {
@@ -49,7 +51,10 @@ export default function FormDialog({
         );
       target?.focus();
     }
-    return () => d.close();
+    return () => {
+      unmounting.current = true;
+      d.close();
+    };
   }, []);
 
   return (
@@ -61,6 +66,15 @@ export default function FormDialog({
       onCancel={(e) => {
         e.preventDefault();
         if (!busy) onClose();
+      }}
+      onClose={() => {
+        const d = ref.current;
+        if (unmounting.current || !d || !d.isConnected || d.open) return;
+        if (busy) {
+          d.showModal();
+          return;
+        }
+        onClose();
       }}
       onPointerDown={(e) => {
         pointerDownOnBackdrop.current = Boolean(ref.current && isBackdropPoint(e, ref.current));

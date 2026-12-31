@@ -210,6 +210,7 @@ test("Agent Gateway create and edit forms render inside native FormDialog modals
   assert.match(formDlg, /<dialog\b/);
   assert.match(formDlg, /d\.showModal\(\)/);
   assert.match(formDlg, /onCancel=/);
+  assert.match(formDlg, /onClose=\{\(\) =>/);
   assert.match(formDlg, /onPointerDown=/);
   assert.match(formDlg, /pointerDownOnBackdrop/);
   assert.match(formDlg, /getBoundingClientRect\(\)/);
