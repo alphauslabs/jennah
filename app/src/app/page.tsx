@@ -77,18 +77,19 @@ export default async function AgentGatewayPage() {
 
   return (
     <AppShell active="agent-gateway" id={id} activeEnterprise={active} caps={caps} wide>
-      <header className="page-head">
-        <h1>Agent gateway</h1>
-        <p className="muted">
-          Monitor governed LLM and MCP traffic, manage priority-ordered policies, and enforce token and USD budgets.
-        </p>
-      </header>
-
       <Suspense
         fallback={
-          <section className="card">
-            <LinesSkeleton lines={4} />
-          </section>
+          <>
+            <header className="page-head">
+              <h1>Agent gateway</h1>
+              <p className="muted">
+                Route and govern LLM and MCP requests across your enterprise through agentgateway.
+              </p>
+            </header>
+            <section className="card">
+              <LinesSkeleton lines={4} />
+            </section>
+          </>
         }
       >
         <GatewayDashboardSection
@@ -162,27 +163,39 @@ async function GatewayDashboardSection({
 
   if (!status.enabled) {
     const DisabledCard = consoleExtensions.gatewayDisabledCard;
-    return DisabledCard ? (
-      <DisabledCard />
-    ) : (
-      <section className="card">
-        <h2>Enable agentgateway on this deployment</h2>
-        <p className="muted">
-          Gateway governance is currently disabled on this Jennah backend (<code>gateway.enabled: false</code>).
-          To activate dynamic policies, token and USD budgets, and live OTLP traffic telemetry, enable{" "}
-          <code>gateway:</code> in <code>config.yaml</code> and run <code>agentgateway</code> in front of
-          your LLM providers.
-        </p>
-        <pre className="gw-code">{`gateway:
+    return (
+      // Match standard non-wide .content inner measure (1440px - 2*40px padding)
+      // so the disabled card keeps its original proportions inside the wide shell.
+      <div style={{ maxWidth: 1360 }}>
+        <header className="page-head">
+          <h1>Agent gateway</h1>
+          <p className="muted">
+            Route and govern LLM and MCP requests across your enterprise through agentgateway.
+          </p>
+        </header>
+        {DisabledCard ? (
+          <DisabledCard />
+        ) : (
+          <section className="card">
+            <h2>Enable agentgateway on this deployment</h2>
+            <p className="muted">
+              Gateway governance is currently disabled on this Jennah backend (<code>gateway.enabled: false</code>).
+              To activate dynamic policies, token and USD budgets, and live OTLP traffic telemetry, enable{" "}
+              <code>gateway:</code> in <code>config.yaml</code> and run <code>agentgateway</code> in front of
+              your LLM providers.
+            </p>
+            <pre className="gw-code">{`gateway:
   enabled: true
   extAuthzAddr: ":8085"
   defaultEffect: allow
   eventRetentionDays: 90`}</pre>
-        <p className="muted" style={{ marginBottom: 0 }}>
-          See the self-hosting guide (<code>deploy/postgres/README.md</code>) for the ready-to-run{" "}
-          <code>agentgateway</code> Docker Compose setup.
-        </p>
-      </section>
+            <p className="muted" style={{ marginBottom: 0 }}>
+              See the self-hosting guide (<code>deploy/postgres/README.md</code>) for the ready-to-run{" "}
+              <code>agentgateway</code> Docker Compose setup.
+            </p>
+          </section>
+        )}
+      </div>
     );
   }
 
@@ -227,35 +240,43 @@ async function GatewayDashboardSection({
   ]);
 
   return (
-    <AgentGateway
-      status={status}
-      initialUsage={usage}
-      initialUsageSeries={usageSeries}
-      initialAutoRefresh={initialAutoRefresh}
-      initialRange={initialRange}
-      initialCustomRange={initialCustomRange}
-      initialSeriesGranularity={initialSeriesGranularity}
-      initialSeriesMetric={initialSeriesMetric}
-      initialPolicies={policyList.policies}
-      initialOperatorPolicies={policyList.operatorPolicies}
-      initialBudgets={budgets}
-      initialEvents={eventPage.events}
-      initialNextPageToken={eventPage.nextPageToken}
-      initialTokens={gatewayTokens}
-      initialPrices={prices}
-      initialApiKeys={apiKeys.map((k) => ({
-        keyId: k.keyId,
-        label: k.label,
-        revokedAt: k.revokedAt,
-      }))}
-      gatewayPublicURL={gatewayPublicURL}
-      planIncludesIt={planIncludesIt}
-      billingHref={consoleExtensions.billingHref}
-      canReadPolicies={caps.readGatewayPolicies}
-      canManagePolicies={caps.manageGatewayPolicies}
-      canReadBudgets={caps.readGatewayBudgets}
-      canManageBudgets={caps.manageGatewayBudgets}
-      canReadEvents={caps.readGatewayEvents}
-    />
+    <>
+      <header className="page-head">
+        <h1>Agent gateway</h1>
+        <p className="muted">
+          Monitor governed LLM and MCP traffic, manage priority-ordered policies, and enforce token and USD budgets.
+        </p>
+      </header>
+      <AgentGateway
+        status={status}
+        initialUsage={usage}
+        initialUsageSeries={usageSeries}
+        initialAutoRefresh={initialAutoRefresh}
+        initialRange={initialRange}
+        initialCustomRange={initialCustomRange}
+        initialSeriesGranularity={initialSeriesGranularity}
+        initialSeriesMetric={initialSeriesMetric}
+        initialPolicies={policyList.policies}
+        initialOperatorPolicies={policyList.operatorPolicies}
+        initialBudgets={budgets}
+        initialEvents={eventPage.events}
+        initialNextPageToken={eventPage.nextPageToken}
+        initialTokens={gatewayTokens}
+        initialPrices={prices}
+        initialApiKeys={apiKeys.map((k) => ({
+          keyId: k.keyId,
+          label: k.label,
+          revokedAt: k.revokedAt,
+        }))}
+        gatewayPublicURL={gatewayPublicURL}
+        planIncludesIt={planIncludesIt}
+        billingHref={consoleExtensions.billingHref}
+        canReadPolicies={caps.readGatewayPolicies}
+        canManagePolicies={caps.manageGatewayPolicies}
+        canReadBudgets={caps.readGatewayBudgets}
+        canManageBudgets={caps.manageGatewayBudgets}
+        canReadEvents={caps.readGatewayEvents}
+      />
+    </>
   );
 }
