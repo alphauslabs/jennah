@@ -486,3 +486,64 @@ func TestAnthropicBYOFormationNeverFallsBack(t *testing.T) {
 		}
 	})
 }
+
+func TestBedrockMarketplaceAccessHint(t *testing.T) {
+	ep := cognition.Endpoint{Provider: cognition.ProviderBedrock, AWSRegion: "ap-northeast-1", Model: "global.anthropic.claude-opus-5-6"}
+	r := &byoRoute{endpoint: ep}
+	marketplaceErr := fmt.Errorf("%w: model %s in %s: Model access is denied due to IAM user or service role is not authorized to perform the required AWS Marketplace actions (aws-marketplace:ViewSubscriptions, aws-marketplace:Subscribe) to enable access to this model.",
+		cognition.ErrModelAccessDenied, ep.Model, ep.AWSRegion)
+
+	t.Run("formation error", func(t *testing.T) {
+		mapped, ok := byoFormationError(marketplaceErr, r)
+		if !ok {
+			t.Fatal("expected marketplace access error to be mapped")
+		}
+		msg := wantNoInternalNames(t, "bedrock marketplace", mapped, codes.FailedPrecondition)
+		for _, want := range []string{"one-time AWS Marketplace subscription", "aws-marketplace:Subscribe", "5 minutes"} {
+			if !strings.Contains(msg, want) {
+				t.Errorf("message %q missing %q", msg, want)
+			}
+		}
+	})
+
+	t.Run("probe failure", func(t *testing.T) {
+		err := probeFailed(cognition.ProbeStepAccess, ep, marketplaceErr)
+		msg := wantNoInternalNames(t, "probe marketplace", err, codes.FailedPrecondition)
+		for _, want := range []string{"one-time AWS Marketplace subscription", "aws-marketplace:Subscribe", "5 minutes"} {
+			if !strings.Contains(msg, want) {
+				t.Errorf("message %q missing %q", msg, want)
+			}
+		}
+	})
+
+	t.Run("regular role access denied keeps role hint", func(t *testing.T) {
+		roleErr := fmt.Errorf("%w: could not assume role", cognition.ErrModelAccessDenied)
+		mapped, ok := byoFormationError(roleErr, r)
+		if !ok {
+			t.Fatal("expected role access error to be mapped")
+		}
+		msg := wantNoInternalNames(t, "bedrock role", mapped, codes.FailedPrecondition)
+		if !strings.Contains(msg, "CloudFormation stack") {
+			t.Errorf("message %q missing CloudFormation hint", msg)
+		}
+		if strings.Contains(msg, "AWS Marketplace") {
+			t.Errorf("message %q unexpectedly includes Marketplace hint", msg)
+		}
+	})
+
+	t.Run("payment instrument error does not trigger subscribe hint", func(t *testing.T) {
+		paymentErr := fmt.Errorf("%w: model %s in %s: Model access is denied due to INVALID_PAYMENT_INSTRUMENT: A valid payment instrument must be provided. Your AWS Marketplace subscription for this model cannot be completed at this time.",
+			cognition.ErrModelAccessDenied, ep.Model, ep.AWSRegion)
+		mapped, ok := byoFormationError(paymentErr, r)
+		if !ok {
+			t.Fatal("expected payment access error to be mapped")
+		}
+		msg := wantNoInternalNames(t, "bedrock payment", mapped, codes.FailedPrecondition)
+		if strings.Contains(msg, "one-time AWS Marketplace subscription") || strings.Contains(msg, "5 minutes") {
+			t.Errorf("message %q should not emit subscribe/cooldown hint for payment errors", msg)
+		}
+		if !strings.Contains(msg, "INVALID_PAYMENT_INSTRUMENT") {
+			t.Errorf("message %q dropped provider detail", msg)
+		}
+	})
+}

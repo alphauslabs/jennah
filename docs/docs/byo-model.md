@@ -39,7 +39,7 @@ Only an interactively authenticated `root` or `admin` user can configure a custo
    settings have the same link as a button). Following it opens the AWS
    CloudFormation console with the template, your external ID, and the broker
    principal already filled in. Review the stack, check the IAM acknowledgment,
-   and create it. The stack's `RoleArn` output is the role you register in step 4.
+   and create it. The stack's `RoleArn` output is the role you register in step 5.
 
     The stack creates a role that trusts only the broker principal, and only with
     your external ID. The role is granted only `bedrock:InvokeModel` on the model
@@ -84,10 +84,46 @@ Only an interactively authenticated `root` or `admin` user can configure a custo
     ```
 
     For Claude Sonnet 5.5, `<model>` is `anthropic.claude-sonnet-5-5` and
-    `<profile>` is `global.anthropic.claude-sonnet-5-5`. Enable the model in the
-    Bedrock console for your account, in the region you will name.
+    `<profile>` is `global.anthropic.claude-sonnet-5-5`.
 
-4. Set the model:
+4. Complete the first-time Bedrock model prerequisites in your AWS account
+   (applies to both CloudFormation and manually created roles; keep the
+   formation IAM role least-privilege with `bedrock:InvokeModel` only and do
+   not add `aws-marketplace:Subscribe`):
+
+    - **One-time AWS Marketplace subscription:** For a new third-party model
+      (such as Anthropic Claude), subscribe once using an admin principal with
+      `aws-marketplace:ViewSubscriptions` and `aws-marketplace:Subscribe`:
+
+        ```sh
+        OFFER_TOKEN=$(aws bedrock list-foundation-model-agreement-offers \
+          --region <region> \
+          --model-id anthropic.claude-sonnet-5-5 \
+          --query 'offers[0].offerToken' --output text)
+        aws bedrock create-foundation-model-agreement \
+          --region <region> \
+          --model-id anthropic.claude-sonnet-5-5 \
+          --offer-token "$OFFER_TOKEN"
+        aws bedrock get-foundation-model-availability \
+          --region <region> \
+          --model-id anthropic.claude-sonnet-5-5
+        ```
+
+        Wait until `agreementAvailability.status` is `AVAILABLE`. If the
+        formation role hits the `403` Marketplace error first, Bedrock enforces
+        a ~5-minute cooldown during which even an admin call right after can
+        still fail until it clears.
+
+    - **Data retention for Covered Models:** Covered Models (such as Claude
+      Opus 5.6) return `ValidationException` unless account-level `aws_review`
+      data retention (or AWS-approved ZDR) is enabled in that Region:
+
+        ```sh
+        aws bedrock put-account-data-retention \
+          --mode aws_review --region <region>
+        ```
+
+5. Set the model:
 
     ```sh
     jnh formation-model set --provider bedrock \
@@ -106,7 +142,7 @@ Only an interactively authenticated `root` or `admin` user can configure a custo
 
 ### Ambient IAM role (self-hosted AWS VPC)
 
-On self-hosted AWS deployments where `byoFormation.bedrockAllowAmbientCredentials: true` is set in `config.yaml`, grant `bedrock:InvokeModel` to the server's pod or instance IAM role and omit `--role-arn`:
+On self-hosted AWS deployments where `byoFormation.bedrockAllowAmbientCredentials: true` is set in `config.yaml`, grant `bedrock:InvokeModel` to the server's pod or instance IAM role (complete the one-time Marketplace subscription and `aws_review` prerequisites in step 4 of [Setting up Bedrock](#setting-up-bedrock) first, keeping the ambient role least-privilege) and omit `--role-arn`:
 
 ```sh
 jnh formation-model set --provider bedrock \
@@ -179,8 +215,8 @@ Before saving changes, `set` executes a validation formation call using the targ
 
 | Step | Meaning | Usual fix |
 |---|---|---|
-| `access` | The role could not be assumed, or the API key was rejected | Check the trust policy and external ID, or that the key is active and its workspace may use the model |
-| `model` | The model is not enabled, not found, or refused a setting | Enable the model in that region, check the ID, or lower `--max-output-tokens` |
+| `access` | The role could not be assumed, Bedrock denied access, or the API key was rejected | Check the trust policy and external ID, subscribe once to the third-party Bedrock model in AWS Marketplace (wait ~5 minutes after a `403`), or check that the API key is active and its workspace may use the model |
+| `model` | The model is not enabled, not found, or refused a setting | Enable the model (and `aws_review` data retention for Covered Models) in that region, check the ID, or lower `--max-output-tokens` |
 | `answer` | The model answered, but not with usable structured output | Choose a model that supports structured output |
 
 The check costs your provider one model call.
