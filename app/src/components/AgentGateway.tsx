@@ -717,7 +717,12 @@ export default function AgentGateway(props: Props) {
         setPolError("Failed to delete policy.");
         return;
       }
-      await refreshPolicies();
+      setPolicies((prev) => prev.filter((p) => p.policyId !== policyId));
+      try {
+        await refreshPolicies();
+      } catch {
+        // Best-effort resync; local state already reflects the completed deletion.
+      }
     } catch {
       setPolError("Failed to delete policy.");
     } finally {
@@ -793,7 +798,12 @@ export default function AgentGateway(props: Props) {
         setBgtError("Failed to delete budget.");
         return;
       }
-      await refreshBudgets();
+      setBudgets((prev) => prev.filter((b) => b.budgetId !== budgetId));
+      try {
+        await refreshBudgets();
+      } catch {
+        // Best-effort resync; local state already reflects the completed deletion.
+      }
     } catch {
       setBgtError("Failed to delete budget.");
     } finally {

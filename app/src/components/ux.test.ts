@@ -175,6 +175,8 @@ test("UI polish and interaction consistency guards hold structurally", () => {
   const gw = stripComments(readFileSync(join(COMP_DIR, "AgentGateway.tsx"), "utf8"));
   assert.match(gw, /pendingDeletePolicy/);
   assert.match(gw, /pendingDeleteBudget/);
+  assert.match(gw, /setPolicies\(\(prev\) => prev\.filter\(\(p\) => p\.policyId !== policyId\)\)/);
+  assert.match(gw, /setBudgets\(\(prev\) => prev\.filter\(\(b\) => b\.budgetId !== budgetId\)\)/);
   assert.match(gw, /aria-pressed=\{autoRefresh\}/);
   assert.match(gw, /className="btn small with-icon"[\s\S]*?<RefreshIcon \/>/);
   assert.doesNotMatch(gw, /the Gateways tab/);
@@ -198,7 +200,7 @@ test("UI polish and interaction consistency guards hold structurally", () => {
   assert.match(picker, /triggerRef/);
   assert.match(picker, /popoverRef/);
   assert.match(picker, /closeAndFocusTrigger/);
-  assert.match(picker, /is-align-left/);
-  assert.match(CSS, /\.gw-range-popover\.is-align-left\s*\{[^}]*left:\s*0;[^}]*right:\s*auto;/);
+  assert.match(picker, /clampPopoverLeft/);
+  assert.match(picker, /window\.addEventListener\("resize",\s*syncPosition\)/);
   assert.match(CSS, /\.gw-range-popover\s*\{[^}]*max-width:\s*calc\(100vw - 32px\);/);
 });

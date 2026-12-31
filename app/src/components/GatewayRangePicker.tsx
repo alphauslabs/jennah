@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import {
+  clampPopoverLeft,
   defaultCustomRange,
   gatewayWindowLabel,
   isValidUtcDate,
@@ -28,7 +29,7 @@ export default function GatewayRangePicker({
   onChange,
 }: Props) {
   const [open, setOpen] = useState(false);
-  const [alignLeft, setAlignLeft] = useState(false);
+  const [popoverLeft, setPopoverLeft] = useState<number | null>(null);
   const [draftStart, setDraftStart] = useState("");
   const [draftEnd, setDraftEnd] = useState("");
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -37,22 +38,22 @@ export default function GatewayRangePicker({
 
   const today = todayUtcDate();
 
+  function measurePopoverLeft(fallbackWidth = 280): number | null {
+    const wrap = wrapRef.current;
+    if (!wrap || typeof window === "undefined") return null;
+    const rect = wrap.getBoundingClientRect();
+    const measuredWidth = popoverRef.current?.getBoundingClientRect().width;
+    const width = measuredWidth && measuredWidth > 0 ? measuredWidth : fallbackWidth;
+    return clampPopoverLeft(rect.left, rect.right, width, window.innerWidth, 16);
+  }
+
   function openPicker() {
     const seed = custom && isValidUtcDate(custom.start) && isValidUtcDate(custom.end)
       ? custom
       : defaultCustomRange();
     setDraftStart(seed.start);
     setDraftEnd(seed.end);
-    const wrap = wrapRef.current;
-    if (wrap && typeof window !== "undefined") {
-      const rect = wrap.getBoundingClientRect();
-      const needed = 280 + 16;
-      const fitsRight = rect.right >= needed;
-      const roomRight = window.innerWidth - rect.left;
-      setAlignLeft(!fitsRight && roomRight > rect.right);
-    } else {
-      setAlignLeft(false);
-    }
+    setPopoverLeft(measurePopoverLeft());
     setOpen(true);
   }
 
@@ -63,6 +64,10 @@ export default function GatewayRangePicker({
 
   useEffect(() => {
     if (!open) return;
+    function syncPosition() {
+      setPopoverLeft(measurePopoverLeft());
+    }
+    syncPosition();
     const popover = popoverRef.current;
     if (popover) {
       const initial =
@@ -82,9 +87,11 @@ export default function GatewayRangePicker({
     }
     document.addEventListener("mousedown", onDocMouseDown);
     document.addEventListener("keydown", onKeyDown);
+    window.addEventListener("resize", syncPosition);
     return () => {
       document.removeEventListener("mousedown", onDocMouseDown);
       document.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("resize", syncPosition);
     };
   }, [open]);
 
@@ -140,7 +147,8 @@ export default function GatewayRangePicker({
       {open && (
         <div
           ref={popoverRef}
-          className={`gw-range-popover${alignLeft ? " is-align-left" : ""}`}
+          className="gw-range-popover"
+          style={popoverLeft !== null ? { left: popoverLeft, right: "auto" } : undefined}
           role="dialog"
           aria-label="Select UTC time range"
         >

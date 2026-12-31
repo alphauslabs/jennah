@@ -24,6 +24,7 @@ import {
   buildCallerFilterOptions,
   buildUserUsageCsv,
   callerLabel,
+  clampPopoverLeft,
   defaultCustomRange,
   eventTotalTokens,
   fallbackUsersFromCallers,
@@ -1010,4 +1011,24 @@ test("userSourceDisplayLabel, partitionUserSources, and topCallerBadge attribute
   assert.equal(topCallerBadge({ kind: "member", sources: [a1] }), null);
   assert.equal(topCallerBadge({ kind: "unattributed_key", sources: [kAct1] }), "API key");
   assert.equal(topCallerBadge({ kind: "unattributed_key", sources: [kRev1] }), "revoked");
+});
+
+test("clampPopoverLeft keeps range picker popover inside viewport on wide, left-aligned, centered, and tiny screens", () => {
+  // Desktop right-aligned: trigger [1200, 1380] on 1440px -> spans [1100, 1380].
+  assert.equal(clampPopoverLeft(1200, 1380, 280, 1440, 16), -100);
+
+  // Mobile wrapped to left edge: trigger [16, 150] on 375px -> spans [16, 296].
+  assert.equal(clampPopoverLeft(16, 150, 280, 375, 16), 0);
+
+  // Narrow screen with centered trigger where neither right- nor left-align fits:
+  // trigger [150, 250] on 360px -> clamped to viewport [16, 296] (local left = -134).
+  const centeredLocal = clampPopoverLeft(150, 250, 280, 360, 16);
+  assert.equal(centeredLocal, -134);
+  assert.ok(150 + centeredLocal >= 16, "left edge must stay inside viewport margin");
+  assert.ok(150 + centeredLocal + 280 <= 360 - 16, "right edge must stay inside viewport margin");
+
+  // Tiny 300px viewport where popover shrinks to 268px: trigger [80, 200] -> viewport [16, 284].
+  const tinyLocal = clampPopoverLeft(80, 200, 280, 300, 16);
+  assert.equal(tinyLocal, -64);
+  assert.equal(80 + tinyLocal, 16);
 });
