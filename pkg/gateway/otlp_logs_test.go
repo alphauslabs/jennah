@@ -247,3 +247,69 @@ func TestOTLPLogsClaudeCodeDedupPricingAndExclusion(t *testing.T) {
 		t.Fatalf("expired plan err = %v, want PermissionDenied", err)
 	}
 }
+
+func TestOTLPLogsActorFallback(t *testing.T) {
+	now := time.Date(2026, 12, 31, 3, 0, 0, 0, time.UTC)
+	tokens, raws := newFakeTokens(t, "ent-a/tok-cc")
+	auth := NewGatewayAuthenticator(GatewayAuthConfig{RequireAuth: true, Tokens: tokens})
+	st := &dedupMemStore{memGatewayStore: newMemGatewayStore(), seen: map[string]bool{}}
+	rec := NewOTLPReceiver(OTLPConfig{
+		Auth:  auth,
+		Store: st,
+		Now:   func() time.Time { return now },
+	})
+	ctx := metadata.NewIncomingContext(context.Background(), metadata.Pairs("authorization", "Bearer "+raws[0]))
+
+	req := &collogspb.ExportLogsServiceRequest{
+		ResourceLogs: []*logspb.ResourceLogs{
+			{
+				Resource: &resourcepb.Resource{Attributes: []*commonpb.KeyValue{
+					strAttr("service.name", "claude-platform"),
+					strAttr("anthropic.workspace.id", "wrkspc_log"),
+				}},
+				ScopeLogs: []*logspb.ScopeLogs{{LogRecords: []*logspb.LogRecord{
+					{
+						TimeUnixNano: uint64(now.UnixNano()),
+						Attributes: []*commonpb.KeyValue{
+							strAttr("event.name", "api_request"),
+							strAttr("request_id", "req_ws"),
+							strAttr("model", "claude-sonnet-4-6"),
+							intAttr("input_tokens", 10),
+							intAttr("output_tokens", 5),
+						},
+					},
+				}}},
+			},
+			{
+				Resource: &resourcepb.Resource{Attributes: []*commonpb.KeyValue{
+					strAttr("service.name", "claude-code"),
+				}},
+				ScopeLogs: []*logspb.ScopeLogs{{LogRecords: []*logspb.LogRecord{
+					{
+						TimeUnixNano: uint64(now.UnixNano()),
+						Attributes: []*commonpb.KeyValue{
+							strAttr("event.name", "api_request"),
+							strAttr("request_id", "req_svc"),
+							strAttr("model", "claude-sonnet-4-6"),
+							intAttr("input_tokens", 10),
+							intAttr("output_tokens", 5),
+						},
+					},
+				}}},
+			},
+		},
+	}
+
+	if _, err := rec.ExportLogs(ctx, req); err != nil {
+		t.Fatalf("ExportLogs: %v", err)
+	}
+	if len(st.events) != 2 {
+		t.Fatalf("events = %d, want 2", len(st.events))
+	}
+	if st.events[0].ActorID != "wrkspc_log" {
+		t.Fatalf("first log ActorID = %q, want wrkspc_log", st.events[0].ActorID)
+	}
+	if st.events[1].ActorID != "claude-code" {
+		t.Fatalf("second log ActorID = %q, want claude-code", st.events[1].ActorID)
+	}
+}

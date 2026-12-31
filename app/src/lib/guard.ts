@@ -1,9 +1,23 @@
 import "server-only";
+import { cache } from "react";
 import { redirect } from "next/navigation";
 import type { IronSession } from "iron-session";
 import { getSession, type SessionData } from "./session";
 import { refreshPagePath, resolveIdentityWith } from "./authcore";
 import * as backend from "./backend";
+
+// Memoized per React server render pass so multiple callers in the same render
+// (e.g. layout, generateMetadata, and page) share a single whoami round-trip
+// regardless of their returnTo argument.
+const resolveRequestIdentity = cache(async () => {
+  const session = await getSession();
+  const outcome = await resolveIdentityWith({
+    session,
+    whoami: (accessToken) => backend.whoami(accessToken),
+    isUnauthorized: (e) => e instanceof backend.BackendError && e.status === 401,
+  });
+  return { session, outcome };
+});
 
 // requireIdentity is the shared guard for authenticated console pages. It
 // enforces the sign-in + transparent-refresh dance (pages can't mutate cookies,
@@ -15,12 +29,7 @@ import * as backend from "./backend";
 export async function requireIdentity(
   returnTo: string,
 ): Promise<{ session: IronSession<SessionData>; id: backend.Identity }> {
-  const session = await getSession();
-  const outcome = await resolveIdentityWith({
-    session,
-    whoami: (accessToken) => backend.whoami(accessToken),
-    isUnauthorized: (e) => e instanceof backend.BackendError && e.status === 401,
-  });
+  const { session, outcome } = await resolveRequestIdentity();
   if (outcome.kind === "redirect-login") redirect("/login");
   if (outcome.kind === "redirect-refresh") {
     redirect(refreshPagePath(returnTo));

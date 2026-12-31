@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 import { cookies } from "next/headers";
 import { requireIdentity } from "@/lib/guard";
-import { capabilitiesFor } from "@/lib/perms";
+import { capabilitiesFor, type Capabilities } from "@/lib/perms";
 import { getConfig } from "@/lib/config";
 import * as backend from "@/lib/backend";
 import {
@@ -15,10 +16,15 @@ import {
   parseGatewaySeriesMetric,
   planIncludesGateway,
   resolveGatewayWindow,
+  type GatewayCustomRange,
   type GatewayStatus,
+  type GatewayUsageGranularity,
+  type GatewayUsageMetric,
+  type GatewayWindowRange,
 } from "@/lib/gateway";
 import AppShell from "@/components/AppShell";
 import AgentGateway from "@/components/AgentGateway";
+import { LinesSkeleton } from "@/components/Skeletons";
 import { consoleExtensions } from "@/extensions";
 
 export const metadata: Metadata = { title: "Agent Gateway" };
@@ -69,6 +75,61 @@ export default async function AgentGatewayPage() {
     );
   }
 
+  return (
+    <AppShell active="agent-gateway" id={id} activeEnterprise={active} caps={caps} wide>
+      <header className="page-head">
+        <h1>Agent gateway</h1>
+        <p className="muted">
+          Route and govern LLM and MCP requests across your enterprise through agentgateway.
+        </p>
+      </header>
+
+      <Suspense
+        fallback={
+          <section className="card">
+            <LinesSkeleton lines={4} />
+          </section>
+        }
+      >
+        <GatewayDashboardSection
+          token={token}
+          caps={caps}
+          gatewayPublicURL={cfg.gatewayPublicURL}
+          planIncludesIt={planIncludesGateway(id.entitlement.tier)}
+          initialAutoRefresh={initialAutoRefresh}
+          initialRange={initialRange}
+          initialCustomRange={initialCustomRange}
+          initialSeriesGranularity={initialSeriesGranularity}
+          initialSeriesMetric={initialSeriesMetric}
+        />
+      </Suspense>
+    </AppShell>
+  );
+}
+
+// GatewayDashboardSection loads gateway status and initial tab data inside
+// <Suspense> so the console shell and header flush immediately on navigation.
+async function GatewayDashboardSection({
+  token,
+  caps,
+  gatewayPublicURL,
+  planIncludesIt,
+  initialAutoRefresh,
+  initialRange,
+  initialCustomRange,
+  initialSeriesGranularity,
+  initialSeriesMetric,
+}: {
+  token: string;
+  caps: Capabilities;
+  gatewayPublicURL: string;
+  planIncludesIt: boolean;
+  initialAutoRefresh: boolean;
+  initialRange: GatewayWindowRange;
+  initialCustomRange: GatewayCustomRange | undefined;
+  initialSeriesGranularity: GatewayUsageGranularity;
+  initialSeriesMetric: GatewayUsageMetric;
+}) {
   let status: GatewayStatus = {
     enabled: false,
     otlpEnabled: false,
@@ -102,13 +163,9 @@ export default async function AgentGatewayPage() {
   if (!status.enabled) {
     const DisabledCard = consoleExtensions.gatewayDisabledCard;
     return (
-      <AppShell active="agent-gateway" id={id} activeEnterprise={active} caps={caps}>
-        <header className="page-head">
-          <h1>Agent gateway</h1>
-          <p className="muted">
-            Route and govern LLM and MCP requests across your enterprise through agentgateway.
-          </p>
-        </header>
+      // Match standard non-wide .content inner measure (1440px - 2*40px padding)
+      // so the disabled card keeps its original proportions inside the wide shell.
+      <div style={{ maxWidth: 1360 }}>
         {DisabledCard ? (
           <DisabledCard />
         ) : (
@@ -131,7 +188,7 @@ export default async function AgentGatewayPage() {
             </p>
           </section>
         )}
-      </AppShell>
+      </div>
     );
   }
 
@@ -176,44 +233,35 @@ export default async function AgentGatewayPage() {
   ]);
 
   return (
-    <AppShell active="agent-gateway" id={id} activeEnterprise={active} caps={caps} wide>
-      <header className="page-head">
-        <h1>Agent gateway</h1>
-        <p className="muted">
-          Monitor governed LLM and MCP traffic, manage priority-ordered policies, and enforce token and USD budgets.
-        </p>
-      </header>
-
-      <AgentGateway
-        status={status}
-        initialUsage={usage}
-        initialUsageSeries={usageSeries}
-        initialAutoRefresh={initialAutoRefresh}
-        initialRange={initialRange}
-        initialCustomRange={initialCustomRange}
-        initialSeriesGranularity={initialSeriesGranularity}
-        initialSeriesMetric={initialSeriesMetric}
-        initialPolicies={policyList.policies}
-        initialOperatorPolicies={policyList.operatorPolicies}
-        initialBudgets={budgets}
-        initialEvents={eventPage.events}
-        initialNextPageToken={eventPage.nextPageToken}
-        initialTokens={gatewayTokens}
-        initialPrices={prices}
-        initialApiKeys={apiKeys.map((k) => ({
-          keyId: k.keyId,
-          label: k.label,
-          revokedAt: k.revokedAt,
-        }))}
-        gatewayPublicURL={cfg.gatewayPublicURL}
-        planIncludesIt={planIncludesGateway(id.entitlement.tier)}
-        billingHref={consoleExtensions.billingHref}
-        canReadPolicies={caps.readGatewayPolicies}
-        canManagePolicies={caps.manageGatewayPolicies}
-        canReadBudgets={caps.readGatewayBudgets}
-        canManageBudgets={caps.manageGatewayBudgets}
-        canReadEvents={caps.readGatewayEvents}
-      />
-    </AppShell>
+    <AgentGateway
+      status={status}
+      initialUsage={usage}
+      initialUsageSeries={usageSeries}
+      initialAutoRefresh={initialAutoRefresh}
+      initialRange={initialRange}
+      initialCustomRange={initialCustomRange}
+      initialSeriesGranularity={initialSeriesGranularity}
+      initialSeriesMetric={initialSeriesMetric}
+      initialPolicies={policyList.policies}
+      initialOperatorPolicies={policyList.operatorPolicies}
+      initialBudgets={budgets}
+      initialEvents={eventPage.events}
+      initialNextPageToken={eventPage.nextPageToken}
+      initialTokens={gatewayTokens}
+      initialPrices={prices}
+      initialApiKeys={apiKeys.map((k) => ({
+        keyId: k.keyId,
+        label: k.label,
+        revokedAt: k.revokedAt,
+      }))}
+      gatewayPublicURL={gatewayPublicURL}
+      planIncludesIt={planIncludesIt}
+      billingHref={consoleExtensions.billingHref}
+      canReadPolicies={caps.readGatewayPolicies}
+      canManagePolicies={caps.manageGatewayPolicies}
+      canReadBudgets={caps.readGatewayBudgets}
+      canManageBudgets={caps.manageGatewayBudgets}
+      canReadEvents={caps.readGatewayEvents}
+    />
   );
 }

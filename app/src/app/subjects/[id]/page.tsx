@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 import Link from "next/link";
 import { requireIdentity } from "@/lib/guard";
 import * as backend from "@/lib/backend";
@@ -10,6 +11,9 @@ import AppShell from "@/components/AppShell";
 import DestroyScope from "@/components/DestroyScope";
 import LocalTime from "@/components/LocalTime";
 import MemoryInspector from "@/components/MemoryInspector";
+import { TableSkeleton } from "@/components/Skeletons";
+
+const VOCAB_COLS = ["Class", "Description"];
 
 export const dynamic = "force-dynamic";
 
@@ -154,13 +158,23 @@ export default async function SubjectDetailPage({
       )}
 
       {/* The scope-level vocabulary, read alongside the enterprise level so
-          "inherits" can name what is inherited. */}
+          "inherits" can name what is inherited. Streamed under <Suspense> so it
+          never blocks the details card or memory inspector from flushing. */}
       {scope && (
-        <VocabularySection
-          token={session.accessToken!}
-          scopeId={scope.scopeId}
-          caps={caps}
-        />
+        <Suspense
+          fallback={
+            <section className="card">
+              <h2>Memory vocabulary</h2>
+              <TableSkeleton headers={VOCAB_COLS} rows={2} colClass="vocab-class-cols" />
+            </section>
+          }
+        >
+          <VocabularySection
+            token={session.accessToken!}
+            scopeId={scope.scopeId}
+            caps={caps}
+          />
+        </Suspense>
       )}
 
       {/* LAST ON THE PAGE, deliberately: erasing a person's memory is the only

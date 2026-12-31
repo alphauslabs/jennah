@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import DecideApproval from "@/components/DecideApproval";
 
 export const metadata: Metadata = { title: "Review approval" };
-export const dynamic = "force-dynamic";
 
 // /approvals/decide is the page an emailed approval link opens.
 //

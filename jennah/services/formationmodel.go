@@ -410,7 +410,7 @@ func keyHint(k string) string {
 // passing on the provider's own words, which describe the enterprise's own account.
 func probeFailed(step string, ep cognition.Endpoint, err error) error {
 	what := map[string]string{
-		cognition.ProbeStepAccess: "the platform could not obtain access as your organization. " + accessHint(ep.Provider),
+		cognition.ProbeStepAccess: "the platform could not obtain access as your organization. " + accessHint(ep.Provider, err),
 		cognition.ProbeStepModel:  modelStepHint(ep.Provider),
 		cognition.ProbeStepAnswer: "the model answered, but not with the structured output formation needs",
 	}[step]

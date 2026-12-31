@@ -224,6 +224,33 @@ Choose a provider config below for `agentgateway` v1.8.1. Every config keeps pro
       cr.agentgateway.dev/agentgateway:v1.8.1 -f /config.yaml
     ```
 
+    **Bedrock IAM and first-time model prerequisites:**
+
+    - **Least-privilege runtime role:** Grant the gateway's IAM role only `bedrock:InvokeModel`, `bedrock:InvokeModelWithResponseStream`, and `bedrock:CountTokens`. Do not add `aws-marketplace:Subscribe` to the runtime role.
+    - **One-time AWS Marketplace subscription:** New third-party Bedrock models (such as Anthropic Claude) require a one-time Marketplace agreement per AWS account and model. Subscribe once using an admin principal with `aws-marketplace:ViewSubscriptions` and `aws-marketplace:Subscribe`:
+
+        ```bash
+        OFFER_TOKEN=$(aws bedrock list-foundation-model-agreement-offers \
+          --region "$AWS_REGION" \
+          --model-id anthropic.claude-opus-5-6 \
+          --query 'offers[0].offerToken' --output text)
+        aws bedrock create-foundation-model-agreement \
+          --region "$AWS_REGION" \
+          --model-id anthropic.claude-opus-5-6 \
+          --offer-token "$OFFER_TOKEN"
+        aws bedrock get-foundation-model-availability \
+          --region "$AWS_REGION" \
+          --model-id anthropic.claude-opus-5-6
+        ```
+
+        Wait until `agreementAvailability.status` is `AVAILABLE`. If the gateway's runtime role hits the `403` Marketplace error before you subscribe, Bedrock enforces a ~5-minute cooldown during which even an admin call right after can still fail until it clears.
+    - **Data retention for Covered Models:** Bedrock Covered Models (such as Claude Opus 5.6) return `ValidationException` unless account-level `aws_review` data retention (or AWS-approved ZDR) is enabled in that Region:
+
+        ```bash
+        aws bedrock put-account-data-retention \
+          --mode aws_review --region "$AWS_REGION"
+        ```
+
 === "GCP Vertex AI"
 
     Set `JENNAH_GATEWAY_TOKEN`, `GOOGLE_CLOUD_PROJECT`, and `GOOGLE_CLOUD_LOCATION` (use `global` for global-only Gemini models), and provide Google Cloud Application Default Credentials (an attached service account with `roles/aiplatform.user` on Cloud Run or GKE, or `gcloud auth application-default login` locally). Matching both `/v1/` and `/v1beta/` lets one route serve OpenAI, Anthropic, and Gemini-wire clients (including Google Antigravity `agy` and Google GenAI SDKs).

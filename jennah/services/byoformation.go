@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"strings"
 
 	"github.com/alphauslabs/jennah/pkg/authstore"
 	"github.com/alphauslabs/jennah/pkg/byomodel"
@@ -153,7 +154,7 @@ func byoFormationError(err error, r *byoRoute) (error, bool) {
 		return status.Errorf(codes.FailedPrecondition,
 			"Your organization's formation model %s could not be reached: the platform could not obtain access as your organization. Nothing was formed. "+
 				"%s Detail: %s",
-			name, accessHint(r.endpoint.Provider), truncateDetail(err)), true
+			name, accessHint(r.endpoint.Provider, err), truncateDetail(err)), true
 	case errors.Is(err, cognition.ErrModelRejected):
 		return status.Errorf(codes.FailedPrecondition,
 			"Your organization's formation model %s refused the request: the model is not enabled, not found, or does not accept its settings in %s. Nothing was formed. Detail: %s",
@@ -177,8 +178,9 @@ func byoFormationError(err error, r *byoRoute) (error, bool) {
 
 // accessHint is what to check when the access step fails, in the provider's own
 // terms: a Bedrock administrator has a role and no service account, and the most
-// common cause there is a deleted CloudFormation stack.
-func accessHint(p cognition.Provider) string {
+// common causes there are a deleted CloudFormation stack or an unsubscribed
+// third-party AWS Marketplace model.
+func accessHint(p cognition.Provider, err error) string {
 	switch p {
 	case cognition.ProviderVertex:
 		return "Check that the service account still has Vertex AI access in your project."
@@ -187,7 +189,23 @@ func accessHint(p cognition.Provider) string {
 	case cognition.ProviderOpenAICompatible:
 		return "Check that the bearer API key (if required by the endpoint) is valid and active."
 	}
+	if isBedrockMarketplaceDenied(err) {
+		return "This third-party Bedrock model needs a one-time AWS Marketplace subscription in your AWS account. Subscribe once using an admin principal with aws-marketplace:ViewSubscriptions and aws-marketplace:Subscribe (keep the formation role least-privilege), and wait about 5 minutes if the role already hit this 403."
+	}
 	return "Check that the role still exists (for example, that its CloudFormation stack was not deleted) and that its trust policy names the platform's principal with your external ID, or that the ambient AWS IAM role has Bedrock InvokeModel permissions."
+}
+
+// isBedrockMarketplaceDenied reports whether a Bedrock AccessDenied error came
+// from missing AWS Marketplace subscription permissions on an unsubscribed
+// third-party model, rather than an IAM role/trust-policy or billing failure.
+func isBedrockMarketplaceDenied(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "aws-marketplace:subscribe") ||
+		strings.Contains(msg, "aws-marketplace:viewsubscriptions") ||
+		strings.Contains(msg, "required aws marketplace actions")
 }
 
 // byoWhere is where the endpoint is called, for a message.

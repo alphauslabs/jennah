@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 import Link from "next/link";
 import { requireIdentity } from "@/lib/guard";
 import * as backend from "@/lib/backend";
@@ -8,6 +9,7 @@ import AppShell from "@/components/AppShell";
 import DataBrowser from "@/components/DataBrowser";
 import DatasetSchema from "@/components/DatasetSchema";
 import LocalTime from "@/components/LocalTime";
+import { LinesSkeleton } from "@/components/Skeletons";
 
 export const dynamic = "force-dynamic";
 
@@ -43,17 +45,34 @@ export default async function DatasetDetailPage({
   const membership = id.memberships.find((m) => m.enterpriseId === active);
   const caps = capabilitiesFor(id.permissions, membership?.role ?? "ROLE_MEMBER");
 
-  // The dataset itself, plus the location listing so its geography can be named. A
-  // locations failure only costs the geography sentence, so it must not fail the page.
+  // Start the dataset, locations, and (when permitted) schema reads in parallel so
+  // the page avoids a 3-hop sequential waterfall. Locations only names the geography
+  // sentence and must never fail the page; schema streams under <Suspense> so the
+  // shell and Details card flush as soon as the dataset read lands.
+  const token = session.accessToken!;
+  const schemaPromise =
+    caps.readDatasets && caps.readDatasetSchema
+      ? backend
+          .getSchema(token, datasetId)
+          .then((schema) => ({ schema, error: false as const }))
+          .catch(() => ({ schema: null, error: true as const }))
+      : null;
+
   let dataset: backend.Dataset | null = null;
+  let locations: backend.Location[] = [];
   let notFound = false;
   let forbidden = false;
   let loadError = false;
   let trialEnded = false;
   if (caps.readDatasets) {
-    try {
-      dataset = await backend.getDataset(session.accessToken!, datasetId);
-    } catch (e) {
+    const [datasetRes, locsRes] = await Promise.allSettled([
+      backend.getDataset(token, datasetId),
+      backend.listLocations(token).then((all) => backend.datasetLocations(all)),
+    ]);
+    if (datasetRes.status === "fulfilled") {
+      dataset = datasetRes.value;
+    } else {
+      const e = datasetRes.reason;
       if (backend.isTrialExpired(e)) {
         trialEnded = true;
       } else if (e instanceof backend.BackendError && e.status === 404) {
@@ -67,28 +86,12 @@ export default async function DatasetDetailPage({
         loadError = true;
       }
     }
-  }
-
-  const locations = dataset
-    ? await backend
-        .listLocations(session.accessToken!)
-        .then((all) => backend.datasetLocations(all))
-        .catch(() => [])
-    : [];
-  const here = locations.find((l) => l.id === dataset?.location);
-
-  // The schema read serves BOTH sections: the viewer renders it, and the browser
-  // needs it to resolve a filter's column type and to know which columns exist. So
-  // it is read once, here, rather than twice.
-  let schema: backend.DatasetSchema | null = null;
-  let schemaError = false;
-  if (dataset && caps.readDatasetSchema) {
-    try {
-      schema = await backend.getSchema(session.accessToken!, datasetId);
-    } catch {
-      schemaError = true;
+    if (locsRes.status === "fulfilled") {
+      locations = locsRes.value;
     }
   }
+
+  const here = dataset ? locations.find((l) => l.id === dataset.location) : undefined;
 
   return (
     <AppShell active="datasets" id={id} activeEnterprise={active} caps={caps} wide>
@@ -180,7 +183,7 @@ export default async function DatasetDetailPage({
               </p>
             </section>
 
-            {!caps.readDatasetSchema ? (
+            {!caps.readDatasetSchema || !schemaPromise ? (
               <section className="card">
                 <h2>Schema</h2>
                 <p className="muted" style={{ marginBottom: 0 }}>
@@ -195,33 +198,66 @@ export default async function DatasetDetailPage({
                   )}
                 </p>
               </section>
-            ) : schemaError || !schema ? (
-              <section className="card">
-                <h2>Schema</h2>
-                <p className="muted" style={{ marginBottom: 0 }}>
-                  Couldn&apos;t read this dataset&apos;s schema. Reload to try again.
-                </p>
-              </section>
             ) : (
-              <>
-                <DatasetSchema datasetId={datasetId} initial={schema} />
-
-                {caps.readDatasetData ? (
-                  <DataBrowser datasetId={datasetId} schema={schema} />
-                ) : (
+              <Suspense
+                fallback={
                   <section className="card">
-                    <h2>Rows</h2>
-                    <p className="muted" style={{ marginBottom: 0 }}>
-                      Reading rows needs the <code>datastore.data:read</code>{" "}
-                      permission, which you don&apos;t hold in this enterprise.
-                    </p>
+                    <h2>Schema</h2>
+                    <LinesSkeleton lines={4} />
                   </section>
-                )}
-              </>
+                }
+              >
+                <DatasetSchemaSection
+                  datasetId={datasetId}
+                  schemaPromise={schemaPromise}
+                  canReadData={caps.readDatasetData}
+                />
+              </Suspense>
             )}
           </>
         )
       )}
     </AppShell>
+  );
+}
+
+// DatasetSchemaSection awaits the pre-started schema read inside <Suspense> so the
+// schema viewer and row browser share one read without blocking the Details card.
+async function DatasetSchemaSection({
+  datasetId,
+  schemaPromise,
+  canReadData,
+}: {
+  datasetId: string;
+  schemaPromise: Promise<{ schema: backend.DatasetSchema | null; error: boolean }>;
+  canReadData: boolean;
+}) {
+  const { schema, error } = await schemaPromise;
+  if (error || !schema) {
+    return (
+      <section className="card">
+        <h2>Schema</h2>
+        <p className="muted" style={{ marginBottom: 0 }}>
+          Couldn&apos;t read this dataset&apos;s schema. Reload to try again.
+        </p>
+      </section>
+    );
+  }
+  return (
+    <>
+      <DatasetSchema datasetId={datasetId} initial={schema} />
+
+      {canReadData ? (
+        <DataBrowser datasetId={datasetId} schema={schema} />
+      ) : (
+        <section className="card">
+          <h2>Rows</h2>
+          <p className="muted" style={{ marginBottom: 0 }}>
+            Reading rows needs the <code>datastore.data:read</code>{" "}
+            permission, which you don&apos;t hold in this enterprise.
+          </p>
+        </section>
+      )}
+    </>
   );
 }
