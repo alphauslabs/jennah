@@ -77,19 +77,18 @@ export default async function AgentGatewayPage() {
 
   return (
     <AppShell active="agent-gateway" id={id} activeEnterprise={active} caps={caps} wide>
+      <header className="page-head">
+        <h1>Agent gateway</h1>
+        <p className="muted">
+          Route and govern LLM and MCP requests across your enterprise through agentgateway.
+        </p>
+      </header>
+
       <Suspense
         fallback={
-          <>
-            <header className="page-head">
-              <h1>Agent gateway</h1>
-              <p className="muted">
-                Route and govern LLM and MCP requests across your enterprise through agentgateway.
-              </p>
-            </header>
-            <section className="card">
-              <LinesSkeleton lines={4} />
-            </section>
-          </>
+          <section className="card">
+            <LinesSkeleton lines={4} />
+          </section>
         }
       >
         <GatewayDashboardSection
@@ -167,12 +166,6 @@ async function GatewayDashboardSection({
       // Match standard non-wide .content inner measure (1440px - 2*40px padding)
       // so the disabled card keeps its original proportions inside the wide shell.
       <div style={{ maxWidth: 1360 }}>
-        <header className="page-head">
-          <h1>Agent gateway</h1>
-          <p className="muted">
-            Route and govern LLM and MCP requests across your enterprise through agentgateway.
-          </p>
-        </header>
         {DisabledCard ? (
           <DisabledCard />
         ) : (
@@ -240,43 +233,35 @@ async function GatewayDashboardSection({
   ]);
 
   return (
-    <>
-      <header className="page-head">
-        <h1>Agent gateway</h1>
-        <p className="muted">
-          Monitor governed LLM and MCP traffic, manage priority-ordered policies, and enforce token and USD budgets.
-        </p>
-      </header>
-      <AgentGateway
-        status={status}
-        initialUsage={usage}
-        initialUsageSeries={usageSeries}
-        initialAutoRefresh={initialAutoRefresh}
-        initialRange={initialRange}
-        initialCustomRange={initialCustomRange}
-        initialSeriesGranularity={initialSeriesGranularity}
-        initialSeriesMetric={initialSeriesMetric}
-        initialPolicies={policyList.policies}
-        initialOperatorPolicies={policyList.operatorPolicies}
-        initialBudgets={budgets}
-        initialEvents={eventPage.events}
-        initialNextPageToken={eventPage.nextPageToken}
-        initialTokens={gatewayTokens}
-        initialPrices={prices}
-        initialApiKeys={apiKeys.map((k) => ({
-          keyId: k.keyId,
-          label: k.label,
-          revokedAt: k.revokedAt,
-        }))}
-        gatewayPublicURL={gatewayPublicURL}
-        planIncludesIt={planIncludesIt}
-        billingHref={consoleExtensions.billingHref}
-        canReadPolicies={caps.readGatewayPolicies}
-        canManagePolicies={caps.manageGatewayPolicies}
-        canReadBudgets={caps.readGatewayBudgets}
-        canManageBudgets={caps.manageGatewayBudgets}
-        canReadEvents={caps.readGatewayEvents}
-      />
-    </>
+    <AgentGateway
+      status={status}
+      initialUsage={usage}
+      initialUsageSeries={usageSeries}
+      initialAutoRefresh={initialAutoRefresh}
+      initialRange={initialRange}
+      initialCustomRange={initialCustomRange}
+      initialSeriesGranularity={initialSeriesGranularity}
+      initialSeriesMetric={initialSeriesMetric}
+      initialPolicies={policyList.policies}
+      initialOperatorPolicies={policyList.operatorPolicies}
+      initialBudgets={budgets}
+      initialEvents={eventPage.events}
+      initialNextPageToken={eventPage.nextPageToken}
+      initialTokens={gatewayTokens}
+      initialPrices={prices}
+      initialApiKeys={apiKeys.map((k) => ({
+        keyId: k.keyId,
+        label: k.label,
+        revokedAt: k.revokedAt,
+      }))}
+      gatewayPublicURL={gatewayPublicURL}
+      planIncludesIt={planIncludesIt}
+      billingHref={consoleExtensions.billingHref}
+      canReadPolicies={caps.readGatewayPolicies}
+      canManagePolicies={caps.manageGatewayPolicies}
+      canReadBudgets={caps.readGatewayBudgets}
+      canManageBudgets={caps.manageGatewayBudgets}
+      canReadEvents={caps.readGatewayEvents}
+    />
   );
 }
