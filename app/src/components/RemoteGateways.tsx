@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import CopyBlock from "@/components/CopyBlock";
+import FormDialog from "@/components/FormDialog";
 import GatewayTopology from "@/components/GatewayTopology";
 import LocalTime from "@/components/LocalTime";
 import SecretDialog from "@/components/SecretDialog";
@@ -75,6 +76,8 @@ export default function RemoteGateways({
 }) {
   const [name, setName] = useState("");
   const [kind, setKind] = useState<GatewayTokenKind>("gateway");
+  const [createOpen, setCreateOpen] = useState(false);
+  const [createError, setCreateError] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [created, setCreated] = useState<{ name: string; kind: GatewayTokenKind; rawToken: string } | null>(null);
@@ -95,8 +98,22 @@ export default function RemoteGateways({
   const atSelectedLimit = kind === "otlp" ? atOtlpLimit : atGatewayLimit;
   const { host, tls } = remoteGatewayHost(controlPlaneEndpoint);
 
+  function openCreate() {
+    setConfirming("");
+    if (atGatewayLimit && !atOtlpLimit) {
+      setKind("otlp");
+    } else if (!atGatewayLimit && atOtlpLimit) {
+      setKind("gateway");
+    }
+    setName("");
+    setCreateError("");
+    setCreateOpen(true);
+  }
+
   async function create(e: React.FormEvent) {
     e.preventDefault();
+    if (busy) return;
+    setCreateError("");
     setError("");
     setBusy(true);
     try {
@@ -111,9 +128,10 @@ export default function RemoteGateways({
         message?: string;
       };
       if (!res.ok || !body.token || !body.rawToken) {
-        setError(body.message || "Failed to create the token.");
+        setCreateError(body.message || "Failed to create the token.");
         return;
       }
+      setCreateOpen(false);
       setCreated({
         name: body.token.name,
         kind: body.token.kind === "otlp" ? "otlp" : "gateway",
@@ -122,7 +140,7 @@ export default function RemoteGateways({
       onTokens([body.token, ...tokens]);
       setName("");
     } catch {
-      setError("Failed to create the token.");
+      setCreateError("Failed to create the token.");
     } finally {
       setBusy(false);
     }
@@ -217,7 +235,14 @@ export default function RemoteGateways({
         </section>
       )}
       <section className="card">
-        <h2>Remote gateways</h2>
+        <div className="gw-card-head">
+          <h2>Remote gateways</h2>
+          {canCreate && (!atGatewayLimit || !atOtlpLimit) && (
+            <button type="button" className="btn primary small" disabled={busy} onClick={openCreate}>
+              Create token
+            </button>
+          )}
+        </div>
       <p className="muted" style={{ marginTop: 0 }}>
         Run <code>agentgateway</code> in your own network and have it check each request with Jennah. Create one
         token per gateway, so you can tell their traffic apart and revoke one on its own. Tokens do not expire.
@@ -345,29 +370,65 @@ export default function RemoteGateways({
         </p>
       )}
 
-      {canCreate && (!atGatewayLimit || !atOtlpLimit) && (
-        <form onSubmit={create} className="gw-filters">
-          <select
-            className="gw-select"
-            aria-label="Token type"
-            value={kind}
-            onChange={(e) => setKind(e.target.value === "otlp" ? "otlp" : "gateway")}
-          >
-            <option value="gateway">Remote gateway (agentgateway)</option>
-            <option value="otlp">OTLP telemetry sink (observe-only)</option>
-          </select>
-          <input
-            className="gw-input"
-            aria-label="Token name"
-            required
-            placeholder={kind === "otlp" ? "anthropic-otlp" : "aws-vpc-prod"}
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-          />
-          <button type="submit" className="btn primary small" disabled={busy || !name.trim() || atSelectedLimit}>
-            {busy && !confirming ? "Creating..." : "Create token"}
-          </button>
-        </form>
+      {canCreate && createOpen && (
+        <FormDialog
+          title="Create gateway token"
+          subtitle="Tokens do not expire. The plaintext token is shown once right after creation."
+          busy={busy && !confirming}
+          onClose={() => setCreateOpen(false)}
+        >
+          {createError && <div className="gw-error" role="alert">{createError}</div>}
+          <form onSubmit={create}>
+            <div className="gw-form-grid">
+              <div className="gw-field">
+                <label htmlFor="gw-tok-kind">Token type</label>
+                <select
+                  id="gw-tok-kind"
+                  className="gw-select"
+                  value={kind}
+                  onChange={(e) => setKind(e.target.value === "otlp" ? "otlp" : "gateway")}
+                >
+                  <option value="gateway">Remote gateway (agentgateway)</option>
+                  <option value="otlp">OTLP telemetry sink (observe-only)</option>
+                </select>
+              </div>
+              <div className="gw-field">
+                <label htmlFor="gw-tok-name">Token name</label>
+                <input
+                  id="gw-tok-name"
+                  className="gw-input"
+                  required
+                  data-autofocus
+                  placeholder={kind === "otlp" ? "anthropic-otlp" : "aws-vpc-prod"}
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                />
+              </div>
+            </div>
+            {atSelectedLimit && (
+              <p className="muted" style={{ fontSize: 13, margin: "0 0 8px" }}>
+                You are at your plan limit for this token type. Revoke one or choose the other type.
+              </p>
+            )}
+            <div className="form-dialog-actions">
+              <button
+                type="button"
+                className="btn small"
+                disabled={busy && !confirming}
+                onClick={() => setCreateOpen(false)}
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="btn primary small"
+                disabled={busy || !name.trim() || atSelectedLimit}
+              >
+                {busy && !confirming ? "Creating…" : "Create token"}
+              </button>
+            </div>
+          </form>
+        </FormDialog>
       )}
 
       {created && (

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import CopyBlock from "@/components/CopyBlock";
+import FormDialog from "@/components/FormDialog";
 import GatewayRangePicker from "@/components/GatewayRangePicker";
 import GatewayUsageChart from "@/components/GatewayUsageChart";
 import GatewayUsers from "@/components/GatewayUsers";
@@ -198,6 +199,8 @@ export default function AgentGateway(props: Props) {
   const [polCaptureBodies, setPolCaptureBodies] = useState(false);
   const [polSaving, setPolSaving] = useState(false);
   const [polDeleting, setPolDeleting] = useState(false);
+  const [polDialogMode, setPolDialogMode] = useState<"create" | "edit" | null>(null);
+  const [polDialogError, setPolDialogError] = useState("");
   const [pendingDeletePolicy, setPendingDeletePolicy] = useState<string | null>(null);
   const [polError, setPolError] = useState("");
 
@@ -211,6 +214,8 @@ export default function AgentGateway(props: Props) {
   const [bgtEnabled, setBgtEnabled] = useState(true);
   const [bgtSaving, setBgtSaving] = useState(false);
   const [bgtDeleting, setBgtDeleting] = useState(false);
+  const [bgtDialogMode, setBgtDialogMode] = useState<"create" | "edit" | null>(null);
+  const [bgtDialogError, setBgtDialogError] = useState("");
   const [pendingDeleteBudget, setPendingDeleteBudget] = useState<string | null>(null);
   const [bgtError, setBgtError] = useState("");
 
@@ -611,12 +616,37 @@ export default function AgentGateway(props: Props) {
     }
   }
 
-  async function refreshPolicies() {
+  async function refreshPolicies(): Promise<boolean> {
     const res = await fetch("/api/gateway/policies");
-    if (res.ok) {
-      const data = (await res.json()) as { policies: GatewayPolicy[] };
-      setPolicies(data.policies ?? []);
-    }
+    if (!res.ok) return false;
+    const data = (await res.json()) as { policies: GatewayPolicy[] };
+    setPolicies(data.policies ?? []);
+    return true;
+  }
+
+  function resetPolicyForm() {
+    setPolId("");
+    setPolPriority("100");
+    setPolEffect("deny");
+    setPolEnabled(true);
+    setPolDescription("");
+    setPolModels("");
+    setPolRoles("");
+    setPolKeyIds("");
+    setPolMcpTools("");
+    setPolPaths("");
+    setPolRequireApproval(false);
+    setPolApprovers("");
+    setPolQuorum("any");
+    setPolTtlHours("72");
+    setPolCaptureDataset("");
+    setPolCaptureBodies(false);
+  }
+
+  function openCreatePolicy() {
+    resetPolicyForm();
+    setPolDialogError("");
+    setPolDialogMode("create");
   }
 
   function editPolicy(p: GatewayPolicy) {
@@ -636,11 +666,14 @@ export default function AgentGateway(props: Props) {
     setPolTtlHours(p.approvalTtlSeconds > 0 ? formatHours(p.approvalTtlSeconds) : "72");
     setPolCaptureDataset(p.captureDataset);
     setPolCaptureBodies(p.captureBodies);
-    setPolError("");
+    setPolDialogError("");
+    setPolDialogMode("edit");
   }
 
   async function savePolicy(e: React.FormEvent) {
     e.preventDefault();
+    if (polSaving) return;
+    setPolDialogError("");
     setPolError("");
     setPolSaving(true);
     try {
@@ -668,23 +701,19 @@ export default function AgentGateway(props: Props) {
       });
       if (!res.ok) {
         const err = (await res.json().catch(() => ({}))) as { message?: string; error?: string };
-        setPolError(err.message || err.error || "Failed to save policy.");
+        setPolDialogError(err.message || err.error || "Failed to save policy.");
         return;
       }
-      setPolId("");
-      setPolDescription("");
-      setPolModels("");
-      setPolRoles("");
-      setPolKeyIds("");
-      setPolMcpTools("");
-      setPolPaths("");
-      setPolRequireApproval(false);
-      setPolApprovers("");
-      setPolQuorum("any");
-      setPolTtlHours("72");
-      setPolCaptureDataset("");
-      setPolCaptureBodies(false);
-      await refreshPolicies();
+      resetPolicyForm();
+      setPolDialogMode(null);
+      try {
+        const ok = await refreshPolicies();
+        if (!ok) setPolError("Policy saved, but the list could not be refreshed. Reload the page.");
+      } catch {
+        setPolError("Policy saved, but the list could not be refreshed. Reload the page.");
+      }
+    } catch {
+      setPolDialogError("Failed to save policy.");
     } finally {
       setPolSaving(false);
     }
@@ -731,12 +760,28 @@ export default function AgentGateway(props: Props) {
     }
   }
 
-  async function refreshBudgets() {
+  async function refreshBudgets(): Promise<boolean> {
     const res = await fetch("/api/gateway/budgets");
-    if (res.ok) {
-      const data = (await res.json()) as { budgets: GatewayBudget[] };
-      setBudgets(data.budgets ?? []);
-    }
+    if (!res.ok) return false;
+    const data = (await res.json()) as { budgets: GatewayBudget[] };
+    setBudgets(data.budgets ?? []);
+    return true;
+  }
+
+  function resetBudgetForm() {
+    setBgtId("");
+    setBgtScope("enterprise");
+    setBgtScopeId("");
+    setBgtPeriod("daily");
+    setBgtMaxTokens("");
+    setBgtMaxUsd("");
+    setBgtEnabled(true);
+  }
+
+  function openCreateBudget() {
+    resetBudgetForm();
+    setBgtDialogError("");
+    setBgtDialogMode("create");
   }
 
   function editBudget(b: GatewayBudget) {
@@ -747,11 +792,14 @@ export default function AgentGateway(props: Props) {
     setBgtMaxTokens(b.maxTokens > 0 ? String(b.maxTokens) : "");
     setBgtMaxUsd(b.maxUsdMicros > 0 ? String(b.maxUsdMicros / 1_000_000) : "");
     setBgtEnabled(b.enabled);
-    setBgtError("");
+    setBgtDialogError("");
+    setBgtDialogMode("edit");
   }
 
   async function saveBudget(e: React.FormEvent) {
     e.preventDefault();
+    if (bgtSaving) return;
+    setBgtDialogError("");
     setBgtError("");
     setBgtSaving(true);
     try {
@@ -773,14 +821,19 @@ export default function AgentGateway(props: Props) {
       });
       if (!res.ok) {
         const err = (await res.json().catch(() => ({}))) as { message?: string; error?: string };
-        setBgtError(err.message || err.error || "Failed to save budget.");
+        setBgtDialogError(err.message || err.error || "Failed to save budget.");
         return;
       }
-      setBgtId("");
-      setBgtScopeId("");
-      setBgtMaxTokens("");
-      setBgtMaxUsd("");
-      await refreshBudgets();
+      resetBudgetForm();
+      setBgtDialogMode(null);
+      try {
+        const ok = await refreshBudgets();
+        if (!ok) setBgtError("Budget saved, but the list could not be refreshed. Reload the page.");
+      } catch {
+        setBgtError("Budget saved, but the list could not be refreshed. Reload the page.");
+      }
+    } catch {
+      setBgtDialogError("Failed to save budget.");
     } finally {
       setBgtSaving(false);
     }
@@ -1455,14 +1508,21 @@ const client = new Anthropic({
           )}
 
           <section className="card">
-            <h2>Enterprise policies</h2>
+            <div className="gw-card-head">
+              <h2>Enterprise policies</h2>
+              {canWritePolicies && (
+                <button type="button" className="btn primary small" onClick={openCreatePolicy}>
+                  New policy
+                </button>
+              )}
+            </div>
             {polError && <div className="gw-error" role="alert">{polError}</div>}
             {policies.length === 0 ? (
-              <p className="muted">
+              <p className="muted" style={{ marginBottom: 0 }}>
                 No enterprise policies yet. Requests fall through to deployment defaults ({props.status.defaultEffect}).
               </p>
             ) : (
-              <div className="gw-table-wrap" style={{ marginBottom: 16 }}>
+              <div className="gw-table-wrap">
                 <table className="gw-table">
                   <thead>
                     <tr>
@@ -1554,213 +1614,20 @@ const client = new Anthropic({
                 </table>
               </div>
             )}
-
-            {canWritePolicies && (
-              <form onSubmit={savePolicy}>
-                <h3 style={{ fontSize: 14, marginBottom: 10 }}>Create or update policy</h3>
-                <div className="gw-form-grid">
-                  <div className="gw-field">
-                    <label htmlFor="pol-id">Policy ID</label>
-                    <input
-                      id="pol-id"
-                      className="gw-input"
-                      required
-                      placeholder="deny-expensive-models"
-                      value={polId}
-                      onChange={(e) => setPolId(e.target.value)}
-                    />
-                  </div>
-                  <div className="gw-field">
-                    <label htmlFor="pol-effect">Effect</label>
-                    <select
-                      id="pol-effect"
-                      className="gw-select"
-                      value={polEffect}
-                      onChange={(e) => setPolEffect(e.target.value as GatewayEffect)}
-                    >
-                      <option value="deny">Deny</option>
-                      <option value="allow">Allow</option>
-                    </select>
-                  </div>
-                  <div className="gw-field">
-                    <label htmlFor="pol-priority">Priority (lower runs first)</label>
-                    <input
-                      id="pol-priority"
-                      type="number"
-                      className="gw-input"
-                      value={polPriority}
-                      onChange={(e) => setPolPriority(e.target.value)}
-                    />
-                  </div>
-                  <div className="gw-field">
-                    <label htmlFor="pol-desc">Description</label>
-                    <input
-                      id="pol-desc"
-                      className="gw-input"
-                      placeholder="Block Opus models on dev keys"
-                      value={polDescription}
-                      onChange={(e) => setPolDescription(e.target.value)}
-                    />
-                  </div>
-                  <div className="gw-field">
-                    <label htmlFor="pol-models">Model globs (comma-separated)</label>
-                    <input
-                      id="pol-models"
-                      className="gw-input"
-                      placeholder="*opus*, gpt-4o*"
-                      value={polModels}
-                      onChange={(e) => setPolModels(e.target.value)}
-                    />
-                  </div>
-                  <div className="gw-field">
-                    <label htmlFor="pol-mcp">MCP tool globs (comma-separated)</label>
-                    <input
-                      id="pol-mcp"
-                      className="gw-input"
-                      placeholder="datasets:*, memory:write"
-                      value={polMcpTools}
-                      onChange={(e) => setPolMcpTools(e.target.value)}
-                    />
-                  </div>
-                  <div className="gw-field">
-                    <label htmlFor="pol-paths">Path globs (comma-separated)</label>
-                    <input
-                      id="pol-paths"
-                      className="gw-input"
-                      placeholder="/v1/chat/*, /mcp"
-                      value={polPaths}
-                      onChange={(e) => setPolPaths(e.target.value)}
-                    />
-                  </div>
-                  <div className="gw-field">
-                    <label htmlFor="pol-roles">Roles (comma-separated)</label>
-                    <input
-                      id="pol-roles"
-                      className="gw-input"
-                      placeholder="member, admin"
-                      value={polRoles}
-                      onChange={(e) => setPolRoles(e.target.value)}
-                    />
-                  </div>
-                  <div className="gw-field">
-                    <label htmlFor="pol-keys">API key IDs (comma-separated)</label>
-                    <input
-                      id="pol-keys"
-                      className="gw-input"
-                      placeholder="key-123"
-                      value={polKeyIds}
-                      onChange={(e) => setPolKeyIds(e.target.value)}
-                    />
-                  </div>
-                  <div className="gw-field">
-                    <label htmlFor="pol-ds">Capture dataset ID (optional)</label>
-                    <input
-                      id="pol-ds"
-                      className="gw-input"
-                      placeholder="llm-traces"
-                      value={polCaptureDataset}
-                      onChange={(e) => {
-                        setPolCaptureDataset(e.target.value);
-                        if (!e.target.value.trim()) setPolCaptureBodies(false);
-                      }}
-                    />
-                  </div>
-                </div>
-
-                <div style={{ display: "flex", flexWrap: "wrap", gap: 16, marginBottom: 12, fontSize: 13.5 }}>
-                  <label>
-                    <input
-                      type="checkbox"
-                      checked={polEnabled}
-                      onChange={(e) => setPolEnabled(e.target.checked)}
-                    />{" "}
-                    Enabled
-                  </label>
-                  <label>
-                    <input
-                      type="checkbox"
-                      checked={polRequireApproval}
-                      onChange={(e) => setPolRequireApproval(e.target.checked)}
-                    />{" "}
-                    Require human approval
-                  </label>
-                  <label>
-                    <input
-                      type="checkbox"
-                      disabled={!polCaptureDataset.trim()}
-                      checked={polCaptureBodies}
-                      onChange={(e) => setPolCaptureBodies(e.target.checked)}
-                    />{" "}
-                    Capture prompt and response text
-                  </label>
-                </div>
-
-                {polRequireApproval && (
-                  <>
-                    <div className="gw-form-grid">
-                      <div className="gw-field">
-                        <label htmlFor="pol-approvers">Approver emails (comma-separated)</label>
-                        <input
-                          id="pol-approvers"
-                          className="gw-input"
-                          placeholder="dana@acme.com, lee@acme.com"
-                          value={polApprovers}
-                          onChange={(e) => setPolApprovers(e.target.value)}
-                        />
-                      </div>
-                      <div className="gw-field">
-                        <label htmlFor="pol-quorum">Who must approve</label>
-                        <select
-                          id="pol-quorum"
-                          className="gw-select"
-                          value={polQuorum}
-                          onChange={(e) => setPolQuorum(e.target.value as GatewayApprovalQuorum)}
-                        >
-                          <option value="any">Any one approver</option>
-                          <option value="all">All approvers</option>
-                        </select>
-                      </div>
-                      <div className="gw-field">
-                        <label htmlFor="pol-ttl">Approval expires after (hours)</label>
-                        <input
-                          id="pol-ttl"
-                          type="number"
-                          min="0.0167"
-                          max="720"
-                          step="any"
-                          required
-                          className="gw-input"
-                          value={polTtlHours}
-                          onChange={(e) => setPolTtlHours(e.target.value)}
-                        />
-                      </div>
-                    </div>
-                    <div className="gw-notice">
-                      Approvers are emailed the tool name and its exact arguments, so anything secret in them is emailed
-                      too. Each approval lets one identical call through.
-                    </div>
-                  </>
-                )}
-
-                {polCaptureBodies && (
-                  <div className="gw-notice">
-                    {props.status.bodyRedactionActive
-                      ? "Prompt and response text will pass through the deployment's active redact.Scrubber before being stored in your enterprise dataset."
-                      : "Disclosure: no secrets or PII detector is currently active on this deployment (redact.None). Enabling body capture stores raw prompt and response text in your enterprise dataset."}
-                  </div>
-                )}
-
-                <button type="submit" className="btn primary small" disabled={polSaving}>
-                  {polSaving ? "Saving..." : "Save policy"}
-                </button>
-              </form>
-            )}
           </section>
         </div>
       )}
 
       {tab === "budgets" && props.canReadBudgets && (
         <div>
+          <div className="gw-card-head">
+            <h2>Budgets</h2>
+            {canWriteBudgets && (
+              <button type="button" className="btn primary small" onClick={openCreateBudget}>
+                New budget
+              </button>
+            )}
+          </div>
           {bgtError && <div className="gw-error" role="alert">{bgtError}</div>}
 
           {budgets.length > 0 ? (
@@ -1840,104 +1707,8 @@ const client = new Anthropic({
           ) : (
             <section className="card">
               <p className="muted" style={{ margin: 0 }}>
-                No token or USD budgets configured yet. Add a daily or monthly cap below to enforce fail-closed HTTP 429 limits on ext_authz.
+                No token or USD budgets configured yet. Add a daily or monthly cap to enforce fail-closed HTTP 429 limits on ext_authz.
               </p>
-            </section>
-          )}
-
-          {canWriteBudgets && (
-            <section className="card">
-              <h2>Create or update budget</h2>
-              <form onSubmit={saveBudget}>
-                <div className="gw-form-grid">
-                  <div className="gw-field">
-                    <label htmlFor="bgt-id">Budget ID</label>
-                    <input
-                      id="bgt-id"
-                      className="gw-input"
-                      required
-                      placeholder="ent-daily-cap"
-                      value={bgtId}
-                      onChange={(e) => setBgtId(e.target.value)}
-                    />
-                  </div>
-                  <div className="gw-field">
-                    <label htmlFor="bgt-scope">Scope</label>
-                    <select
-                      id="bgt-scope"
-                      className="gw-select"
-                      value={bgtScope}
-                      onChange={(e) => setBgtScope(e.target.value as GatewayBudgetScope)}
-                    >
-                      <option value="enterprise">Enterprise-wide</option>
-                      <option value="api_key">Single API key</option>
-                    </select>
-                  </div>
-                  {bgtScope === "api_key" && (
-                    <div className="gw-field">
-                      <label htmlFor="bgt-scope-id">API key ID</label>
-                      <input
-                        id="bgt-scope-id"
-                        className="gw-input"
-                        required
-                        placeholder="key-id"
-                        value={bgtScopeId}
-                        onChange={(e) => setBgtScopeId(e.target.value)}
-                      />
-                    </div>
-                  )}
-                  <div className="gw-field">
-                    <label htmlFor="bgt-period">UTC window</label>
-                    <select
-                      id="bgt-period"
-                      className="gw-select"
-                      value={bgtPeriod}
-                      onChange={(e) => setBgtPeriod(e.target.value as GatewayBudgetPeriod)}
-                    >
-                      <option value="daily">Daily (UTC midnight reset)</option>
-                      <option value="monthly">Monthly (UTC 1st reset)</option>
-                    </select>
-                  </div>
-                  <div className="gw-field">
-                    <label htmlFor="bgt-tokens">Max tokens (optional)</label>
-                    <input
-                      id="bgt-tokens"
-                      type="number"
-                      min="0"
-                      className="gw-input"
-                      placeholder="1000000"
-                      value={bgtMaxTokens}
-                      onChange={(e) => setBgtMaxTokens(e.target.value)}
-                    />
-                  </div>
-                  <div className="gw-field">
-                    <label htmlFor="bgt-usd">Max USD spend (optional)</label>
-                    <input
-                      id="bgt-usd"
-                      type="number"
-                      min="0"
-                      step="0.01"
-                      className="gw-input"
-                      placeholder="50.00"
-                      value={bgtMaxUsd}
-                      onChange={(e) => setBgtMaxUsd(e.target.value)}
-                    />
-                  </div>
-                </div>
-                <div style={{ marginBottom: 12, fontSize: 13.5 }}>
-                  <label>
-                    <input
-                      type="checkbox"
-                      checked={bgtEnabled}
-                      onChange={(e) => setBgtEnabled(e.target.checked)}
-                    />{" "}
-                    Enabled
-                  </label>
-                </div>
-                <button type="submit" className="btn primary small" disabled={bgtSaving}>
-                  {bgtSaving ? "Saving..." : "Save budget"}
-                </button>
-              </form>
             </section>
           )}
         </div>
@@ -2040,6 +1811,338 @@ Header:   Authorization: Bearer $JENNAH_GATEWAY_TOKEN`}
             </>
           )}
         </section>
+      )}
+
+      {polDialogMode && canWritePolicies && (
+        <FormDialog
+          title={polDialogMode === "edit" ? `Edit policy "${polId}"` : "New policy"}
+          subtitle="Enterprise policies run in priority order (lowest number first) after operator guardrails."
+          size="wide"
+          busy={polSaving}
+          onClose={() => setPolDialogMode(null)}
+        >
+          {polDialogError && <div className="gw-error" role="alert">{polDialogError}</div>}
+          <form onSubmit={savePolicy}>
+            <div className="gw-form-grid">
+              <div className="gw-field">
+                <label htmlFor="pol-id">Policy ID</label>
+                <input
+                  id="pol-id"
+                  className="gw-input"
+                  required
+                  readOnly={polDialogMode === "edit"}
+                  placeholder="deny-expensive-models"
+                  value={polId}
+                  onChange={(e) => setPolId(e.target.value)}
+                />
+              </div>
+              <div className="gw-field">
+                <label htmlFor="pol-effect">Effect</label>
+                <select
+                  id="pol-effect"
+                  className="gw-select"
+                  value={polEffect}
+                  onChange={(e) => setPolEffect(e.target.value as GatewayEffect)}
+                >
+                  <option value="deny">Deny</option>
+                  <option value="allow">Allow</option>
+                </select>
+              </div>
+              <div className="gw-field">
+                <label htmlFor="pol-priority">Priority (lower runs first)</label>
+                <input
+                  id="pol-priority"
+                  type="number"
+                  className="gw-input"
+                  value={polPriority}
+                  onChange={(e) => setPolPriority(e.target.value)}
+                />
+              </div>
+              <div className="gw-field">
+                <label htmlFor="pol-desc">Description</label>
+                <input
+                  id="pol-desc"
+                  className="gw-input"
+                  placeholder="Block Opus models on dev keys"
+                  value={polDescription}
+                  onChange={(e) => setPolDescription(e.target.value)}
+                />
+              </div>
+              <div className="gw-field">
+                <label htmlFor="pol-models">Model globs (comma-separated)</label>
+                <input
+                  id="pol-models"
+                  className="gw-input"
+                  placeholder="*opus*, gpt-4o*"
+                  value={polModels}
+                  onChange={(e) => setPolModels(e.target.value)}
+                />
+              </div>
+              <div className="gw-field">
+                <label htmlFor="pol-mcp">MCP tool globs (comma-separated)</label>
+                <input
+                  id="pol-mcp"
+                  className="gw-input"
+                  placeholder="datasets:*, memory:write"
+                  value={polMcpTools}
+                  onChange={(e) => setPolMcpTools(e.target.value)}
+                />
+              </div>
+              <div className="gw-field">
+                <label htmlFor="pol-paths">Path globs (comma-separated)</label>
+                <input
+                  id="pol-paths"
+                  className="gw-input"
+                  placeholder="/v1/chat/*, /mcp"
+                  value={polPaths}
+                  onChange={(e) => setPolPaths(e.target.value)}
+                />
+              </div>
+              <div className="gw-field">
+                <label htmlFor="pol-roles">Roles (comma-separated)</label>
+                <input
+                  id="pol-roles"
+                  className="gw-input"
+                  placeholder="member, admin"
+                  value={polRoles}
+                  onChange={(e) => setPolRoles(e.target.value)}
+                />
+              </div>
+              <div className="gw-field">
+                <label htmlFor="pol-keys">API key IDs (comma-separated)</label>
+                <input
+                  id="pol-keys"
+                  className="gw-input"
+                  placeholder="key-123"
+                  value={polKeyIds}
+                  onChange={(e) => setPolKeyIds(e.target.value)}
+                />
+              </div>
+              <div className="gw-field">
+                <label htmlFor="pol-ds">Capture dataset ID (optional)</label>
+                <input
+                  id="pol-ds"
+                  className="gw-input"
+                  placeholder="llm-traces"
+                  value={polCaptureDataset}
+                  onChange={(e) => {
+                    setPolCaptureDataset(e.target.value);
+                    if (!e.target.value.trim()) setPolCaptureBodies(false);
+                  }}
+                />
+              </div>
+            </div>
+
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 16, marginBottom: 12, fontSize: 13.5 }}>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={polEnabled}
+                  onChange={(e) => setPolEnabled(e.target.checked)}
+                />{" "}
+                Enabled
+              </label>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={polRequireApproval}
+                  onChange={(e) => setPolRequireApproval(e.target.checked)}
+                />{" "}
+                Require human approval
+              </label>
+              <label>
+                <input
+                  type="checkbox"
+                  disabled={!polCaptureDataset.trim()}
+                  checked={polCaptureBodies}
+                  onChange={(e) => setPolCaptureBodies(e.target.checked)}
+                />{" "}
+                Capture prompt and response text
+              </label>
+            </div>
+
+            {polRequireApproval && (
+              <>
+                <div className="gw-form-grid">
+                  <div className="gw-field">
+                    <label htmlFor="pol-approvers">Approver emails (comma-separated)</label>
+                    <input
+                      id="pol-approvers"
+                      className="gw-input"
+                      placeholder="dana@acme.com, lee@acme.com"
+                      value={polApprovers}
+                      onChange={(e) => setPolApprovers(e.target.value)}
+                    />
+                  </div>
+                  <div className="gw-field">
+                    <label htmlFor="pol-quorum">Who must approve</label>
+                    <select
+                      id="pol-quorum"
+                      className="gw-select"
+                      value={polQuorum}
+                      onChange={(e) => setPolQuorum(e.target.value as GatewayApprovalQuorum)}
+                    >
+                      <option value="any">Any one approver</option>
+                      <option value="all">All approvers</option>
+                    </select>
+                  </div>
+                  <div className="gw-field">
+                    <label htmlFor="pol-ttl">Approval expires after (hours)</label>
+                    <input
+                      id="pol-ttl"
+                      type="number"
+                      min="0.0167"
+                      max="720"
+                      step="any"
+                      required
+                      className="gw-input"
+                      value={polTtlHours}
+                      onChange={(e) => setPolTtlHours(e.target.value)}
+                    />
+                  </div>
+                </div>
+                <div className="gw-notice">
+                  Approvers are emailed the tool name and its exact arguments, so anything secret in them is emailed
+                  too. Each approval lets one identical call through.
+                </div>
+              </>
+            )}
+
+            {polCaptureBodies && (
+              <div className="gw-notice">
+                {props.status.bodyRedactionActive
+                  ? "Prompt and response text will pass through the deployment's active redact.Scrubber before being stored in your enterprise dataset."
+                  : "Disclosure: no secrets or PII detector is currently active on this deployment (redact.None). Enabling body capture stores raw prompt and response text in your enterprise dataset."}
+              </div>
+            )}
+
+            <div className="form-dialog-actions">
+              <button
+                type="button"
+                className="btn small"
+                disabled={polSaving}
+                onClick={() => setPolDialogMode(null)}
+              >
+                Cancel
+              </button>
+              <button type="submit" className="btn primary small" disabled={polSaving}>
+                {polSaving ? "Saving…" : polDialogMode === "edit" ? "Save changes" : "Create policy"}
+              </button>
+            </div>
+          </form>
+        </FormDialog>
+      )}
+
+      {bgtDialogMode && canWriteBudgets && (
+        <FormDialog
+          title={bgtDialogMode === "edit" ? `Edit budget "${bgtId}"` : "New budget"}
+          subtitle="Budgets enforce fail-closed HTTP 429 limits across your enterprise or a single API key."
+          busy={bgtSaving}
+          onClose={() => setBgtDialogMode(null)}
+        >
+          {bgtDialogError && <div className="gw-error" role="alert">{bgtDialogError}</div>}
+          <form onSubmit={saveBudget}>
+            <div className="gw-form-grid">
+              <div className="gw-field">
+                <label htmlFor="bgt-id">Budget ID</label>
+                <input
+                  id="bgt-id"
+                  className="gw-input"
+                  required
+                  readOnly={bgtDialogMode === "edit"}
+                  placeholder="ent-daily-cap"
+                  value={bgtId}
+                  onChange={(e) => setBgtId(e.target.value)}
+                />
+              </div>
+              <div className="gw-field">
+                <label htmlFor="bgt-scope">Scope</label>
+                <select
+                  id="bgt-scope"
+                  className="gw-select"
+                  value={bgtScope}
+                  onChange={(e) => setBgtScope(e.target.value as GatewayBudgetScope)}
+                >
+                  <option value="enterprise">Enterprise-wide</option>
+                  <option value="api_key">Single API key</option>
+                </select>
+              </div>
+              {bgtScope === "api_key" && (
+                <div className="gw-field">
+                  <label htmlFor="bgt-scope-id">API key ID</label>
+                  <input
+                    id="bgt-scope-id"
+                    className="gw-input"
+                    required
+                    placeholder="key-id"
+                    value={bgtScopeId}
+                    onChange={(e) => setBgtScopeId(e.target.value)}
+                  />
+                </div>
+              )}
+              <div className="gw-field">
+                <label htmlFor="bgt-period">UTC window</label>
+                <select
+                  id="bgt-period"
+                  className="gw-select"
+                  value={bgtPeriod}
+                  onChange={(e) => setBgtPeriod(e.target.value as GatewayBudgetPeriod)}
+                >
+                  <option value="daily">Daily (UTC midnight reset)</option>
+                  <option value="monthly">Monthly (UTC 1st reset)</option>
+                </select>
+              </div>
+              <div className="gw-field">
+                <label htmlFor="bgt-tokens">Max tokens (optional)</label>
+                <input
+                  id="bgt-tokens"
+                  type="number"
+                  min="0"
+                  className="gw-input"
+                  placeholder="1000000"
+                  value={bgtMaxTokens}
+                  onChange={(e) => setBgtMaxTokens(e.target.value)}
+                />
+              </div>
+              <div className="gw-field">
+                <label htmlFor="bgt-usd">Max USD spend (optional)</label>
+                <input
+                  id="bgt-usd"
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  className="gw-input"
+                  placeholder="50.00"
+                  value={bgtMaxUsd}
+                  onChange={(e) => setBgtMaxUsd(e.target.value)}
+                />
+              </div>
+            </div>
+            <div style={{ marginBottom: 4, fontSize: 13.5 }}>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={bgtEnabled}
+                  onChange={(e) => setBgtEnabled(e.target.checked)}
+                />{" "}
+                Enabled
+              </label>
+            </div>
+            <div className="form-dialog-actions">
+              <button
+                type="button"
+                className="btn small"
+                disabled={bgtSaving}
+                onClick={() => setBgtDialogMode(null)}
+              >
+                Cancel
+              </button>
+              <button type="submit" className="btn primary small" disabled={bgtSaving}>
+                {bgtSaving ? "Saving…" : bgtDialogMode === "edit" ? "Save changes" : "Create budget"}
+              </button>
+            </div>
+          </form>
+        </FormDialog>
       )}
 
       {pendingDeletePolicy && (

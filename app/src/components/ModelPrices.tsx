@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import FormDialog from "@/components/FormDialog";
 import LocalTime from "@/components/LocalTime";
 import {
   GATEWAY_PRICING_DEFAULTS_URL,
@@ -41,6 +42,8 @@ export default function ModelPrices({
   const existing = addModel ? prices?.find((p) => p.pattern === addModel.toLowerCase()) : undefined;
   const [pattern, setPattern] = useState(existing?.pattern ?? addModel);
   const [editing, setEditing] = useState(existing !== undefined);
+  const [dialogOpen, setDialogOpen] = useState(Boolean(addModel && canSet));
+  const [dialogError, setDialogError] = useState("");
   const [form, setForm] = useState<PriceForm>(existing ? priceFormFrom(existing.terms) : emptyPriceForm);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -54,19 +57,42 @@ export default function ModelPrices({
   const [history, setHistory] = useState<GatewayPriceChange[] | null>(null);
   const [historyError, setHistoryError] = useState("");
 
-  // The form can be far below the row or tab that opened it.
+  const patternInput = useRef<HTMLInputElement>(null);
   const rateInput = useRef<HTMLInputElement>(null);
   useEffect(() => {
-    if (addModel) rateInput.current?.focus();
-  }, [addModel]);
+    if (!dialogOpen) return;
+    if (editing || Boolean(patternInput.current?.value.trim())) {
+      rateInput.current?.focus();
+    } else {
+      patternInput.current?.focus();
+    }
+  }, [dialogOpen, editing]);
+
+  function openAdd() {
+    setConfirming("");
+    setPattern("");
+    setForm(emptyPriceForm);
+    setEditing(false);
+    setDialogError("");
+    setError("");
+    setSaved("");
+    setDialogOpen(true);
+  }
 
   function edit(p: GatewayPrice | null) {
+    setConfirming("");
     setPattern(p?.pattern ?? "");
     setForm(p ? priceFormFrom(p.terms) : emptyPriceForm);
     setEditing(p !== null);
+    setDialogError("");
     setError("");
     setSaved("");
-    if (p) rateInput.current?.focus();
+    setDialogOpen(p !== null);
+  }
+
+  function closeDialog() {
+    setDialogError("");
+    setDialogOpen(false);
   }
 
   // Reloads what a change made stale: the list, the history if it is open, and
@@ -80,21 +106,27 @@ export default function ModelPrices({
     if (history) setHistory(data.history);
   }
 
-  async function change(req: () => Promise<Response>, failed: string, done: () => void) {
+  async function change(
+    req: () => Promise<Response>,
+    failed: string,
+    done: () => void,
+    onFailure: (msg: string) => void = setError,
+  ) {
     setError("");
+    setDialogError("");
     setSaved("");
     setBusy(true);
     try {
       const res = await req();
       if (!res.ok) {
         const body = (await res.json().catch(() => ({}))) as { message?: string };
-        setError(body.message || failed);
+        onFailure(body.message || failed);
         return;
       }
       done();
       await reload().catch(() => setError("The change was saved, but the list could not be reloaded. Reload the page."));
     } catch {
-      setError(failed);
+      onFailure(failed);
     } finally {
       setBusy(false);
     }
@@ -102,10 +134,11 @@ export default function ModelPrices({
 
   function save(e: React.FormEvent) {
     e.preventDefault();
+    if (busy) return;
     const parsed = parsePriceForm(form);
     if ("error" in parsed) {
       setSaved("");
-      setError(parsed.error);
+      setDialogError(parsed.error);
       return;
     }
     const name = pattern.trim();
@@ -121,6 +154,7 @@ export default function ModelPrices({
         edit(null);
         setSaved(`Saved the price of ${name}.`);
       },
+      setDialogError,
     );
   }
 
@@ -181,7 +215,14 @@ export default function ModelPrices({
   return (
     <div>
       <section className="card">
-        <h2>Model prices</h2>
+        <div className="gw-card-head">
+          <h2>Model prices</h2>
+          {canSet && (
+            <button type="button" className="btn primary small" disabled={busy} onClick={openAdd}>
+              Add price
+            </button>
+          )}
+        </div>
         <p className="muted" style={{ marginTop: 0 }}>
           USD budgets and spend resolve prices in order: your enterprise overrides here first, then the
           server&apos;s configuration, and finally Jennah&apos;s{" "}
@@ -282,15 +323,22 @@ export default function ModelPrices({
         )}
       </section>
 
-      {canSet && (
-        <section className="card">
-          <h2>{editing ? `Edit ${pattern}` : "Add a price"}</h2>
+      {canSet && dialogOpen && (
+        <FormDialog
+          title={editing ? `Edit ${pattern}` : "Add a price"}
+          subtitle="Rates are in USD per 1M tokens and apply to usage recorded from then on."
+          size="wide"
+          busy={busy && !confirming}
+          onClose={closeDialog}
+        >
+          {dialogError && <div className="gw-error" role="alert">{dialogError}</div>}
           <form onSubmit={save}>
             <div className="gw-form-grid">
               <div className="gw-field">
                 <label htmlFor="price-pattern">Model name or pattern</label>
                 <input
                   id="price-pattern"
+                  ref={patternInput}
                   className="gw-input"
                   required
                   readOnly={editing}
@@ -314,23 +362,20 @@ export default function ModelPrices({
               {field("longCached", "Long-prompt cached input", "same as input")}
               {field("longCacheWrite", "Long-prompt cache write", "same as input")}
             </div>
-            <p className="muted" style={{ fontSize: 13 }}>
+            <p className="muted" style={{ fontSize: 13, marginBottom: 0 }}>
               An exact name also covers that model&apos;s dated versions. In a pattern, <code>*</code> matches any
               characters. An exact name wins over a pattern.
             </p>
-            <button type="submit" className="btn primary small" disabled={busy || !pattern.trim()}>
-              {busy && !confirming ? "Saving..." : "Save price"}
-            </button>
-            {editing && (
-              <>
-                {" "}
-                <button type="button" className="btn small" disabled={busy} onClick={() => edit(null)}>
-                  Cancel
-                </button>
-              </>
-            )}
+            <div className="form-dialog-actions">
+              <button type="button" className="btn small" disabled={busy && !confirming} onClick={closeDialog}>
+                Cancel
+              </button>
+              <button type="submit" className="btn primary small" disabled={busy || !pattern.trim()}>
+                {busy && !confirming ? "Saving…" : "Save price"}
+              </button>
+            </div>
           </form>
-        </section>
+        </FormDialog>
       )}
 
       <section className="card">

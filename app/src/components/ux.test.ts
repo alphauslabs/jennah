@@ -204,3 +204,43 @@ test("UI polish and interaction consistency guards hold structurally", () => {
   assert.match(picker, /window\.addEventListener\("resize",\s*syncPosition\)/);
   assert.match(CSS, /\.gw-range-popover\s*\{[^}]*max-width:\s*calc\(100vw - 32px\);/);
 });
+
+test("Agent Gateway create and edit forms render inside native FormDialog modals", () => {
+  const formDlg = stripComments(readFileSync(join(COMP_DIR, "FormDialog.tsx"), "utf8"));
+  assert.match(formDlg, /<dialog\b/);
+  assert.match(formDlg, /d\.showModal\(\)/);
+  assert.match(formDlg, /onCancel=/);
+  assert.match(formDlg, /getBoundingClientRect\(\)/);
+  assert.match(formDlg, /aria-label="Close dialog"/);
+  assert.match(formDlg, /disabled=\{busy\}/);
+
+  const gw = stripComments(readFileSync(join(COMP_DIR, "AgentGateway.tsx"), "utf8"));
+  assert.match(gw, /import FormDialog from "@\/components\/FormDialog"/);
+  assert.match(gw, /<FormDialog\b[\s\S]*?polDialogMode === "edit"/);
+  assert.match(gw, /<FormDialog\b[\s\S]*?bgtDialogMode === "edit"/);
+  assert.match(gw, /polDialogError/);
+  assert.match(gw, /bgtDialogError/);
+  assert.match(gw, /New policy/);
+  assert.match(gw, /New budget/);
+  assert.match(gw, /readOnly=\{polDialogMode === "edit"\}/);
+  assert.match(gw, /readOnly=\{bgtDialogMode === "edit"\}/);
+
+  const prices = stripComments(readFileSync(join(COMP_DIR, "ModelPrices.tsx"), "utf8"));
+  assert.match(prices, /import FormDialog from "@\/components\/FormDialog"/);
+  assert.match(prices, /<FormDialog\b/);
+  assert.match(prices, /dialogError/);
+  assert.match(prices, /Add price/);
+  assert.match(prices, /readOnly=\{editing\}/);
+
+  const remote = stripComments(readFileSync(join(COMP_DIR, "RemoteGateways.tsx"), "utf8"));
+  assert.match(remote, /import FormDialog from "@\/components\/FormDialog"/);
+  assert.match(remote, /<FormDialog\b/);
+  assert.match(remote, /createError/);
+  assert.match(remote, /Create token/);
+
+  assert.match(CSS, /\.form-dialog\s*\{/);
+  assert.match(CSS, /\.form-dialog--wide\s*\{/);
+  assert.match(CSS, /\.form-dialog-close\s*\{/);
+  assert.match(CSS, /\.form-dialog-actions\s*\{/);
+  assert.match(CSS, /\.gw-card-head\s*\{/);
+});
