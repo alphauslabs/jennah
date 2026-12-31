@@ -290,6 +290,11 @@ func (r *OTLPReceiver) buildLogEvent(ctx context.Context, orgID string, attrs ma
 		"user.account_uuid",
 		"user.id",
 		"enduser.id",
+		"gen_ai.agent.name",
+		"gen_ai.agent.id",
+		"anthropic.workspace.id",
+		"anthropic.organization.id",
+		"service.name",
 	)
 	model := firstString(attrs, "model", "gen_ai.response.model", "gen_ai.request.model", HeaderModel)
 	mcpTool := firstString(attrs, "tool_name", "mcp_tool.name", "mcp.tool.name", HeaderMCPTool)

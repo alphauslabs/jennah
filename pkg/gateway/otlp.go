@@ -319,6 +319,36 @@ func isPassiveTraceRelevant(sp *tracepb.Span, attrs map[string]*commonpb.AnyValu
 	return firstString(attrs, "gen_ai.system", "gen_ai.provider.name", "gen_ai.operation.name") != ""
 }
 
+// isClaudePlatformWrapperSpan reports whether sp is a Claude Platform
+// server-side parent span whose token usage is already accounted for by child
+// anthropic.model_request, anthropic.compaction, or
+// anthropic.session.outcome_evaluation spans.
+//
+// Claude Platform repeats aggregate tokens on wrapper spans while placing
+// full-content prompt and response bodies only on those wrapper spans.
+// Wrapper spans with zero tokens and a non-allow outcome (for example, HTTP
+// 429 or 5xx failures that never spawned a model request) are kept so
+// pre-model errors remain auditable. SDK-only spans (service.name !=
+// "claude-platform" or SPAN_KIND_CLIENT) are never treated as wrappers.
+func isClaudePlatformWrapperSpan(sp *tracepb.Span, attrs map[string]*commonpb.AnyValue, ev gatewaystore.Event) bool {
+	if !strings.EqualFold(firstString(attrs, "service.name"), "claude-platform") {
+		return false
+	}
+	if sp.GetKind() == tracepb.Span_SPAN_KIND_CLIENT {
+		return false
+	}
+	switch sp.GetName() {
+	case "anthropic.messages.create", "anthropic.chat.completions.create", "anthropic.session.turn":
+	default:
+		return false
+	}
+	hasTokens := ev.InputTokens > 0 || ev.OutputTokens > 0 || ev.CachedTokens > 0 || ev.CacheWriteTokens > 0
+	if !hasTokens && ev.Outcome != gatewaystore.OutcomeAllow {
+		return false
+	}
+	return true
+}
+
 func passiveTraceAuthType(spanName string, attrs map[string]*commonpb.AnyValue) string {
 	svc := strings.ToLower(firstString(attrs, "service.name"))
 	if strings.HasPrefix(spanName, "anthropic.") || svc == "claude-platform" {
@@ -413,6 +443,18 @@ func (r *OTLPReceiver) ExportTraces(ctx context.Context, req *coltracepb.ExportT
 					continue
 				}
 				ev.GatewayTokenID = gw.TokenID
+				if passive && isClaudePlatformWrapperSpan(sp, attrs, ev) {
+					accepted++
+					if ev.CaptureDataset != "" && r.cfg.Capturer != nil {
+						if err := r.price(ctx, &ev, requestedModels(resAttrs, sp)); err != nil {
+							glog.Warningf("gateway otlp: price lookup failed for captured wrapper span enterprise %s trace=%s span=%s: %v",
+								ev.EnterpriseID, ev.TraceID, ev.SpanID, err)
+						} else {
+							r.cfg.Capturer.Capture(ctx, ev, captureBodies, promptText, respText)
+						}
+					}
+					continue
+				}
 				accepted++
 				llmSpan := isLLMSpan(ev)
 				incrementBudgets := !passive || r.cfg.OTLPSink.CountTowardBudgets
@@ -793,6 +835,15 @@ func (r *OTLPReceiver) buildSpanEvent(ctx context.Context, orgID string, passive
 		"user.id",
 		"enduser.id",
 	)
+	if actorID == "" && passive {
+		actorID = firstString(attrs,
+			"gen_ai.agent.name",
+			"gen_ai.agent.id",
+			"anthropic.workspace.id",
+			"anthropic.organization.id",
+			"service.name",
+		)
+	}
 
 	ev := gatewaystore.Event{
 		EnterpriseID:     orgID,

@@ -1201,3 +1201,367 @@ func TestOTLPReceiverBatchesTraceAndLogPersistence(t *testing.T) {
 			st.recordBatchCalls, st.lastBatchLen, st.recordEventCalls)
 	}
 }
+
+func TestOTLPPassiveActorFallbackPrecedence(t *testing.T) {
+	now := time.Date(2026, 12, 31, 3, 0, 0, 0, time.UTC)
+	tokens, raws := newFakeTokens(t, "ent-a/tok-otlp")
+	auth := NewGatewayAuthenticator(GatewayAuthConfig{RequireAuth: true, Tokens: tokens})
+	st := &dedupMemStore{memGatewayStore: newMemGatewayStore(), seen: map[string]bool{}}
+	rec := NewOTLPReceiver(OTLPConfig{
+		Auth:  auth,
+		Store: st,
+		Now:   func() time.Time { return now },
+	})
+	ctx := metadata.NewIncomingContext(context.Background(), metadata.Pairs("authorization", "Bearer "+raws[0]))
+
+	cases := []struct {
+		name      string
+		resAttrs  []*commonpb.KeyValue
+		spanAttrs []*commonpb.KeyValue
+		wantActor string
+	}{
+		{
+			name: "user.id beats fallbacks",
+			resAttrs: []*commonpb.KeyValue{
+				strAttr("service.name", "claude-platform"),
+				strAttr("anthropic.organization.id", "org-1"),
+				strAttr("anthropic.workspace.id", "wrkspc_1"),
+			},
+			spanAttrs: []*commonpb.KeyValue{
+				strAttr("user.id", "usr-123"),
+				strAttr("gen_ai.agent.name", "agent-name"),
+			},
+			wantActor: "usr-123",
+		},
+		{
+			name: "user.email beats fallbacks",
+			resAttrs: []*commonpb.KeyValue{
+				strAttr("service.name", "claude-code"),
+				strAttr("anthropic.workspace.id", "wrkspc_1"),
+			},
+			spanAttrs: []*commonpb.KeyValue{
+				strAttr("user.email", "dev@example.com"),
+				strAttr("gen_ai.agent.name", "agent-name"),
+			},
+			wantActor: "dev@example.com",
+		},
+		{
+			name: "gen_ai.agent.name wins when user attrs absent",
+			resAttrs: []*commonpb.KeyValue{
+				strAttr("service.name", "claude-platform"),
+				strAttr("anthropic.organization.id", "org-1"),
+				strAttr("anthropic.workspace.id", "wrkspc_1"),
+			},
+			spanAttrs: []*commonpb.KeyValue{
+				strAttr("gen_ai.agent.name", "support-agent"),
+				strAttr("gen_ai.agent.id", "agt-123"),
+			},
+			wantActor: "support-agent",
+		},
+		{
+			name: "gen_ai.agent.id over workspace",
+			resAttrs: []*commonpb.KeyValue{
+				strAttr("service.name", "claude-platform"),
+				strAttr("anthropic.organization.id", "org-1"),
+				strAttr("anthropic.workspace.id", "wrkspc_1"),
+			},
+			spanAttrs: []*commonpb.KeyValue{
+				strAttr("gen_ai.agent.id", "agt-123"),
+			},
+			wantActor: "agt-123",
+		},
+		{
+			name: "anthropic.workspace.id over org and service",
+			resAttrs: []*commonpb.KeyValue{
+				strAttr("service.name", "claude-platform"),
+				strAttr("anthropic.organization.id", "org-1"),
+				strAttr("anthropic.workspace.id", "wrkspc_1"),
+			},
+			wantActor: "wrkspc_1",
+		},
+		{
+			name: "anthropic.organization.id over service",
+			resAttrs: []*commonpb.KeyValue{
+				strAttr("service.name", "claude-platform"),
+				strAttr("anthropic.organization.id", "org-1"),
+			},
+			wantActor: "org-1",
+		},
+		{
+			name: "service.name final fallback",
+			resAttrs: []*commonpb.KeyValue{
+				strAttr("service.name", "claude-platform"),
+			},
+			wantActor: "claude-platform",
+		},
+		{
+			name: "active agentgateway span without actor stays empty",
+			resAttrs: []*commonpb.KeyValue{
+				strAttr("service.name", "agentgateway"),
+			},
+			spanAttrs: []*commonpb.KeyValue{
+				strAttr(HeaderOrgID, "ent-a"),
+				strAttr(HeaderAuthType, "api_key"),
+			},
+			wantActor: "",
+		},
+	}
+
+	for i, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			spanAttrs := append([]*commonpb.KeyValue{
+				strAttr("gen_ai.request.model", "claude-sonnet-4-6"),
+				intAttr("gen_ai.usage.input_tokens", 10),
+				intAttr("gen_ai.usage.output_tokens", 5),
+			}, tc.spanAttrs...)
+			before := len(st.events)
+			if _, err := rec.ExportTraces(ctx, &coltracepb.ExportTraceServiceRequest{
+				ResourceSpans: []*tracepb.ResourceSpans{{
+					Resource: &resourcepb.Resource{Attributes: tc.resAttrs},
+					ScopeSpans: []*tracepb.ScopeSpans{{Spans: []*tracepb.Span{{
+						Name:       "anthropic.model_request",
+						TraceId:    []byte{0x10, byte(i + 1)},
+						SpanId:     []byte{0x20, byte(i + 1)},
+						Attributes: spanAttrs,
+					}}}},
+				}},
+			}); err != nil {
+				t.Fatalf("ExportTraces: %v", err)
+			}
+			if len(st.events) != before+1 {
+				t.Fatalf("events = %d, want %d", len(st.events), before+1)
+			}
+			if got := st.events[before].ActorID; got != tc.wantActor {
+				t.Fatalf("ActorID = %q, want %q", got, tc.wantActor)
+			}
+		})
+	}
+}
+
+func TestOTLPClaudePlatformWrapperSpanDedupAndCapture(t *testing.T) {
+	now := time.Date(2026, 12, 31, 3, 0, 0, 0, time.UTC)
+	tokens, raws := newFakeTokens(t, "ent-a/tok-otlp")
+	auth := NewGatewayAuthenticator(GatewayAuthConfig{RequireAuth: true, Tokens: tokens})
+	st := &dedupMemStore{memGatewayStore: newMemGatewayStore(), seen: map[string]bool{}}
+	ds := &fakeCaptureDS{
+		placements: map[string]*dsstore.Placement{"ent-a/otlp-ds": {Database: "pg"}},
+		tables: map[string]*dsstore.Table{
+			"ent-a/otlp-ds/gateway_traces": {LogicalName: "gateway_traces", Status: dsstore.SchemaReady},
+		},
+	}
+	s3Mock := &fakeS3Putter{}
+	sink := NewS3AuditSinkWithClient(AuditS3Config{
+		Bucket:        "audit-bucket",
+		Prefix:        "jennah-gw",
+		FlushInterval: time.Hour,
+		MaxBatchSize:  100,
+	}, s3Mock, func() time.Time { return now })
+
+	rec := NewOTLPReceiver(OTLPConfig{
+		Auth:     auth,
+		Store:    st,
+		Capturer: NewDatasetCapturer(ds, maskSecretScrubber{}),
+		S3Sink:   sink,
+		Now:      func() time.Time { return now },
+	})
+	ctx := metadata.NewIncomingContext(context.Background(), metadata.Pairs(
+		"authorization", "Bearer "+raws[0],
+		HeaderCaptureDataset, "otlp-ds",
+		HeaderCaptureBodies, "true",
+	))
+
+	req := &coltracepb.ExportTraceServiceRequest{
+		ResourceSpans: []*tracepb.ResourceSpans{
+			{
+				Resource: &resourcepb.Resource{Attributes: []*commonpb.KeyValue{
+					strAttr("service.name", "claude-platform"),
+					strAttr("anthropic.workspace.id", "wrkspc_abc"),
+				}},
+				ScopeSpans: []*tracepb.ScopeSpans{{Spans: []*tracepb.Span{
+					// Parent wrapper with bodies and tokens: skipped from GatewayEvents/S3, captured to dataset.
+					{
+						Name:    "anthropic.messages.create",
+						Kind:    tracepb.Span_SPAN_KIND_SERVER,
+						TraceId: []byte{1, 0, 0, 1},
+						SpanId:  []byte{1, 1},
+						Attributes: []*commonpb.KeyValue{
+							strAttr("http.request.method", "POST"),
+							strAttr("url.path", "/v1/messages"),
+							intAttr("http.response.status_code", 200),
+							strAttr("gen_ai.request.model", "claude-sonnet-4-6"),
+							intAttr("gen_ai.usage.input_tokens", 2206),
+							intAttr("gen_ai.usage.output_tokens", 63),
+							strAttr("gen_ai.input.messages", "prompt SECRET-123"),
+							strAttr("gen_ai.output.messages", "reply ok"),
+						},
+					},
+					// Child model_request: persisted with fallback ActorID.
+					{
+						Name:    "anthropic.model_request",
+						Kind:    tracepb.Span_SPAN_KIND_INTERNAL,
+						TraceId: []byte{1, 0, 0, 1},
+						SpanId:  []byte{1, 2},
+						Attributes: []*commonpb.KeyValue{
+							strAttr("gen_ai.request.model", "claude-sonnet-4-6"),
+							intAttr("gen_ai.usage.input_tokens", 2206),
+							intAttr("gen_ai.usage.output_tokens", 63),
+						},
+					},
+					// OpenAI-compatible wrapper: skipped from GatewayEvents.
+					{
+						Name:    "anthropic.chat.completions.create",
+						Kind:    tracepb.Span_SPAN_KIND_SERVER,
+						TraceId: []byte{2, 0, 0, 1},
+						SpanId:  []byte{2, 1},
+						Attributes: []*commonpb.KeyValue{
+							strAttr("gen_ai.request.model", "claude-sonnet-4-6"),
+							intAttr("gen_ai.usage.input_tokens", 100),
+							intAttr("gen_ai.usage.output_tokens", 20),
+						},
+					},
+					// Child model_request for chat completions: persisted.
+					{
+						Name:    "anthropic.model_request",
+						Kind:    tracepb.Span_SPAN_KIND_INTERNAL,
+						TraceId: []byte{2, 0, 0, 1},
+						SpanId:  []byte{2, 2},
+						Attributes: []*commonpb.KeyValue{
+							strAttr("gen_ai.request.model", "claude-sonnet-4-6"),
+							intAttr("gen_ai.usage.input_tokens", 100),
+							intAttr("gen_ai.usage.output_tokens", 20),
+						},
+					},
+					// Managed Agents turn wrapper: skipped from GatewayEvents.
+					{
+						Name:    "anthropic.session.turn",
+						Kind:    tracepb.Span_SPAN_KIND_INTERNAL,
+						TraceId: []byte{3, 0, 0, 1},
+						SpanId:  []byte{3, 1},
+						Attributes: []*commonpb.KeyValue{
+							strAttr("gen_ai.request.model", "claude-sonnet-4-6"),
+							intAttr("gen_ai.usage.input_tokens", 50),
+							intAttr("gen_ai.usage.output_tokens", 10),
+						},
+					},
+					// Child model_request for session turn: persisted.
+					{
+						Name:    "anthropic.model_request",
+						Kind:    tracepb.Span_SPAN_KIND_INTERNAL,
+						TraceId: []byte{3, 0, 0, 1},
+						SpanId:  []byte{3, 2},
+						Attributes: []*commonpb.KeyValue{
+							strAttr("gen_ai.request.model", "claude-sonnet-4-6"),
+							intAttr("gen_ai.usage.input_tokens", 50),
+							intAttr("gen_ai.usage.output_tokens", 10),
+						},
+					},
+					// Pre-model HTTP 429 wrapper with zero tokens: kept in GatewayEvents.
+					{
+						Name:    "anthropic.messages.create",
+						Kind:    tracepb.Span_SPAN_KIND_SERVER,
+						TraceId: []byte{4, 0, 0, 1},
+						SpanId:  []byte{4, 1},
+						Attributes: []*commonpb.KeyValue{
+							strAttr("http.request.method", "POST"),
+							strAttr("url.path", "/v1/messages"),
+							intAttr("http.response.status_code", 429),
+							strAttr("gen_ai.request.model", "claude-sonnet-4-6"),
+						},
+					},
+					// Pre-model STATUS_CODE_ERROR wrapper with zero tokens: kept in GatewayEvents.
+					{
+						Name:    "anthropic.messages.create",
+						Kind:    tracepb.Span_SPAN_KIND_SERVER,
+						TraceId: []byte{5, 0, 0, 1},
+						SpanId:  []byte{5, 1},
+						Status:  &tracepb.Status{Code: tracepb.Status_STATUS_CODE_ERROR, Message: "overloaded"},
+						Attributes: []*commonpb.KeyValue{
+							strAttr("gen_ai.request.model", "claude-sonnet-4-6"),
+						},
+					},
+					// SDK CLIENT span even if tagged claude-platform: kept in GatewayEvents.
+					{
+						Name:    "anthropic.messages.create",
+						Kind:    tracepb.Span_SPAN_KIND_CLIENT,
+						TraceId: []byte{6, 0, 0, 1},
+						SpanId:  []byte{6, 1},
+						Attributes: []*commonpb.KeyValue{
+							strAttr("gen_ai.request.model", "claude-sonnet-4-6"),
+							intAttr("gen_ai.usage.input_tokens", 10),
+							intAttr("gen_ai.usage.output_tokens", 5),
+						},
+					},
+				}}},
+			},
+			// SDK-only app span (service.name != claude-platform): kept in GatewayEvents.
+			{
+				Resource: &resourcepb.Resource{Attributes: []*commonpb.KeyValue{
+					strAttr("service.name", "my-app"),
+				}},
+				ScopeSpans: []*tracepb.ScopeSpans{{Spans: []*tracepb.Span{
+					{
+						Name:    "anthropic.messages.create",
+						Kind:    tracepb.Span_SPAN_KIND_CLIENT,
+						TraceId: []byte{7, 0, 0, 1},
+						SpanId:  []byte{7, 1},
+						Attributes: []*commonpb.KeyValue{
+							strAttr("gen_ai.request.model", "claude-sonnet-4-6"),
+							intAttr("gen_ai.usage.input_tokens", 15),
+							intAttr("gen_ai.usage.output_tokens", 7),
+						},
+					},
+				}}},
+			},
+		},
+	}
+
+	if _, err := rec.ExportTraces(ctx, req); err != nil {
+		t.Fatalf("ExportTraces: %v", err)
+	}
+
+	// Expected persisted events: 3 model_request + 2 failed wrappers + 1 CLIENT claude-platform + 1 my-app = 7.
+	if len(st.events) != 7 {
+		t.Fatalf("persisted events = %d, want 7; got %+v", len(st.events), st.events)
+	}
+	if st.events[0].SpanID != "0102" || st.events[0].ActorID != "wrkspc_abc" || st.events[0].InputTokens != 2206 {
+		t.Fatalf("first event = %+v, want span 0102 with actor wrkspc_abc", st.events[0])
+	}
+	if st.events[3].Outcome != gatewaystore.OutcomeDeny || st.events[3].HTTPStatus != 429 {
+		t.Fatalf("429 wrapper event = %+v, want deny/429", st.events[3])
+	}
+	if st.events[4].Outcome != gatewaystore.OutcomeError || st.events[4].Reason != "overloaded" {
+		t.Fatalf("error wrapper event = %+v, want error/overloaded", st.events[4])
+	}
+	if st.events[5].SpanID != "0601" || st.events[6].SpanID != "0701" || st.events[6].ActorID != "my-app" {
+		t.Fatalf("SDK client events = (%+v, %+v), want spans 0601 and 0701 (actor my-app)", st.events[5], st.events[6])
+	}
+
+	// Verify the skipped anthropic.messages.create wrapper still captured scrubbed bodies.
+	foundWrapperCapture := false
+	for _, op := range ds.committed {
+		if op.Row["prompt_text"] == "prompt [REDACTED]" && op.Row["response_text"] == "reply ok" && op.Row["actor_id"] == "wrkspc_abc" {
+			foundWrapperCapture = true
+		}
+	}
+	if !foundWrapperCapture {
+		t.Fatalf("expected scrubbed wrapper body capture, got %+v", ds.committed)
+	}
+
+	// Verify S3 only received the 7 persisted events (not the 3 skipped wrappers).
+	sink.Close()
+	if len(s3Mock.bodies) != 1 {
+		t.Fatalf("s3 puts = %d, want 1", len(s3Mock.bodies))
+	}
+	gz, err := gzip.NewReader(bytes.NewReader(s3Mock.bodies[0]))
+	if err != nil {
+		t.Fatalf("gzip.NewReader: %v", err)
+	}
+	bodyBytes, err := io.ReadAll(gz)
+	_ = gz.Close()
+	if err != nil {
+		t.Fatalf("read gunzipped s3 body: %v", err)
+	}
+	if lines := strings.Split(strings.TrimSpace(string(bodyBytes)), "\n"); len(lines) != 7 {
+		t.Fatalf("s3 body lines = %d, want 7", len(lines))
+	}
+}
