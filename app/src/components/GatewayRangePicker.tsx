@@ -28,9 +28,12 @@ export default function GatewayRangePicker({
   onChange,
 }: Props) {
   const [open, setOpen] = useState(false);
+  const [alignLeft, setAlignLeft] = useState(false);
   const [draftStart, setDraftStart] = useState("");
   const [draftEnd, setDraftEnd] = useState("");
   const wrapRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
 
   const today = todayUtcDate();
 
@@ -40,11 +43,33 @@ export default function GatewayRangePicker({
       : defaultCustomRange();
     setDraftStart(seed.start);
     setDraftEnd(seed.end);
+    const wrap = wrapRef.current;
+    if (wrap && typeof window !== "undefined") {
+      const rect = wrap.getBoundingClientRect();
+      const needed = 280 + 16;
+      const fitsRight = rect.right >= needed;
+      const roomRight = window.innerWidth - rect.left;
+      setAlignLeft(!fitsRight && roomRight > rect.right);
+    } else {
+      setAlignLeft(false);
+    }
     setOpen(true);
+  }
+
+  function closeAndFocusTrigger() {
+    setOpen(false);
+    triggerRef.current?.focus();
   }
 
   useEffect(() => {
     if (!open) return;
+    const popover = popoverRef.current;
+    if (popover) {
+      const initial =
+        popover.querySelector<HTMLElement>("button.is-on") ??
+        popover.querySelector<HTMLElement>("button, input");
+      initial?.focus();
+    }
     function onDocMouseDown(e: MouseEvent) {
       if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) {
         setOpen(false);
@@ -52,7 +77,7 @@ export default function GatewayRangePicker({
     }
     function onKeyDown(e: KeyboardEvent) {
       if (e.key === "Escape") {
-        setOpen(false);
+        closeAndFocusTrigger();
       }
     }
     document.addEventListener("mousedown", onDocMouseDown);
@@ -71,6 +96,7 @@ export default function GatewayRangePicker({
   return (
     <div className="gw-range-picker" ref={wrapRef}>
       <button
+        ref={triggerRef}
         type="button"
         className={`btn small gw-range-trigger${open ? " is-open" : ""}`}
         aria-haspopup="dialog"
@@ -112,7 +138,12 @@ export default function GatewayRangePicker({
       </button>
 
       {open && (
-        <div className="gw-range-popover" role="dialog" aria-label="Select UTC time range">
+        <div
+          ref={popoverRef}
+          className={`gw-range-popover${alignLeft ? " is-align-left" : ""}`}
+          role="dialog"
+          aria-label="Select UTC time range"
+        >
           <div className="gw-range-presets">
             {PRESETS.map((p) => (
               <button
@@ -120,7 +151,7 @@ export default function GatewayRangePicker({
                 type="button"
                 className={`btn small${range === p ? " is-on" : ""}`}
                 onClick={() => {
-                  setOpen(false);
+                  closeAndFocusTrigger();
                   onChange(p);
                 }}
               >
@@ -169,7 +200,7 @@ export default function GatewayRangePicker({
                 disabled={!customValid}
                 onClick={() => {
                   if (!customValid) return;
-                  setOpen(false);
+                  closeAndFocusTrigger();
                   onChange("custom", { start: draftStart, end: draftEnd });
                 }}
               >

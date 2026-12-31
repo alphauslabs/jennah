@@ -120,7 +120,7 @@ export default function EnterpriseDomains({
       </p>
 
       {!planIncludesIt && (
-        <div className="banner" style={{ marginBottom: 16 }}>
+        <div className="notice-box" style={{ marginBottom: 16 }}>
           <p style={{ margin: 0 }}>
             Verified-domain self-join requires a paid plan (<code>pro</code>, <code>scale</code>,{" "}
             <code>team</code>, or <code>enterprise</code>).{" "}
@@ -195,7 +195,7 @@ export default function EnterpriseDomains({
                 </button>
               )}
               <button
-                className="btn small"
+                className="btn danger small"
                 type="button"
                 onClick={() => removeDomain(d)}
                 disabled={busyId !== null}

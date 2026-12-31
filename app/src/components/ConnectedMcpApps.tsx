@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import ConfirmDialog from "@/components/ConfirmDialog";
 import {
   applyGrantRevoked,
   grantDisplayName,
@@ -19,6 +20,7 @@ export default function ConnectedMcpApps({
   const [grants, setGrants] = useState<OAuthGrantSummary[]>(initialGrants);
   const [showEnterprise, setShowEnterprise] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [pendingRevoke, setPendingRevoke] = useState<OAuthGrantSummary | null>(null);
   const [loadingList, setLoadingList] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -48,6 +50,7 @@ export default function ConnectedMcpApps({
   }
 
   async function revoke(grantId: string) {
+    if (busyId) return;
     setBusyId(grantId);
     setError(null);
     try {
@@ -71,6 +74,7 @@ export default function ConnectedMcpApps({
       setError("Could not revoke connected app. Please try again.");
     } finally {
       setBusyId(null);
+      setPendingRevoke(null);
     }
   }
 
@@ -145,9 +149,9 @@ export default function ConnectedMcpApps({
                 {active && (
                   <button
                     type="button"
-                    className="btn"
-                    disabled={busyId === g.grantId}
-                    onClick={() => revoke(g.grantId)}
+                    className="btn danger small"
+                    disabled={busyId !== null}
+                    onClick={() => setPendingRevoke(g)}
                   >
                     {busyId === g.grantId ? "Revoking…" : "Revoke"}
                   </button>
@@ -156,6 +160,17 @@ export default function ConnectedMcpApps({
             );
           })}
         </div>
+      )}
+
+      {pendingRevoke && (
+        <ConfirmDialog
+          title={`Revoke "${grantDisplayName(pendingRevoke)}"?`}
+          message={`Revoke OAuth access for "${grantDisplayName(pendingRevoke)}"? Its tokens will be invalidated immediately.`}
+          confirmLabel="Revoke app"
+          busy={busyId === pendingRevoke.grantId}
+          onCancel={() => setPendingRevoke(null)}
+          onConfirm={() => void revoke(pendingRevoke.grantId)}
+        />
       )}
     </section>
   );

@@ -158,3 +158,47 @@ test("console component bug fixes hold structurally", () => {
   const mem = stripComments(readFileSync(join(COMP_DIR, "MemoryInspector.tsx"), "utf8"));
   assert.match(mem, /pollAbortRef\.current\.abort\(\);\s*pollAbortRef\.current = null;\s*fetching\.current = false;/);
 });
+
+test("UI polish and interaction consistency guards hold structurally", () => {
+  // ConfirmDialog guards on all destructive actions that previously ran on 1 click.
+  for (const file of [
+    "AgentGateway.tsx",
+    "ConnectedMcpApps.tsx",
+    "ApproverAllowlist.tsx",
+    "ApprovalsInbox.tsx",
+    "ApprovalCancel.tsx",
+  ]) {
+    const code = stripComments(readFileSync(join(COMP_DIR, file), "utf8"));
+    assert.match(code, /<ConfirmDialog\b/, `${file} must confirm destructive actions with ConfirmDialog`);
+  }
+
+  const gw = stripComments(readFileSync(join(COMP_DIR, "AgentGateway.tsx"), "utf8"));
+  assert.match(gw, /pendingDeletePolicy/);
+  assert.match(gw, /pendingDeleteBudget/);
+  assert.match(gw, /aria-pressed=\{autoRefresh\}/);
+  assert.match(gw, /className="btn small with-icon"[\s\S]*?<RefreshIcon \/>/);
+  assert.doesNotMatch(gw, /the Gateways tab/);
+  assert.match(gw, /the Remote gateways tab/);
+  assert.doesNotMatch(gw, /<pre className="gw-code"/);
+
+  const remote = stripComments(readFileSync(join(COMP_DIR, "RemoteGateways.tsx"), "utf8"));
+  assert.match(remote, /<CopyBlock\b/);
+  assert.doesNotMatch(remote, /<pre className="gw-code"/);
+
+  const mcp = stripComments(readFileSync(join(COMP_DIR, "ConnectedMcpApps.tsx"), "utf8"));
+  assert.match(mcp, /className="btn danger small"/);
+
+  const domains = stripComments(readFileSync(join(COMP_DIR, "EnterpriseDomains.tsx"), "utf8"));
+  assert.match(domains, /className="notice-box"/);
+  assert.doesNotMatch(domains, /className="banner"/);
+  assert.match(domains, /className="btn danger small"[\s\S]*?Remove/);
+  assert.match(CSS, /\.notice-box\s*\{/);
+
+  const picker = stripComments(readFileSync(join(COMP_DIR, "GatewayRangePicker.tsx"), "utf8"));
+  assert.match(picker, /triggerRef/);
+  assert.match(picker, /popoverRef/);
+  assert.match(picker, /closeAndFocusTrigger/);
+  assert.match(picker, /is-align-left/);
+  assert.match(CSS, /\.gw-range-popover\.is-align-left\s*\{[^}]*left:\s*0;[^}]*right:\s*auto;/);
+  assert.match(CSS, /\.gw-range-popover\s*\{[^}]*max-width:\s*calc\(100vw - 32px\);/);
+});
