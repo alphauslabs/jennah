@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import {
+  clampPopoverLeft,
   defaultCustomRange,
   gatewayWindowLabel,
   isValidUtcDate,
@@ -28,11 +29,23 @@ export default function GatewayRangePicker({
   onChange,
 }: Props) {
   const [open, setOpen] = useState(false);
+  const [popoverLeft, setPopoverLeft] = useState<number | null>(null);
   const [draftStart, setDraftStart] = useState("");
   const [draftEnd, setDraftEnd] = useState("");
   const wrapRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
 
   const today = todayUtcDate();
+
+  function measurePopoverLeft(fallbackWidth = 280): number | null {
+    const wrap = wrapRef.current;
+    if (!wrap || typeof window === "undefined") return null;
+    const rect = wrap.getBoundingClientRect();
+    const measuredWidth = popoverRef.current?.getBoundingClientRect().width;
+    const width = measuredWidth && measuredWidth > 0 ? measuredWidth : fallbackWidth;
+    return clampPopoverLeft(rect.left, rect.right, width, window.innerWidth, 16);
+  }
 
   function openPicker() {
     const seed = custom && isValidUtcDate(custom.start) && isValidUtcDate(custom.end)
@@ -40,11 +53,28 @@ export default function GatewayRangePicker({
       : defaultCustomRange();
     setDraftStart(seed.start);
     setDraftEnd(seed.end);
+    setPopoverLeft(measurePopoverLeft());
     setOpen(true);
+  }
+
+  function closeAndFocusTrigger() {
+    setOpen(false);
+    triggerRef.current?.focus();
   }
 
   useEffect(() => {
     if (!open) return;
+    function syncPosition() {
+      setPopoverLeft(measurePopoverLeft());
+    }
+    syncPosition();
+    const popover = popoverRef.current;
+    if (popover) {
+      const initial =
+        popover.querySelector<HTMLElement>("button.is-on") ??
+        popover.querySelector<HTMLElement>("button, input");
+      initial?.focus();
+    }
     function onDocMouseDown(e: MouseEvent) {
       if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) {
         setOpen(false);
@@ -52,14 +82,16 @@ export default function GatewayRangePicker({
     }
     function onKeyDown(e: KeyboardEvent) {
       if (e.key === "Escape") {
-        setOpen(false);
+        closeAndFocusTrigger();
       }
     }
     document.addEventListener("mousedown", onDocMouseDown);
     document.addEventListener("keydown", onKeyDown);
+    window.addEventListener("resize", syncPosition);
     return () => {
       document.removeEventListener("mousedown", onDocMouseDown);
       document.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("resize", syncPosition);
     };
   }, [open]);
 
@@ -71,6 +103,7 @@ export default function GatewayRangePicker({
   return (
     <div className="gw-range-picker" ref={wrapRef}>
       <button
+        ref={triggerRef}
         type="button"
         className={`btn small gw-range-trigger${open ? " is-open" : ""}`}
         aria-haspopup="dialog"
@@ -112,7 +145,13 @@ export default function GatewayRangePicker({
       </button>
 
       {open && (
-        <div className="gw-range-popover" role="dialog" aria-label="Select UTC time range">
+        <div
+          ref={popoverRef}
+          className="gw-range-popover"
+          style={popoverLeft !== null ? { left: popoverLeft, right: "auto" } : undefined}
+          role="dialog"
+          aria-label="Select UTC time range"
+        >
           <div className="gw-range-presets">
             {PRESETS.map((p) => (
               <button
@@ -120,7 +159,7 @@ export default function GatewayRangePicker({
                 type="button"
                 className={`btn small${range === p ? " is-on" : ""}`}
                 onClick={() => {
-                  setOpen(false);
+                  closeAndFocusTrigger();
                   onChange(p);
                 }}
               >
@@ -169,7 +208,7 @@ export default function GatewayRangePicker({
                 disabled={!customValid}
                 onClick={() => {
                   if (!customValid) return;
-                  setOpen(false);
+                  closeAndFocusTrigger();
                   onChange("custom", { start: draftStart, end: draftEnd });
                 }}
               >

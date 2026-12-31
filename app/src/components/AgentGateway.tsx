@@ -1,12 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import ConfirmDialog from "@/components/ConfirmDialog";
 import CopyBlock from "@/components/CopyBlock";
 import GatewayRangePicker from "@/components/GatewayRangePicker";
 import GatewayUsageChart from "@/components/GatewayUsageChart";
 import GatewayUsers from "@/components/GatewayUsers";
 import LocalTime from "@/components/LocalTime";
 import ModelPrices from "@/components/ModelPrices";
+import RefreshIcon from "@/components/RefreshIcon";
 import RemoteGateways from "@/components/RemoteGateways";
 import {
   GATEWAY_GUIDE_URL,
@@ -195,6 +197,8 @@ export default function AgentGateway(props: Props) {
   const [polCaptureDataset, setPolCaptureDataset] = useState("");
   const [polCaptureBodies, setPolCaptureBodies] = useState(false);
   const [polSaving, setPolSaving] = useState(false);
+  const [polDeleting, setPolDeleting] = useState(false);
+  const [pendingDeletePolicy, setPendingDeletePolicy] = useState<string | null>(null);
   const [polError, setPolError] = useState("");
 
   const [budgets, setBudgets] = useState<GatewayBudget[]>(props.initialBudgets);
@@ -206,6 +210,8 @@ export default function AgentGateway(props: Props) {
   const [bgtMaxUsd, setBgtMaxUsd] = useState("");
   const [bgtEnabled, setBgtEnabled] = useState(true);
   const [bgtSaving, setBgtSaving] = useState(false);
+  const [bgtDeleting, setBgtDeleting] = useState(false);
+  const [pendingDeleteBudget, setPendingDeleteBudget] = useState<string | null>(null);
   const [bgtError, setBgtError] = useState("");
 
   const resolvedUsers = useMemo<GatewayUserUsage[]>(() => {
@@ -700,15 +706,29 @@ export default function AgentGateway(props: Props) {
   }
 
   async function removePolicy(policyId: string) {
+    if (polDeleting) return;
+    setPolDeleting(true);
     setPolError("");
-    const res = await fetch(`/api/gateway/policies?policyId=${encodeURIComponent(policyId)}`, {
-      method: "DELETE",
-    });
-    if (!res.ok) {
+    try {
+      const res = await fetch(`/api/gateway/policies?policyId=${encodeURIComponent(policyId)}`, {
+        method: "DELETE",
+      });
+      if (!res.ok) {
+        setPolError("Failed to delete policy.");
+        return;
+      }
+      setPolicies((prev) => prev.filter((p) => p.policyId !== policyId));
+      try {
+        await refreshPolicies();
+      } catch {
+        // Best-effort resync; local state already reflects the completed deletion.
+      }
+    } catch {
       setPolError("Failed to delete policy.");
-      return;
+    } finally {
+      setPolDeleting(false);
+      setPendingDeletePolicy(null);
     }
-    await refreshPolicies();
   }
 
   async function refreshBudgets() {
@@ -767,15 +787,29 @@ export default function AgentGateway(props: Props) {
   }
 
   async function removeBudget(budgetId: string) {
+    if (bgtDeleting) return;
+    setBgtDeleting(true);
     setBgtError("");
-    const res = await fetch(`/api/gateway/budgets?budgetId=${encodeURIComponent(budgetId)}`, {
-      method: "DELETE",
-    });
-    if (!res.ok) {
+    try {
+      const res = await fetch(`/api/gateway/budgets?budgetId=${encodeURIComponent(budgetId)}`, {
+        method: "DELETE",
+      });
+      if (!res.ok) {
+        setBgtError("Failed to delete budget.");
+        return;
+      }
+      setBudgets((prev) => prev.filter((b) => b.budgetId !== budgetId));
+      try {
+        await refreshBudgets();
+      } catch {
+        // Best-effort resync; local state already reflects the completed deletion.
+      }
+    } catch {
       setBgtError("Failed to delete budget.");
-      return;
+    } finally {
+      setBgtDeleting(false);
+      setPendingDeleteBudget(null);
     }
-    await refreshBudgets();
   }
 
   const curlSnippet = `curl -s ${props.gatewayPublicURL}/v1/chat/completions \\
@@ -1001,17 +1035,19 @@ const client = new Anthropic({
               <button
                 type="button"
                 className={`btn small${autoRefresh ? " is-on" : ""}`}
+                aria-pressed={autoRefresh}
                 onClick={() => toggleAutoRefresh()}
               >
                 Auto-refresh: {autoRefresh ? "30s" : "off"}
               </button>
               <button
                 type="button"
-                className="btn small"
+                className="btn small with-icon"
                 disabled={refreshing || usageLoading || eventsLoading || seriesLoading}
                 onClick={() => void refreshLive({ fresh: true })}
               >
-                Refresh
+                <RefreshIcon />
+                {refreshing ? "Refreshing…" : "Refresh"}
               </button>
               <GatewayRangePicker
                 range={range}
@@ -1502,7 +1538,12 @@ const client = new Anthropic({
                                 </button>{" "}
                               </>
                             )}
-                            <button type="button" className="btn small danger" onClick={() => removePolicy(p.policyId)}>
+                            <button
+                              type="button"
+                              className="btn small danger"
+                              disabled={polDeleting}
+                              onClick={() => setPendingDeletePolicy(p.policyId)}
+                            >
                               Delete
                             </button>
                           </td>
@@ -1782,7 +1823,12 @@ const client = new Anthropic({
                             Edit
                           </button>
                         )}
-                        <button type="button" className="btn small danger" onClick={() => removeBudget(b.budgetId)}>
+                        <button
+                          type="button"
+                          className="btn small danger"
+                          disabled={bgtDeleting}
+                          onClick={() => setPendingDeleteBudget(b.budgetId)}
+                        >
                           Delete
                         </button>
                       </div>
@@ -1972,7 +2018,7 @@ const client = new Anthropic({
               <h3 style={{ fontSize: 16, marginTop: 24, marginBottom: 4 }}>OTLP Telemetry Sink (passive audit and usage)</h3>
               <p className="muted" style={{ marginTop: 0 }}>
                 Export telemetry directly to <code>{props.status.otlpHttpEndpoint}</code> using a dedicated{" "}
-                <code>jennah_gw_...</code> gateway token created in the Gateways tab. Passive OTLP exports record
+                <code>jennah_gw_...</code> gateway token created in the Remote gateways tab. Passive OTLP exports record
                 audit events and daily usage without incrementing inline budgets by default.
               </p>
 
@@ -1994,6 +2040,28 @@ Header:   Authorization: Bearer $JENNAH_GATEWAY_TOKEN`}
             </>
           )}
         </section>
+      )}
+
+      {pendingDeletePolicy && (
+        <ConfirmDialog
+          title={`Delete policy "${pendingDeletePolicy}"?`}
+          message={`Delete policy "${pendingDeletePolicy}"? Requests matching it will fall through to remaining policies and the deployment default (${props.status.defaultEffect}).`}
+          confirmLabel="Delete policy"
+          busy={polDeleting}
+          onCancel={() => setPendingDeletePolicy(null)}
+          onConfirm={() => void removePolicy(pendingDeletePolicy)}
+        />
+      )}
+
+      {pendingDeleteBudget && (
+        <ConfirmDialog
+          title={`Delete budget "${pendingDeleteBudget}"?`}
+          message={`Delete budget "${pendingDeleteBudget}"? Token and USD caps enforced by this budget will stop immediately.`}
+          confirmLabel="Delete budget"
+          busy={bgtDeleting}
+          onCancel={() => setPendingDeleteBudget(null)}
+          onConfirm={() => void removeBudget(pendingDeleteBudget)}
+        />
       )}
     </div>
   );

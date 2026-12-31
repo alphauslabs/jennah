@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import CopyBlock from "@/components/CopyBlock";
 import GatewayTopology from "@/components/GatewayTopology";
 import LocalTime from "@/components/LocalTime";
 import SecretDialog from "@/components/SecretDialog";
@@ -376,9 +377,12 @@ export default function RemoteGateways({
               <p style={{ marginTop: 0 }}>
                 This token is <strong>ingest-only</strong>: it can send OTLP traces, logs, and metrics, and cannot authorize inline <code>ext_authz</code> requests.
               </p>
-              <pre className="gw-code" style={{ marginBottom: 0 }}>{`export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
+              <CopyBlock
+                wrap
+                code={`export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
 export OTEL_EXPORTER_OTLP_ENDPOINT="${otlpHttpEndpoint || "https://jennah.alphaus.cloud"}"
-export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer ${created.rawToken}"`}</pre>
+export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer ${created.rawToken}"`}
+              />
             </div>
           ) : (
             <p className="muted" style={{ marginTop: 0 }}>

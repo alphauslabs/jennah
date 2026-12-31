@@ -1985,3 +1985,20 @@ export function showUsageAxisLabel(idx: number, count: number, labelEvery: numbe
   const step = Math.max(1, Math.floor(labelEvery));
   return (count - 1 - idx) % step === 0;
 }
+
+// clampPopoverLeft computes the CSS `left` offset (relative to the trigger
+// wrapper's left edge) for a dropdown popover that prefers right-alignment with
+// its trigger while staying clamped within [margin, viewportWidth - margin].
+export function clampPopoverLeft(
+  triggerLeft: number,
+  triggerRight: number,
+  popoverWidth: number,
+  viewportWidth: number,
+  margin = 16,
+): number {
+  const effectiveWidth = Math.min(Math.max(popoverWidth, 0), Math.max(0, viewportWidth - 2 * margin));
+  const preferredViewportLeft = triggerRight - effectiveWidth;
+  const maxViewportLeft = Math.max(margin, viewportWidth - margin - effectiveWidth);
+  const clampedViewportLeft = Math.min(Math.max(preferredViewportLeft, margin), maxViewportLeft);
+  return Math.round(clampedViewportLeft - triggerLeft);
+}

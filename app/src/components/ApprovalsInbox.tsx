@@ -14,6 +14,7 @@ import {
   statusClass,
   deliveryClass,
 } from "@/lib/approvals";
+import ConfirmDialog from "./ConfirmDialog";
 import LocalTime from "./LocalTime";
 import PageSize from "./PageSize";
 import QuestionForm, { type QuestionDecision } from "./QuestionForm";
@@ -448,6 +449,7 @@ function ApprovalRow({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<Choice | null>(null);
+  const [confirmWithdraw, setConfirmWithdraw] = useState(false);
   const [answered, setAnswered] = useState(false);
   const [answering, setAnswering] = useState(false);
   const effectiveStatus = overrideStatus ?? status;
@@ -524,8 +526,11 @@ function ApprovalRow({
       }
       setStatus("APPROVAL_STATUS_CANCELLED");
       onResolved(a.approvalId, "APPROVAL_STATUS_CANCELLED");
+    } catch {
+      setError("Could not withdraw the request.");
     } finally {
       setBusy(false);
+      setConfirmWithdraw(false);
     }
   }
 
@@ -635,9 +640,24 @@ function ApprovalRow({
         )}
         {canDecide && answered && <span className="muted">Answered</span>}
         {canCancel && pending && (
-          <button className="btn danger small" type="button" onClick={cancel} disabled={busy}>
+          <button
+            className="btn danger small"
+            type="button"
+            onClick={() => setConfirmWithdraw(true)}
+            disabled={busy}
+          >
             {busy ? "Withdrawing…" : "Withdraw"}
           </button>
+        )}
+        {confirmWithdraw && (
+          <ConfirmDialog
+            title="Withdraw this request?"
+            message={`Withdraw "${a.title || a.approvalId}"? Approvers will no longer be able to answer it.`}
+            confirmLabel="Withdraw"
+            busy={busy}
+            onCancel={() => setConfirmWithdraw(false)}
+            onConfirm={() => void cancel()}
+          />
         )}
         </div>
       )}

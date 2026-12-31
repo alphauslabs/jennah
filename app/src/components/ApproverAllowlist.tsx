@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import ConfirmDialog from "@/components/ConfirmDialog";
 import type { ApproverAllowlistEntry } from "@/lib/backend";
 
 // ApproverAllowlist manages who this enterprise's agents may put approvals to
@@ -28,6 +29,8 @@ export default function ApproverAllowlist({
   );
   const [value, setValue] = useState("");
   const [busy, setBusy] = useState(false);
+  const [removingId, setRemovingId] = useState<string | null>(null);
+  const [pendingRemove, setPendingRemove] = useState<ApproverAllowlistEntry | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   async function add(e: React.FormEvent) {
@@ -57,13 +60,22 @@ export default function ApproverAllowlist({
   }
 
   async function remove(entryId: string) {
+    if (removingId) return;
+    setRemovingId(entryId);
     setError(null);
-    const res = await fetch(`/api/approvers/${encodeURIComponent(entryId)}`, { method: "DELETE" });
-    if (!res.ok) {
+    try {
+      const res = await fetch(`/api/approvers/${encodeURIComponent(entryId)}`, { method: "DELETE" });
+      if (!res.ok) {
+        setError("Could not remove that entry.");
+        return;
+      }
+      setEntries((prev) => prev.filter((x) => x.entryId !== entryId));
+    } catch {
       setError("Could not remove that entry.");
-      return;
+    } finally {
+      setRemovingId(null);
+      setPendingRemove(null);
     }
-    setEntries((prev) => prev.filter((x) => x.entryId !== entryId));
   }
 
   return (
@@ -92,8 +104,13 @@ export default function ApproverAllowlist({
               <span>{e.kind === "ALLOWLIST_KIND_DOMAIN" ? "Whole domain" : "One address"}</span>
               <div className="ap-actions">
                 {canManage && (
-                  <button className="btn danger small" type="button" onClick={() => remove(e.entryId)}>
-                    Remove
+                  <button
+                    className="btn danger small"
+                    type="button"
+                    disabled={removingId !== null}
+                    onClick={() => setPendingRemove(e)}
+                  >
+                    {removingId === e.entryId ? "Removing…" : "Remove"}
                   </button>
                 )}
               </div>
@@ -135,6 +152,21 @@ export default function ApproverAllowlist({
         </p>
       )}
       {error && <p className="ds-form-error" role="alert">{error}</p>}
+
+      {pendingRemove && (
+        <ConfirmDialog
+          title={`Remove "${pendingRemove.value}"?`}
+          message={
+            pendingRemove.kind === "ALLOWLIST_KIND_DOMAIN"
+              ? `Remove domain "${pendingRemove.value}" from the outside-approver allowlist? Agents will no longer be able to send new approvals to addresses at that domain.`
+              : `Remove "${pendingRemove.value}" from the outside-approver allowlist? Agents will no longer be able to send new approvals to this address.`
+          }
+          confirmLabel="Remove"
+          busy={removingId === pendingRemove.entryId}
+          onCancel={() => setPendingRemove(null)}
+          onConfirm={() => void remove(pendingRemove.entryId)}
+        />
+      )}
     </section>
   );
 }
