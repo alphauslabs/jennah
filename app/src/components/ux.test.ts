@@ -210,6 +210,8 @@ test("Agent Gateway create and edit forms render inside native FormDialog modals
   assert.match(formDlg, /<dialog\b/);
   assert.match(formDlg, /d\.showModal\(\)/);
   assert.match(formDlg, /onCancel=/);
+  assert.match(formDlg, /onPointerDown=/);
+  assert.match(formDlg, /pointerDownOnBackdrop/);
   assert.match(formDlg, /getBoundingClientRect\(\)/);
   assert.match(formDlg, /aria-label="Close dialog"/);
   assert.match(formDlg, /disabled=\{busy\}/);
@@ -220,6 +222,8 @@ test("Agent Gateway create and edit forms render inside native FormDialog modals
   assert.match(gw, /<FormDialog\b[\s\S]*?bgtDialogMode === "edit"/);
   assert.match(gw, /polDialogError/);
   assert.match(gw, /bgtDialogError/);
+  assert.match(gw, /polDialogMode === "create" && policies\.some\(/);
+  assert.match(gw, /bgtDialogMode === "create" && budgets\.some\(/);
   assert.match(gw, /New policy/);
   assert.match(gw, /New budget/);
   assert.match(gw, /readOnly=\{polDialogMode === "edit"\}/);
@@ -229,6 +233,7 @@ test("Agent Gateway create and edit forms render inside native FormDialog modals
   assert.match(prices, /import FormDialog from "@\/components\/FormDialog"/);
   assert.match(prices, /<FormDialog\b/);
   assert.match(prices, /dialogError/);
+  assert.match(prices, /!editing && prices\?\.some\(/);
   assert.match(prices, /Add price/);
   assert.match(prices, /readOnly=\{editing\}/);
 
@@ -238,8 +243,11 @@ test("Agent Gateway create and edit forms render inside native FormDialog modals
   assert.match(remote, /createError/);
   assert.match(remote, /Create token/);
 
-  assert.match(CSS, /\.form-dialog\s*\{/);
-  assert.match(CSS, /\.form-dialog--wide\s*\{/);
+  const secretDlgIdx = CSS.indexOf(".secret-dialog {");
+  const formDlgIdx = CSS.indexOf(".secret-dialog.form-dialog {");
+  const wideDlgIdx = CSS.indexOf(".secret-dialog.form-dialog--wide {");
+  assert.ok(secretDlgIdx >= 0 && formDlgIdx > secretDlgIdx, ".secret-dialog.form-dialog must follow .secret-dialog");
+  assert.ok(wideDlgIdx > formDlgIdx, ".secret-dialog.form-dialog--wide must follow .secret-dialog.form-dialog");
   assert.match(CSS, /\.form-dialog-close\s*\{/);
   assert.match(CSS, /\.form-dialog-actions\s*\{/);
   assert.match(CSS, /\.gw-card-head\s*\{/);

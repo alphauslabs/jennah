@@ -135,13 +135,18 @@ export default function ModelPrices({
   function save(e: React.FormEvent) {
     e.preventDefault();
     if (busy) return;
+    const name = pattern.trim();
+    if (!editing && prices?.some((p) => p.pattern.toLowerCase() === name.toLowerCase())) {
+      setSaved("");
+      setDialogError(`A price for "${name}" already exists. Use Edit to change it.`);
+      return;
+    }
     const parsed = parsePriceForm(form);
     if ("error" in parsed) {
       setSaved("");
       setDialogError(parsed.error);
       return;
     }
-    const name = pattern.trim();
     void change(
       () =>
         fetch("/api/gateway/prices", {

@@ -342,73 +342,6 @@ a:focus-visible {
   margin-bottom: 0;
 }
 
-.form-dialog {
-  width: min(580px, calc(100vw - 32px));
-}
-
-.form-dialog--wide {
-  width: min(740px, calc(100vw - 32px));
-}
-
-.form-dialog-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 12px;
-  margin-bottom: 14px;
-}
-
-.form-dialog-head h2 {
-  margin: 0;
-}
-
-.form-dialog-sub {
-  margin: 4px 0 0;
-  font-size: 13px;
-}
-
-.form-dialog-close {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 30px;
-  height: 30px;
-  border: 1px solid transparent;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--muted);
-  font-size: 20px;
-  line-height: 1;
-  cursor: pointer;
-}
-
-.form-dialog-close:hover:not(:disabled) {
-  background: var(--bg);
-  color: var(--fg);
-  border-color: var(--border);
-}
-
-.form-dialog-close:focus-visible {
-  outline: 2px solid var(--accent-strong);
-  outline-offset: 2px;
-}
-
-.form-dialog-close:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-
-.form-dialog-actions {
-  display: flex;
-  justify-content: flex-end;
-  align-items: center;
-  gap: 8px;
-  margin-top: 16px;
-  padding-top: 12px;
-  border-top: 1px solid var(--border);
-}
-
 .gw-card-head {
   display: flex;
   justify-content: space-between;
@@ -1541,6 +1474,73 @@ a:focus-visible {
   display: flex;
   justify-content: flex-end;
   margin-top: 16px;
+}
+
+.secret-dialog.form-dialog {
+  width: min(580px, calc(100vw - 32px));
+}
+
+.secret-dialog.form-dialog--wide {
+  width: min(740px, calc(100vw - 32px));
+}
+
+.form-dialog-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.form-dialog-head h2 {
+  margin: 0;
+}
+
+.form-dialog-sub {
+  margin: 4px 0 0;
+  font-size: 13px;
+}
+
+.form-dialog-close {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.form-dialog-close:hover:not(:disabled) {
+  background: var(--bg);
+  color: var(--fg);
+  border-color: var(--border);
+}
+
+.form-dialog-close:focus-visible {
+  outline: 2px solid var(--accent-strong);
+  outline-offset: 2px;
+}
+
+.form-dialog-close:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.form-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
 }
 
 /* ── Memory inspector (agent detail) ──────────────────────────────────── */

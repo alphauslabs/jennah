@@ -1,6 +1,18 @@
 "use client";
 
-import { useEffect, useId, useRef, type ReactNode } from "react";
+import { useEffect, useId, useRef, type MouseEvent, type ReactNode } from "react";
+
+function isBackdropPoint(e: MouseEvent<HTMLDialogElement>, d: HTMLDialogElement): boolean {
+  if (e.target !== d) return false;
+  if (e.clientX === 0 && e.clientY === 0) return false;
+  const rect = d.getBoundingClientRect();
+  return (
+    e.clientX < rect.left ||
+    e.clientX > rect.right ||
+    e.clientY < rect.top ||
+    e.clientY > rect.bottom
+  );
+}
 
 // FormDialog wraps create/edit forms in a native modal <dialog> (matching
 // SecretDialog and ConfirmDialog) so the browser handles top-layer stacking,
@@ -21,6 +33,7 @@ export default function FormDialog({
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const pointerDownOnBackdrop = useRef(false);
   const titleId = useId();
   const subtitleId = useId();
 
@@ -49,16 +62,14 @@ export default function FormDialog({
         e.preventDefault();
         if (!busy) onClose();
       }}
+      onPointerDown={(e) => {
+        pointerDownOnBackdrop.current = Boolean(ref.current && isBackdropPoint(e, ref.current));
+      }}
       onClick={(e) => {
-        if (busy || e.target !== ref.current) return;
-        if (e.clientX === 0 && e.clientY === 0) return;
-        const rect = ref.current.getBoundingClientRect();
-        const outside =
-          e.clientX < rect.left ||
-          e.clientX > rect.right ||
-          e.clientY < rect.top ||
-          e.clientY > rect.bottom;
-        if (outside) onClose();
+        const startedOnBackdrop = pointerDownOnBackdrop.current;
+        pointerDownOnBackdrop.current = false;
+        if (busy || !startedOnBackdrop || !ref.current) return;
+        if (isBackdropPoint(e, ref.current)) onClose();
       }}
     >
       <div className="form-dialog-head">

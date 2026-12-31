@@ -673,6 +673,11 @@ export default function AgentGateway(props: Props) {
   async function savePolicy(e: React.FormEvent) {
     e.preventDefault();
     if (polSaving) return;
+    const trimmedId = polId.trim();
+    if (polDialogMode === "create" && policies.some((p) => p.policyId === trimmedId)) {
+      setPolDialogError(`Policy "${trimmedId}" already exists. Use Edit to change it or choose another ID.`);
+      return;
+    }
     setPolDialogError("");
     setPolError("");
     setPolSaving(true);
@@ -681,7 +686,7 @@ export default function AgentGateway(props: Props) {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          policyId: polId.trim(),
+          policyId: trimmedId,
           priority: Number(polPriority) || 100,
           enabled: polEnabled,
           effect: polEffect,
@@ -799,6 +804,11 @@ export default function AgentGateway(props: Props) {
   async function saveBudget(e: React.FormEvent) {
     e.preventDefault();
     if (bgtSaving) return;
+    const trimmedId = bgtId.trim();
+    if (bgtDialogMode === "create" && budgets.some((b) => b.budgetId === trimmedId)) {
+      setBgtDialogError(`Budget "${trimmedId}" already exists. Use Edit to change it or choose another ID.`);
+      return;
+    }
     setBgtDialogError("");
     setBgtError("");
     setBgtSaving(true);
@@ -810,7 +820,7 @@ export default function AgentGateway(props: Props) {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          budgetId: bgtId.trim(),
+          budgetId: trimmedId,
           scopeKind: bgtScope,
           scopeId: bgtScope === "api_key" ? bgtScopeId.trim() : "",
           period: bgtPeriod,
