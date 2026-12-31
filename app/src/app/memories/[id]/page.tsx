@@ -12,6 +12,9 @@ import LocalTime from "@/components/LocalTime";
 import MemoryInspector from "@/components/MemoryInspector";
 import AgentApprovals from "@/components/AgentApprovals";
 import ConnectMcp from "@/components/ConnectMcp";
+import { TableSkeleton } from "@/components/Skeletons";
+
+const VOCAB_COLS = ["Class", "Description"];
 
 export const dynamic = "force-dynamic";
 
@@ -186,13 +189,23 @@ export default async function AgentDetailPage({
       {agent && caps.mintApiKeys && <ConnectMcp agentId={agent.agentInstanceId} />}
 
       {/* The scope-level vocabulary, read alongside the enterprise level so
-          "inherits" can name what is inherited. */}
+          "inherits" can name what is inherited. Streamed under <Suspense> so it
+          never blocks the details card or memory inspector from flushing. */}
       {agent && (
-        <VocabularySection
-          token={session.accessToken!}
-          scopeId={agent.agentInstanceId}
-          caps={caps}
-        />
+        <Suspense
+          fallback={
+            <section className="card">
+              <h2>Memory vocabulary</h2>
+              <TableSkeleton headers={VOCAB_COLS} rows={2} colClass="vocab-class-cols" />
+            </section>
+          }
+        >
+          <VocabularySection
+            token={session.accessToken!}
+            scopeId={agent.agentInstanceId}
+            caps={caps}
+          />
+        </Suspense>
       )}
 
       {/* The SAME destruction control the subject surface uses. An agent workspace is

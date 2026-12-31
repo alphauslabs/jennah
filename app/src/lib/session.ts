@@ -1,4 +1,5 @@
 import "server-only";
+import { cache } from "react";
 import { getIronSession, type IronSession, type SessionOptions } from "iron-session";
 import { cookies } from "next/headers";
 import { getConfig, useSecureCookies } from "./config";
@@ -33,9 +34,12 @@ function sessionOptions(): SessionOptions {
   };
 }
 
-export async function getSession(): Promise<IronSession<SessionData>> {
+// Memoized per React server render pass so layout, metadata, and page reads
+// decrypt the session cookie once per request. Outside a React render (e.g.
+// API route handlers), React.cache invokes the loader directly.
+export const getSession = cache(async (): Promise<IronSession<SessionData>> => {
   return getIronSession<SessionData>(await cookies(), sessionOptions());
-}
+});
 
 export function isAuthenticated(s: SessionData): boolean {
   return Boolean(s.accessToken && s.refreshToken);
