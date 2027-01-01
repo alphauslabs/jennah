@@ -970,3 +970,203 @@ func TestCeilingLabel(t *testing.T) {
 		t.Errorf("ceilingLabel(25) = %q, want 25", got)
 	}
 }
+
+func TestDatasetCreateWait(t *testing.T) {
+	savedInterval := datasetPollInterval
+	datasetPollInterval = 5 * time.Millisecond
+	t.Cleanup(func() { datasetPollInterval = savedInterval })
+
+	runCreate := func(t *testing.T, srvURL string, format Format, args ...string) (string, error) {
+		t.Helper()
+		resetPresentation(t)
+		pres.format = format
+		t.Setenv("JENNAH_API_KEY", "jennah_sk_l_test")
+		restore := setEndpoint(t, srvURL)
+		defer restore()
+		var err error
+		out := captureStdout(t, func() {
+			cmd := datasetCreateCmd()
+			cmd.SetArgs(args)
+			cmd.SilenceUsage, cmd.SilenceErrors = true, true
+			err = cmd.Execute()
+		})
+		return out, err
+	}
+
+	t.Run("already ACTIVE skips polling", func(t *testing.T) {
+		var gets int
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == http.MethodPost && r.URL.Path == "/v1/datasets" {
+				writeProto(w, &datastorepb.CreateDatasetResponse{
+					Dataset: &datastorepb.Dataset{
+						DatasetId: "ds1",
+						Status:    datastorepb.DatasetStatus_DATASET_STATUS_ACTIVE,
+						Location:  "us-central1",
+					},
+				})
+				return
+			}
+			gets++
+			w.WriteHeader(http.StatusInternalServerError)
+		}))
+		defer srv.Close()
+
+		out, err := runCreate(t, srv.URL, FormatTable, "ds1", "--wait")
+		if err != nil {
+			t.Fatalf("create --wait: %v", err)
+		}
+		if gets != 0 {
+			t.Errorf("GetDataset called %d times, want 0 for an immediately active dataset", gets)
+		}
+		if !strings.Contains(out, "ds1") || !strings.Contains(out, "active") {
+			t.Errorf("output = %q, want active dataset", out)
+		}
+	})
+
+	t.Run("PROVISIONING to ACTIVE with transient 404", func(t *testing.T) {
+		var gets int
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch {
+			case r.Method == http.MethodPost && r.URL.Path == "/v1/datasets":
+				writeProto(w, &datastorepb.CreateDatasetResponse{
+					Dataset: &datastorepb.Dataset{
+						DatasetId: "ds2",
+						Status:    datastorepb.DatasetStatus_DATASET_STATUS_PROVISIONING,
+						Location:  "us-central1",
+					},
+				})
+			case r.Method == http.MethodGet && r.URL.Path == "/v1/datasets/ds2":
+				gets++
+				switch gets {
+				case 1:
+					w.WriteHeader(http.StatusNotFound)
+					fmt.Fprint(w, `{"code":5,"message":"provisioning row not visible"}`)
+				default:
+					writeProto(w, &datastorepb.GetDatasetResponse{
+						Dataset: &datastorepb.Dataset{
+							DatasetId: "ds2",
+							Status:    datastorepb.DatasetStatus_DATASET_STATUS_ACTIVE,
+							Location:  "us-central1",
+						},
+					})
+				}
+			default:
+				t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
+			}
+		}))
+		defer srv.Close()
+
+		out, err := runCreate(t, srv.URL, FormatTable, "ds2", "--wait", "--wait-timeout", "2s")
+		if err != nil {
+			t.Fatalf("create --wait: %v", err)
+		}
+		if gets < 2 {
+			t.Errorf("gets = %d, want at least 2 (404 then ACTIVE)", gets)
+		}
+		if !strings.Contains(out, "ds2") || !strings.Contains(out, "active") {
+			t.Errorf("output = %q, want active dataset", out)
+		}
+	})
+
+	t.Run("FAILED carries status detail", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == http.MethodPost {
+				writeProto(w, &datastorepb.CreateDatasetResponse{
+					Dataset: &datastorepb.Dataset{
+						DatasetId: "ds3",
+						Status:    datastorepb.DatasetStatus_DATASET_STATUS_PROVISIONING,
+					},
+				})
+				return
+			}
+			writeProto(w, &datastorepb.GetDatasetResponse{
+				Dataset: &datastorepb.Dataset{
+					DatasetId:    "ds3",
+					Status:       datastorepb.DatasetStatus_DATASET_STATUS_FAILED,
+					StatusDetail: "database quota exceeded",
+				},
+			})
+		}))
+		defer srv.Close()
+
+		_, err := runCreate(t, srv.URL, FormatTable, "ds3", "--wait", "--wait-timeout", "2s")
+		if err == nil || !strings.Contains(err.Error(), "database quota exceeded") {
+			t.Fatalf("err = %v, want failure carrying status detail", err)
+		}
+	})
+
+	t.Run("with-key preserves secret on wait success, failure, and timeout", func(t *testing.T) {
+		for _, tc := range []struct {
+			name        string
+			format      Format
+			finalStatus datastorepb.DatasetStatus
+			waitTimeout string
+			wantErr     string
+		}{
+			{"table active", FormatTable, datastorepb.DatasetStatus_DATASET_STATUS_ACTIVE, "2s", ""},
+			{"json active", FormatJSON, datastorepb.DatasetStatus_DATASET_STATUS_ACTIVE, "2s", ""},
+			{"ndjson active", FormatNDJSON, datastorepb.DatasetStatus_DATASET_STATUS_ACTIVE, "2s", ""},
+			{"table failed", FormatTable, datastorepb.DatasetStatus_DATASET_STATUS_FAILED, "2s", "quota exceeded"},
+			{"table timeout", FormatTable, datastorepb.DatasetStatus_DATASET_STATUS_PROVISIONING, "30ms", "timed out"},
+			{"json failed", FormatJSON, datastorepb.DatasetStatus_DATASET_STATUS_FAILED, "2s", "quota exceeded"},
+			{"json timeout", FormatJSON, datastorepb.DatasetStatus_DATASET_STATUS_PROVISIONING, "30ms", "timed out"},
+			{"ndjson failed", FormatNDJSON, datastorepb.DatasetStatus_DATASET_STATUS_FAILED, "2s", "quota exceeded"},
+			{"ndjson timeout", FormatNDJSON, datastorepb.DatasetStatus_DATASET_STATUS_PROVISIONING, "30ms", "timed out"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					if r.Method == http.MethodPost {
+						writeProto(w, &datastorepb.CreateDatasetResponse{
+							Dataset: &datastorepb.Dataset{
+								DatasetId: "ds4",
+								Status:    datastorepb.DatasetStatus_DATASET_STATUS_PROVISIONING,
+							},
+							ApiKeyId:     "key-99",
+							ApiKeySecret: "jennah_sk_once",
+						})
+						return
+					}
+					ds := &datastorepb.Dataset{
+						DatasetId: "ds4",
+						Status:    tc.finalStatus,
+					}
+					if tc.finalStatus == datastorepb.DatasetStatus_DATASET_STATUS_FAILED {
+						ds.StatusDetail = "quota exceeded"
+					}
+					writeProto(w, &datastorepb.GetDatasetResponse{Dataset: ds})
+				}))
+				defer srv.Close()
+
+				out, err := runCreate(t, srv.URL, tc.format, "ds4", "--with-key", "--wait", "--wait-timeout", tc.waitTimeout)
+				if tc.wantErr == "" {
+					if err != nil {
+						t.Fatalf("err = %v, want nil", err)
+					}
+				} else if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+					t.Fatalf("err = %v, want %q", err, tc.wantErr)
+				}
+				for _, want := range []string{"key-99", "jennah_sk_once"} {
+					if !strings.Contains(out, want) {
+						t.Errorf("output missing %q despite --with-key:\n%s", want, out)
+					}
+				}
+				if tc.format.structured() {
+					trimmed := strings.TrimSuffix(out, "\n")
+					if tc.format == FormatNDJSON && strings.Contains(trimmed, "\n") {
+						t.Fatalf("ndjson output should be a single line:\n%s", out)
+					}
+					var doc datastorepb.CreateDatasetResponse
+					if uerr := protojson.Unmarshal([]byte(trimmed), &doc); uerr != nil {
+						t.Fatalf("%s output did not parse: %v\n%s", tc.format, uerr, out)
+					}
+					if doc.GetApiKeySecret() != "jennah_sk_once" {
+						t.Errorf("apiKeySecret = %q", doc.GetApiKeySecret())
+					}
+					if tc.finalStatus == datastorepb.DatasetStatus_DATASET_STATUS_ACTIVE && doc.GetDataset().GetStatus() != datastorepb.DatasetStatus_DATASET_STATUS_ACTIVE {
+						t.Errorf("dataset status = %v, want ACTIVE", doc.GetDataset().GetStatus())
+					}
+				}
+			})
+		}
+	})
+}

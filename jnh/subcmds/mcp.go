@@ -34,8 +34,10 @@ import (
 	"time"
 
 	agentpb "github.com/alphauslabs/jennah-sdk-go/jennah/agent/v1"
+	authpb "github.com/alphauslabs/jennah-sdk-go/jennah/auth/v1"
 	"github.com/alphauslabs/jennah/pkg/mcpsurface"
 	"github.com/spf13/cobra"
+	"google.golang.org/protobuf/encoding/protojson"
 )
 
 // The environment variables a host configuration can pin the server with. An MCP
@@ -143,7 +145,251 @@ key and no local process; the MCP documentation shows how.`,
 	cmd.Flags().StringArrayVar(&o.approvers, "approver", nil, "address an approval is put to; repeat for several (default $"+mcpApproversEnv+", comma-separated)")
 	cmd.Flags().StringVar(&o.quorum, "quorum", "", "how many approvers must approve: any or all (default any; $"+mcpQuorumEnv+")")
 	cmd.Flags().StringVar(&o.approvalTTL, "approval-ttl", "", "how long an approval stays answerable, such as 2h (default the platform's; $"+mcpApprovalTTLEnv+")")
+	cmd.AddCommand(mcpConnectCmd())
 	return cmd
+}
+
+type mcpConnectOutput struct {
+	URL    string          `json:"url"`
+	Secret string          `json:"secret"`
+	Key    json.RawMessage `json:"key"`
+}
+
+func mcpConnectCmd() *cobra.Command {
+	var (
+		agents    []string
+		subjects  []string
+		datasets  []string
+		memory    string
+		approvers []string
+		quorum    string
+		label     string
+		expiresIn string
+		expiresAt string
+	)
+	cmd := &cobra.Command{
+		Use:   "connect",
+		Short: "Mint a least-privilege API key and print remote MCP connection details",
+		Long: `Mint a least-privilege API key for a remote HTTP MCP host and print its /mcp
+endpoint URL and Authorization header.
+
+Reads are bounded by the selectors you pass (--agents, --subjects, --datasets);
+at least one selector is required. Writes are optional: pass --memory to allow
+remembering into a single scope covered by --agents or --subjects, and --approver
+(optionally with --quorum any|all) to enable request_approval.
+
+The minted secret is printed once and cannot be retrieved again. Use -o json to
+capture {url, secret, key} in a script.`,
+		Example: `  # Read one agent and one dataset, with memory writes and approval quorum
+  jnh mcp connect --agents support.bot --memory support.bot --datasets orders --approver ops@example.com --quorum all
+
+  # Read-only access to an agent subtree, expiring in 90 days
+  jnh mcp connect --agents 'support.*' --expires-in 90d`,
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if pres.projecting() {
+				return refuse(ReasonConflictingFlags,
+					"%s cannot be used when minting an MCP key: its secret is shown exactly once and would be dropped",
+					projectionFlag()).withHint("use -o json to capture the URL, secret, and key metadata")
+			}
+			agents = cleanSlice(agents)
+			subjects = cleanSlice(subjects)
+			datasets = cleanSlice(datasets)
+			approvers = cleanSlice(approvers)
+			memory = strings.TrimSpace(memory)
+			quorum = strings.ToLower(strings.TrimSpace(quorum))
+			label = strings.TrimSpace(label)
+
+			switch quorum {
+			case "", "any", "all":
+			default:
+				return fmt.Errorf("--quorum %q: use any or all", quorum)
+			}
+			if quorum != "" && len(approvers) == 0 {
+				return refuse(ReasonConflictingFlags, "--quorum configures approvals, which need at least one --approver")
+			}
+			if len(agents) == 0 && len(subjects) == 0 && len(datasets) == 0 {
+				return fmt.Errorf("choose at least one --agents, --subjects, or --datasets selector for the MCP host to read")
+			}
+			if memory != "" && !memoryCoveredBySelectors(memory, agents, subjects) {
+				return fmt.Errorf("--memory %q must be matched by at least one --agents or --subjects selector", memory)
+			}
+			if label == "" {
+				label = defaultMCPConnectLabel(memory, agents, subjects, datasets)
+			}
+			scopes := mcpConnectScopes(agents, subjects, datasets, approvers, memory)
+			in, err := buildCreateAPIKeyRequest(label, scopes, agents, datasets, subjects, expiresIn, expiresAt, time.Now())
+			if err != nil {
+				return err
+			}
+
+			ctx := cmd.Context()
+			cl, creds, err := session()
+			if err != nil {
+				return err
+			}
+			if err := refuseManagementByKey(creds, "mint an API key for MCP"); err != nil {
+				return err
+			}
+
+			var out authpb.CreateApiKeyResponse
+			if err := withRefresh(ctx, cl, creds, func(tok string) (int, error) {
+				return cl.createApiKey(ctx, tok, in, &out)
+			}); err != nil {
+				return err
+			}
+
+			endpointURL := buildMCPEndpointURL(cl.endpoint, memory, approvers, quorum)
+			if pres.format.structured() {
+				keyJSON, err := protojson.Marshal(out.GetKey())
+				if err != nil {
+					return err
+				}
+				raw, err := json.Marshal(mcpConnectOutput{
+					URL:    endpointURL,
+					Secret: out.GetSecret(),
+					Key:    json.RawMessage(keyJSON),
+				})
+				if err != nil {
+					return err
+				}
+				if pres.format == FormatJSON && !pres.compact {
+					var buf bytes.Buffer
+					if err := json.Indent(&buf, raw, "", "  "); err != nil {
+						return err
+					}
+					_, err = fmt.Fprintln(stdout, buf.String())
+					return err
+				}
+				_, err = fmt.Fprintln(stdout, string(raw))
+				return err
+			}
+
+			fmt.Fprintf(stdout, "URL:        %s\n", endpointURL)
+			fmt.Fprintf(stdout, "Header:     Authorization: Bearer %s\n", out.GetSecret())
+			fmt.Fprintf(stdout, "API key id: %s\n", out.GetKey().GetKeyId())
+			fmt.Fprintln(stdout)
+			fmt.Fprintln(stdout, "This secret is shown exactly once and cannot be retrieved again. Store it now.")
+			printKeyReach(in)
+			return nil
+		},
+	}
+	f := cmd.Flags()
+	f.StringSliceVar(&agents, "agents", nil, "agent selectors the MCP host may read (comma-separated or repeated)")
+	f.StringSliceVar(&subjects, "subjects", nil, "subject-scope selectors the MCP host may read (comma-separated or repeated)")
+	f.StringSliceVar(&datasets, "datasets", nil, "dataset selectors the MCP host may read (comma-separated or repeated)")
+	f.StringVar(&memory, "memory", "", "memory scope the MCP host may write to (must be matched by --agents or --subjects)")
+	f.StringArrayVar(&approvers, "approver", nil, "approver email address for request_approval; repeat for several")
+	f.StringVar(&quorum, "quorum", "", "approval quorum when --approver is set: any or all (default any)")
+	f.StringVar(&label, "label", "", "human-readable label for the minted API key (default derived from targets)")
+	f.StringVar(&expiresIn, "expires-in", "", "expire the key this long from now: 90d, 6w, 1y, 12h, or any Go duration; never expires when unset")
+	f.StringVar(&expiresAt, "expires-at", "", "expire the key at a date or instant: 2027-01-31 (end of that day), \"2027-01-31 09:00\", or RFC3339; never expires when unset")
+	return cmd
+}
+
+func cleanSlice(in []string) []string {
+	var out []string
+	for _, s := range in {
+		if s = strings.TrimSpace(s); s != "" {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// selectorMatches reports whether selector sel covers resource id:
+// "*" matches everything, "prefix.*" matches "prefix" and "prefix.<anything>",
+// and any other selector matches only the exact id.
+func selectorMatches(sel, id string) bool {
+	if sel == "" || id == "" {
+		return false
+	}
+	if sel == "*" {
+		return true
+	}
+	if prefix, ok := strings.CutSuffix(sel, ".*"); ok {
+		if prefix == "" {
+			return false
+		}
+		return id == prefix || strings.HasPrefix(id, prefix+".")
+	}
+	return sel == id
+}
+
+func memoryCoveredBySelectors(memory string, agents, subjects []string) bool {
+	for _, sel := range agents {
+		if selectorMatches(sel, memory) {
+			return true
+		}
+	}
+	for _, sel := range subjects {
+		if selectorMatches(sel, memory) {
+			return true
+		}
+	}
+	return false
+}
+
+// mcpConnectScopes derives the least-privilege API key scopes matching /mcp
+// and app/src/lib/mcpconnect.ts.
+func mcpConnectScopes(agents, subjects, datasets, approvers []string, memory string) []string {
+	var scopes []string
+	if len(agents) > 0 || len(subjects) > 0 {
+		scopes = append(scopes, "agent.agents:read", "agent.memory:read")
+	}
+	if memory != "" {
+		scopes = append(scopes, "agent.memory:write")
+	}
+	if len(datasets) > 0 {
+		scopes = append(scopes, "datastore.datasets:read", "datastore.schema:read", "datastore.data:read")
+	}
+	if len(approvers) > 0 {
+		scopes = append(scopes, "approval.requests:create", "approval.requests:read")
+	}
+	return scopes
+}
+
+func defaultMCPConnectLabel(memory string, agents, subjects, datasets []string) string {
+	var named []string
+	if memory != "" {
+		named = append(named, memory)
+	}
+	for _, a := range agents {
+		if a != memory {
+			named = append(named, a)
+		}
+	}
+	for _, s := range subjects {
+		if s != memory {
+			named = append(named, s)
+		}
+	}
+	named = append(named, datasets...)
+	if len(named) > 3 {
+		return "MCP: " + strings.Join(named[:3], ", ") + ", ..."
+	}
+	return "MCP: " + strings.Join(named, ", ")
+}
+
+func buildMCPEndpointURL(base, memory string, approvers []string, quorum string) string {
+	u := strings.TrimRight(base, "/") + "/mcp"
+	q := url.Values{}
+	if memory != "" {
+		q.Set("memory", memory)
+	}
+	for _, a := range approvers {
+		q.Add("approver", a)
+	}
+	if len(approvers) > 0 {
+		if quorum == "" {
+			quorum = "any"
+		}
+		q.Set("quorum", quorum)
+	}
+	if enc := q.Encode(); enc != "" {
+		return u + "?" + enc
+	}
+	return u
 }
 
 // runMCPStdio pins the configuration, takes standard output away from the rest of

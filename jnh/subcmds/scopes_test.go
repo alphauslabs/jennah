@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	agentpb "github.com/alphauslabs/jennah-sdk-go/jennah/agent/v1"
 )
@@ -185,4 +186,162 @@ func TestAgentSurfaceOffersNoKind(t *testing.T) {
 			t.Errorf("jnh agents %s offers --kind, want the kind only on the scope surface", cmd.Name())
 		}
 	}
+}
+
+func TestScopeCreateWait(t *testing.T) {
+	savedInterval := scopePollInterval
+	scopePollInterval = 5 * time.Millisecond
+	t.Cleanup(func() { scopePollInterval = savedInterval })
+
+	runCreate := func(t *testing.T, srvURL string, format Format, args ...string) (string, error) {
+		t.Helper()
+		resetPresentation(t)
+		pres.format = format
+		t.Setenv("JENNAH_API_KEY", "jennah_sk_l_test")
+		restore := setEndpoint(t, srvURL)
+		defer restore()
+		var err error
+		out := captureStdout(t, func() {
+			cmd := scopeCreateCmd()
+			cmd.SetArgs(args)
+			cmd.SilenceUsage, cmd.SilenceErrors = true, true
+			err = cmd.Execute()
+		})
+		return out, err
+	}
+
+	t.Run("immediate ACTIVE skips polling", func(t *testing.T) {
+		var gets int
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == http.MethodPost && r.URL.Path == "/v1/scopes" {
+				writeProto(w, &agentpb.CreateScopeResponse{
+					Scope: &agentpb.MemoryScope{
+						ScopeId: "acme.user.1",
+						Kind:    agentpb.ScopeKind_SCOPE_KIND_SUBJECT,
+						Status:  agentpb.AgentStatus_AGENT_STATUS_ACTIVE,
+						Region:  "us-central1",
+					},
+				})
+				return
+			}
+			gets++
+			w.WriteHeader(http.StatusInternalServerError)
+		}))
+		defer srv.Close()
+
+		out, err := runCreate(t, srv.URL, FormatTable, "acme.user.1", "--kind", "subject", "--wait")
+		if err != nil {
+			t.Fatalf("create --wait: %v", err)
+		}
+		if gets != 0 {
+			t.Errorf("GetScope called %d times, want 0 for an immediately active scope", gets)
+		}
+		if !strings.Contains(out, "acme.user.1") || !strings.Contains(out, "active") {
+			t.Errorf("output = %q, want active scope", out)
+		}
+	})
+
+	t.Run("PROVISIONING to ACTIVE with transient 404", func(t *testing.T) {
+		var gets int
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch {
+			case r.Method == http.MethodPost && r.URL.Path == "/v1/scopes":
+				writeProto(w, &agentpb.CreateScopeResponse{
+					Scope: &agentpb.MemoryScope{
+						ScopeId: "acme.user.2",
+						Kind:    agentpb.ScopeKind_SCOPE_KIND_SUBJECT,
+						Status:  agentpb.AgentStatus_AGENT_STATUS_PROVISIONING,
+						Region:  "us-central1",
+					},
+				})
+			case r.Method == http.MethodGet && r.URL.Path == "/v1/scopes/acme.user.2":
+				gets++
+				switch gets {
+				case 1:
+					w.WriteHeader(http.StatusNotFound)
+					fmt.Fprint(w, `{"code":5,"message":"not visible yet"}`)
+				case 2:
+					writeProto(w, &agentpb.GetScopeResponse{
+						Scope: &agentpb.MemoryScope{
+							ScopeId: "acme.user.2",
+							Kind:    agentpb.ScopeKind_SCOPE_KIND_SUBJECT,
+							Status:  agentpb.AgentStatus_AGENT_STATUS_PROVISIONING,
+						},
+					})
+				default:
+					writeProto(w, &agentpb.GetScopeResponse{
+						Scope: &agentpb.MemoryScope{
+							ScopeId: "acme.user.2",
+							Kind:    agentpb.ScopeKind_SCOPE_KIND_SUBJECT,
+							Status:  agentpb.AgentStatus_AGENT_STATUS_ACTIVE,
+							Region:  "us-central1",
+						},
+					})
+				}
+			default:
+				t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
+			}
+		}))
+		defer srv.Close()
+
+		out, err := runCreate(t, srv.URL, FormatJSON, "acme.user.2", "--kind", "subject", "--wait", "--wait-timeout", "2s")
+		if err != nil {
+			t.Fatalf("create --wait: %v", err)
+		}
+		if gets < 3 {
+			t.Errorf("gets = %d, want at least 3 (404, PROVISIONING, ACTIVE)", gets)
+		}
+		if !strings.Contains(out, `"AGENT_STATUS_ACTIVE"`) {
+			t.Errorf("json output = %q, want updated ACTIVE status", out)
+		}
+	})
+
+	t.Run("FAILED carries status detail", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == http.MethodPost {
+				writeProto(w, &agentpb.CreateScopeResponse{
+					Scope: &agentpb.MemoryScope{
+						ScopeId: "acme.user.3",
+						Kind:    agentpb.ScopeKind_SCOPE_KIND_SUBJECT,
+						Status:  agentpb.AgentStatus_AGENT_STATUS_PROVISIONING,
+					},
+				})
+				return
+			}
+			writeProto(w, &agentpb.GetScopeResponse{
+				Scope: &agentpb.MemoryScope{
+					ScopeId:      "acme.user.3",
+					Kind:         agentpb.ScopeKind_SCOPE_KIND_SUBJECT,
+					Status:       agentpb.AgentStatus_AGENT_STATUS_FAILED,
+					StatusDetail: "region capacity exhausted",
+				},
+			})
+		}))
+		defer srv.Close()
+
+		_, err := runCreate(t, srv.URL, FormatTable, "acme.user.3", "--kind", "subject", "--wait", "--wait-timeout", "2s")
+		if err == nil || !strings.Contains(err.Error(), "region capacity exhausted") {
+			t.Fatalf("err = %v, want failure carrying status detail", err)
+		}
+	})
+
+	t.Run("timeout returns error", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == http.MethodPost {
+				writeProto(w, &agentpb.CreateScopeResponse{
+					Scope: &agentpb.MemoryScope{ScopeId: "acme.user.4", Status: agentpb.AgentStatus_AGENT_STATUS_PROVISIONING},
+				})
+				return
+			}
+			writeProto(w, &agentpb.GetScopeResponse{
+				Scope: &agentpb.MemoryScope{ScopeId: "acme.user.4", Status: agentpb.AgentStatus_AGENT_STATUS_PROVISIONING},
+			})
+		}))
+		defer srv.Close()
+
+		_, err := runCreate(t, srv.URL, FormatTable, "acme.user.4", "--kind", "subject", "--wait", "--wait-timeout", "30ms")
+		if err == nil || !strings.Contains(err.Error(), "timed out") {
+			t.Fatalf("err = %v, want timeout error", err)
+		}
+	})
 }
