@@ -5,11 +5,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -20,10 +22,12 @@ import (
 	authpb "github.com/alphauslabs/jennah-sdk-go/jennah/auth/v1"
 	datastorepb "github.com/alphauslabs/jennah-sdk-go/jennah/datastore/v1"
 	gatewaypb "github.com/alphauslabs/jennah-sdk-go/jennah/gateway/v1"
+	"github.com/alphauslabs/jennah/jnh/params"
 	"github.com/alphauslabs/jennah/pkg/mcpsurface"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/encoding/protojson"
 )
 
 // The bridge against a platform serving the REAL surface (internal/mcpsurface)
@@ -409,5 +413,198 @@ func TestBridgeRelaysTheInstructions(t *testing.T) {
 	ir := cs.InitializeResult()
 	if ir == nil || ir.Instructions != mcpsurface.Instructions(mcpsurface.Config{Memory: bridgeWS}) {
 		t.Fatalf("the host received instructions %v through the bridge, want the endpoint's text", ir)
+	}
+}
+
+func TestSelectorMatches(t *testing.T) {
+	for _, tc := range []struct {
+		sel, id string
+		want    bool
+	}{
+		{"*", "support.bot", true},
+		{"*", "anything", true},
+		{"support.*", "support", true},
+		{"support.*", "support.bot", true},
+		{"support.*", "support.bot.v2", true},
+		{"support.*", "supportive.bot", false},
+		{"support.bot", "support.bot", true},
+		{"support.bot", "support.bot.v2", false},
+		{".*", "support", false},
+		{"", "support", false},
+		{"*", "", false},
+	} {
+		if got := selectorMatches(tc.sel, tc.id); got != tc.want {
+			t.Errorf("selectorMatches(%q, %q) = %v, want %v", tc.sel, tc.id, got, tc.want)
+		}
+	}
+}
+
+func TestMCPConnectScopesAndURL(t *testing.T) {
+	got := mcpConnectScopes([]string{"support.bot"}, nil, []string{"orders"}, []string{"ops@example.com"}, "support.bot")
+	want := []string{
+		"agent.agents:read", "agent.memory:read",
+		"agent.memory:write",
+		"datastore.datasets:read", "datastore.schema:read", "datastore.data:read",
+		"approval.requests:create", "approval.requests:read",
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("mcpConnectScopes(all) = %v, want %v", got, want)
+	}
+
+	dsOnly := mcpConnectScopes(nil, nil, []string{"orders"}, nil, "")
+	wantDS := []string{"datastore.datasets:read", "datastore.schema:read", "datastore.data:read"}
+	if !slices.Equal(dsOnly, wantDS) {
+		t.Fatalf("mcpConnectScopes(datasets only) = %v, want %v", dsOnly, wantDS)
+	}
+
+	subjOnly := mcpConnectScopes(nil, []string{"user.1"}, nil, nil, "")
+	wantSubj := []string{"agent.agents:read", "agent.memory:read"}
+	if !slices.Equal(subjOnly, wantSubj) {
+		t.Fatalf("mcpConnectScopes(subjects only) = %v, want %v", subjOnly, wantSubj)
+	}
+
+	u := buildMCPEndpointURL("https://jennah.example.com/", "support.bot", []string{"ops@example.com"}, "all")
+	if u != "https://jennah.example.com/mcp?approver=ops%40example.com&memory=support.bot&quorum=all" {
+		t.Fatalf("buildMCPEndpointURL = %q", u)
+	}
+	uDefaultQuorum := buildMCPEndpointURL("https://jennah.example.com", "", []string{"ops@example.com"}, "")
+	if uDefaultQuorum != "https://jennah.example.com/mcp?approver=ops%40example.com&quorum=any" {
+		t.Fatalf("buildMCPEndpointURL default quorum = %q", uDefaultQuorum)
+	}
+	uBare := buildMCPEndpointURL("https://jennah.example.com", "", nil, "")
+	if uBare != "https://jennah.example.com/mcp" {
+		t.Fatalf("buildMCPEndpointURL bare = %q", uBare)
+	}
+}
+
+func TestMCPConnectCommand(t *testing.T) {
+	var (
+		mu       sync.Mutex
+		calls    int
+		lastBody authpb.CreateApiKeyRequest
+	)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/v1/apikeys" {
+			http.NotFound(w, r)
+			return
+		}
+		b, _ := io.ReadAll(r.Body)
+		mu.Lock()
+		calls++
+		lastBody = authpb.CreateApiKeyRequest{}
+		_ = protojson.Unmarshal(b, &lastBody)
+		mu.Unlock()
+		writeProto(w, &authpb.CreateApiKeyResponse{
+			Key:    &authpb.ApiKey{KeyId: "k-mcp-1", Label: lastBody.GetLabel(), Last4: "test"},
+			Secret: "jennah_sk_test",
+		})
+	}))
+	defer srv.Close()
+
+	run := func(apiKey string, format Format, fields []string, args ...string) (string, error) {
+		t.Helper()
+		resetPresentation(t)
+		pres = presentation{format: format, fields: fields}
+		t.Setenv("JENNAH_API_KEY", apiKey)
+		defer setEndpoint(t, srv.URL)()
+		path := isolateCredentials(t)
+		writeFixture(t, path, `{"endpoint":"`+srv.URL+`","access_token":"at_test","refresh_token":"rt_test","token_type":"Bearer","expires_at":4102444800}`)
+		var err error
+		out := captureStdout(t, func() {
+			cmd := MCPCmd()
+			cmd.SetArgs(append([]string{"connect"}, args...))
+			cmd.SetOut(io.Discard)
+			cmd.SetErr(io.Discard)
+			cmd.SilenceUsage, cmd.SilenceErrors = true, true
+			err = cmd.Execute()
+		})
+		return out, err
+	}
+
+	// Happy path: table output with memory, datasets, and approver/quorum.
+	out, err := run("", FormatTable, nil,
+		"--agents", "support.bot",
+		"--memory", "support.bot",
+		"--datasets", "orders",
+		"--approver", "ops@example.com",
+		"--quorum", "all",
+		"--expires-in", "90d",
+	)
+	if err != nil {
+		t.Fatalf("mcp connect table: %v", err)
+	}
+	wantScopes := []string{
+		"agent.agents:read", "agent.memory:read", "agent.memory:write",
+		"datastore.datasets:read", "datastore.schema:read", "datastore.data:read",
+		"approval.requests:create", "approval.requests:read",
+	}
+	if !slices.Equal(lastBody.GetScopes(), wantScopes) {
+		t.Fatalf("minted scopes = %v, want %v", lastBody.GetScopes(), wantScopes)
+	}
+	if lastBody.GetExpiresAt() == nil {
+		t.Fatal("expected ExpiresAt to be set for --expires-in 90d")
+	}
+	wantURL := srv.URL + "/mcp?approver=ops%40example.com&memory=support.bot&quorum=all"
+	for _, want := range []string{wantURL, "Authorization: Bearer jennah_sk_test", "k-mcp-1", "shown exactly once"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("table output missing %q:\n%s", want, out)
+		}
+	}
+
+	// Happy path: -o json emits {url, secret, key} with protojson key metadata.
+	jsonOut, err := run("", FormatJSON, nil, "--agents", "support.*", "--memory", "support.bot", "--label", "custom-mcp")
+	if err != nil {
+		t.Fatalf("mcp connect json: %v", err)
+	}
+	var got struct {
+		URL    string          `json:"url"`
+		Secret string          `json:"secret"`
+		Key    json.RawMessage `json:"key"`
+	}
+	if err := json.Unmarshal([]byte(jsonOut), &got); err != nil {
+		t.Fatalf("json unmarshal: %v (%s)", err, jsonOut)
+	}
+	if got.URL != srv.URL+"/mcp?memory=support.bot" || got.Secret != "jennah_sk_test" {
+		t.Fatalf("json output unexpected: %+v", got)
+	}
+	var keyObj map[string]any
+	if err := json.Unmarshal(got.Key, &keyObj); err != nil || keyObj["keyId"] != "k-mcp-1" || keyObj["label"] != "custom-mcp" {
+		t.Fatalf("json key unexpected: %s", string(got.Key))
+	}
+
+	// Local refusals: NONE of these may call CreateApiKey.
+	before := calls
+	for _, tc := range []struct {
+		name   string
+		apiKey string
+		format Format
+		fields []string
+		args   []string
+	}{
+		{name: "no selectors", format: FormatTable, args: nil},
+		{name: "uncovered memory", format: FormatTable, args: []string{"--agents", "support.bot", "--memory", "other.agent"}},
+		{name: "quorum without approver", format: FormatTable, args: []string{"--agents", "support.bot", "--quorum", "all"}},
+		{name: "invalid quorum", format: FormatTable, args: []string{"--agents", "support.bot", "--approver", "a@x.com", "--quorum", "majority"}},
+		{name: "fields projection", format: FormatTable, fields: []string{"keyId"}, args: []string{"--agents", "support.bot"}},
+		{name: "name projection", format: FormatName, args: []string{"--agents", "support.bot"}},
+		{name: "API key caller", apiKey: "jennah_sk_l_existing", format: FormatTable, args: []string{"--agents", "support.bot"}},
+		{name: "conflicting expiry", format: FormatTable, args: []string{"--agents", "support.bot", "--expires-in", "1d", "--expires-at", "2099-01-01"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := run(tc.apiKey, tc.format, tc.fields, tc.args...); err == nil {
+				t.Errorf("%s: expected error, got nil", tc.name)
+			}
+		})
+	}
+	if calls != before {
+		t.Fatalf("local refusals made %d CreateApiKey call(s), want 0", calls-before)
+	}
+
+	// --dry-run prints request without calling CreateApiKey.
+	params.DryRun = true
+	defer func() { params.DryRun = false }()
+	dryOut, dryErr := run("", FormatTable, nil, "--agents", "support.bot", "--datasets", "orders")
+	if !errors.Is(dryErr, ErrDryRun) || calls != before || !strings.Contains(dryOut, "/v1/apikeys") {
+		t.Fatalf("dry run = out:%q err:%v calls:%d", dryOut, dryErr, calls-before)
 	}
 }

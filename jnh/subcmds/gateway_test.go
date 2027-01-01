@@ -1,6 +1,7 @@
 package subcmds
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -622,5 +623,216 @@ func TestGatewayUsageRangePresetsBareDatesAndByUser(t *testing.T) {
 	// --monthly --user forwards userId to series endpoint.
 	if _, _, _, err := gatewayCall(t, "", FormatTable, answers, "usage", "--monthly", "--user", "u-1"); err != nil {
 		t.Fatalf("usage --monthly --user: %v", err)
+	}
+}
+
+func TestGatewayStatusQuotaPauseAndRedaction(t *testing.T) {
+	// Metered enterprise at quota with storage paused and body redaction active.
+	metered := map[string]string{
+		"GET /v1/gateway/status": `{"enabled":true,"monthlyGatewayEventsUsed":"1000","monthlyGatewayEventsLimit":"1000","auditStoragePaused":true,"bodyRedactionActive":true}`,
+	}
+	out, _, _, err := gatewayCall(t, "", FormatTable, metered, "status")
+	if err != nil {
+		t.Fatalf("status metered: %v", err)
+	}
+	for _, want := range []string{"MONTHLY EVENTS", "1000 / 1000", "AUDIT STORAGE PAUSED", "yes", "BODY REDACTION"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("metered status missing %q:\n%s", want, out)
+		}
+	}
+
+	// Positive usage without a limit prints the count alone.
+	usedOnly := map[string]string{
+		"GET /v1/gateway/status": `{"enabled":true,"monthlyGatewayEventsUsed":"42","monthlyGatewayEventsLimit":"0","auditStoragePaused":false,"bodyRedactionActive":false}`,
+	}
+	out, _, _, err = gatewayCall(t, "", FormatTable, usedOnly, "status")
+	if err != nil {
+		t.Fatalf("status usedOnly: %v", err)
+	}
+	if !strings.Contains(out, "MONTHLY EVENTS") || !strings.Contains(out, "42") || strings.Contains(out, "42 /") {
+		t.Errorf("usedOnly status unexpected:\n%s", out)
+	}
+	if strings.Contains(out, "AUDIT STORAGE PAUSED") {
+		t.Errorf("unpaused status should omit AUDIT STORAGE PAUSED:\n%s", out)
+	}
+
+	// Unmetered (0 / 0) omits quota and pause columns while still showing body redaction.
+	unmetered := map[string]string{
+		"GET /v1/gateway/status": `{"enabled":true,"monthlyGatewayEventsUsed":"0","monthlyGatewayEventsLimit":"0","auditStoragePaused":false,"bodyRedactionActive":false}`,
+	}
+	out, _, _, err = gatewayCall(t, "", FormatTable, unmetered, "status")
+	if err != nil {
+		t.Fatalf("status unmetered: %v", err)
+	}
+	if strings.Contains(out, "MONTHLY EVENTS") || strings.Contains(out, "AUDIT STORAGE PAUSED") {
+		t.Errorf("unmetered status should omit quota and pause rows:\n%s", out)
+	}
+	if !strings.Contains(out, "BODY REDACTION") || !strings.Contains(out, "no") {
+		t.Errorf("unmetered status should still show BODY REDACTION:\n%s", out)
+	}
+
+	// Structured JSON preserves the full GetGatewayStatusResponse verbatim.
+	jsonOut, _, _, err := gatewayCall(t, "", FormatJSON, metered, "status")
+	if err != nil {
+		t.Fatalf("status json: %v", err)
+	}
+	var doc map[string]any
+	if err := json.Unmarshal([]byte(jsonOut), &doc); err != nil {
+		t.Fatalf("status json unmarshal: %v (%s)", err, jsonOut)
+	}
+	if doc["auditStoragePaused"] != true || doc["bodyRedactionActive"] != true {
+		t.Errorf("status json lost fields: %s", jsonOut)
+	}
+}
+
+func TestGatewayUsageBreakdownsLabelsTopAndNDJSON(t *testing.T) {
+	usageBody := `{
+		"totalRequests": "12",
+		"allowedRequests": "9",
+		"deniedRequests": "2",
+		"errorRequests": "1",
+		"totalTokens": "3000",
+		"inputTokens": "1800",
+		"outputTokens": "1200",
+		"cachedTokens": "450",
+		"usdMicros": "250000",
+		"unpricedRequests": "1",
+		"byKey": [
+			{"keyId": "k-prod", "requestCount": "6", "inputTokens": "900", "outputTokens": "600", "usdMicros": "150000", "hasUnpriced": false},
+			{"keyId": "k-old", "requestCount": "4", "inputTokens": "600", "outputTokens": "400", "usdMicros": "75000", "hasUnpriced": true},
+			{"keyId": "k-missing", "requestCount": "2", "inputTokens": "300", "outputTokens": "200", "usdMicros": "25000", "hasUnpriced": false}
+		],
+		"byModel": [
+			{"model": "gpt-4o", "requestCount": "8", "inputTokens": "1200", "outputTokens": "800", "usdMicros": "200000", "hasUnpriced": false},
+			{"model": "claude-sonnet-4", "requestCount": "4", "inputTokens": "600", "outputTokens": "400", "usdMicros": "50000", "hasUnpriced": true}
+		]
+	}`
+	keysBody := `{"keys":[
+		{"keyId":"k-prod","label":"prod-bot"},
+		{"keyId":"k-old","label":"legacy-bot","revokedAt":"2026-12-01T00:00:00Z"}
+	]}`
+	answers := map[string]string{
+		"GET /v1/gateway/usage": usageBody,
+		"GET /v1/apikeys":       keysBody,
+	}
+
+	// Table output: summary token splits + errors, TOP CALLERS above TOP MODELS, resolved labels + revoked suffix + fallback raw keyId.
+	out, _, _, err := gatewayCall(t, "", FormatTable, answers, "usage")
+	if err != nil {
+		t.Fatalf("usage table: %v", err)
+	}
+	for _, want := range []string{
+		"ERRORS", "INPUT TOKENS", "OUTPUT TOKENS", "CACHED TOKENS", "1800", "1200", "450",
+		"TOP CALLERS", "CALLER", "prod-bot", "legacy-bot (revoked)", "k-missing",
+		"TOP MODELS", "MODEL", "gpt-4o", "claude-sonnet-4",
+		"REQUESTS", "ESTIMATED USD", "UNPRICED",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("usage table missing %q:\n%s", want, out)
+		}
+	}
+	if strings.Index(out, "TOP CALLERS") >= strings.Index(out, "TOP MODELS") {
+		t.Errorf("expected TOP CALLERS above TOP MODELS:\n%s", out)
+	}
+
+	// --top caps both breakdown tables in table mode; --top 0 shows all.
+	capped, _, _, err := gatewayCall(t, "", FormatTable, answers, "usage", "--top", "1")
+	if err != nil {
+		t.Fatalf("usage --top 1: %v", err)
+	}
+	if !strings.Contains(capped, "prod-bot") || strings.Contains(capped, "legacy-bot") {
+		t.Errorf("--top 1 did not cap TOP CALLERS:\n%s", capped)
+	}
+	if !strings.Contains(capped, "gpt-4o") || strings.Contains(capped, "claude-sonnet-4") {
+		t.Errorf("--top 1 did not cap TOP MODELS:\n%s", capped)
+	}
+	allRows, _, _, err := gatewayCall(t, "", FormatTable, answers, "usage", "--top", "0")
+	if err != nil {
+		t.Fatalf("usage --top 0: %v", err)
+	}
+	if !strings.Contains(allRows, "k-missing") || !strings.Contains(allRows, "claude-sonnet-4") {
+		t.Errorf("--top 0 should show all breakdown rows:\n%s", allRows)
+	}
+
+	// Negative --top fails locally.
+	if _, _, calls, err := gatewayCall(t, "", FormatTable, answers, "usage", "--top", "-1"); err == nil || len(calls) != 0 {
+		t.Fatalf("negative --top = calls:%v err:%v, want local error", calls, err)
+	}
+
+	// Missing permission on ListAPIKeys (403) falls back silently to raw keyId without failing.
+	srv403 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/apikeys" {
+			http.Error(w, `{"message":"permission denied"}`, http.StatusForbidden)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, usageBody)
+	}))
+	defer srv403.Close()
+	out403, _, err := gatewayRun(t, srv403.URL, "", FormatTable, "usage")
+	if err != nil {
+		t.Fatalf("usage with 403 ListAPIKeys failed: %v", err)
+	}
+	for _, want := range []string{"k-prod", "k-old", "k-missing"} {
+		if !strings.Contains(out403, want) {
+			t.Errorf("403 fallback missing raw keyId %q:\n%s", want, out403)
+		}
+	}
+
+	// -o ndjson emits deduplicated "usage", then all "keyUsage", then all "modelUsage" (ignoring --top).
+	ndjsonOut, _, calls, err := gatewayCall(t, "", FormatNDJSON, answers, "usage", "--top", "1")
+	if err != nil {
+		t.Fatalf("usage ndjson: %v", err)
+	}
+	for _, c := range calls {
+		if strings.Contains(c, "/v1/apikeys") {
+			t.Errorf("ndjson should not call /v1/apikeys: %v", calls)
+		}
+	}
+	lines := strings.Split(strings.TrimSpace(ndjsonOut), "\n")
+	if len(lines) != 6 { // 1 usage + 3 keyUsage + 2 modelUsage
+		t.Fatalf("ndjson got %d lines, want 6:\n%s", len(lines), ndjsonOut)
+	}
+	wantSections := []string{"usage", "keyUsage", "keyUsage", "keyUsage", "modelUsage", "modelUsage"}
+	for i, line := range lines {
+		var rec struct {
+			Section string         `json:"section"`
+			Record  map[string]any `json:"record"`
+		}
+		if err := json.Unmarshal([]byte(line), &rec); err != nil {
+			t.Fatalf("ndjson line %d invalid JSON: %v (%s)", i, err, line)
+		}
+		if rec.Section != wantSections[i] {
+			t.Errorf("ndjson line %d section = %q, want %q", i, rec.Section, wantSections[i])
+		}
+		if i == 0 {
+			if _, has := rec.Record["byKey"]; has {
+				t.Errorf("ndjson usage record should omit byKey: %s", line)
+			}
+			if _, has := rec.Record["byModel"]; has {
+				t.Errorf("ndjson usage record should omit byModel: %s", line)
+			}
+		}
+	}
+
+	// -o json returns GetGatewayUsageResponse verbatim without calling /v1/api-keys.
+	jsonOut, _, calls, err := gatewayCall(t, "", FormatJSON, answers, "usage", "--top", "1")
+	if err != nil {
+		t.Fatalf("usage json: %v", err)
+	}
+	for _, c := range calls {
+		if strings.Contains(c, "/v1/apikeys") {
+			t.Errorf("json should not call /v1/apikeys: %v", calls)
+		}
+	}
+	var full map[string]any
+	if err := json.Unmarshal([]byte(jsonOut), &full); err != nil {
+		t.Fatalf("json unmarshal: %v", err)
+	}
+	if byKey, _ := full["byKey"].([]any); len(byKey) != 3 {
+		t.Errorf("json byKey len = %d, want 3 (untruncated)", len(byKey))
+	}
+	if byModel, _ := full["byModel"].([]any); len(byModel) != 2 {
+		t.Errorf("json byModel len = %d, want 2 (untruncated)", len(byModel))
 	}
 }
