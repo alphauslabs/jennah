@@ -3,9 +3,11 @@ import { cookies } from "next/headers";
 import type { Identity } from "@/lib/backend";
 import type { Capabilities } from "@/lib/perms";
 import { parseSidebarCollapsed, SIDEBAR_COOKIE_NAME } from "@/lib/sidebar";
+import { parseThemePreference, THEME_COOKIE_NAME } from "@/lib/theme";
 import { consoleExtensions, type ExtensionNavIcon, type ExtensionNavItem } from "@/extensions";
 import ConsoleFrame from "@/components/ConsoleFrame";
 import GatewayStopStrip from "@/components/GatewayStopStrip";
+import ThemeToggle from "@/components/ThemeToggle";
 
 type CoreNav = "agent-gateway" | "agents" | "subjects" | "datasets" | "approvals" | "team" | "settings";
 type Nav = CoreNav | (string & {});
@@ -49,9 +51,9 @@ export default async function AppShell({
     id.memberships.find((m) => m.enterpriseId === activeEnterprise)
       ?.enterpriseName || activeEnterprise;
 
-  const initialCollapsed = parseSidebarCollapsed(
-    (await cookies()).get(SIDEBAR_COOKIE_NAME)?.value,
-  );
+  const cookieStore = await cookies();
+  const initialCollapsed = parseSidebarCollapsed(cookieStore.get(SIDEBAR_COOKIE_NAME)?.value);
+  const initialTheme = parseThemePreference(cookieStore.get(THEME_COOKIE_NAME)?.value);
 
   const navAfterGateway = consoleExtensions.navItems.filter(
     (item) =>
@@ -168,6 +170,7 @@ export default async function AppShell({
           {activeName || "-"}
         </code>
       </div>
+      <ThemeToggle initialTheme={initialTheme} />
       <form className="signout-form" action="/api/auth/logout" method="post">
         <button
           className="btn small signout-btn"

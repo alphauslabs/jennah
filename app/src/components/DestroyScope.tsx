@@ -170,8 +170,8 @@ export default function DestroyScope({
                   style={{
                     width: 14,
                     height: 14,
-                    borderColor: "rgba(179, 38, 30, 0.25)",
-                    borderTopColor: "#b3261e",
+                    borderColor: "var(--danger-border)",
+                    borderTopColor: "var(--danger)",
                   }}
                 />
               )}

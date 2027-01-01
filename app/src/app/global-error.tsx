@@ -11,11 +11,19 @@ export default function GlobalError({
 }) {
   return (
     <html lang="en">
+      <head>
+        <style>{`
+          :root { --ge-bg: #f6f7f9; --ge-card: #ffffff; --ge-border: #e2e5ea; --ge-fg: #1a1d21; --ge-muted: #6b7280; --ge-accent: #cba43d; color-scheme: light; }
+          @media (prefers-color-scheme: dark) {
+            :root { --ge-bg: #0e1116; --ge-card: #161b22; --ge-border: #2b3340; --ge-fg: #e6edf3; --ge-muted: #8b949e; --ge-accent: #d4ae47; color-scheme: dark; }
+          }
+        `}</style>
+      </head>
       <body
         style={{
           margin: 0,
-          background: "#f6f7f9",
-          color: "#1a1d21",
+          background: "var(--ge-bg)",
+          color: "var(--ge-fg)",
           fontFamily: "system-ui, -apple-system, Segoe UI, Roboto, sans-serif",
           lineHeight: 1.5,
         }}
@@ -23,18 +31,18 @@ export default function GlobalError({
         <main style={{ maxWidth: 460, margin: "72px auto", padding: "0 20px" }}>
           <div
             style={{
-              background: "#fff",
-              border: "1px solid #e2e5ea",
+              background: "var(--ge-card)",
+              border: "1px solid var(--ge-border)",
               borderRadius: 12,
               padding: 24,
             }}
           >
             <h1 style={{ fontSize: 20, margin: "0 0 8px" }}>Something went wrong</h1>
-            <p style={{ color: "#6b7280", margin: "0 0 16px", fontSize: 14 }}>
+            <p style={{ color: "var(--ge-muted)", margin: "0 0 16px", fontSize: 14 }}>
               The console hit an unexpected error. Try reloading the page.
             </p>
             {error.digest && (
-              <p style={{ color: "#6b7280", fontSize: 12, margin: "0 0 16px" }}>
+              <p style={{ color: "var(--ge-muted)", fontSize: 12, margin: "0 0 16px" }}>
                 Reference: <code>{error.digest}</code>
               </p>
             )}
@@ -44,8 +52,8 @@ export default function GlobalError({
               style={{
                 padding: "9px 16px",
                 borderRadius: 8,
-                border: "1px solid #cba43d",
-                background: "#cba43d",
+                border: "1px solid var(--ge-accent)",
+                background: "var(--ge-accent)",
                 color: "#14161f",
                 font: "inherit",
                 fontSize: 14,

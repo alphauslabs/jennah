@@ -130,13 +130,17 @@ export function labelColors(label: string): {
   ink: string;
 } {
   if (!label) {
-    return { fill: "#f1f3f6", stroke: "#aab1bb", ink: "#4b5563" };
+    return {
+      fill: "var(--graph-fallback-fill, #f1f3f6)",
+      stroke: "var(--graph-fallback-stroke, #aab1bb)",
+      ink: "var(--graph-fallback-ink, #4b5563)",
+    };
   }
   const hue = hashString(label) % 360;
   return {
-    fill: `hsl(${hue} 58% 93%)`,
-    stroke: `hsl(${hue} 48% 46%)`,
-    ink: `hsl(${hue} 55% 26%)`,
+    fill: `hsl(${hue} 58% var(--graph-node-fill-l, 93%))`,
+    stroke: `hsl(${hue} 48% var(--graph-node-stroke-l, 46%))`,
+    ink: `hsl(${hue} 55% var(--graph-node-ink-l, 26%))`,
   };
 }
 
