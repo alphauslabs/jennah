@@ -57,9 +57,9 @@ export default async function ApprovalPage({ params }: { params: Promise<{ appro
   return (
     <AppShell active="approvals" id={id} activeEnterprise={active} caps={caps}>
       <header className="page-head">
-        <p className="muted">
-          <Link href="/approvals">Approvals</Link>
-        </p>
+        <Link className="back-link" href="/approvals">
+          ← Approvals
+        </Link>
         <h1>{got ? got.approval.title || "Approval" : "Approval"}</h1>
         <p className="muted">
           <InlineCopy value={approvalId} label="approval ID" />

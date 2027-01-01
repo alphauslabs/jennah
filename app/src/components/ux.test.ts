@@ -276,3 +276,18 @@ test("console create and edit forms for Roles, ApiKeys, Datasets, Subjects, Crea
   assert.match(CSS, /\.form-dialog \.ds-form\s*\{/);
   assert.match(CSS, /\.list-actions-bar\s*\{/);
 });
+
+test("detail pages use .back-link pointing to their parent route", () => {
+  for (const [rel, href, label] of [
+    ["memories/[id]/page.tsx", "/memories", "Agent memory"],
+    ["subjects/[id]/page.tsx", "/subjects", "Subjects"],
+    ["datasets/[datasetId]/page.tsx", "/datasets", "Datasets"],
+    ["approvals/[approvalId]/page.tsx", "/approvals", "Approvals"],
+  ] as const) {
+    const code = stripComments(readFileSync(join(APP_DIR, rel), "utf8"));
+    const re = new RegExp(
+      `<Link\\s+className="back-link"\\s+href="${href}">\\s*← ${label}\\s*<\\/Link>`,
+    );
+    assert.match(code, re, `${rel} must render .back-link to ${href}`);
+  }
+});
