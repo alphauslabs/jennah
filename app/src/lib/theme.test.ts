@@ -4,6 +4,7 @@ import { existsSync, readFileSync } from "node:fs";
 import {
   nextThemePreference,
   parseThemePreference,
+  readThemeCookie,
   serializeThemeCookie,
   THEME_COOKIE_MAX_AGE,
   THEME_COOKIE_NAME,
@@ -14,6 +15,7 @@ const CSS = readFileSync(new URL("../app/globals.css", import.meta.url), "utf8")
 const LAYOUT = readFileSync(new URL("../app/layout.tsx", import.meta.url), "utf8");
 const APP_SHELL = readFileSync(new URL("../components/AppShell.tsx", import.meta.url), "utf8");
 const TOGGLE = readFileSync(new URL("../components/ThemeToggle.tsx", import.meta.url), "utf8");
+const GLOBAL_ERROR = readFileSync(new URL("../app/global-error.tsx", import.meta.url), "utf8");
 
 function normalizeBlock(body: string): string {
   return body
@@ -73,6 +75,14 @@ test("nextThemePreference cycles system -> light -> dark -> system", () => {
   assert.equal(nextThemePreference("dark"), "system");
 });
 
+test("readThemeCookie extracts jennah_theme from document.cookie strings", () => {
+  assert.equal(readThemeCookie(""), "system");
+  assert.equal(readThemeCookie("foo=bar; jennah_theme=dark; baz=1"), "dark");
+  assert.equal(readThemeCookie("jennah_theme=light"), "light");
+  assert.equal(readThemeCookie("other_jennah_theme=dark; jennah_theme=light"), "light");
+  assert.equal(readThemeCookie("jennah_theme=invalid"), "system");
+});
+
 test("SSR RootLayout, AppShell, and ThemeToggle wire theme preference without FOUT", () => {
   assert.match(LAYOUT, /THEME_COOKIE_NAME/);
   assert.match(LAYOUT, /parseThemePreference/);
@@ -86,6 +96,10 @@ test("SSR RootLayout, AppShell, and ThemeToggle wire theme preference without FO
   assert.match(TOGGLE, /serializeThemeCookie/);
   assert.match(TOGGLE, /aria-pressed=\{theme === opt\.value\}/);
   assert.match(TOGGLE, /className="btn small theme-cycle-btn"/);
+  assert.match(GLOBAL_ERROR, /readThemeCookie\(document\.cookie\)/);
+  assert.match(GLOBAL_ERROR, /<html lang="en" data-theme=\{theme\}>/);
+  assert.match(GLOBAL_ERROR, /:root\[data-theme="dark"\]/);
+  assert.match(GLOBAL_ERROR, /:root:not\(\[data-theme="light"\]\)/);
   assert.ok(
     existsSync(new URL("../../public/jennah-logo-dark.svg", import.meta.url)),
     "dark-mode brand mark SVG must exist in app/public/",

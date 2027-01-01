@@ -22,3 +22,15 @@ export function nextThemePreference(pref: ThemePreference): ThemePreference {
   if (pref === "light") return "dark";
   return "system";
 }
+
+export function readThemeCookie(cookieString: string): ThemePreference {
+  for (const part of cookieString.split(";")) {
+    const eq = part.indexOf("=");
+    if (eq < 0) continue;
+    const name = part.slice(0, eq).trim();
+    if (name === THEME_COOKIE_NAME) {
+      return parseThemePreference(part.slice(eq + 1).trim());
+    }
+  }
+  return "system";
+}
