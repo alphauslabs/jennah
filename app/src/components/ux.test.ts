@@ -270,6 +270,10 @@ test("console create and edit forms for Roles, ApiKeys, Datasets, Subjects, Crea
     assert.match(code, new RegExp(`\\b${errIdent}\\b`), `${file} must display modal error state`);
   }
 
+  const apiKeys = stripComments(readFileSync(join(COMP_DIR, "ApiKeys.tsx"), "utf8"));
+  assert.match(apiKeys, /if \(error\) revealBanner\(pageErrorRef\.current\)/);
+  assert.match(apiKeys, /if \(dialogError\) revealBanner\(dialogErrorRef\.current\)/);
+
   assert.match(CSS, /\.form-dialog \.role-editor\s*\{/);
   assert.match(CSS, /\.form-dialog \.ds-form\s*\{/);
   assert.match(CSS, /\.list-actions-bar\s*\{/);

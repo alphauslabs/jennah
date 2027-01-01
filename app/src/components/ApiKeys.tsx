@@ -90,12 +90,16 @@ export default function ApiKeys({
   // click away rather than gone; the row is the audit record of the revocation.
   const [showRevoked, setShowRevoked] = useState(false);
 
-  // The error banner renders ABOVE the modal form, so when the ScopePicker is
-  // expanded and the user clicks Create at the bottom, bring the banner into view
-  // and focus it so a failed mint is never missed.
-  const errorRef = useRef<HTMLDivElement>(null);
+  // Both error banners render above content that can scroll out of view:
+  // - pageErrorRef: a failed revoke when scrolled down a long key list.
+  // - dialogErrorRef: a failed mint when ScopePicker is expanded inside the modal.
+  const pageErrorRef = useRef<HTMLDivElement>(null);
+  const dialogErrorRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (dialogError) revealBanner(errorRef.current);
+    if (error) revealBanner(pageErrorRef.current);
+  }, [error]);
+  useEffect(() => {
+    if (dialogError) revealBanner(dialogErrorRef.current);
   }, [dialogError]);
 
   const revokedCount = keys.filter((k) => k.revokedAt).length;
@@ -212,6 +216,8 @@ export default function ApiKeys({
         <div
           className="auth-error"
           style={{ marginBottom: 16 }}
+          ref={pageErrorRef}
+          tabIndex={-1}
           role="alert"
         >
           {error}
@@ -246,7 +252,7 @@ export default function ApiKeys({
             <div
               className="auth-error"
               style={{ marginBottom: 12 }}
-              ref={errorRef}
+              ref={dialogErrorRef}
               tabIndex={-1}
               role="alert"
             >
