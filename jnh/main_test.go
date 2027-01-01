@@ -228,7 +228,7 @@ func TestDocsLinksResolve(t *testing.T) {
 			}
 			html, err := builtPage(page)
 			if os.IsNotExist(err) {
-				// Built MkDocs HTML is not checked into the OSS repo; verify the
+				// Built Zensical HTML is not checked into the OSS repo; verify the
 				// markdown source file exists under docs/docs/.
 				slug := strings.Trim(page, "/")
 				srcPath := filepath.Join("..", "docs", "docs", filepath.FromSlash(slug)+".md")

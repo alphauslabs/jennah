@@ -120,7 +120,7 @@ Once your agents run behind the governance gateway, Jennah also provides shared 
 | `pkg/` | Exported server packages (stores, embedders, gateway `ext_authz`, cluster orchestration, cognition, RBAC, secrets, and mailers). |
 | `examples/` | Runnable governance recipes and VPC prompt-residency walkthroughs. |
 | `deploy/` | PostgreSQL + `agentgateway` Docker Compose stack, AWS ECS, GCP Cloud Run, and Azure Container Apps Terraform modules, and AWS BYO Bedrock IAM templates. |
-| `docs/` | MkDocs documentation source. |
+| `docs/` | Zensical documentation source. |
 | `openspec/` | Living capability specifications (`openspec/specs/`) and change proposals managed with [OpenSpec](https://github.com/Fission-AI/OpenSpec). |
 | `benchmarks/` | LongMemEval benchmark results and evaluation harness inputs. |
 
