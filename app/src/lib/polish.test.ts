@@ -167,6 +167,8 @@ test("ToastHost, SearchShortcut, and InlineCopy are wired into the console shell
 
 test("globals.css defines micro-interactions, dialog animations, and reduced-motion overrides", () => {
   assert.match(CSS, /\.btn:hover:not\(:disabled\)/);
+  assert.match(CSS, /\.input:hover:not\(:disabled\):not\(:focus\):not\(\[readonly\]\)/);
+  assert.doesNotMatch(CSS, /\.input:hover[^\n]*:read-only/);
   assert.match(CSS, /\.table-row:hover/);
   assert.match(CSS, /\.secret-dialog-actions[\s\S]*?gap:\s*8px/);
   assert.match(CSS, /@keyframes dialog-in/);

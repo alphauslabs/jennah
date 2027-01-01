@@ -1285,8 +1285,8 @@ a:focus-visible {
   transition: border-color 120ms ease, background 120ms ease;
 }
 
-.input:hover:not(:disabled):not(:focus):not(:read-only),
-.gw-input:hover:not(:disabled):not(:focus):not(:read-only),
+.input:hover:not(:disabled):not(:focus):not([readonly]),
+.gw-input:hover:not(:disabled):not(:focus):not([readonly]),
 .gw-select:hover:not(:disabled):not(:focus) {
   border-color: var(--border-strong);
 }
