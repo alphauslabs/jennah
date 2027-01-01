@@ -253,3 +253,24 @@ test("Agent Gateway create and edit forms render inside native FormDialog modals
   assert.match(CSS, /\.form-dialog-actions\s*\{/);
   assert.match(CSS, /\.gw-card-head\s*\{/);
 });
+
+test("console create and edit forms for Roles, ApiKeys, Datasets, Subjects, CreateAgent, and Team use FormDialog", () => {
+  for (const [file, trigger, errIdent] of [
+    ["Roles.tsx", "New role", "dialogError"],
+    ["ApiKeys.tsx", "New API key", "dialogError"],
+    ["Datasets.tsx", "New dataset", "dialogError"],
+    ["Subjects.tsx", "New subject", "dialogError"],
+    ["CreateAgent.tsx", "New agent workspace", "error"],
+    ["Team.tsx", "Invite teammate", "inviteError"],
+  ] as const) {
+    const code = stripComments(readFileSync(join(COMP_DIR, file), "utf8"));
+    assert.match(code, /import FormDialog from "(?:@\/components\/FormDialog|\.\/FormDialog)"/, `${file} must import FormDialog`);
+    assert.match(code, /<FormDialog\b/, `${file} must render FormDialog`);
+    assert.match(code, new RegExp(trigger), `${file} must expose "${trigger}" trigger button`);
+    assert.match(code, new RegExp(`\\b${errIdent}\\b`), `${file} must display modal error state`);
+  }
+
+  assert.match(CSS, /\.form-dialog \.role-editor\s*\{/);
+  assert.match(CSS, /\.form-dialog \.ds-form\s*\{/);
+  assert.match(CSS, /\.list-actions-bar\s*\{/);
+});

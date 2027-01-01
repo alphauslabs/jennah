@@ -7,6 +7,7 @@ import type { Location, MemoryScope } from "@/lib/backend";
 import { statusLabel } from "@/lib/format";
 import { createScopeFailure, validateScopeId } from "@/lib/memoryscopes";
 import { emptyListingKind, type Reach } from "@/lib/reach";
+import FormDialog from "@/components/FormDialog";
 import LocalTime from "@/components/LocalTime";
 import PageSize from "@/components/PageSize";
 import SubjectsEmpty from "@/components/SubjectsEmpty";
@@ -61,6 +62,8 @@ export default function Subjects({
 
   const [lookupError, setLookupError] = useState<string | null>(null);
 
+  const [createOpen, setCreateOpen] = useState(false);
+  const [dialogError, setDialogError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -153,17 +156,31 @@ export default function Subjects({
     }
   }
 
+  function openCreate() {
+    setScopeId("");
+    setScopeName("");
+    setRegion("");
+    setDialogError(null);
+    setError(null);
+    setCreateOpen(true);
+  }
+
+  function closeCreate() {
+    setDialogError(null);
+    setCreateOpen(false);
+  }
+
   async function create(e: React.FormEvent) {
     e.preventDefault();
     if (busy) return;
     const id = scopeId.trim();
     const bad = validateScopeId(id);
     if (bad) {
-      setError(bad);
+      setDialogError(bad);
       return;
     }
     setBusy(true);
-    setError(null);
+    setDialogError(null);
     try {
       const res = await fetch("/api/scopes", {
         method: "POST",
@@ -179,15 +196,17 @@ export default function Subjects({
         }),
       });
       if (!res.ok) {
-        setError(createScopeFailure(res.status, "SCOPE_KIND_SUBJECT"));
+        setDialogError(createScopeFailure(res.status, "SCOPE_KIND_SUBJECT"));
         return;
       }
       const j = (await res.json()) as { scope: MemoryScope };
       setScopes((prev) => [...prev, j.scope]);
+      setCreateOpen(false);
       setScopeId("");
       setScopeName("");
+      setRegion("");
     } catch {
-      setError("Could not create the subject. Try again.");
+      setDialogError("Could not create the subject. Try again.");
     } finally {
       setBusy(false);
     }
@@ -198,6 +217,14 @@ export default function Subjects({
       {error && (
         <div className="auth-error" role="alert" style={{ marginBottom: 12 }}>
           {error}
+        </div>
+      )}
+
+      {canCreate && (
+        <div className="list-actions-bar">
+          <button className="btn primary small" type="button" disabled={busy} onClick={openCreate}>
+            New subject
+          </button>
         </div>
       )}
 
@@ -318,91 +345,106 @@ export default function Subjects({
         </div>
       )}
 
-      {canCreate && (
-        <form className="ds-form" onSubmit={create}>
-          <h3 className="ds-form-title">Create a subject</h3>
-
-          <label className="field">
-            <span className="field-label">Subject ID</span>
-            <input
-              className="input"
-              value={scopeId}
-              onChange={(e) => setScopeId(e.target.value)}
-              placeholder="acme.user.4821"
-              autoComplete="off"
-            />
-          </label>
-          {idError && <p className="ds-form-error" role="alert">{idError}</p>}
-          <p className="muted ds-form-help">
-            Dots act as hierarchy separators in access selectors (for example,{" "}
-            <code>acme.user.*</code> matches <code>acme.user.4821</code>). IDs are shared
-            with agent workspaces and must be unique.
-          </p>
-
-          <label className="field">
-            <span className="field-label">Display name (optional)</span>
-            <input
-              className="input"
-              value={scopeName}
-              onChange={(e) => setScopeName(e.target.value)}
-              autoComplete="off"
-            />
-          </label>
-
-          <label className="field">
-            <span className="field-label">Region</span>
-            {locations.length > 0 ? (
-              <select
-                className="input"
-                value={region}
-                onChange={(e) => setRegion(e.target.value)}
-              >
-                <option value="">
-                  {defaultRegion
-                    ? `Platform default (${defaultRegion})`
-                    : "Platform default"}
-                </option>
-                {locations.map((l) => (
-                  <option key={l.id} value={l.id}>
-                    {[l.id, l.description].filter(Boolean).join(" - ")}
-                    {l.agents?.isDefault ? " (default)" : ""}
-                  </option>
-                ))}
-              </select>
-            ) : (
-              // The locations read failed. Free text rather than a blocked form: the
-              // platform validates the region anyway, and an empty value takes its
-              // default.
+      {canCreate && createOpen && (
+        <FormDialog
+          title="Create a subject"
+          subtitle="Region is permanent once created."
+          busy={busy}
+          onClose={closeCreate}
+        >
+          {dialogError && (
+            <div className="auth-error" role="alert" style={{ marginBottom: 12 }}>
+              {dialogError}
+            </div>
+          )}
+          <form className="ds-form" onSubmit={create}>
+            <label className="field">
+              <span className="field-label">Subject ID</span>
               <input
                 className="input"
-                value={region}
-                onChange={(e) => setRegion(e.target.value)}
-                placeholder="Platform default"
+                value={scopeId}
+                onChange={(e) => setScopeId(e.target.value)}
+                placeholder="acme.user.4821"
+                autoComplete="off"
+                data-autofocus
+                required
+              />
+            </label>
+            {idError && <p className="ds-form-error" role="alert">{idError}</p>}
+            <p className="muted ds-form-help">
+              Dots act as hierarchy separators in access selectors (for example,{" "}
+              <code>acme.user.*</code> matches <code>acme.user.4821</code>). IDs are shared
+              with agent workspaces and must be unique.
+            </p>
+
+            <label className="field">
+              <span className="field-label">Display name (optional)</span>
+              <input
+                className="input"
+                value={scopeName}
+                onChange={(e) => setScopeName(e.target.value)}
                 autoComplete="off"
               />
-            )}
-          </label>
-          <p className="muted ds-form-help">
-            {/* Said BEFORE the button, not in a confirmation after it: neither of
-                these is recoverable once the subject exists. */}
-            Region is permanent once created. All agents will access this subject&apos;s
-            memory in the selected region regardless of where the agent executes.
-          </p>
+            </label>
 
-          <div className="create-actions">
-            <button
-              className="btn primary"
-              type="submit"
-              disabled={busy || !scopeId.trim()}
-            >
-              {busy ? "Working…" : "Create subject"}
-            </button>
-          </div>
-          <p className="muted ds-form-help">
-            Creating a subject requires a subject reach selector covering the chosen ID.
-            Subject access is managed separately from agent access.
-          </p>
-        </form>
+            <label className="field">
+              <span className="field-label">Region</span>
+              {locations.length > 0 ? (
+                <select
+                  className="input"
+                  value={region}
+                  onChange={(e) => setRegion(e.target.value)}
+                >
+                  <option value="">
+                    {defaultRegion
+                      ? `Platform default (${defaultRegion})`
+                      : "Platform default"}
+                  </option>
+                  {locations.map((l) => (
+                    <option key={l.id} value={l.id}>
+                      {[l.id, l.description].filter(Boolean).join(" - ")}
+                      {l.agents?.isDefault ? " (default)" : ""}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                // The locations read failed. Free text rather than a blocked form: the
+                // platform validates the region anyway, and an empty value takes its
+                // default.
+                <input
+                  className="input"
+                  value={region}
+                  onChange={(e) => setRegion(e.target.value)}
+                  placeholder="Platform default"
+                  autoComplete="off"
+                />
+              )}
+            </label>
+            <p className="muted ds-form-help">
+              {/* Said BEFORE the button, not in a confirmation after it: neither of
+                  these is recoverable once the subject exists. */}
+              Region is permanent once created. All agents will access this subject&apos;s
+              memory in the selected region regardless of where the agent executes.
+            </p>
+            <p className="muted ds-form-help">
+              Creating a subject requires a subject reach selector covering the chosen ID.
+              Subject access is managed separately from agent access.
+            </p>
+
+            <div className="form-dialog-actions">
+              <button className="btn small" type="button" disabled={busy} onClick={closeCreate}>
+                Cancel
+              </button>
+              <button
+                className="btn primary small"
+                type="submit"
+                disabled={busy || !scopeId.trim()}
+              >
+                {busy ? "Creating…" : "Create subject"}
+              </button>
+            </div>
+          </form>
+        </FormDialog>
       )}
     </>
   );
