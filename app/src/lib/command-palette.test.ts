@@ -8,8 +8,10 @@ import {
   isApplePlatform,
   isCommandPaletteShortcut,
   nextCommandIndex,
+  shouldToggleCommandPalette,
   type CommandItem,
 } from "./command-palette";
+import { OPEN_DIALOG_SELECTOR } from "./shortcuts";
 
 const FORM_DIALOG = readFileSync(
   new URL("../components/FormDialog.tsx", import.meta.url),
@@ -112,6 +114,20 @@ test("isCommandPaletteShortcut matches Cmd+K and Ctrl+K without extra modifiers"
     }),
     false,
   );
+  assert.equal(
+    shouldToggleCommandPalette(
+      { key: "k", metaKey: true, ctrlKey: false, altKey: false },
+      true,
+    ),
+    false,
+  );
+  assert.equal(
+    shouldToggleCommandPalette(
+      { key: "k", metaKey: true, ctrlKey: false, altKey: false },
+      false,
+    ),
+    true,
+  );
 });
 
 test("filterCommands matches multi-token queries across label, subtitle, badge, and keywords", () => {
@@ -185,8 +201,10 @@ test("Base UI Dialog, Tooltip, and CommandPalette are wired into the console", (
   assert.match(LAYOUT, /<TooltipProvider>/);
 
   assert.match(COMMAND_PALETTE, /@base-ui\/react\/dialog/);
+  assert.match(COMMAND_PALETTE, /hasOtherOpenDialog/);
   assert.match(CONSOLE_FRAME, /<CommandPalette\b/);
-  assert.match(SEARCH_SHORTCUT, /role="alertdialog"/);
+  assert.match(SEARCH_SHORTCUT, /OPEN_DIALOG_SELECTOR/);
+  assert.match(OPEN_DIALOG_SELECTOR, /role="alertdialog"/);
   assert.match(SELECT, /@base-ui\/react\/select/);
   assert.match(SELECT, /alignItemWithTrigger=\{false\}/);
 });

@@ -44,6 +44,14 @@ export function isCommandPaletteShortcut(event: PaletteShortcutEventLike): boole
   return event.key.toLowerCase() === "k";
 }
 
+export function shouldToggleCommandPalette(
+  event: PaletteShortcutEventLike,
+  hasOtherOpenDialog: boolean,
+): boolean {
+  if (hasOtherOpenDialog) return false;
+  return isCommandPaletteShortcut(event);
+}
+
 export function isApplePlatform(platform?: string, userAgent?: string): boolean {
   const source = (platform || userAgent || "").toLowerCase();
   return /(^|[^a-z])(mac|iphone|ipad|ipod|ios|darwin)/.test(source);

@@ -6,10 +6,11 @@ import { Dialog } from "@base-ui/react/dialog";
 import {
   filterCommands,
   groupCommands,
-  isCommandPaletteShortcut,
   nextCommandIndex,
+  shouldToggleCommandPalette,
   type CommandItem,
 } from "@/lib/command-palette";
+import { OPEN_DIALOG_SELECTOR } from "@/lib/shortcuts";
 import { serializeThemeCookie, type ThemePreference } from "@/lib/theme";
 import { showToast } from "@/lib/toast";
 
@@ -30,6 +31,15 @@ function themeLabel(theme: ThemePreference): string {
   if (theme === "light") return "Light";
   if (theme === "dark") return "Dark";
   return "System";
+}
+
+function hasOtherOpenDialog(ownPopup: HTMLElement | null): boolean {
+  const dialogs = document.querySelectorAll<HTMLElement>(OPEN_DIALOG_SELECTOR);
+  for (const el of dialogs) {
+    if (ownPopup && (el === ownPopup || ownPopup.contains(el))) continue;
+    return true;
+  }
+  return false;
 }
 
 export default function CommandPalette({
@@ -53,6 +63,7 @@ export default function CommandPalette({
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
+  const popupRef = useRef<HTMLDivElement>(null);
   const switchFormRef = useRef<HTMLFormElement>(null);
   const switchInputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -60,7 +71,7 @@ export default function CommandPalette({
 
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
-      if (!isCommandPaletteShortcut(e)) return;
+      if (!shouldToggleCommandPalette(e, hasOtherOpenDialog(popupRef.current))) return;
       e.preventDefault();
       onOpenChange(!open);
     }
@@ -215,6 +226,7 @@ export default function CommandPalette({
           <Dialog.Backdrop className="dialog-backdrop" />
           <Dialog.Viewport className="dialog-viewport cmd-viewport">
             <Dialog.Popup
+              ref={popupRef}
               className="cmd-dialog"
               initialFocus={inputRef}
               aria-label="Command palette"
