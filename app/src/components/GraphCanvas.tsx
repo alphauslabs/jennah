@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import Tooltip from "@/components/Tooltip";
 import {
   ALPHA_MIN,
   MAX_ZOOM,
@@ -426,33 +427,44 @@ export default function GraphCanvas({
     >
       <div className="mem-canvas-bar">
         <div className="mem-canvas-tools">
-          <button className="btn small" type="button" onClick={() => zoomBy(1 / 1.3)} title="Zoom out">
-            −
-          </button>
-          <button className="btn small" type="button" onClick={() => zoomBy(1.3)} title="Zoom in">
-            +
-          </button>
-          <button
-            className="btn small"
-            type="button"
-            onClick={() => {
-              userMoved.current = false;
-              setHasMoved(false);
-              fit();
-            }}
-            title="Fit the whole graph in view"
-          >
-            Fit
-          </button>
-          <button
-            className="btn small"
-            type="button"
-            onClick={resetLayout}
-            disabled={!pinned && layout.alpha <= ALPHA_MIN && !hasMoved}
-            title="Release every pinned node and lay the graph out again"
-          >
-            Re-layout
-          </button>
+          <Tooltip content="Zoom out">
+            <button className="btn small" type="button" aria-label="Zoom out" onClick={() => zoomBy(1 / 1.3)}>
+              −
+            </button>
+          </Tooltip>
+          <Tooltip content="Zoom in">
+            <button className="btn small" type="button" aria-label="Zoom in" onClick={() => zoomBy(1.3)}>
+              +
+            </button>
+          </Tooltip>
+          <Tooltip content="Fit the whole graph in view">
+            <button
+              className="btn small"
+              type="button"
+              onClick={() => {
+                userMoved.current = false;
+                setHasMoved(false);
+                fit();
+              }}
+            >
+              Fit
+            </button>
+          </Tooltip>
+          <Tooltip content="Release every pinned node and lay the graph out again">
+            <span
+              className="tooltip-trigger-wrap"
+              tabIndex={!pinned && layout.alpha <= ALPHA_MIN && !hasMoved ? 0 : undefined}
+            >
+              <button
+                className="btn small"
+                type="button"
+                onClick={resetLayout}
+                disabled={!pinned && layout.alpha <= ALPHA_MIN && !hasMoved}
+              >
+                Re-layout
+              </button>
+            </span>
+          </Tooltip>
         </div>
         <span className="muted mem-canvas-hint">
           Click a node to inspect it · drag to pin it in place · scroll to zoom
@@ -594,18 +606,19 @@ export default function GraphCanvas({
               // A hidden double-click gesture used to do this as well; it was
               // dropped as a redundant, undiscoverable binding on an element
               // whose primary interaction is dragging.
-              <button
-                className="btn small"
-                type="button"
-                onClick={() => {
-                  selectedNode.fx = null;
-                  selectedNode.fy = null;
-                  kick(0.2);
-                }}
-                title="Let the layout move this node again"
-              >
-                Unpin
-              </button>
+              <Tooltip content="Let the layout move this node again">
+                <button
+                  className="btn small"
+                  type="button"
+                  onClick={() => {
+                    selectedNode.fx = null;
+                    selectedNode.fy = null;
+                    kick(0.2);
+                  }}
+                >
+                  Unpin
+                </button>
+              </Tooltip>
             )}
             {!selectedNode.real && (
               <p className="muted mem-canvas-note">

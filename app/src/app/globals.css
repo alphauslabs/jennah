@@ -849,6 +849,21 @@ a:focus-visible {
   .console.is-collapsed .sidebar-toggle {
     margin-left: 0;
   }
+  .console.is-collapsed .sidebar-cmd-wrap {
+    width: 100%;
+    display: flex;
+    justify-content: center;
+  }
+  .console.is-collapsed .sidebar-cmd-btn {
+    width: 42px;
+    height: 38px;
+    padding: 0;
+    justify-content: center;
+  }
+  .console.is-collapsed .sidebar-cmd-label,
+  .console.is-collapsed .sidebar-cmd-kbd {
+    display: none;
+  }
   .console.is-collapsed .sidebar-nav,
   .console.is-collapsed .nav-external {
     width: 100%;
@@ -1726,8 +1741,37 @@ a:focus-visible {
   border: 0;
 }
 
-/* One-time secret modal (SecretDialog). Native <dialog>, so the backdrop is the
-   ::backdrop pseudo-element and the page behind is inert while it is open. */
+/* Base UI modal backdrop & viewport shared by FormDialog, ConfirmDialog,
+   SecretDialog, and CommandPalette. */
+.dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  background: var(--backdrop);
+  animation: backdrop-in 120ms ease-out;
+}
+
+.dialog-viewport {
+  position: fixed;
+  inset: 0;
+  z-index: 71;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  overflow: auto;
+}
+
+@keyframes backdrop-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* Modal surface shared by SecretDialog, ConfirmDialog, and FormDialog. */
 .secret-dialog {
   width: min(560px, calc(100vw - 32px));
   max-height: calc(100vh - 32px);
@@ -1751,7 +1795,8 @@ a:focus-visible {
   }
 }
 
-.secret-dialog[open] {
+.secret-dialog[open],
+.secret-dialog[data-open] {
   animation: dialog-in 140ms ease-out;
 }
 
@@ -1965,6 +2010,7 @@ a:focus-visible {
 }
 
 .mem-tabs {
+  position: relative;
   display: flex;
   gap: 4px;
   margin: 16px 0 4px;
@@ -1972,6 +2018,8 @@ a:focus-visible {
 }
 
 .mem-tab {
+  position: relative;
+  z-index: 1;
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -1990,10 +2038,34 @@ a:focus-visible {
   color: var(--fg);
 }
 
+.mem-tab:focus-visible {
+  outline: 2px solid var(--accent-strong);
+  outline-offset: -2px;
+  border-radius: 6px;
+}
+
 .mem-tab.is-active {
   color: var(--fg);
   font-weight: 600;
-  border-bottom-color: var(--accent);
+}
+
+.mem-tab-indicator {
+  position: absolute;
+  bottom: -1px;
+  left: 0;
+  height: 2px;
+  width: var(--active-tab-width);
+  transform: translateX(var(--active-tab-left));
+  background: var(--accent);
+  border-radius: 2px 2px 0 0;
+  pointer-events: none;
+  transition: transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1), width 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+[role="tabpanel"]:focus-visible {
+  outline: 2px solid var(--accent-strong);
+  outline-offset: 2px;
+  border-radius: 8px;
 }
 
 .mem-count {
@@ -2702,6 +2774,7 @@ table.table tr:last-child td {
   .sidebar.is-mobile-open .sidebar-brand {
     padding-bottom: 14px;
   }
+  .sidebar:not(.is-mobile-open) .sidebar-cmd-wrap,
   .sidebar:not(.is-mobile-open) .sidebar-nav-wrap,
   .sidebar:not(.is-mobile-open) .sidebar-foot {
     display: none;
@@ -4128,18 +4201,31 @@ a.catalog-card:hover {
   transform: rotate(180deg);
   color: var(--accent-strong);
 }
+.popover-positioner {
+  z-index: 82;
+}
+
+@keyframes popover-in {
+  from {
+    opacity: 0;
+    transform: translateY(-2px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
 .gw-range-popover {
-  position: absolute;
-  top: calc(100% + 6px);
-  right: 0;
-  z-index: 40;
   min-width: min(280px, calc(100vw - 32px));
   max-width: calc(100vw - 32px);
   padding: 12px;
   border-radius: 10px;
   background: var(--card);
+  color: var(--fg);
   border: 1px solid var(--border);
   box-shadow: var(--shadow-md);
+  animation: popover-in 120ms ease-out;
 }
 .gw-range-presets {
   display: flex;
@@ -4479,14 +4565,440 @@ a.catalog-card:hover {
   color: var(--fg);
 }
 
+/* ── Sidebar quick-jump button & Command Palette (Base UI Dialog) ─────── */
+.sidebar-cmd-wrap {
+  margin-bottom: 10px;
+}
+
+.sidebar-cmd-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--muted);
+  font-size: 13px;
+  font-family: inherit;
+  cursor: pointer;
+  transition: border-color 120ms ease, color 120ms ease, background 120ms ease;
+}
+
+.sidebar-cmd-btn:hover {
+  border-color: var(--border-strong);
+  color: var(--fg);
+  background: var(--surface-muted);
+}
+
+.sidebar-cmd-btn:focus-visible {
+  outline: 2px solid var(--accent-strong);
+  outline-offset: 2px;
+}
+
+.sidebar-cmd-label {
+  flex: 1;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cmd-viewport {
+  align-items: flex-start;
+  padding-top: min(14vh, 110px);
+}
+
+.cmd-dialog {
+  width: min(560px, calc(100vw - 32px));
+  max-height: min(70vh, 520px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--card);
+  color: var(--fg);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: var(--shadow-dialog);
+  animation: dialog-in 140ms ease-out;
+}
+
+.cmd-input-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--border);
+}
+
+.cmd-search-icon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--muted);
+}
+
+.cmd-input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--fg);
+  font-size: 14.5px;
+  font-family: inherit;
+  outline: none;
+}
+
+.cmd-input::placeholder {
+  color: var(--muted);
+}
+
+.cmd-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 6px;
+}
+
+.cmd-empty {
+  padding: 24px 12px;
+  text-align: center;
+  font-size: 13.5px;
+}
+
+.cmd-group + .cmd-group {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+}
+
+.cmd-group-label {
+  padding: 4px 10px 6px;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+
+.cmd-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--fg);
+  font-size: 13.5px;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cmd-item.is-active {
+  background: var(--accent-soft);
+}
+
+.cmd-item-main {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.cmd-item-label {
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cmd-item-sub {
+  font-size: 12px;
+  color: var(--muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cmd-item-badge {
+  flex: none;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--surface-muted);
+  color: var(--muted);
+  border: 1px solid var(--border);
+}
+
+.cmd-foot {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 8px 14px;
+  border-top: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+.cmd-kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  white-space: nowrap;
+  padding: 1px 5px;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--muted);
+  font-size: 11px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  line-height: 1.4;
+}
+
+/* ── Tooltips (Base UI Tooltip) ───────────────────────────────────────── */
+.tooltip-trigger-wrap {
+  display: inline-flex;
+  overflow: visible;
+  border-radius: 7px;
+}
+
+.tooltip-trigger-wrap > :disabled {
+  pointer-events: none;
+}
+
+.tooltip-trigger-wrap:focus-visible {
+  outline: 2px solid var(--accent-strong);
+  outline-offset: 2px;
+}
+
+.tooltip-positioner {
+  z-index: 90;
+  pointer-events: none;
+}
+
+@keyframes tooltip-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.tooltip-popup {
+  position: relative;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: var(--fg);
+  color: var(--card);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.4;
+  box-shadow: var(--shadow-md);
+  max-width: 320px;
+  white-space: pre-line;
+  word-break: break-word;
+  animation: tooltip-in 110ms ease-out;
+}
+
+.tooltip-popup[data-instant] {
+  animation: none;
+}
+
+.tooltip-arrow {
+  width: 7px;
+  height: 7px;
+  background: var(--fg);
+  transform: rotate(45deg);
+}
+
+.tooltip-arrow[data-side="top"] {
+  bottom: -3px;
+}
+
+.tooltip-arrow[data-side="bottom"] {
+  top: -3px;
+}
+
+.tooltip-arrow[data-side="left"] {
+  right: -3px;
+}
+
+.tooltip-arrow[data-side="right"] {
+  left: -3px;
+}
+
+/* ── Select dropdowns (Base UI Select) ────────────────────────────────── */
+.select-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  text-align: left;
+  cursor: pointer;
+  user-select: none;
+  min-width: 0;
+}
+
+.select-trigger--small {
+  padding: 5px 9px;
+  font-size: 13px;
+}
+
+.select-trigger:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.select-trigger[data-popup-open] {
+  border-color: var(--accent-strong);
+  box-shadow: 0 0 0 3px var(--accent-ring);
+}
+
+.select-value {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.select-value[data-placeholder] {
+  color: var(--muted);
+}
+
+.select-icon {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  color: var(--muted);
+  transition: transform 140ms ease;
+}
+
+.select-icon svg {
+  width: 14px;
+  height: 14px;
+}
+
+.select-trigger[data-popup-open] .select-icon {
+  transform: rotate(180deg);
+}
+
+.select-positioner {
+  z-index: 85;
+  outline: none;
+}
+
+.select-popup {
+  min-width: max(var(--anchor-width), 140px);
+  max-width: min(380px, calc(100vw - 24px));
+  max-height: min(320px, var(--available-height, 320px));
+  overflow-y: auto;
+  padding: 4px;
+  border-radius: 10px;
+  background: var(--card);
+  color: var(--fg);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-md);
+  animation: popover-in 110ms ease-out;
+  outline: none;
+}
+
+.select-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.select-group-label {
+  padding: 6px 8px 4px 28px;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+
+.select-separator {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--border);
+}
+
+.select-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px 7px 28px;
+  border-radius: 6px;
+  font-size: 13.5px;
+  line-height: 1.35;
+  color: var(--fg);
+  cursor: pointer;
+  user-select: none;
+  outline: none;
+}
+
+.select-item[data-highlighted] {
+  background: var(--accent-soft);
+}
+
+.select-item[data-selected] {
+  font-weight: 600;
+}
+
+.select-item[data-disabled] {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.select-item-indicator {
+  position: absolute;
+  left: 8px;
+  display: inline-flex;
+  align-items: center;
+  color: var(--accent-strong);
+}
+
+.select-item-indicator svg {
+  width: 14px;
+  height: 14px;
+}
+
+.select-item-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .btn,
   .input,
   .table-row,
-  .inline-copy {
+  .inline-copy,
+  .sidebar-cmd-btn,
+  .select-icon,
+  .mem-tab-indicator {
     transition: none;
   }
+  .dialog-backdrop,
   .secret-dialog[open],
+  .secret-dialog[data-open],
+  .cmd-dialog,
+  .tooltip-popup,
+  .gw-range-popover,
+  .select-popup,
   .gw-users-drawer,
   .toast {
     animation: none;

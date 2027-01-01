@@ -2,6 +2,9 @@
 
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { PAGE_SIZES } from "@/lib/paging";
+import Select from "@/components/Select";
+
+const PAGE_SIZE_OPTIONS = PAGE_SIZES.map((n) => ({ value: String(n), label: String(n) }));
 
 // PageSize is the rows-per-page selector on a keyset-paged listing. Changing it
 // rewrites the `size` query parameter, which re-runs the server read from the first
@@ -14,23 +17,19 @@ export default function PageSize({ value }: { value: number }) {
   const params = useSearchParams();
 
   return (
-    <label className="page-size muted">
+    <div className="page-size muted">
       <span>Per page</span>
-      <select
-        className="input"
-        value={value}
-        onChange={(e) => {
+      <Select
+        size="small"
+        aria-label="Rows per page"
+        value={String(value)}
+        options={PAGE_SIZE_OPTIONS}
+        onChange={(nextVal) => {
           const next = new URLSearchParams(params.toString());
-          next.set("size", e.target.value);
+          next.set("size", nextVal);
           router.replace(`${pathname}?${next.toString()}`, { scroll: false });
         }}
-      >
-        {PAGE_SIZES.map((n) => (
-          <option key={n} value={n}>
-            {n}
-          </option>
-        ))}
-      </select>
-    </label>
+      />
+    </div>
   );
 }

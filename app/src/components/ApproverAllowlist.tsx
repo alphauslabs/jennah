@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import ConfirmDialog from "@/components/ConfirmDialog";
+import Select from "@/components/Select";
 import { showToast } from "@/lib/toast";
 import type { ApproverAllowlistEntry } from "@/lib/backend";
 
@@ -124,15 +125,15 @@ export default function ApproverAllowlist({
 
       {canManage && (
         <form className="create-actions" onSubmit={add}>
-          <select
-            className="input"
+          <Select
             value={kind}
-            onChange={(e) => setKind(e.target.value as typeof kind)}
+            onChange={(v) => setKind(v as typeof kind)}
             aria-label="Entry kind"
-          >
-            <option value="ALLOWLIST_KIND_EMAIL">One address</option>
-            <option value="ALLOWLIST_KIND_DOMAIN">Whole domain</option>
-          </select>
+            options={[
+              { value: "ALLOWLIST_KIND_EMAIL", label: "One address" },
+              { value: "ALLOWLIST_KIND_DOMAIN", label: "Whole domain" },
+            ]}
+          />
           <input
             className="input"
             value={value}

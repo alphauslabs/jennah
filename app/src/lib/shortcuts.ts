@@ -14,6 +14,9 @@ export interface ShortcutEventLike {
 
 const EDITABLE_TAGS = new Set(["INPUT", "TEXTAREA", "SELECT"]);
 
+export const OPEN_DIALOG_SELECTOR =
+  'dialog[open], [role="dialog"][aria-modal="true"], [role="alertdialog"][aria-modal="true"], [role="dialog"][data-open], [role="alertdialog"][data-open]';
+
 export function isEditableTarget(target: unknown): boolean {
   if (!target || typeof target !== "object") return false;
   const t = target as TargetLike;

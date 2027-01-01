@@ -12,15 +12,15 @@ const CSS = readFileSync(new URL("../app/globals.css", import.meta.url), "utf8")
 test("AppShell reads the sidebar cookie on the server and labels links for the icon rail", () => {
   assert.match(APP_SHELL, /SIDEBAR_COOKIE_NAME/);
   assert.match(APP_SHELL, /parseSidebarCollapsed/);
-  assert.match(APP_SHELL, /<ConsoleFrame initialCollapsed=\{initialCollapsed\}/);
+  assert.match(APP_SHELL, /<ConsoleFrame\s+initialCollapsed=\{initialCollapsed\}/);
 
   const labelSpans = APP_SHELL.match(/className="nav-label"/g) ?? [];
   assert.ok(labelSpans.length >= 10, `expected nav-label spans for core, extension, and external links, got ${labelSpans.length}`);
 
   const ariaLabels = APP_SHELL.match(/aria-label=/g) ?? [];
   assert.ok(ariaLabels.length >= 11, "every nav link and sign-out button must carry an aria-label");
-  assert.match(APP_SHELL, /title="Agent gateway"/);
-  assert.match(APP_SHELL, /title=\{item\.label\}/);
+  assert.match(APP_SHELL, /<SidebarTooltip label="Agent gateway">/);
+  assert.match(APP_SHELL, /<SidebarTooltip label=\{item\.label\}>/);
 });
 
 test("ConsoleFrame toggles is-collapsed, persists the cookie, and exposes aria-expanded", () => {

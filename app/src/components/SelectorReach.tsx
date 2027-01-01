@@ -8,6 +8,7 @@ import {
   type SelectorNamespace,
 } from "@/lib/selectors";
 import type { Capabilities } from "@/lib/perms";
+import Tooltip from "@/components/Tooltip";
 
 // SelectorReach renders what a principal (an API key or a custom role) may
 // reach, one line per resource namespace.
@@ -59,12 +60,11 @@ export default function SelectorReach({
         </span>
       ))}
       {reach.unpresentedReach && (
-        <span
-          className="muted"
-          title="This console has no display for that resource family. Upgrade the console to see it; the reach itself is in force."
-        >
-          + reach this console can&apos;t display
-        </span>
+        <Tooltip content="This console has no display for that resource family. Upgrade the console to see it; the reach itself is in force.">
+          <span className="muted">
+            + reach this console can&apos;t display
+          </span>
+        </Tooltip>
       )}
     </span>
   );
@@ -87,16 +87,16 @@ function NamespaceReach({
     // empty list, so this must never render as "reaches nothing". Naming the
     // permission is what turns an apparent breakage into an answerable question.
     return (
-      <span className="muted" title={`Requires the ${ns.readPermission} permission`}>
-        Hidden
-      </span>
+      <Tooltip content={`Requires the ${ns.readPermission} permission`}>
+        <span className="muted">Hidden</span>
+      </Tooltip>
     );
   }
   if (selectors.length === 0) {
     return (
-      <span className="muted" title={noAccessHint(ns, subject)}>
-        No {ns.noun} access
-      </span>
+      <Tooltip content={noAccessHint(ns, subject)}>
+        <span className="muted">No {ns.noun} access</span>
+      </Tooltip>
     );
   }
   if (selectors.includes(BLANKET_SELECTOR)) {
@@ -105,17 +105,16 @@ function NamespaceReach({
   const shown = selectors.slice(0, 2);
   const extra = selectors.length - shown.length;
   return (
-    <span
-      className="perm-summary"
-      title={`${describeSelectors(selectors, ns)}\n${selectors.join("\n")}`}
-    >
-      {shown.map((sel) => (
-        <span className="tag" key={sel}>
-          {sel}
-        </span>
-      ))}
-      {extra > 0 && <span className="muted">+{extra} more</span>}
-    </span>
+    <Tooltip content={`${describeSelectors(selectors, ns)}\n${selectors.join("\n")}`}>
+      <span className="perm-summary">
+        {shown.map((sel) => (
+          <span className="tag" key={sel}>
+            {sel}
+          </span>
+        ))}
+        {extra > 0 && <span className="muted">+{extra} more</span>}
+      </span>
+    </Tooltip>
   );
 }
 

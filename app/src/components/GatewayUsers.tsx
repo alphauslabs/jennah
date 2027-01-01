@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import GatewayRangePicker from "@/components/GatewayRangePicker";
 import GatewayUsageChart from "@/components/GatewayUsageChart";
+import Select from "@/components/Select";
 import { searchEscapeAction } from "@/lib/shortcuts";
 import {
   buildUserUsageCsv,
@@ -395,23 +396,24 @@ export default function GatewayUsers({
                 onRangeChange(r, c);
               }}
             />
-            <select
-              className="input gw-users-select"
+            <Select
+              size="small"
+              className="gw-users-select"
               aria-label="Select UTC month"
               value={selectedMonth}
               disabled={usageLoading}
-              onChange={(e) => {
+              onChange={(v) => {
                 setPage(0);
-                onMonthChange(e.target.value);
+                onMonthChange(v);
               }}
-            >
-              <option value="">By month...</option>
-              {monthOptions.map((m) => (
-                <option key={m} value={m}>
-                  {m} UTC{m === curMonth ? " (in progress)" : ""}
-                </option>
-              ))}
-            </select>
+              options={[
+                { value: "", label: "By month..." },
+                ...monthOptions.map((m) => ({
+                  value: m,
+                  label: `${m} UTC${m === curMonth ? " (in progress)" : ""}`,
+                })),
+              ]}
+            />
             <div className="gw-chart-toggle" role="group" aria-label="Grouping mode">
               <button
                 type="button"

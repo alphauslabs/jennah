@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { parseThemePreference, THEME_COOKIE_NAME } from "@/lib/theme";
 import ToastHost from "@/components/ToastHost";
+import { TooltipProvider } from "@/components/Tooltip";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -17,7 +18,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   return (
     <html lang="en" data-theme={theme}>
       <body>
-        {children}
+        <TooltipProvider>{children}</TooltipProvider>
         <ToastHost />
       </body>
     </html>

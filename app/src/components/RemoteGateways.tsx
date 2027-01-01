@@ -6,6 +6,7 @@ import FormDialog from "@/components/FormDialog";
 import GatewayTopology from "@/components/GatewayTopology";
 import LocalTime from "@/components/LocalTime";
 import SecretDialog from "@/components/SecretDialog";
+import Select from "@/components/Select";
 import { showToast } from "@/lib/toast";
 import {
   GATEWAY_GUIDE_URL,
@@ -384,15 +385,16 @@ export default function RemoteGateways({
             <div className="gw-form-grid">
               <div className="gw-field">
                 <label htmlFor="gw-tok-kind">Token type</label>
-                <select
+                <Select
                   id="gw-tok-kind"
                   className="gw-select"
                   value={kind}
-                  onChange={(e) => setKind(e.target.value === "otlp" ? "otlp" : "gateway")}
-                >
-                  <option value="gateway">Remote gateway (agentgateway)</option>
-                  <option value="otlp">OTLP telemetry sink (observe-only)</option>
-                </select>
+                  onChange={(v) => setKind(v === "otlp" ? "otlp" : "gateway")}
+                  options={[
+                    { value: "gateway", label: "Remote gateway (agentgateway)" },
+                    { value: "otlp", label: "OTLP telemetry sink (observe-only)" },
+                  ]}
+                />
               </div>
               <div className="gw-field">
                 <label htmlFor="gw-tok-name">Token name</label>

@@ -3,6 +3,7 @@
 import { useState, type FormEvent } from "react";
 import CopyBlock from "@/components/CopyBlock";
 import SecretDialog from "@/components/SecretDialog";
+import Select from "@/components/Select";
 import { authorizationHeader, connectRefusal, splitApprovers, type McpQuorum } from "@/lib/mcpconnect";
 
 // ConnectMcp is "Connect via MCP" (rebuild-mcp-surface): one form, on the MCP page
@@ -159,15 +160,16 @@ export default function ConnectMcp({ agentId = "" }: { agentId?: string }) {
             onChange={(e) => setApprovers(e.target.value)}
           />
           {named.length > 1 && (
-            <select
-              className="input mcp-connect-quorum"
+            <Select
+              className="mcp-connect-quorum"
               aria-label="Quorum"
               value={quorum}
-              onChange={(e) => setQuorum(e.target.value as McpQuorum)}
-            >
-              <option value="any">Any one approver decides</option>
-              <option value="all">Every approver must approve</option>
-            </select>
+              onChange={(v) => setQuorum(v as McpQuorum)}
+              options={[
+                { value: "any", label: "Any one approver decides" },
+                { value: "all", label: "Every approver must approve" },
+              ]}
+            />
           )}
           <p className="muted mcp-connect-note">
             The key&apos;s reach limits what a host can read. Writes go only where the URL says: the

@@ -9,6 +9,7 @@ import FormDialog from "@/components/FormDialog";
 import SecretDialog from "@/components/SecretDialog";
 import InlineCopy from "@/components/InlineCopy";
 import SelectorReach from "@/components/SelectorReach";
+import Tooltip from "@/components/Tooltip";
 import { showToast } from "@/lib/toast";
 import {
   APP_KEY_SCOPES,
@@ -476,15 +477,18 @@ function ScopePicker({
           </p>
           <div className="key-scope-actions">
             {presetAvailable && (
-              <button
-                className="btn small"
-                type="button"
-                disabled={busy}
-                onClick={() => onChange(new Set(APP_KEY_SCOPES))}
-                title={APP_KEY_SCOPES.join("\n")}
-              >
-                App key preset (tables + read/write data)
-              </button>
+              <Tooltip content={APP_KEY_SCOPES.join("\n")}>
+                <span className="tooltip-trigger-wrap" tabIndex={busy ? 0 : undefined}>
+                  <button
+                    className="btn small"
+                    type="button"
+                    disabled={busy}
+                    onClick={() => onChange(new Set(APP_KEY_SCOPES))}
+                  >
+                    App key preset (tables + read/write data)
+                  </button>
+                </span>
+              </Tooltip>
             )}
             {selected.size > 0 && (
               <button
@@ -535,23 +539,24 @@ function ScopeReach({ scopes }: { scopes: string[] }) {
       <span className="reach-line">
         <span className="reach-ns">scope</span>
         {scopes.length === 0 ? (
-          <span
-            className="muted"
-            title="No explicit scope: this key holds the member-equivalent data plane, and tracks that bundle rather than a copy of it."
-          >
-            {describeKeyScopes(scopes)}
-          </span>
+          <Tooltip content="No explicit scope: this key holds the member-equivalent data plane, and tracks that bundle rather than a copy of it.">
+            <span className="muted">
+              {describeKeyScopes(scopes)}
+            </span>
+          </Tooltip>
         ) : (
-          <span className="perm-summary" title={scopes.join("\n")}>
-            {scopes.slice(0, 2).map((id) => (
-              <span className="tag" key={id}>
-                {scopeLabel(id)}
-              </span>
-            ))}
-            {scopes.length > 2 && (
-              <span className="muted">+{scopes.length - 2} more</span>
-            )}
-          </span>
+          <Tooltip content={scopes.join("\n")}>
+            <span className="perm-summary">
+              {scopes.slice(0, 2).map((id) => (
+                <span className="tag" key={id}>
+                  {scopeLabel(id)}
+                </span>
+              ))}
+              {scopes.length > 2 && (
+                <span className="muted">+{scopes.length - 2} more</span>
+              )}
+            </span>
+          </Tooltip>
         )}
       </span>
     </span>

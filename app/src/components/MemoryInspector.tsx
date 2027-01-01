@@ -1,7 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Tabs } from "@base-ui/react/tabs";
 import { fmtDateLocal } from "@/lib/format";
+import Select from "@/components/Select";
+import Tooltip from "@/components/Tooltip";
 import type { GraphEdge, GraphNode } from "@/lib/graph";
 import {
   GRAPH_ABSENCE,
@@ -428,16 +431,15 @@ export default function MemoryInspector({
         <div className="mem-title">
           <h2>Memory</h2>
           {narrowing ? (
-            <span className="mem-live is-pinned" title="One narrowed read; not polled">
-              <span className="mem-dot" aria-hidden="true" />
-              Narrowed
-            </span>
+            <Tooltip content="One narrowed read; not polled">
+              <span className="mem-live is-pinned">
+                <span className="mem-dot" aria-hidden="true" />
+                Narrowed
+              </span>
+            </Tooltip>
           ) : (
-            <span
-              className={`mem-live ${
-                pinnedAsOf ? "is-pinned" : paused ? "is-paused" : "is-live"
-              }`}
-              title={
+            <Tooltip
+              content={
                 pinnedAsOf
                   ? `Paged view pinned at ${fmtDateLocal(pinnedAsOf)}; live updates off`
                   : paused
@@ -445,9 +447,15 @@ export default function MemoryInspector({
                     : "Live, updating every 5s"
               }
             >
-              <span className="mem-dot" aria-hidden="true" />
-              {pinnedAsOf ? "Paged" : paused ? "Paused" : "Live"}
-            </span>
+              <span
+                className={`mem-live ${
+                  pinnedAsOf ? "is-pinned" : paused ? "is-paused" : "is-live"
+                }`}
+              >
+                <span className="mem-dot" aria-hidden="true" />
+                {pinnedAsOf ? "Paged" : paused ? "Paused" : "Live"}
+              </span>
+            </Tooltip>
           )}
           {data?.readTimestamp && !loading && !narrowing && (
             <span className="muted mem-updated">
@@ -458,13 +466,8 @@ export default function MemoryInspector({
         </div>
         {!narrowing && (
           <div className="mem-actions">
-            <button
-              className={`btn small ${autoScroll ? "is-on" : ""}`}
-              type="button"
-              aria-pressed={autoScroll}
-              onClick={() => setAutoScroll((a) => !a)}
-              disabled={Boolean(pinnedAsOf)}
-              title={
+            <Tooltip
+              content={
                 pinnedAsOf
                   ? "Auto-scroll is off while paging back through memory"
                   : autoScroll
@@ -472,17 +475,24 @@ export default function MemoryInspector({
                     : "Auto-scroll to newest is off"
               }
             >
-              Auto-scroll: {autoScroll ? "On" : "Off"}
-            </button>
+              <span className="tooltip-trigger-wrap" tabIndex={pinnedAsOf ? 0 : undefined}>
+                <button
+                  className={`btn small ${autoScroll ? "is-on" : ""}`}
+                  type="button"
+                  aria-pressed={autoScroll}
+                  onClick={() => setAutoScroll((a) => !a)}
+                  disabled={Boolean(pinnedAsOf)}
+                >
+                  Auto-scroll: {autoScroll ? "On" : "Off"}
+                </button>
+              </span>
+            </Tooltip>
             {pinnedAsOf ? (
-              <button
-                className="btn small"
-                type="button"
-                onClick={backToLive}
-                title="Discard the loaded pages and resume live updates"
-              >
-                Back to live
-              </button>
+              <Tooltip content="Discard the loaded pages and resume live updates">
+                <button className="btn small" type="button" onClick={backToLive}>
+                  Back to live
+                </button>
+              </Tooltip>
             ) : (
               <>
                 <button
@@ -493,16 +503,19 @@ export default function MemoryInspector({
                   <PlayPauseIcon paused={paused} />
                   {paused ? "Resume" : "Pause"}
                 </button>
-                <button
-                  className="btn small with-icon"
-                  type="button"
-                  onClick={() => poll()}
-                  disabled={paused}
-                  title="Refresh now"
-                >
-                  <RefreshIcon />
-                  Refresh
-                </button>
+                <Tooltip content="Refresh now">
+                  <span className="tooltip-trigger-wrap" tabIndex={paused ? 0 : undefined}>
+                    <button
+                      className="btn small with-icon"
+                      type="button"
+                      onClick={() => poll()}
+                      disabled={paused}
+                    >
+                      <RefreshIcon />
+                      Refresh
+                    </button>
+                  </span>
+                </Tooltip>
               </>
             )}
           </div>
@@ -512,129 +525,128 @@ export default function MemoryInspector({
       {/* The mode switch. Two OPERATIONS, so two modes, rather than a filter box on
           the listing: see the Mode type for why a filter attached to the listing
           would leave the pager and the "everything is shown" line meaning nothing. */}
-      <div className="mem-modes" role="tablist" aria-label="How to read this memory">
-        {(
-          [
-            ["browse", "Browse"],
-            ["narrow", "Narrow by tag"],
-          ] as [Mode, string][]
-        ).map(([key, label]) => (
-          <button
-            key={key}
-            role="tab"
-            aria-selected={mode === key}
-            className={`btn small ${mode === key ? "is-on" : ""}`}
-            type="button"
-            onClick={() => setMode(key)}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
+      <Tabs.Root value={mode} onValueChange={(next) => setMode(next as Mode)}>
+        <Tabs.List className="mem-modes" aria-label="How to read this memory">
+          {(
+            [
+              ["browse", "Browse"],
+              ["narrow", "Narrow by tag"],
+            ] as [Mode, string][]
+          ).map(([key, label]) => (
+            <Tabs.Tab
+              key={key}
+              value={key}
+              className={`btn small ${mode === key ? "is-on" : ""}`}
+            >
+              {label}
+            </Tabs.Tab>
+          ))}
+        </Tabs.List>
 
-      {narrowing ? (
-        <NarrowView scopeId={scopeId} />
-      ) : (
-        <>
-          <div className="mem-tabs" role="tablist">
-            {(
-              [
-                ["log", "Execution log"],
-                ["vectors", "Vectors"],
-                ["graph", "Graph"],
-              ] as [Tab, string][]
-            ).map(([key, label]) => (
-              <button
-                key={key}
-                role="tab"
-                aria-selected={tab === key}
-                className={`mem-tab ${tab === key ? "is-active" : ""}`}
-                type="button"
-                onClick={() => setTab(key)}
-              >
-                {label}
-                <span className="mem-count">
-                  {counts[key]}
-                  {more[key] ? "+" : ""}
-                </span>
-              </button>
-            ))}
-          </div>
+        <Tabs.Panel value="narrow">
+          <NarrowView scopeId={scopeId} />
+        </Tabs.Panel>
 
-          <p className="muted mem-note">
-            {pinnedAsOf ? (
-              <>
-                Newest entries appear first. Paging back through memory as it stood
-                at {fmtDateLocal(pinnedAsOf)}; live updates are off until you go back
-                to live.
-              </>
-            ) : (
-              <>
-                Newest entries appear first. The view refreshes every 5 seconds and
-                shows the most recent 100 per section. A “+” on a tab means more is
-                stored, loadable from the bottom of the list.
-              </>
+        <Tabs.Panel value="browse">
+          <Tabs.Root value={tab} onValueChange={(next) => setTab(next as Tab)}>
+            <Tabs.List className="mem-tabs" aria-label="Memory sections">
+              {(
+                [
+                  ["log", "Execution log"],
+                  ["vectors", "Vectors"],
+                  ["graph", "Graph"],
+                ] as [Tab, string][]
+              ).map(([key, label]) => (
+                <Tabs.Tab
+                  key={key}
+                  value={key}
+                  className={`mem-tab ${tab === key ? "is-active" : ""}`}
+                >
+                  {label}
+                  <span className="mem-count">
+                    {counts[key]}
+                    {more[key] ? "+" : ""}
+                  </span>
+                </Tabs.Tab>
+              ))}
+              <Tabs.Indicator className="mem-tab-indicator" />
+            </Tabs.List>
+
+            <p className="muted mem-note">
+              {pinnedAsOf ? (
+                <>
+                  Newest entries appear first. Paging back through memory as it stood
+                  at {fmtDateLocal(pinnedAsOf)}; live updates are off until you go back
+                  to live.
+                </>
+              ) : (
+                <>
+                  Newest entries appear first. The view refreshes every 5 seconds and
+                  shows the most recent 100 per section. A “+” on a tab means more is
+                  stored, loadable from the bottom of the list.
+                </>
+              )}
+            </p>
+
+            {error && (
+              <div className="auth-error" role="alert" style={{ margin: "12px 0 0" }}>
+                {error}
+              </div>
             )}
-          </p>
 
-          {error && (
-            <div className="auth-error" role="alert" style={{ margin: "12px 0 0" }}>
-              {error}
-            </div>
-          )}
-
-          {/* NO CLIENT-SIDE FILTER OVER THESE ROWS, and it is rejected rather than
-              merely absent.
-              A filter box here would be a POST-filter: the rows below are the page
-              the platform chose, and narrowing them in the browser inverts the
-              platform's own ordering guarantee. The most recent page of a busy log
-              may contain none of the matching steps, so a post-filter shows "no
-              results" exactly when another session has been busier — which is the
-              failure the platform's narrow-before-select rule exists to prevent. It
-              is the cheap thing to reach for, it demos perfectly on a small
-              workspace, and it fails silently on a large one.
-              Narrowing is the other mode, which asks the platform. If a
-              filter-the-visible-rows convenience is ever wanted, it must say it
-              filters THIS PAGE and must not sit anywhere a reader could take it for
-              narrowing the scope. Prefer not having it. */}
-          {paused && !data ? (
-            <p className="muted mem-empty">Paused before memory loaded. Resume to load entries.</p>
-          ) : loading && !data ? (
-            <p className="muted mem-empty">Loading memory…</p>
-          ) : (
-            <div className="mem-body" ref={bodyRef}>
-              {tab === "log" && (
-                <LogView
-                  steps={data?.log ?? []}
-                  hasMore={more.log}
-                  loading={loadingMore === "log"}
-                  onLoadMore={() => loadMore("log")}
-                />
-              )}
-              {tab === "vectors" && (
-                <VectorView
-                  chunks={data?.vectors ?? []}
-                  hasMore={more.vectors}
-                  loading={loadingMore === "vectors"}
-                  onLoadMore={() => loadMore("vectors")}
-                />
-              )}
-              {tab === "graph" && (
-                <GraphView
-                  nodes={data?.graphNodes ?? []}
-                  edges={data?.graphEdges ?? []}
-                  hasMoreNodes={Boolean(data?.nextNodeToken)}
-                  hasMoreEdges={Boolean(data?.nextEdgeToken)}
-                  loadingNodes={loadingMore === "nodes"}
-                  loadingEdges={loadingMore === "edges"}
-                  onLoadMoreNodes={() => loadMore("nodes")}
-                  onLoadMoreEdges={() => loadMore("edges")}
-                />
-              )}
-            </div>
-          )}
-        </>
-      )}
+            {/* NO CLIENT-SIDE FILTER OVER THESE ROWS, and it is rejected rather than
+                merely absent.
+                A filter box here would be a POST-filter: the rows below are the page
+                the platform chose, and narrowing them in the browser inverts the
+                platform's own ordering guarantee. The most recent page of a busy log
+                may contain none of the matching steps, so a post-filter shows "no
+                results" exactly when another session has been busier — which is the
+                failure the platform's narrow-before-select rule exists to prevent. It
+                is the cheap thing to reach for, it demos perfectly on a small
+                workspace, and it fails silently on a large one.
+                Narrowing is the other mode, which asks the platform. If a
+                filter-the-visible-rows convenience is ever wanted, it must say it
+                filters THIS PAGE and must not sit anywhere a reader could take it for
+                narrowing the scope. Prefer not having it. */}
+            {paused && !data ? (
+              <p className="muted mem-empty">Paused before memory loaded. Resume to load entries.</p>
+            ) : loading && !data ? (
+              <p className="muted mem-empty">Loading memory…</p>
+            ) : (
+              <div className="mem-body" ref={bodyRef}>
+                <Tabs.Panel value="log">
+                  <LogView
+                    steps={data?.log ?? []}
+                    hasMore={more.log}
+                    loading={loadingMore === "log"}
+                    onLoadMore={() => loadMore("log")}
+                  />
+                </Tabs.Panel>
+                <Tabs.Panel value="vectors">
+                  <VectorView
+                    chunks={data?.vectors ?? []}
+                    hasMore={more.vectors}
+                    loading={loadingMore === "vectors"}
+                    onLoadMore={() => loadMore("vectors")}
+                  />
+                </Tabs.Panel>
+                <Tabs.Panel value="graph">
+                  <GraphView
+                    nodes={data?.graphNodes ?? []}
+                    edges={data?.graphEdges ?? []}
+                    hasMoreNodes={Boolean(data?.nextNodeToken)}
+                    hasMoreEdges={Boolean(data?.nextEdgeToken)}
+                    loadingNodes={loadingMore === "nodes"}
+                    loadingEdges={loadingMore === "edges"}
+                    onLoadMoreNodes={() => loadMore("nodes")}
+                    onLoadMoreEdges={() => loadMore("edges")}
+                  />
+                </Tabs.Panel>
+              </div>
+            )}
+          </Tabs.Root>
+        </Tabs.Panel>
+      </Tabs.Root>
     </section>
   );
 }
@@ -835,34 +847,32 @@ function GraphView({
     return <p className="muted mem-empty">No graph nodes or edges stored yet.</p>;
 
   return (
-    <>
-      <div className="mem-viewtoggle" role="tablist" aria-label="Graph view">
+    <Tabs.Root value={mode} onValueChange={(next) => setMode(next as "diagram" | "lists")}>
+      <Tabs.List className="mem-viewtoggle" aria-label="Graph view">
         {(
           [
             ["diagram", "Diagram"],
             ["lists", "Lists"],
           ] as ["diagram" | "lists", string][]
         ).map(([key, label]) => (
-          <button
+          <Tabs.Tab
             key={key}
-            role="tab"
-            aria-selected={mode === key}
+            value={key}
             className={`btn small ${mode === key ? "is-on" : ""}`}
-            type="button"
-            onClick={() => setMode(key)}
           >
             {label}
-          </button>
+          </Tabs.Tab>
         ))}
-      </div>
-      {mode === "diagram" ? (
+      </Tabs.List>
+      <Tabs.Panel value="diagram">
         <GraphCanvas
           nodes={nodes}
           edges={edges}
           hasMoreNodes={hasMoreNodes}
           hasMoreEdges={hasMoreEdges}
         />
-      ) : (
+      </Tabs.Panel>
+      <Tabs.Panel value="lists">
         <GraphLists
           nodes={nodes}
           edges={edges}
@@ -873,8 +883,8 @@ function GraphView({
           onLoadMoreNodes={onLoadMoreNodes}
           onLoadMoreEdges={onLoadMoreEdges}
         />
-      )}
-    </>
+      </Tabs.Panel>
+    </Tabs.Root>
   );
 }
 
@@ -1195,18 +1205,13 @@ function NarrowView({ scopeId }: { scopeId: string }) {
                 autoComplete="off"
                 style={{ flex: 1 }}
               />
-              <select
-                className="input"
+              <Select
+                aria-label="Filter operator"
                 value={f.operator}
-                onChange={(e) => update(f.id, { operator: e.target.value })}
+                onChange={(v) => update(f.id, { operator: v })}
+                options={OPERATORS}
                 style={{ width: 90 }}
-              >
-                {OPERATORS.map((o) => (
-                  <option key={o.value} value={o.value}>
-                    {o.label}
-                  </option>
-                ))}
-              </select>
+              />
               <input
                 className="input"
                 value={f.value}
@@ -1260,17 +1265,12 @@ function NarrowView({ scopeId }: { scopeId: string }) {
           </label>
           <label className="field" style={{ width: 120 }}>
             <span className="field-label">Max chunks</span>
-            <select
-              className="input"
-              value={semLimit}
-              onChange={(e) => setSemLimit(Number(e.target.value))}
-            >
-              {LIMITS.map((n) => (
-                <option key={n} value={n}>
-                  {n}
-                </option>
-              ))}
-            </select>
+            <Select
+              aria-label="Max chunks"
+              value={String(semLimit)}
+              onChange={(v) => setSemLimit(Number(v))}
+              options={LIMITS.map((n) => ({ value: String(n), label: String(n) }))}
+            />
           </label>
         </div>
         <p className="muted mem-note">
@@ -1292,18 +1292,13 @@ function NarrowView({ scopeId }: { scopeId: string }) {
           </label>
           <label className="field" style={{ width: 120 }}>
             <span className="field-label">Max steps</span>
-            <select
-              className="input"
-              value={logLimit}
-              onChange={(e) => setLogLimit(Number(e.target.value))}
+            <Select
+              aria-label="Max steps"
+              value={String(logLimit)}
+              onChange={(v) => setLogLimit(Number(v))}
               disabled={!wantLog}
-            >
-              {LIMITS.map((n) => (
-                <option key={n} value={n}>
-                  {n}
-                </option>
-              ))}
-            </select>
+              options={LIMITS.map((n) => ({ value: String(n), label: String(n) }))}
+            />
           </label>
         </div>
 
@@ -1346,9 +1341,11 @@ function NarrowView({ scopeId }: { scopeId: string }) {
                     <li key={m.chunkId} className="mem-item">
                       <div className="mem-item-head">
                         <code className="mem-id">{m.chunkId}</code>
-                        <span className="mem-tool" title="Cosine distance; smaller is closer">
-                          {m.distance.toFixed(4)}
-                        </span>
+                        <Tooltip content="Cosine distance; smaller is closer">
+                          <span className="mem-tool">
+                            {m.distance.toFixed(4)}
+                          </span>
+                        </Tooltip>
                       </div>
                       <p className="mem-content">{m.rawContent}</p>
                       <TagList tags={m.metadata} />

@@ -1,10 +1,9 @@
 "use client";
 
 import { useEffect } from "react";
-import { shouldTriggerSearchShortcut } from "@/lib/shortcuts";
+import { OPEN_DIALOG_SELECTOR, shouldTriggerSearchShortcut } from "@/lib/shortcuts";
 
 const SEARCH_SELECTOR = 'input[type="search"]:not(:disabled), input[data-search-input]:not(:disabled)';
-const OPEN_DIALOG_SELECTOR = 'dialog[open], [role="dialog"][aria-modal="true"]';
 
 function findVisibleSearchInput(): HTMLInputElement | null {
   const root = document.querySelector("main") ?? document;

@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import CopyBlock from "@/components/CopyBlock";
 import ConfirmDialog from "@/components/ConfirmDialog";
+import Select from "@/components/Select";
 import type { BedrockSetup, FormationModel as Model, FormationProvider, FormationModelView } from "@/lib/backend";
 
 // FormationModel is the settings section for the enterprise's own formation model
@@ -482,10 +483,15 @@ export default function FormationModel({
                     </label>
                     <label className="field">
                       <span className="field-label">Inference geography</span>
-                      <select className="input" value={form.inferenceGeo} onChange={set("inferenceGeo")}>
-                        <option value="">API default</option>
-                        <option value="us">United States (us)</option>
-                      </select>
+                      <Select
+                        aria-label="Inference geography"
+                        value={form.inferenceGeo}
+                        onChange={(v) => setForm((f) => ({ ...f, inferenceGeo: v }))}
+                        options={[
+                          { value: "", label: "API default" },
+                          { value: "us", label: "United States (us)" },
+                        ]}
+                      />
                       <span className="muted" style={{ fontSize: 12 }}>
                         Where the Claude API runs inference for every formation.
                       </span>
@@ -578,12 +584,17 @@ export default function FormationModel({
               <div className="agent-create-fields" style={{ marginTop: 16 }}>
                 <label className="field">
                   <span className="field-label">Thinking</span>
-                  <select className="input" value={form.thinkingLevel} onChange={set("thinkingLevel")}>
-                    <option value="">Provider default</option>
-                    <option value="low">Low</option>
-                    <option value="medium">Medium</option>
-                    <option value="high">High</option>
-                  </select>
+                  <Select
+                    aria-label="Thinking"
+                    value={form.thinkingLevel}
+                    onChange={(v) => setForm((f) => ({ ...f, thinkingLevel: v }))}
+                    options={[
+                      { value: "", label: "Provider default" },
+                      { value: "low", label: "Low" },
+                      { value: "medium", label: "Medium" },
+                      { value: "high", label: "High" },
+                    ]}
+                  />
                 </label>
                 <label className="field">
                   <span className="field-label">Output bound per call</span>

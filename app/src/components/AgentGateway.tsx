@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Tabs } from "@base-ui/react/tabs";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import CopyBlock from "@/components/CopyBlock";
 import FormDialog from "@/components/FormDialog";
@@ -11,6 +12,7 @@ import LocalTime from "@/components/LocalTime";
 import ModelPrices from "@/components/ModelPrices";
 import RefreshIcon from "@/components/RefreshIcon";
 import RemoteGateways from "@/components/RemoteGateways";
+import Select, { type SelectOptionGroup } from "@/components/Select";
 import {
   GATEWAY_GUIDE_URL,
   budgetPercent,
@@ -922,89 +924,72 @@ const client = new Anthropic({
           </p>
         </section>
       )}
-      <div className="gw-tabs" role="tablist" aria-label="Agent gateway sections">
+      <Tabs.Root
+        value={tab}
+        onValueChange={(next) => {
+          if (next === "prices") setPriceModel("");
+          switchTab(next as Tab);
+        }}
+      >
+      <Tabs.List className="gw-tabs" aria-label="Agent gateway sections">
         {props.canReadEvents && (
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === "overview"}
+          <Tabs.Tab
+            value="overview"
             className={`btn small${tab === "overview" ? " is-on" : ""}`}
-            onClick={() => switchTab("overview")}
           >
             Overview &amp; traffic
-          </button>
+          </Tabs.Tab>
         )}
         {props.canReadEvents && (
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === "users"}
+          <Tabs.Tab
+            value="users"
             className={`btn small${tab === "users" ? " is-on" : ""}`}
-            onClick={() => switchTab("users")}
           >
             Users
-          </button>
+          </Tabs.Tab>
         )}
         {/* Setting up comes first: a gateway and agents pointed at it. The
             governance tabs after the divider act on traffic that exists. */}
         {props.canReadPolicies && (
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === "gateways"}
+          <Tabs.Tab
+            value="gateways"
             className={`btn small${tab === "gateways" ? " is-on" : ""}`}
-            onClick={() => switchTab("gateways")}
           >
             Remote gateways ({activeTokens})
-          </button>
+          </Tabs.Tab>
         )}
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === "connect"}
+        <Tabs.Tab
+          value="connect"
           className={`btn small${tab === "connect" ? " is-on" : ""}`}
-          onClick={() => switchTab("connect")}
         >
           Connect
-        </button>
+        </Tabs.Tab>
         <span className="gw-tabs-sep" aria-hidden="true" />
         {props.canReadPolicies && (
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === "policies"}
+          <Tabs.Tab
+            value="policies"
             className={`btn small${tab === "policies" ? " is-on" : ""}`}
-            onClick={() => switchTab("policies")}
           >
             Policies ({policies.length + operatorPolicies.length})
-          </button>
+          </Tabs.Tab>
         )}
         {props.canReadBudgets && (
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === "budgets"}
+          <Tabs.Tab
+            value="budgets"
             className={`btn small${tab === "budgets" ? " is-on" : ""}`}
-            onClick={() => switchTab("budgets")}
           >
             Budgets ({budgets.length})
-          </button>
+          </Tabs.Tab>
         )}
         {props.canReadBudgets && (
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === "prices"}
+          <Tabs.Tab
+            value="prices"
             className={`btn small${tab === "prices" ? " is-on" : ""}`}
-            onClick={() => {
-              setPriceModel("");
-              switchTab("prices");
-            }}
           >
             Model prices ({prices?.length ?? 0})
-          </button>
+          </Tabs.Tab>
         )}
-      </div>
+      </Tabs.List>
 
       {overviewError && (
         <div className="gw-error" role="alert">
@@ -1012,8 +997,8 @@ const client = new Anthropic({
         </div>
       )}
 
-      {tab === "overview" && props.canReadEvents && (
-        <div>
+      {props.canReadEvents && (
+        <Tabs.Panel value="overview">
           {props.status.auditStoragePaused && (
             <section className="card" role="status" style={{ borderColor: "var(--warn, #d97706)" }}>
               <p style={{ margin: 0 }}>
@@ -1302,17 +1287,19 @@ const client = new Anthropic({
                 void fetchEvents(false);
               }}
             >
-              <select
+              <Select
+                size="small"
                 className="gw-select"
                 aria-label="Filter by outcome"
                 value={filterOutcome}
-                onChange={(e) => setFilterOutcome(e.target.value)}
-              >
-                <option value="">All outcomes</option>
-                <option value="allow">Allow</option>
-                <option value="deny">Deny</option>
-                <option value="error">Error</option>
-              </select>
+                onChange={setFilterOutcome}
+                options={[
+                  { value: "", label: "All outcomes" },
+                  { value: "allow", label: "Allow" },
+                  { value: "deny", label: "Deny" },
+                  { value: "error", label: "Error" },
+                ]}
+              />
               <input
                 className="gw-input"
                 aria-label="Filter by model"
@@ -1320,34 +1307,26 @@ const client = new Anthropic({
                 value={filterModel}
                 onChange={(e) => setFilterModel(e.target.value)}
               />
-              {hasCallerOptions ? (
-                <select
-                  className="gw-select"
-                  aria-label="Filter by caller"
-                  value={filterCaller}
-                  onChange={(e) => setFilterCaller(e.target.value)}
-                >
-                  <option value="">All callers</option>
-                  {callerOptions.observed.length > 0 && (
-                    <optgroup label="Observed callers">
-                      {callerOptions.observed.map((opt) => (
-                        <option key={opt.value} value={opt.value}>
-                          {opt.label}
-                        </option>
-                      ))}
-                    </optgroup>
-                  )}
-                  {callerOptions.otherApiKeys.length > 0 && (
-                    <optgroup label="Other API keys">
-                      {callerOptions.otherApiKeys.map((opt) => (
-                        <option key={opt.value} value={opt.value}>
-                          {opt.label}
-                        </option>
-                      ))}
-                    </optgroup>
-                  )}
-                </select>
-              ) : (
+              {hasCallerOptions ? (() => {
+                const callerGroups: SelectOptionGroup[] = [];
+                if (callerOptions.observed.length > 0) {
+                  callerGroups.push({ label: "Observed callers", options: callerOptions.observed });
+                }
+                if (callerOptions.otherApiKeys.length > 0) {
+                  callerGroups.push({ label: "Other API keys", options: callerOptions.otherApiKeys });
+                }
+                return (
+                  <Select
+                    size="small"
+                    className="gw-select"
+                    aria-label="Filter by caller"
+                    value={filterCaller}
+                    onChange={setFilterCaller}
+                    options={[{ value: "", label: "All callers" }]}
+                    groups={callerGroups}
+                  />
+                );
+              })() : (
                 <input
                   className="gw-input"
                   aria-label="Filter by API key ID"
@@ -1359,35 +1338,35 @@ const client = new Anthropic({
               {tokens.length > 0 && (() => {
                 const gatewayTokens = tokens.filter((t) => t.kind !== "otlp");
                 const otlpTokens = tokens.filter((t) => t.kind === "otlp");
+                const sourceGroups: SelectOptionGroup[] = [];
+                if (gatewayTokens.length > 0) {
+                  sourceGroups.push({
+                    label: "Gateways",
+                    options: gatewayTokens.map((t) => ({
+                      value: t.tokenId,
+                      label: `${t.name}${t.revokedAt ? " (revoked)" : ""}`,
+                    })),
+                  });
+                }
+                if (otlpTokens.length > 0) {
+                  sourceGroups.push({
+                    label: "OTLP sinks",
+                    options: otlpTokens.map((t) => ({
+                      value: t.tokenId,
+                      label: `${t.name}${t.revokedAt ? " (revoked)" : ""}`,
+                    })),
+                  });
+                }
                 return (
-                  <select
+                  <Select
+                    size="small"
                     className="gw-select"
                     aria-label="Filter by source"
                     value={filterGateway}
-                    onChange={(e) => setFilterGateway(e.target.value)}
-                  >
-                    <option value="">All sources</option>
-                    {gatewayTokens.length > 0 && (
-                      <optgroup label="Gateways">
-                        {gatewayTokens.map((t) => (
-                          <option key={t.tokenId} value={t.tokenId}>
-                            {t.name}
-                            {t.revokedAt ? " (revoked)" : ""}
-                          </option>
-                        ))}
-                      </optgroup>
-                    )}
-                    {otlpTokens.length > 0 && (
-                      <optgroup label="OTLP sinks">
-                        {otlpTokens.map((t) => (
-                          <option key={t.tokenId} value={t.tokenId}>
-                            {t.name}
-                            {t.revokedAt ? " (revoked)" : ""}
-                          </option>
-                        ))}
-                      </optgroup>
-                    )}
-                  </select>
+                    onChange={setFilterGateway}
+                    options={[{ value: "", label: "All sources" }]}
+                    groups={sourceGroups}
+                  />
                 );
               })()}
               <button
@@ -1480,11 +1459,11 @@ const client = new Anthropic({
               </div>
             )}
           </section>
-        </div>
+        </Tabs.Panel>
       )}
 
-      {tab === "policies" && props.canReadPolicies && (
-        <div>
+      {props.canReadPolicies && (
+        <Tabs.Panel value="policies">
           {operatorPolicies.length > 0 && (
             <section className="card">
               <h2>Operator guardrails (read-only)</h2>
@@ -1633,11 +1612,11 @@ const client = new Anthropic({
               </div>
             )}
           </section>
-        </div>
+        </Tabs.Panel>
       )}
 
-      {tab === "budgets" && props.canReadBudgets && (
-        <div>
+      {props.canReadBudgets && (
+        <Tabs.Panel value="budgets">
           <div className="gw-card-head">
             <h2>Budgets</h2>
             {canWriteBudgets && (
@@ -1729,64 +1708,70 @@ const client = new Anthropic({
               </p>
             </section>
           )}
-        </div>
+        </Tabs.Panel>
       )}
 
-      {tab === "prices" && props.canReadBudgets && (
-        <ModelPrices
-          key={priceModel}
-          prices={prices}
-          onPrices={setPrices}
-          addModel={priceModel}
-          canSet={canWriteBudgets}
-          canDelete={props.canManageBudgets}
-        />
+      {props.canReadBudgets && (
+        <Tabs.Panel value="prices">
+          <ModelPrices
+            key={priceModel}
+            prices={prices}
+            onPrices={setPrices}
+            addModel={priceModel}
+            canSet={canWriteBudgets}
+            canDelete={props.canManageBudgets}
+          />
+        </Tabs.Panel>
       )}
 
-      {tab === "users" && props.canReadEvents && (
-        <GatewayUsers
-          usage={usage}
-          usageLoading={usageLoading}
-          apiKeys={apiKeys}
-          range={range}
-          customRange={customRange}
-          selectedMonth={usersMonth}
-          onRangeChange={(r, c) => void loadRange(r, c)}
-          onMonthChange={(m) => void loadMonth(m)}
-          onInspectTraffic={(callerValue) => {
-            void viewCallerEvents(callerValue);
-          }}
-        />
+      {props.canReadEvents && (
+        <Tabs.Panel value="users">
+          <GatewayUsers
+            usage={usage}
+            usageLoading={usageLoading}
+            apiKeys={apiKeys}
+            range={range}
+            customRange={customRange}
+            selectedMonth={usersMonth}
+            onRangeChange={(r, c) => void loadRange(r, c)}
+            onMonthChange={(m) => void loadMonth(m)}
+            onInspectTraffic={(callerValue) => {
+              void viewCallerEvents(callerValue);
+            }}
+          />
+        </Tabs.Panel>
       )}
 
-      {tab === "gateways" && props.canReadPolicies && (
-        <RemoteGateways
-          tokens={tokens}
-          onTokens={setTokens}
-          loadFailed={props.initialTokens === null}
-          controlPlaneEndpoint={props.status.controlPlaneEndpoint}
-          otlpHttpEndpoint={props.status.otlpHttpEndpoint}
-          maxTokens={props.status.maxGatewayTokens}
-          maxOtlpTokens={props.status.maxOtlpTokens}
-          canCreate={canWritePolicies}
-          canRevoke={props.canManagePolicies}
-          usage={usage}
-          usageLoading={usageLoading}
-          range={range}
-          customRange={customRange}
-          eventRetentionDays={props.status.eventRetentionDays}
-          onRangeChange={loadRange}
-          canReadEvents={props.canReadEvents}
-          apiKeys={apiKeys}
-          otlpEnabled={props.status.otlpEnabled}
-          defaultEffect={props.status.defaultEffect}
-          policyCount={policies.length + operatorPolicies.length}
-          budgetCount={budgets.length}
-          onViewEvents={props.canReadEvents ? viewGatewayEvents : undefined}
-        />
+      {props.canReadPolicies && (
+        <Tabs.Panel value="gateways">
+          <RemoteGateways
+            tokens={tokens}
+            onTokens={setTokens}
+            loadFailed={props.initialTokens === null}
+            controlPlaneEndpoint={props.status.controlPlaneEndpoint}
+            otlpHttpEndpoint={props.status.otlpHttpEndpoint}
+            maxTokens={props.status.maxGatewayTokens}
+            maxOtlpTokens={props.status.maxOtlpTokens}
+            canCreate={canWritePolicies}
+            canRevoke={props.canManagePolicies}
+            usage={usage}
+            usageLoading={usageLoading}
+            range={range}
+            customRange={customRange}
+            eventRetentionDays={props.status.eventRetentionDays}
+            onRangeChange={loadRange}
+            canReadEvents={props.canReadEvents}
+            apiKeys={apiKeys}
+            otlpEnabled={props.status.otlpEnabled}
+            defaultEffect={props.status.defaultEffect}
+            policyCount={policies.length + operatorPolicies.length}
+            budgetCount={budgets.length}
+            onViewEvents={props.canReadEvents ? viewGatewayEvents : undefined}
+          />
+        </Tabs.Panel>
       )}
 
-      {tab === "connect" && (
+      <Tabs.Panel value="connect">
         <section className="card">
           <h2>Connect to agentgateway</h2>
           <p className="muted" style={{ marginTop: 0 }}>
@@ -1829,7 +1814,8 @@ Header:   Authorization: Bearer $JENNAH_GATEWAY_TOKEN`}
             </>
           )}
         </section>
-      )}
+      </Tabs.Panel>
+      </Tabs.Root>
 
       {polDialogMode && canWritePolicies && (
         <FormDialog
@@ -1856,15 +1842,16 @@ Header:   Authorization: Bearer $JENNAH_GATEWAY_TOKEN`}
               </div>
               <div className="gw-field">
                 <label htmlFor="pol-effect">Effect</label>
-                <select
+                <Select
                   id="pol-effect"
                   className="gw-select"
                   value={polEffect}
-                  onChange={(e) => setPolEffect(e.target.value as GatewayEffect)}
-                >
-                  <option value="deny">Deny</option>
-                  <option value="allow">Allow</option>
-                </select>
+                  onChange={(v) => setPolEffect(v as GatewayEffect)}
+                  options={[
+                    { value: "deny", label: "Deny" },
+                    { value: "allow", label: "Allow" },
+                  ]}
+                />
               </div>
               <div className="gw-field">
                 <label htmlFor="pol-priority">Priority (lower runs first)</label>
@@ -1994,15 +1981,16 @@ Header:   Authorization: Bearer $JENNAH_GATEWAY_TOKEN`}
                   </div>
                   <div className="gw-field">
                     <label htmlFor="pol-quorum">Who must approve</label>
-                    <select
+                    <Select
                       id="pol-quorum"
                       className="gw-select"
                       value={polQuorum}
-                      onChange={(e) => setPolQuorum(e.target.value as GatewayApprovalQuorum)}
-                    >
-                      <option value="any">Any one approver</option>
-                      <option value="all">All approvers</option>
-                    </select>
+                      onChange={(v) => setPolQuorum(v as GatewayApprovalQuorum)}
+                      options={[
+                        { value: "any", label: "Any one approver" },
+                        { value: "all", label: "All approvers" },
+                      ]}
+                    />
                   </div>
                   <div className="gw-field">
                     <label htmlFor="pol-ttl">Approval expires after (hours)</label>
@@ -2075,15 +2063,16 @@ Header:   Authorization: Bearer $JENNAH_GATEWAY_TOKEN`}
               </div>
               <div className="gw-field">
                 <label htmlFor="bgt-scope">Scope</label>
-                <select
+                <Select
                   id="bgt-scope"
                   className="gw-select"
                   value={bgtScope}
-                  onChange={(e) => setBgtScope(e.target.value as GatewayBudgetScope)}
-                >
-                  <option value="enterprise">Enterprise-wide</option>
-                  <option value="api_key">Single API key</option>
-                </select>
+                  onChange={(v) => setBgtScope(v as GatewayBudgetScope)}
+                  options={[
+                    { value: "enterprise", label: "Enterprise-wide" },
+                    { value: "api_key", label: "Single API key" },
+                  ]}
+                />
               </div>
               {bgtScope === "api_key" && (
                 <div className="gw-field">
@@ -2100,15 +2089,16 @@ Header:   Authorization: Bearer $JENNAH_GATEWAY_TOKEN`}
               )}
               <div className="gw-field">
                 <label htmlFor="bgt-period">UTC window</label>
-                <select
+                <Select
                   id="bgt-period"
                   className="gw-select"
                   value={bgtPeriod}
-                  onChange={(e) => setBgtPeriod(e.target.value as GatewayBudgetPeriod)}
-                >
-                  <option value="daily">Daily (UTC midnight reset)</option>
-                  <option value="monthly">Monthly (UTC 1st reset)</option>
-                </select>
+                  onChange={(v) => setBgtPeriod(v as GatewayBudgetPeriod)}
+                  options={[
+                    { value: "daily", label: "Daily (UTC midnight reset)" },
+                    { value: "monthly", label: "Monthly (UTC 1st reset)" },
+                  ]}
+                />
               </div>
               <div className="gw-field">
                 <label htmlFor="bgt-tokens">Max tokens (optional)</label>

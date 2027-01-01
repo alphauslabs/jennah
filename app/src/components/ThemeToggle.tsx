@@ -7,6 +7,7 @@ import {
   serializeThemeCookie,
   type ThemePreference,
 } from "@/lib/theme";
+import Tooltip from "@/components/Tooltip";
 
 const OPTIONS: readonly { value: ThemePreference; label: string; title: string }[] = [
   { value: "light", label: "Light", title: "Light theme" },
@@ -24,10 +25,14 @@ export default function ThemeToggle({ initialTheme }: { initialTheme: ThemePrefe
   const [theme, setTheme] = useState<ThemePreference>(initialTheme);
 
   // Keep button highlight aligned with <html data-theme> across client router
-  // cache restores where AppShell may mount with an older initialTheme prop.
+  // cache restores and external theme changes (e.g. CommandPalette).
   useEffect(() => {
-    const live = parseThemePreference(document.documentElement.dataset.theme);
-    setTheme(live);
+    const sync = () => {
+      setTheme(parseThemePreference(document.documentElement.dataset.theme));
+    };
+    sync();
+    window.addEventListener("jennah:theme-change", sync);
+    return () => window.removeEventListener("jennah:theme-change", sync);
   }, []);
 
   function select(next: ThemePreference) {
@@ -43,28 +48,30 @@ export default function ThemeToggle({ initialTheme }: { initialTheme: ThemePrefe
     <div className="theme-control">
       <div className="theme-switch" role="group" aria-label="Color theme">
         {OPTIONS.map((opt) => (
-          <button
-            key={opt.value}
-            type="button"
-            className={theme === opt.value ? "theme-opt is-active" : "theme-opt"}
-            aria-pressed={theme === opt.value}
-            title={opt.title}
-            onClick={() => select(opt.value)}
-          >
-            <ThemeGlyph of={opt.value} />
-            <span>{opt.label}</span>
-          </button>
+          <Tooltip key={opt.value} content={opt.title} side="top">
+            <button
+              type="button"
+              className={theme === opt.value ? "theme-opt is-active" : "theme-opt"}
+              aria-pressed={theme === opt.value}
+              aria-label={opt.title}
+              onClick={() => select(opt.value)}
+            >
+              <ThemeGlyph of={opt.value} />
+              <span>{opt.label}</span>
+            </button>
+          </Tooltip>
         ))}
       </div>
-      <button
-        type="button"
-        className="btn small theme-cycle-btn"
-        aria-label={cycleLabel}
-        title={cycleLabel}
-        onClick={() => select(next)}
-      >
-        <ThemeGlyph of={theme} />
-      </button>
+      <Tooltip content={cycleLabel} side="right">
+        <button
+          type="button"
+          className="btn small theme-cycle-btn"
+          aria-label={cycleLabel}
+          onClick={() => select(next)}
+        >
+          <ThemeGlyph of={theme} />
+        </button>
+      </Tooltip>
     </div>
   );
 }

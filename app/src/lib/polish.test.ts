@@ -143,15 +143,14 @@ test("searchEscapeAction clears non-empty input and blurs empty input", () => {
   assert.equal(searchEscapeAction(""), "blur");
 });
 
-test("ConfirmDialog and SecretDialog guard backdrop drags and Chrome double-Escape closes", () => {
-  assert.match(CONFIRM_DIALOG, /isBackdropPoint/);
-  assert.match(CONFIRM_DIALOG, /pointerDownOnBackdrop/);
-  assert.match(CONFIRM_DIALOG, /unmounting/);
-  assert.match(CONFIRM_DIALOG, /onClose=\{/);
+test("ConfirmDialog and SecretDialog use Base UI AlertDialog with dismissal guards", () => {
+  assert.match(CONFIRM_DIALOG, /@base-ui\/react\/alert-dialog/);
+  assert.match(CONFIRM_DIALOG, /<AlertDialog\.Root\b/);
+  assert.match(CONFIRM_DIALOG, /eventDetails\.cancel\(\)/);
 
-  assert.match(SECRET_DIALOG, /unmounting/);
-  assert.match(SECRET_DIALOG, /onClose=\{/);
-  assert.match(SECRET_DIALOG, /showModal\(\)/);
+  assert.match(SECRET_DIALOG, /@base-ui\/react\/alert-dialog/);
+  assert.match(SECRET_DIALOG, /<AlertDialog\.Root\b/);
+  assert.match(SECRET_DIALOG, /eventDetails\.cancel\(\)/);
 });
 
 test("ToastHost, SearchShortcut, and InlineCopy are wired into the console shell and pages", () => {
