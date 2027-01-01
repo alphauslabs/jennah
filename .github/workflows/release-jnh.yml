@@ -65,6 +65,11 @@ jobs:
           CGO_ENABLED: "0"
         run: go test -count=1 ./jnh/...
 
+      - name: No known vulnerabilities in reachable code
+        env:
+          CGO_ENABLED: "0"
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./jnh/...
+
       - name: Install goreleaser
         uses: goreleaser/goreleaser-action@v7
         with:

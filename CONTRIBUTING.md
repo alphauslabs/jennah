@@ -67,6 +67,9 @@ make docs
 
 # Scan git history for secrets
 make secrets
+
+# Check for known vulnerabilities in reachable Go code
+make vuln
 ```
 
 ## Releasing and Tagging
