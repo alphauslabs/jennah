@@ -4,15 +4,21 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
 	"text/tabwriter"
+	"time"
 
 	agentpb "github.com/alphauslabs/jennah-sdk-go/jennah/agent/v1"
 	"github.com/alphauslabs/jennah/jnh/params"
 	"github.com/spf13/cobra"
 )
+
+// scopePollInterval is how often `scopes create --wait` re-checks GetScope.
+// A variable so unit tests can shorten it without sleeping two seconds per poll.
+var scopePollInterval = agentPollInterval
 
 // ScopesCmd is the parent for memory-scope commands, mapping to the ScopeService
 // REST surface under /v1/scopes.
@@ -77,6 +83,8 @@ enterprise level or per scope: see ` + "`jnh vocabulary get --scope <id>`" + `.`
 
 func scopeCreateCmd() *cobra.Command {
 	var name, region, kind string
+	var wait bool
+	var waitTimeout time.Duration
 	cmd := &cobra.Command{
 		Use:   "create <scope-id> --kind subject|agent",
 		Short: "Create a memory scope of either kind",
@@ -116,13 +124,91 @@ default region is used when --region is omitted.`,
 			}); err != nil {
 				return err
 			}
-			return printRecord(scopeView, out.GetScope(), &out)
+			scope := out.GetScope()
+			if wait {
+				scope, err = waitForScope(ctx, cl, creds, args[0], scope, waitTimeout)
+				if err != nil {
+					return err
+				}
+				out.Scope = scope
+			}
+			return printRecord(scopeView, scope, &out)
 		},
 	}
 	cmd.Flags().StringVar(&kind, "kind", "", "scope kind: subject or agent (required, and fixed for the life of the scope)")
 	cmd.Flags().StringVar(&name, "name", "", "human-readable scope name")
 	cmd.Flags().StringVar(&region, "region", "", "Jennah region id (run: jnh agents regions); default region when empty")
+	cmd.Flags().BoolVar(&wait, "wait", false, "wait for the memory scope to finish provisioning (poll until ACTIVE/FAILED)")
+	cmd.Flags().DurationVar(&waitTimeout, "wait-timeout", 5*time.Minute, "how long --wait polls before giving up")
 	return cmd
+}
+
+// waitForScope polls GetScope until the scope reaches a terminal status,
+// returning the final MemoryScope. created is inspected first so an
+// already-terminal scope returns without polling. Transient NotFound responses
+// are tolerated while the data-plane row lands.
+func waitForScope(ctx context.Context, cl *apiClient, creds *Credentials, id string, created *agentpb.MemoryScope, timeout time.Duration) (*agentpb.MemoryScope, error) {
+	if done, err := scopeTerminal(id, created); done || err != nil {
+		return created, err
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	ticker := time.NewTicker(scopePollInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+				return nil, fmt.Errorf("timed out after %s waiting for scope %q to become active", timeout, id)
+			}
+			return nil, ctx.Err()
+		case <-ticker.C:
+		}
+
+		var out agentpb.GetScopeResponse
+		err := withRefresh(ctx, cl, creds, func(tok string) (int, error) {
+			return cl.getScope(ctx, tok, id, &out)
+		})
+		if err != nil {
+			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+				return nil, fmt.Errorf("timed out after %s waiting for scope %q to become active", timeout, id)
+			}
+			var ae *apiError
+			if errors.As(err, &ae) && ae.status == http.StatusNotFound {
+				continue
+			}
+			return nil, err
+		}
+		if done, err := scopeTerminal(id, out.GetScope()); done || err != nil {
+			return out.GetScope(), err
+		}
+	}
+}
+
+// scopeTerminal inspects a Create/Get scope response. ACTIVE is success; FAILED
+// returns an error carrying status_detail; PROVISIONING or unknown is not yet
+// terminal.
+func scopeTerminal(id string, scope *agentpb.MemoryScope) (bool, error) {
+	if scope == nil {
+		return false, nil
+	}
+	switch scope.GetStatus() {
+	case agentpb.AgentStatus_AGENT_STATUS_ACTIVE:
+		return true, nil
+	case agentpb.AgentStatus_AGENT_STATUS_FAILED:
+		detail := scope.GetStatusDetail()
+		if detail == "" {
+			detail = "no detail provided"
+		}
+		name := scope.GetScopeId()
+		if name == "" {
+			name = id
+		}
+		return true, fmt.Errorf("scope %q provisioning failed: %s", name, detail)
+	default:
+		return false, nil
+	}
 }
 
 func scopeGetCmd() *cobra.Command {

@@ -659,3 +659,50 @@ func TestTabInAValueKeepsColumnsAligned(t *testing.T) {
 		t.Errorf("values not shown as expected: %q", got)
 	}
 }
+
+func TestProtocolOutputIsLeafScoped(t *testing.T) {
+	root := &cobra.Command{Use: "jnh"}
+	mcpCmd := MCPCmd()
+	root.AddCommand(mcpCmd)
+
+	var connectCmd *cobra.Command
+	for _, sub := range mcpCmd.Commands() {
+		if sub.Name() == "connect" {
+			connectCmd = sub
+			break
+		}
+	}
+	if connectCmd == nil {
+		t.Fatal("jnh mcp connect subcommand not found")
+	}
+
+	// `jnh mcp -o json` and `jnh mcp -o table` are still refused as protocol output.
+	for _, fmtName := range []string{"json", "table"} {
+		resetPresentation(t)
+		params.Output = fmtName
+		err := ResolveOutput(mcpCmd)
+		var ce *cliError
+		if !errors.As(err, &ce) || ce.Reason() != ReasonProtocolOutput {
+			t.Fatalf("jnh mcp -o %s err = %v, want %s", fmtName, err, ReasonProtocolOutput)
+		}
+	}
+
+	// Child setup commands like `jnh mcp connect` do not inherit protocol output.
+	resetPresentation(t)
+	params.Output = "json"
+	if err := ResolveOutput(connectCmd); err != nil {
+		t.Fatalf("jnh mcp connect -o json was refused: %v", err)
+	}
+	if pres.format != FormatJSON || pres.protocol {
+		t.Fatalf("jnh mcp connect -o json presentation = %+v, want FormatJSON with protocol=false", pres)
+	}
+
+	resetPresentation(t)
+	params.Output = "table"
+	if err := ResolveOutput(connectCmd); err != nil {
+		t.Fatalf("jnh mcp connect -o table was refused: %v", err)
+	}
+	if pres.format != FormatTable || pres.protocol {
+		t.Fatalf("jnh mcp connect -o table presentation = %+v, want FormatTable with protocol=false", pres)
+	}
+}

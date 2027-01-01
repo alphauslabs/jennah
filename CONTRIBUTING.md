@@ -62,11 +62,14 @@ TEST_POSTGRES_DSN=\
 # Run Web Console tests, type checks, and production build
 cd app && npm ci && npm test && npx next typegen && npx tsc --noEmit && npm run build
 
-# Validate MkDocs documentation when editing docs/
+# Validate Zensical documentation when editing docs/
 make docs
 
 # Scan git history for secrets
 make secrets
+
+# Check for known vulnerabilities in reachable Go code
+make vuln
 ```
 
 ## Releasing and Tagging

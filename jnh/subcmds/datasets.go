@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"net/url"
 	"os"
 	"sort"
@@ -18,6 +19,10 @@ import (
 	"github.com/spf13/cobra"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
+
+// datasetPollInterval is how often `datasets create --wait` re-checks GetDataset.
+// A variable so unit tests can shorten it without sleeping two seconds per poll.
+var datasetPollInterval = 2 * time.Second
 
 // datasetListPageSize is the page size a `list` walk asks for when the caller
 // names none. The listing pages to exhaustion regardless; this only trades
@@ -70,7 +75,8 @@ tables; and read and write their rows.`,
 
 func datasetCreateCmd() *cobra.Command {
 	var name, location string
-	var withKey bool
+	var withKey, wait bool
+	var waitTimeout time.Duration
 	var keyScopes []string
 	cmd := &cobra.Command{
 		Use:   "create <dataset-id>",
@@ -80,7 +86,7 @@ func datasetCreateCmd() *cobra.Command {
 A dataset selects its own location at creation (see: jnh locations --surface
 datasets) and is fixed there for its lifetime. When the data-plane database for
 that location must be provisioned first, the dataset comes back PROVISIONING;
-poll with ` + "`jnh datasets get`" + ` until it is ACTIVE.
+pass --wait or poll with ` + "`jnh datasets get`" + ` until it is ACTIVE.
 
 Creating a dataset grants no access to it: dataset selectors live on roles and
 keys, so you must already reach this dataset id. --with-key mints a key that
@@ -123,7 +129,40 @@ when you want one that is not tied to creating a dataset.`,
 			}); err != nil {
 				return err
 			}
-			if err := printRecord(datasetView, out.GetDataset(), &out); err != nil {
+			ds := out.GetDataset()
+			if wait {
+				// Emit the one-time key secret BEFORE polling in table mode so a failed,
+				// timed-out, or interrupted wait never discards an already-minted secret.
+				keyPrinted := false
+				if withKey && pres.format == FormatTable {
+					printOneTimeKey(out.GetApiKeyId(), out.GetApiKeySecret())
+					keyPrinted = true
+				}
+				waited, waitErr := waitForDataset(ctx, cl, creds, args[0], ds, waitTimeout)
+				if waited != nil {
+					ds = waited
+					out.Dataset = waited
+				}
+				if waitErr != nil {
+					// In structured formats, still emit the CreateDatasetResponse carrying
+					// the one-time secret before exiting non-zero with the wait error.
+					if withKey && pres.format.structured() {
+						_ = printProto(&out)
+					}
+					return waitErr
+				}
+				if withKey && pres.format.structured() {
+					return printProto(&out)
+				}
+				if keyPrinted {
+					sectionBreak()
+				}
+				return printRecord(datasetView, ds, &out)
+			}
+			if withKey && pres.format.structured() {
+				return printProto(&out)
+			}
+			if err := printRecord(datasetView, ds, &out); err != nil {
 				return err
 			}
 			if withKey && pres.format == FormatTable {
@@ -139,7 +178,77 @@ when you want one that is not tied to creating a dataset.`,
 	cmd.Flags().StringVar(&location, "location", "", "location id (see `jnh locations --surface datasets`); platform default when empty")
 	cmd.Flags().BoolVar(&withKey, "with-key", false, "also mint an API key scoped to this dataset and print its one-time secret")
 	cmd.Flags().StringSliceVar(&keyScopes, "key-scope", nil, "permission for the --with-key key (repeatable); defaults to the member data-plane scope, which excludes datastore.schema:manage")
+	cmd.Flags().BoolVar(&wait, "wait", false, "wait for the dataset to finish provisioning (poll until ACTIVE/FAILED)")
+	cmd.Flags().DurationVar(&waitTimeout, "wait-timeout", 5*time.Minute, "how long --wait polls before giving up")
 	return cmd
+}
+
+// waitForDataset polls GetDataset until the dataset reaches a terminal status,
+// returning the final Dataset. created is inspected first so an already-terminal
+// dataset needs no polling. Transient NotFound responses are tolerated while
+// provisioning lands the catalog row.
+func waitForDataset(ctx context.Context, cl *apiClient, creds *Credentials, id string, created *datastorepb.Dataset, timeout time.Duration) (*datastorepb.Dataset, error) {
+	if done, err := datasetTerminal(id, created); done || err != nil {
+		return created, err
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	ticker := time.NewTicker(datasetPollInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+				return nil, fmt.Errorf("timed out after %s waiting for dataset %q to become active", timeout, id)
+			}
+			return nil, ctx.Err()
+		case <-ticker.C:
+		}
+
+		var out datastorepb.GetDatasetResponse
+		err := withRefresh(ctx, cl, creds, func(tok string) (int, error) {
+			return cl.getDataset(ctx, tok, id, &out)
+		})
+		if err != nil {
+			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+				return nil, fmt.Errorf("timed out after %s waiting for dataset %q to become active", timeout, id)
+			}
+			var ae *apiError
+			if errors.As(err, &ae) && ae.status == http.StatusNotFound {
+				continue
+			}
+			return nil, err
+		}
+		if done, err := datasetTerminal(id, out.GetDataset()); done || err != nil {
+			return out.GetDataset(), err
+		}
+	}
+}
+
+// datasetTerminal inspects a Create/Get dataset response. ACTIVE is success;
+// FAILED returns an error carrying status_detail; PROVISIONING or unknown is
+// not yet terminal.
+func datasetTerminal(id string, ds *datastorepb.Dataset) (bool, error) {
+	if ds == nil {
+		return false, nil
+	}
+	switch ds.GetStatus() {
+	case datastorepb.DatasetStatus_DATASET_STATUS_ACTIVE:
+		return true, nil
+	case datastorepb.DatasetStatus_DATASET_STATUS_FAILED:
+		detail := ds.GetStatusDetail()
+		if detail == "" {
+			detail = "no detail provided"
+		}
+		name := ds.GetDatasetId()
+		if name == "" {
+			name = id
+		}
+		return true, fmt.Errorf("dataset %q provisioning failed: %s", name, detail)
+	default:
+		return false, nil
+	}
 }
 
 func datasetGetCmd() *cobra.Command {

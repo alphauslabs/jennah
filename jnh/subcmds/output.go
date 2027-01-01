@@ -124,16 +124,13 @@ func protocolOutput() map[string]string {
 	return map[string]string{annotationProtocolOutput: "true"}
 }
 
-// hasProtocolOutput reports whether a command, or any command it sits under, is
-// marked as speaking a protocol. Inherited on the same terms as
-// hasNoStructuredOutput.
+// hasProtocolOutput reports whether the executed command itself is marked as
+// speaking a protocol on standard output. Unlike hasNoStructuredOutput, it is
+// not inherited by child commands: protocol-on-stdout is a property of the leaf
+// command that writes stdout (such as `jnh mcp`), never of setup helpers
+// grouped under it (such as `jnh mcp connect`).
 func hasProtocolOutput(cmd *cobra.Command) bool {
-	for c := cmd; c != nil; c = c.Parent() {
-		if c.Annotations[annotationProtocolOutput] != "" {
-			return true
-		}
-	}
-	return false
+	return cmd != nil && cmd.Annotations[annotationProtocolOutput] != ""
 }
 
 // MarkNoStructuredOutput applies the same marking to a command this package did

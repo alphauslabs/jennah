@@ -15,6 +15,7 @@ import (
 	gatewaypb "github.com/alphauslabs/jennah-sdk-go/jennah/gateway/v1"
 	"github.com/alphauslabs/jennah/jnh/params"
 	"github.com/spf13/cobra"
+	"google.golang.org/protobuf/proto"
 )
 
 // GatewayCmd manages enterprise LLM and MCP gateway policies, budgets, and
@@ -774,6 +775,7 @@ func gatewayEventsCmd() *cobra.Command {
 func gatewayUsageCmd() *cobra.Command {
 	var since, until, model, keyID, actorID, userID, month, rangePreset string
 	var allTime, daily, monthly, byUser, fresh bool
+	var top int
 	cmd := &cobra.Command{
 		Use:   "usage",
 		Short: "Show aggregated gateway request, token, and USD spend totals or time series",
@@ -787,6 +789,10 @@ func gatewayUsageCmd() *cobra.Command {
 			userID = strings.TrimSpace(userID)
 			model = strings.TrimSpace(model)
 			keyID = strings.TrimSpace(keyID)
+
+			if top < 0 {
+				return fmt.Errorf("--top must be 0 or greater, got %d", top)
+			}
 
 			if daily && monthly {
 				return refuse(ReasonConflictingFlags, "--daily and --monthly are mutually exclusive")
@@ -920,7 +926,11 @@ func gatewayUsageCmd() *cobra.Command {
 			if byUser {
 				return printListing(gatewayUserUsageView, out.GetByUser(), &out, listNotes{})
 			}
-			return printRecord(gatewayUsageView, &out, &out)
+			var keyLabels map[string]string
+			if !pres.projecting() && pres.format == FormatTable && len(out.GetByKey()) > 0 {
+				keyLabels = resolveGatewayKeyLabels(ctx, cl, creds)
+			}
+			return printGatewayUsage(&out, keyLabels, top)
 		},
 	}
 	f := cmd.Flags()
@@ -936,6 +946,7 @@ func gatewayUsageCmd() *cobra.Command {
 	f.StringVar(&userID, "user", "", "filter --daily or --monthly series by enterprise member user ID")
 	f.StringVar(&since, "since", "24h", "inclusive start time (duration like 24h, 7d, 30d, bare UTC date YYYY-MM-DD, or RFC3339)")
 	f.StringVar(&until, "until", "", "exclusive end time (bare UTC date YYYY-MM-DD, RFC3339, duration, or default now)")
+	f.IntVar(&top, "top", 10, "maximum rows to show in TOP CALLERS and TOP MODELS breakdown tables (0 for all; table mode only)")
 	f.BoolVar(&fresh, "fresh", false, "bypass server read cache and read directly from the database")
 	return cmd
 }
@@ -1104,7 +1115,29 @@ var gatewayStatusView = view[*gatewaypb.GetGatewayStatusResponse]{
 		{name: "otlpHttpEndpoint", header: "OTLP HTTP ENDPOINT", value: func(r *gatewaypb.GetGatewayStatusResponse) string { return dashIfEmpty(r.GetOtlpHttpEndpoint()) }},
 		{name: "gatewayTokens", header: "GATEWAY TOKENS", value: gatewayTokenCount},
 		{name: "otlpSinkTokens", header: "OTLP SINK TOKENS", value: otlpTokenCount},
+		{name: "monthlyGatewayEvents", header: "MONTHLY EVENTS", omitEmpty: true, value: gatewayMonthlyEvents},
+		{name: "auditStoragePaused", header: "AUDIT STORAGE PAUSED", omitEmpty: true, value: func(r *gatewaypb.GetGatewayStatusResponse) string {
+			if r.GetAuditStoragePaused() {
+				return "yes"
+			}
+			return ""
+		}},
+		{name: "bodyRedactionActive", header: "BODY REDACTION", value: func(r *gatewaypb.GetGatewayStatusResponse) string {
+			return yesNo(r.GetBodyRedactionActive())
+		}},
 	},
+}
+
+func gatewayMonthlyEvents(r *gatewaypb.GetGatewayStatusResponse) string {
+	used := r.GetMonthlyGatewayEventsUsed()
+	limit := r.GetMonthlyGatewayEventsLimit()
+	if limit > 0 {
+		return fmt.Sprintf("%d / %d", used, limit)
+	}
+	if used > 0 {
+		return strconv.FormatInt(used, 10)
+	}
+	return ""
 }
 
 // gatewayTokenCount is the enterprise's active gateway tokens against its
@@ -1235,12 +1268,139 @@ var gatewayUsageView = view[*gatewaypb.GetGatewayUsageResponse]{
 			return strconv.FormatInt(r.GetAllowedRequests(), 10)
 		}},
 		{name: "deniedRequests", header: "DENIED", value: func(r *gatewaypb.GetGatewayUsageResponse) string { return strconv.FormatInt(r.GetDeniedRequests(), 10) }},
+		{name: "errorRequests", header: "ERRORS", value: func(r *gatewaypb.GetGatewayUsageResponse) string { return strconv.FormatInt(r.GetErrorRequests(), 10) }},
 		{name: "totalTokens", header: "TOKENS", value: func(r *gatewaypb.GetGatewayUsageResponse) string { return strconv.FormatInt(r.GetTotalTokens(), 10) }},
+		{name: "inputTokens", header: "INPUT TOKENS", value: func(r *gatewaypb.GetGatewayUsageResponse) string { return strconv.FormatInt(r.GetInputTokens(), 10) }},
+		{name: "outputTokens", header: "OUTPUT TOKENS", value: func(r *gatewaypb.GetGatewayUsageResponse) string { return strconv.FormatInt(r.GetOutputTokens(), 10) }},
+		{name: "cachedTokens", header: "CACHED TOKENS", value: func(r *gatewaypb.GetGatewayUsageResponse) string { return strconv.FormatInt(r.GetCachedTokens(), 10) }},
 		{name: "usd", header: "ESTIMATED USD", value: func(r *gatewaypb.GetGatewayUsageResponse) string { return formatUSDMicros(r.GetUsdMicros()) }},
 		{name: "unpricedRequests", header: "UNPRICED", value: func(r *gatewaypb.GetGatewayUsageResponse) string {
 			return strconv.FormatInt(r.GetUnpricedRequests(), 10)
 		}},
 	},
+}
+
+func gatewayKeyUsageView(keyLabels map[string]string) view[*gatewaypb.GatewayKeyUsage] {
+	return view[*gatewaypb.GatewayKeyUsage]{
+		id: "keyId",
+		cols: []column[*gatewaypb.GatewayKeyUsage]{
+			{name: "keyId", header: "CALLER", value: func(k *gatewaypb.GatewayKeyUsage) string {
+				id := k.GetKeyId()
+				if label := keyLabels[id]; label != "" {
+					return label
+				}
+				return dashIfEmpty(id)
+			}},
+			{name: "requestCount", header: "REQUESTS", value: func(k *gatewaypb.GatewayKeyUsage) string { return strconv.FormatInt(k.GetRequestCount(), 10) }},
+			{name: "inputTokens", header: "INPUT TOKENS", value: func(k *gatewaypb.GatewayKeyUsage) string { return strconv.FormatInt(k.GetInputTokens(), 10) }},
+			{name: "outputTokens", header: "OUTPUT TOKENS", value: func(k *gatewaypb.GatewayKeyUsage) string { return strconv.FormatInt(k.GetOutputTokens(), 10) }},
+			{name: "usd", header: "ESTIMATED USD", value: func(k *gatewaypb.GatewayKeyUsage) string { return formatUSDMicros(k.GetUsdMicros()) }},
+			{name: "hasUnpriced", header: "UNPRICED", value: func(k *gatewaypb.GatewayKeyUsage) string { return yesNo(k.GetHasUnpriced()) }},
+		},
+	}
+}
+
+var gatewayModelUsageView = view[*gatewaypb.GatewayModelUsage]{
+	id: "model",
+	cols: []column[*gatewaypb.GatewayModelUsage]{
+		{name: "model", header: "MODEL", value: func(m *gatewaypb.GatewayModelUsage) string { return dashIfEmpty(m.GetModel()) }},
+		{name: "requestCount", header: "REQUESTS", value: func(m *gatewaypb.GatewayModelUsage) string { return strconv.FormatInt(m.GetRequestCount(), 10) }},
+		{name: "inputTokens", header: "INPUT TOKENS", value: func(m *gatewaypb.GatewayModelUsage) string { return strconv.FormatInt(m.GetInputTokens(), 10) }},
+		{name: "outputTokens", header: "OUTPUT TOKENS", value: func(m *gatewaypb.GatewayModelUsage) string { return strconv.FormatInt(m.GetOutputTokens(), 10) }},
+		{name: "usd", header: "ESTIMATED USD", value: func(m *gatewaypb.GatewayModelUsage) string { return formatUSDMicros(m.GetUsdMicros()) }},
+		{name: "hasUnpriced", header: "UNPRICED", value: func(m *gatewaypb.GatewayModelUsage) string { return yesNo(m.GetHasUnpriced()) }},
+	},
+}
+
+// resolveGatewayKeyLabels performs a best-effort API key listing so TOP CALLERS
+// can show human labels (with " (revoked)" when revoked) instead of opaque key
+// IDs. Any error (such as lacking auth.apikeys:read) is ignored silently.
+func resolveGatewayKeyLabels(ctx context.Context, cl *apiClient, creds *Credentials) map[string]string {
+	keys, err := walkAPIKeys(ctx, cl, creds, apiKeyListPageSize)
+	if err != nil || len(keys) == 0 {
+		return nil
+	}
+	labels := make(map[string]string, len(keys))
+	for _, k := range keys {
+		id := k.GetKeyId()
+		if id == "" {
+			continue
+		}
+		label := strings.TrimSpace(k.GetLabel())
+		if label == "" {
+			if k.GetRevokedAt() == nil {
+				continue
+			}
+			label = id
+		}
+		if k.GetRevokedAt() != nil {
+			label += " (revoked)"
+		}
+		labels[id] = label
+	}
+	return labels
+}
+
+func capTop[T any](rows []T, top int) []T {
+	if top > 0 && len(rows) > top {
+		return rows[:top]
+	}
+	return rows
+}
+
+func printGatewayUsage(out *gatewaypb.GetGatewayUsageResponse, keyLabels map[string]string, top int) error {
+	if pres.projecting() {
+		return printRecord(gatewayUsageView, out, out)
+	}
+	switch pres.format {
+	case FormatJSON:
+		return printProto(out)
+	case FormatNDJSON:
+		bare, ok := proto.Clone(out).(*gatewaypb.GetGatewayUsageResponse)
+		if !ok {
+			bare = out
+		}
+		bare.ByModel = nil
+		bare.ByKey = nil
+		bare.ByGateway = nil
+		bare.ByActor = nil
+		bare.ByUser = nil
+		if err := streamTagged("usage", []*gatewaypb.GetGatewayUsageResponse{bare}); err != nil {
+			return err
+		}
+		if err := streamTagged("keyUsage", out.GetByKey()); err != nil {
+			return err
+		}
+		if err := streamTagged("modelUsage", out.GetByModel()); err != nil {
+			return err
+		}
+		if err := streamTagged("gatewayUsage", out.GetByGateway()); err != nil {
+			return err
+		}
+		if err := streamTagged("actorUsage", out.GetByActor()); err != nil {
+			return err
+		}
+		return streamTagged("userUsage", out.GetByUser())
+	}
+
+	if err := printRecord(gatewayUsageView, out, out); err != nil {
+		return err
+	}
+	if byKey := capTop(out.GetByKey(), top); len(byKey) > 0 {
+		sectionBreak()
+		fmt.Fprintln(stdout, "TOP CALLERS")
+		if err := printListing(gatewayKeyUsageView(keyLabels), byKey, out, listNotes{}); err != nil {
+			return err
+		}
+	}
+	if byModel := capTop(out.GetByModel(), top); len(byModel) > 0 {
+		sectionBreak()
+		fmt.Fprintln(stdout, "TOP MODELS")
+		if err := printListing(gatewayModelUsageView, byModel, out, listNotes{}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 var gatewayUserUsageView = view[*gatewaypb.GatewayUserUsage]{
