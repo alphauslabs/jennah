@@ -489,7 +489,7 @@ export default function GraphCanvas({
               markerHeight="6"
               orient="auto-start-reverse"
             >
-              <path d="M 0 1 L 10 5 L 0 9 z" fill="#aeb5c0" />
+              <path d="M 0 1 L 10 5 L 0 9 z" style={{ fill: "var(--graph-arrow)" }} />
             </marker>
             <marker
               id="jnh-arrow-hi"
@@ -514,7 +514,7 @@ export default function GraphCanvas({
                   <path
                     d={geo.path}
                     fill="none"
-                    style={{ stroke: on ? "var(--accent-strong)" : "#c3c9d2" }}
+                    style={{ stroke: on ? "var(--accent-strong)" : "var(--graph-edge)" }}
                     strokeWidth={on ? 2 : 1.3}
                     markerEnd={on ? "url(#jnh-arrow-hi)" : "url(#jnh-arrow)"}
                   />
@@ -557,8 +557,10 @@ export default function GraphCanvas({
                   {isSel && <circle className="mem-node-ring" r={n.r + 5} />}
                   <circle
                     r={n.r}
-                    fill={n.real ? c.fill : "#ffffff"}
-                    stroke={n.real ? c.stroke : "#b9bfc9"}
+                    style={{
+                      fill: n.real ? c.fill : "var(--card)",
+                      stroke: n.real ? c.stroke : "var(--graph-edge)",
+                    }}
                     strokeWidth={n.real ? 1.6 : 1.2}
                     strokeDasharray={n.real ? undefined : "3 3"}
                   />
@@ -569,7 +571,7 @@ export default function GraphCanvas({
                     className="mem-node-label"
                     y={n.r + 12}
                     textAnchor="middle"
-                    fill={n.real ? c.ink : "#6b7280"}
+                    style={{ fill: n.real ? c.ink : "var(--muted)" }}
                   >
                     {n.label || shortId(n.id, 14)}
                   </text>

@@ -70,7 +70,7 @@ function stateDotColor(state: TopologyGatewayNode["state"]): string {
       return "#9ca3af";
     case "never":
     case "preview":
-      return "#ffffff";
+      return "var(--card)";
   }
 }
 
@@ -84,7 +84,7 @@ function stateDotStroke(state: TopologyGatewayNode["state"]): string {
       return "#6b7280";
     case "never":
     case "preview":
-      return "#9ca3af";
+      return "var(--muted)";
   }
 }
 
@@ -300,7 +300,7 @@ export default function GatewayTopology(props: Props) {
               markerHeight="6"
               orient="auto"
             >
-              <path d="M 0 1 L 10 5 L 0 9 z" fill="#7e6410" />
+              <path d="M 0 1 L 10 5 L 0 9 z" style={{ fill: "var(--accent-strong)" }} />
             </marker>
             <marker
               id="gw-topo-arrow-otlp"
@@ -311,7 +311,7 @@ export default function GatewayTopology(props: Props) {
               markerHeight="6"
               orient="auto"
             >
-              <path d="M 0 1 L 10 5 L 0 9 z" fill="#1d5fbf" />
+              <path d="M 0 1 L 10 5 L 0 9 z" style={{ fill: "var(--info-ink)" }} />
             </marker>
           </defs>
 
@@ -524,8 +524,10 @@ export default function GatewayTopology(props: Props) {
                   cx={g.x + 16}
                   cy={g.y + 22}
                   r={4.5}
-                  fill={stateDotColor(g.state)}
-                  stroke={stateDotStroke(g.state)}
+                  style={{
+                    fill: stateDotColor(g.state),
+                    stroke: stateDotStroke(g.state),
+                  }}
                   strokeWidth={1.5}
                 />
                 <text x={g.x + 28} y={g.y + 26} className="gw-topo-gw-name">
