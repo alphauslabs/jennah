@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import type { Location } from "@/lib/backend";
 import FormDialog from "@/components/FormDialog";
+import Select from "@/components/Select";
 import { showToast } from "@/lib/toast";
 
 // Maps the BFF's machine-readable `code` (see app/api/agents/route.ts) to a
@@ -152,25 +153,26 @@ export default function CreateAgent({
                   Region <span className="muted">(optional)</span>
                 </span>
                 {hasRegions ? (
-                  <select
-                    className="input"
+                  <Select
+                    aria-label="Region"
                     value={region}
-                    onChange={(e) => setRegion(e.target.value)}
-                  >
-                    <option value="">
-                      {defaultRegion
-                        ? `Default region (${defaultRegion})`
-                        : "Default region"}
-                    </option>
-                    {regions.map((r) => {
-                      const label = r.description ? `${r.id} - ${r.description}` : r.id;
-                      return (
-                        <option key={r.id} value={r.id}>
-                          {r.agents?.isDefault ? `${label} (default)` : label}
-                        </option>
-                      );
-                    })}
-                  </select>
+                    onChange={setRegion}
+                    options={[
+                      {
+                        value: "",
+                        label: defaultRegion
+                          ? `Default region (${defaultRegion})`
+                          : "Default region",
+                      },
+                      ...regions.map((r) => {
+                        const base = r.description ? `${r.id} - ${r.description}` : r.id;
+                        return {
+                          value: r.id,
+                          label: r.agents?.isDefault ? `${base} (default)` : base,
+                        };
+                      }),
+                    ]}
+                  />
                 ) : (
                   <input
                     className="input"

@@ -1,6 +1,7 @@
 "use client";
 
 import { useLayoutEffect, useRef, useState } from "react";
+import Select from "@/components/Select";
 import {
   computeUsageChartLayout,
   formatTokenCount,
@@ -111,20 +112,18 @@ export default function GatewayUsageChart({
         </div>
         <div className="gw-chart-controls">
           {!compact && users && users.length > 0 && onUserFilterChange && (
-            <select
-              className="input gw-users-select"
+            <Select
+              size="small"
+              className="gw-users-select"
               aria-label="Filter chart by user"
               value={selectedUserKey}
               disabled={loading}
-              onChange={(e) => onUserFilterChange(e.target.value)}
-            >
-              <option value="">All users</option>
-              {users.map((u) => (
-                <option key={u.userKey} value={u.userKey}>
-                  {u.displayName}
-                </option>
-              ))}
-            </select>
+              onChange={onUserFilterChange}
+              options={[
+                { value: "", label: "All users" },
+                ...users.map((u) => ({ value: u.userKey, label: u.displayName })),
+              ]}
+            />
           )}
           <div className="gw-chart-toggle" role="group" aria-label="Chart granularity">
             {(["daily", "monthly"] as const).map((g) => (

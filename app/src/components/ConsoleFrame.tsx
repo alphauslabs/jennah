@@ -1,24 +1,55 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { serializeSidebarCookie } from "@/lib/sidebar";
+import {
+  commandPaletteShortcutLabel,
+  isApplePlatform,
+} from "@/lib/command-palette";
 import SearchShortcut from "@/components/SearchShortcut";
+import CommandPalette, {
+  type PaletteEnterprise,
+  type PaletteNavItem,
+} from "@/components/CommandPalette";
+import Tooltip, { SidebarCollapsedProvider } from "@/components/Tooltip";
 
 export default function ConsoleFrame({
   initialCollapsed,
   wide,
   nav,
   footer,
+  paletteNavItems = [],
+  activeNavId = "",
+  paletteEnterprises = [],
+  activeEnterpriseId = "",
   children,
 }: {
   initialCollapsed: boolean;
   wide?: boolean;
   nav: React.ReactNode;
   footer: React.ReactNode;
+  paletteNavItems?: readonly PaletteNavItem[];
+  activeNavId?: string;
+  paletteEnterprises?: readonly PaletteEnterprise[];
+  activeEnterpriseId?: string;
   children: React.ReactNode;
 }) {
   const [collapsed, setCollapsed] = useState(initialCollapsed);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [shortcut, setShortcut] = useState({
+    badge: "⌘K",
+    tooltip: "Quick jump (⌘K / Ctrl+K)",
+  });
+
+  useEffect(() => {
+    const navObj = navigator as Navigator & { userAgentData?: { platform?: string } };
+    const apple = isApplePlatform(
+      navObj.userAgentData?.platform || navigator.platform,
+      navigator.userAgent,
+    );
+    setShortcut(commandPaletteShortcutLabel(apple));
+  }, []);
 
   function toggle() {
     const next = !collapsed;
@@ -38,28 +69,29 @@ export default function ConsoleFrame({
         <div className="sidebar-brand">
           <span className="brand-mark" aria-hidden="true" />
           <span className="brand-name">Jennah</span>
-          <button
-            type="button"
-            className="sidebar-toggle"
-            aria-label={label}
-            aria-expanded={!collapsed}
-            title={label}
-            onClick={toggle}
-          >
-            <svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.75"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
+          <Tooltip content={label} side="right">
+            <button
+              type="button"
+              className="sidebar-toggle"
+              aria-label={label}
+              aria-expanded={!collapsed}
+              onClick={toggle}
             >
-              <rect x="3" y="4" width="18" height="16" rx="2" />
-              <path d="M9 4v16" />
-              {collapsed ? <path d="M14 9l3 3-3 3" /> : <path d="M16 9l-3 3 3 3" />}
-            </svg>
-          </button>
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.75"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <rect x="3" y="4" width="18" height="16" rx="2" />
+                <path d="M9 4v16" />
+                {collapsed ? <path d="M14 9l3 3-3 3" /> : <path d="M16 9l-3 3 3 3" />}
+              </svg>
+            </button>
+          </Tooltip>
           <button
             type="button"
             className="mobile-nav-toggle"
@@ -93,19 +125,61 @@ export default function ConsoleFrame({
           </button>
         </div>
 
-        <div
-          className="sidebar-nav-wrap"
-          onClick={(e) => {
-            if ((e.target as HTMLElement | null)?.closest("a")) setMobileOpen(false);
-          }}
-        >
-          {nav}
+        <div className="sidebar-cmd-wrap">
+          <Tooltip content={shortcut.tooltip} side="right" disabled={!collapsed}>
+            <button
+              type="button"
+              className="sidebar-cmd-btn"
+              aria-label="Open command palette"
+              aria-keyshortcuts="Meta+K Control+K"
+              onClick={() => {
+                setMobileOpen(false);
+                setPaletteOpen(true);
+              }}
+            >
+              <svg
+                className="nav-icon"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.75"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <circle cx="11" cy="11" r="7" />
+                <path d="M21 21l-4.35-4.35" />
+              </svg>
+              <span className="sidebar-cmd-label">Quick jump…</span>
+              <kbd className="cmd-kbd sidebar-cmd-kbd">{shortcut.badge}</kbd>
+            </button>
+          </Tooltip>
         </div>
-        {footer}
+
+        <SidebarCollapsedProvider collapsed={collapsed}>
+          <div
+            className="sidebar-nav-wrap"
+            onClick={(e) => {
+              if ((e.target as HTMLElement | null)?.closest("a")) setMobileOpen(false);
+            }}
+          >
+            {nav}
+          </div>
+          {footer}
+        </SidebarCollapsedProvider>
       </aside>
 
       <main className={wide ? "content wide" : "content"}>{children}</main>
       <SearchShortcut />
+      <CommandPalette
+        open={paletteOpen}
+        onOpenChange={setPaletteOpen}
+        navItems={paletteNavItems}
+        activeNavId={activeNavId}
+        enterprises={paletteEnterprises}
+        activeEnterpriseId={activeEnterpriseId}
+        shortcutBadge={shortcut.badge}
+      />
     </div>
   );
 }

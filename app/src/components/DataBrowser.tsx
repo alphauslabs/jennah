@@ -13,6 +13,8 @@ import {
   type Value,
 } from "@/lib/datastore";
 import LocalTime from "./LocalTime";
+import Select from "@/components/Select";
+import Tooltip from "@/components/Tooltip";
 import type { Schema, Table } from "./DatasetSchema";
 
 // Row is one result row: logical column name -> wire Value.
@@ -279,11 +281,12 @@ export default function DataBrowser({
       <form onSubmit={run} className="ds-query">
         <label className="field">
           <span className="field-label">Table</span>
-          <select
-            className="input"
+          <Select
+            aria-label="Table"
             value={tableName}
-            onChange={(e) => {
-              setTableName(e.target.value);
+            options={tables.map((t) => ({ value: t.name, label: t.name }))}
+            onChange={(nextTable) => {
+              setTableName(nextTable);
               // A filter names a column of the table it was written against, so it
               // cannot survive the switch: keeping it would send a column the new
               // table's catalog does not hold.
@@ -294,13 +297,7 @@ export default function DataBrowser({
               setMatches(null);
               setPageToken("");
             }}
-          >
-            {tables.map((t) => (
-              <option key={t.name} value={t.name}>
-                {t.name}
-              </option>
-            ))}
-          </select>
+          />
         </label>
 
         {table && (
@@ -314,48 +311,43 @@ export default function DataBrowser({
         <div className="ds-query-row">
           <label className="field" style={{ flex: 1 }}>
             <span className="field-label">Order by</span>
-            <select
-              className="input"
+            <Select
+              aria-label="Order by"
               value={orderColumn}
-              onChange={(e) => setOrderColumn(e.target.value)}
-            >
-              <option value="">
-                {table && table.primaryKey.length > 0
-                  ? `Primary key: ${table.primaryKey.join(", ")} (default)`
-                  : "Primary key (default)"}
-              </option>
-              {gridColumns.map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
-            </select>
+              onChange={setOrderColumn}
+              options={[
+                {
+                  value: "",
+                  label:
+                    table && table.primaryKey.length > 0
+                      ? `Primary key: ${table.primaryKey.join(", ")} (default)`
+                      : "Primary key (default)",
+                },
+                ...gridColumns.map((c) => ({ value: c, label: c })),
+              ]}
+            />
           </label>
           <label className="field" style={{ width: 140 }}>
             <span className="field-label">Direction</span>
-            <select
-              className="input"
+            <Select
+              aria-label="Sort direction"
               value={orderDesc ? "desc" : "asc"}
-              onChange={(e) => setOrderDesc(e.target.value === "desc")}
+              onChange={(v) => setOrderDesc(v === "desc")}
               disabled={!orderColumn}
-            >
-              <option value="asc">Ascending</option>
-              <option value="desc">Descending</option>
-            </select>
+              options={[
+                { value: "asc", label: "Ascending" },
+                { value: "desc", label: "Descending" },
+              ]}
+            />
           </label>
           <label className="field" style={{ width: 120 }}>
             <span className="field-label">Rows</span>
-            <select
-              className="input"
-              value={limit}
-              onChange={(e) => setLimit(Number(e.target.value))}
-            >
-              {LIMITS.map((n) => (
-                <option key={n} value={n}>
-                  {n}
-                </option>
-              ))}
-            </select>
+            <Select
+              aria-label="Max rows"
+              value={String(limit)}
+              onChange={(v) => setLimit(Number(v))}
+              options={LIMITS.map((n) => ({ value: String(n), label: String(n) }))}
+            />
           </label>
         </div>
 
@@ -445,17 +437,12 @@ export default function DataBrowser({
             {searchable.length > 1 && (
               <label className="field" style={{ width: 200 }}>
                 <span className="field-label">Vector column</span>
-                <select
-                  className="input"
+                <Select
+                  aria-label="Vector column"
                   value={vectorColumn || searchable[0].name}
-                  onChange={(e) => setVectorColumn(e.target.value)}
-                >
-                  {searchable.map((c) => (
-                    <option key={c.name} value={c.name}>
-                      {c.name}
-                    </option>
-                  ))}
-                </select>
+                  onChange={setVectorColumn}
+                  options={searchable.map((c) => ({ value: c.name, label: c.name }))}
+                />
               </label>
             )}
           </div>
@@ -519,31 +506,26 @@ function FilterRows({
         const col = table.columns.find((c) => c.name === f.column);
         return (
           <div className="ds-query-row" key={f.id}>
-            <select
-              className="input"
+            <Select
+              aria-label="Filter column"
               value={f.column}
-              onChange={(e) => update(f.id, { column: e.target.value, text: "" })}
+              onChange={(v) => update(f.id, { column: v, text: "" })}
               style={{ flex: 1 }}
-            >
-              <option value="">Choose a column</option>
-              {columns.map((c) => (
-                <option key={c.name} value={c.name}>
-                  {c.name} ({columnTypeLabel(c.type)})
-                </option>
-              ))}
-            </select>
-            <select
-              className="input"
+              options={[
+                { value: "", label: "Choose a column" },
+                ...columns.map((c) => ({
+                  value: c.name,
+                  label: `${c.name} (${columnTypeLabel(c.type)})`,
+                })),
+              ]}
+            />
+            <Select
+              aria-label="Filter operator"
               value={f.operator}
-              onChange={(e) => update(f.id, { operator: e.target.value })}
+              onChange={(v) => update(f.id, { operator: v })}
               style={{ width: 90 }}
-            >
-              {OPERATORS.map((o) => (
-                <option key={o.value} value={o.value}>
-                  {o.label}
-                </option>
-              ))}
-            </select>
+              options={OPERATORS}
+            />
             <input
               className="input"
               value={f.text}
@@ -674,32 +656,33 @@ function EmbeddingState({ row, table }: { row: Row; table: Table }) {
     const tokens = renderValue(row[names.tokenCount]);
     if (flag === undefined || renderValue(flag) === null) {
       parts.push(
-        <span key={c.name} className="tag" title={`${c.name}: not measured`}>
-          not measured
-        </span>,
+        <Tooltip key={c.name} content={`${c.name}: not measured`}>
+          <span className="tag">not measured</span>
+        </Tooltip>,
       );
       continue;
     }
     if (truthyValue(flag)) {
       parts.push(
-        <span
+        <Tooltip
           key={c.name}
-          className="status status-failed"
-          title={
+          content={
             tokens
               ? `${c.name}: the model counted ${tokens} tokens in the content it was given, which exceeds its input limit. Split the source and re-commit.`
               : `${c.name}: the embedding was truncated`
           }
         >
-          truncated{tokens ? ` (${tokens} tokens)` : ""}
-        </span>,
+          <span className="status status-failed">
+            truncated{tokens ? ` (${tokens} tokens)` : ""}
+          </span>
+        </Tooltip>,
       );
       continue;
     }
     parts.push(
-      <span key={c.name} className="status status-active" title={`${c.name}: complete`}>
-        complete
-      </span>,
+      <Tooltip key={c.name} content={`${c.name}: complete`}>
+        <span className="status status-active">complete</span>
+      </Tooltip>,
     );
   }
   if (parts.length === 0) return <span className="muted">-</span>;

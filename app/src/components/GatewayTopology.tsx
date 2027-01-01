@@ -2,6 +2,7 @@
 
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import LocalTime from "@/components/LocalTime";
+import Tooltip from "@/components/Tooltip";
 import { searchEscapeAction } from "@/lib/shortcuts";
 import {
   callerLabel,
@@ -416,39 +417,40 @@ export default function GatewayTopology(props: Props) {
                 ? `${c.label} (revoked API key)`
                 : c.label;
             return (
-              <g
-                key={c.id}
-                className={`gw-topo-ep is-caller${isDim ? " is-dim" : ""}${isOn ? " is-on" : ""}${isClickable ? " is-clickable" : ""}${isSel ? " is-sel" : ""}${c.kind === "placeholder" || c.kind === "overflow" ? " is-soft" : ""}`}
-                tabIndex={isClickable ? 0 : undefined}
-                role={isClickable ? "button" : undefined}
-                aria-pressed={isClickable ? isSel : undefined}
-                onPointerEnter={interactive ? () => setHoveredId(c.id) : undefined}
-                onPointerLeave={interactive ? () => setHoveredId((h) => (h === c.id ? null : h)) : undefined}
-                onClick={
-                  isClickable
-                    ? (ev) => {
-                        ev.stopPropagation();
-                        setSelectedId((cur) => (cur === c.id ? null : c.id));
-                      }
-                    : undefined
-                }
-                onKeyDown={
-                  isClickable
-                    ? (ev) => {
-                        if (ev.key === "Enter" || ev.key === " ") {
-                          ev.preventDefault();
+              <Tooltip key={c.id} content={titleText} side="top" disabled={!interactive}>
+                <g
+                  className={`gw-topo-ep is-caller${isDim ? " is-dim" : ""}${isOn ? " is-on" : ""}${isClickable ? " is-clickable" : ""}${isSel ? " is-sel" : ""}${c.kind === "placeholder" || c.kind === "overflow" ? " is-soft" : ""}`}
+                  tabIndex={isClickable ? 0 : undefined}
+                  role={isClickable ? "button" : undefined}
+                  aria-label={isClickable ? titleText : undefined}
+                  aria-pressed={isClickable ? isSel : undefined}
+                  onPointerEnter={interactive ? () => setHoveredId(c.id) : undefined}
+                  onPointerLeave={interactive ? () => setHoveredId((h) => (h === c.id ? null : h)) : undefined}
+                  onClick={
+                    isClickable
+                      ? (ev) => {
+                          ev.stopPropagation();
                           setSelectedId((cur) => (cur === c.id ? null : c.id));
                         }
-                      }
-                    : undefined
-                }
-              >
-                <title>{titleText}</title>
-                <rect x={c.x} y={c.y} width={c.w} height={c.h} rx={7} className="gw-topo-ep-rect" />
-                <text x={c.x + 12} y={c.cy + 4} className="gw-topo-ep-text">
-                  {truncateLabel(c.revoked ? `${c.label} (revoked)` : c.label, maxChars)}
-                </text>
-              </g>
+                      : undefined
+                  }
+                  onKeyDown={
+                    isClickable
+                      ? (ev) => {
+                          if (ev.key === "Enter" || ev.key === " ") {
+                            ev.preventDefault();
+                            setSelectedId((cur) => (cur === c.id ? null : c.id));
+                          }
+                        }
+                      : undefined
+                  }
+                >
+                  <rect x={c.x} y={c.y} width={c.w} height={c.h} rx={7} className="gw-topo-ep-rect" />
+                  <text x={c.x + 12} y={c.cy + 4} className="gw-topo-ep-text">
+                    {truncateLabel(c.revoked ? `${c.label} (revoked)` : c.label, maxChars)}
+                  </text>
+                </g>
+              </Tooltip>
             );
           })}
 
@@ -460,40 +462,42 @@ export default function GatewayTopology(props: Props) {
             const isOn = isSel || (Boolean(focus) && focus!.epIds.has(t.id));
             const interactive = t.kind !== "placeholder";
             const maxChars = Math.max(18, Math.floor((t.w - 24) / 7.2));
+            const titleText = isClickable ? `${t.label} (click to view all)` : t.label;
             return (
-              <g
-                key={t.id}
-                className={`gw-topo-ep${isDim ? " is-dim" : ""}${isOn ? " is-on" : ""}${isClickable ? " is-clickable" : ""}${isSel ? " is-sel" : ""}${t.kind === "mcp" ? " is-mcp" : ""}${t.kind === "placeholder" || t.kind === "overflow" ? " is-soft" : ""}`}
-                tabIndex={isClickable ? 0 : undefined}
-                role={isClickable ? "button" : undefined}
-                aria-pressed={isClickable ? isSel : undefined}
-                onPointerEnter={interactive ? () => setHoveredId(t.id) : undefined}
-                onPointerLeave={interactive ? () => setHoveredId((h) => (h === t.id ? null : h)) : undefined}
-                onClick={
-                  isClickable
-                    ? (ev) => {
-                        ev.stopPropagation();
-                        setSelectedId((cur) => (cur === t.id ? null : t.id));
-                      }
-                    : undefined
-                }
-                onKeyDown={
-                  isClickable
-                    ? (ev) => {
-                        if (ev.key === "Enter" || ev.key === " ") {
-                          ev.preventDefault();
+              <Tooltip key={t.id} content={titleText} side="top" disabled={!interactive}>
+                <g
+                  className={`gw-topo-ep${isDim ? " is-dim" : ""}${isOn ? " is-on" : ""}${isClickable ? " is-clickable" : ""}${isSel ? " is-sel" : ""}${t.kind === "mcp" ? " is-mcp" : ""}${t.kind === "placeholder" || t.kind === "overflow" ? " is-soft" : ""}`}
+                  tabIndex={isClickable ? 0 : undefined}
+                  role={isClickable ? "button" : undefined}
+                  aria-label={isClickable ? titleText : undefined}
+                  aria-pressed={isClickable ? isSel : undefined}
+                  onPointerEnter={interactive ? () => setHoveredId(t.id) : undefined}
+                  onPointerLeave={interactive ? () => setHoveredId((h) => (h === t.id ? null : h)) : undefined}
+                  onClick={
+                    isClickable
+                      ? (ev) => {
+                          ev.stopPropagation();
                           setSelectedId((cur) => (cur === t.id ? null : t.id));
                         }
-                      }
-                    : undefined
-                }
-              >
-                <title>{isClickable ? `${t.label} (click to view all)` : t.label}</title>
-                <rect x={t.x} y={t.y} width={t.w} height={t.h} rx={7} className="gw-topo-ep-rect" />
-                <text x={t.x + 12} y={t.cy + 4} className="gw-topo-ep-text">
-                  {truncateLabel(t.label, maxChars)}
-                </text>
-              </g>
+                      : undefined
+                  }
+                  onKeyDown={
+                    isClickable
+                      ? (ev) => {
+                          if (ev.key === "Enter" || ev.key === " ") {
+                            ev.preventDefault();
+                            setSelectedId((cur) => (cur === t.id ? null : t.id));
+                          }
+                        }
+                      : undefined
+                  }
+                >
+                  <rect x={t.x} y={t.y} width={t.w} height={t.h} rx={7} className="gw-topo-ep-rect" />
+                  <text x={t.x + 12} y={t.cy + 4} className="gw-topo-ep-text">
+                    {truncateLabel(t.label, maxChars)}
+                  </text>
+                </g>
+              </Tooltip>
             );
           })}
 
@@ -508,75 +512,76 @@ export default function GatewayTopology(props: Props) {
             const badgeText = isOtlp ? "OTLP only" : "enforced";
             const badgeW = isOtlp ? 58 : 54;
             const badgeX = g.x + g.w - badgeW - 10;
+            const tooltipText = `${g.name}${g.last4 ? ` (...${g.last4})` : ""}${!isOtlp && g.lastSeenVersion ? ` (${formatGatewayVersion(g.lastSeenVersion)})` : ""} - ${badgeText}, ${g.state}`;
             return (
-              <g
-                key={g.id}
-                className={`gw-topo-gw is-${g.state}${isOtlp ? " is-otlp" : ""}${isDim ? " is-dim" : ""}${isOn ? " is-on" : ""}${isSel ? " is-sel" : ""}`}
-                tabIndex={0}
-                role="button"
-                aria-label={`${g.name} ${isOtlp ? "OTLP sink" : "gateway"}, ${g.state}, ${gatewaySummaryLine(g)}`}
-                aria-pressed={isSel}
-                onPointerEnter={() => setHoveredId(g.id)}
-                onPointerLeave={() => setHoveredId((h) => (h === g.id ? null : h))}
-                onClick={(ev) => {
-                  ev.stopPropagation();
-                  setSelectedId((cur) => (cur === g.id ? null : g.id));
-                }}
-                onKeyDown={(ev) => {
-                  if (ev.key === "Enter" || ev.key === " ") {
-                    ev.preventDefault();
+              <Tooltip key={g.id} content={tooltipText} side="top">
+                <g
+                  className={`gw-topo-gw is-${g.state}${isOtlp ? " is-otlp" : ""}${isDim ? " is-dim" : ""}${isOn ? " is-on" : ""}${isSel ? " is-sel" : ""}`}
+                  tabIndex={0}
+                  role="button"
+                  aria-label={`${g.name} ${isOtlp ? "OTLP sink" : "gateway"}, ${g.state}, ${gatewaySummaryLine(g)}`}
+                  aria-pressed={isSel}
+                  onPointerEnter={() => setHoveredId(g.id)}
+                  onPointerLeave={() => setHoveredId((h) => (h === g.id ? null : h))}
+                  onClick={(ev) => {
+                    ev.stopPropagation();
                     setSelectedId((cur) => (cur === g.id ? null : g.id));
-                  }
-                }}
-              >
-                <title>{`${g.name}${g.last4 ? ` (...${g.last4})` : ""}${!isOtlp && g.lastSeenVersion ? ` (${formatGatewayVersion(g.lastSeenVersion)})` : ""} - ${badgeText}, ${g.state}`}</title>
-                <rect x={g.x} y={g.y} width={g.w} height={g.h} rx={9} className="gw-topo-gw-rect" />
-                <circle
-                  cx={g.x + 16}
-                  cy={g.y + 22}
-                  r={4.5}
-                  style={{
-                    fill: stateDotColor(g.state),
-                    stroke: stateDotStroke(g.state),
                   }}
-                  strokeWidth={1.5}
-                />
-                <text x={g.x + 28} y={g.y + 26} className="gw-topo-gw-name">
-                  {truncateLabel(g.name, maxNameChars)}
-                </text>
-                <rect
-                  x={badgeX}
-                  y={g.y + 12}
-                  width={badgeW}
-                  height={16}
-                  rx={8}
-                  className={`gw-topo-kind-bg${isOtlp ? " is-otlp" : ""}`}
-                />
-                <text
-                  x={badgeX + badgeW / 2}
-                  y={g.y + 23}
-                  textAnchor="middle"
-                  className={`gw-topo-kind-pill${isOtlp ? " is-otlp" : ""}`}
+                  onKeyDown={(ev) => {
+                    if (ev.key === "Enter" || ev.key === " ") {
+                      ev.preventDefault();
+                      setSelectedId((cur) => (cur === g.id ? null : g.id));
+                    }
+                  }}
                 >
-                  {badgeText}
-                </text>
-                <text x={g.x + 14} y={g.y + 49} className="gw-topo-gw-meta">
-                  {gatewaySummaryLine(g)}
-                </text>
-                {issueCount > 0 && g.state === "active" ? (
-                  <text x={g.x + g.w - 12} y={g.y + 49} textAnchor="end" className="gw-topo-gw-alert">
-                    {g.deniedRequests > 0 ? `${g.deniedRequests} denied` : `${g.errorRequests} err`}
+                  <rect x={g.x} y={g.y} width={g.w} height={g.h} rx={9} className="gw-topo-gw-rect" />
+                  <circle
+                    cx={g.x + 16}
+                    cy={g.y + 22}
+                    r={4.5}
+                    style={{
+                      fill: stateDotColor(g.state),
+                      stroke: stateDotStroke(g.state),
+                    }}
+                    strokeWidth={1.5}
+                  />
+                  <text x={g.x + 28} y={g.y + 26} className="gw-topo-gw-name">
+                    {truncateLabel(g.name, maxNameChars)}
                   </text>
-                ) : g.last4 ? (
-                  <text x={g.x + g.w - 12} y={g.y + 49} textAnchor="end" className="gw-topo-gw-suffix">
-                    ...{g.last4}
+                  <rect
+                    x={badgeX}
+                    y={g.y + 12}
+                    width={badgeW}
+                    height={16}
+                    rx={8}
+                    className={`gw-topo-kind-bg${isOtlp ? " is-otlp" : ""}`}
+                  />
+                  <text
+                    x={badgeX + badgeW / 2}
+                    y={g.y + 23}
+                    textAnchor="middle"
+                    className={`gw-topo-kind-pill${isOtlp ? " is-otlp" : ""}`}
+                  >
+                    {badgeText}
                   </text>
-                ) : g.isLocal ? (
-                  <text x={g.x + g.w - 12} y={g.y + 49} textAnchor="end" className="gw-topo-gw-suffix">
-                    shared
+                  <text x={g.x + 14} y={g.y + 49} className="gw-topo-gw-meta">
+                    {gatewaySummaryLine(g)}
                   </text>
-                ) : null}
-              </g>
+                  {issueCount > 0 && g.state === "active" ? (
+                    <text x={g.x + g.w - 12} y={g.y + 49} textAnchor="end" className="gw-topo-gw-alert">
+                      {g.deniedRequests > 0 ? `${g.deniedRequests} denied` : `${g.errorRequests} err`}
+                    </text>
+                  ) : g.last4 ? (
+                    <text x={g.x + g.w - 12} y={g.y + 49} textAnchor="end" className="gw-topo-gw-suffix">
+                      ...{g.last4}
+                    </text>
+                  ) : g.isLocal ? (
+                    <text x={g.x + g.w - 12} y={g.y + 49} textAnchor="end" className="gw-topo-gw-suffix">
+                      shared
+                    </text>
+                  ) : null}
+                </g>
+              </Tooltip>
             );
           })}
 
@@ -732,13 +737,13 @@ export default function GatewayTopology(props: Props) {
                 .join(", ");
               const text = item.revoked ? `${item.label} (revoked)` : item.label;
               return (
-                <span
-                  key={item.id}
-                  className={`gw-topo-chip${item.kind === "mcp" ? " is-mcp" : ""}${item.revoked ? " muted" : ""}`}
-                  title={sourceNames || undefined}
-                >
-                  {text}
-                </span>
+                <Tooltip key={item.id} content={sourceNames || undefined} side="top">
+                  <span
+                    className={`gw-topo-chip${item.kind === "mcp" ? " is-mcp" : ""}${item.revoked ? " muted" : ""}`}
+                  >
+                    {text}
+                  </span>
+                </Tooltip>
               );
             })}
           </div>

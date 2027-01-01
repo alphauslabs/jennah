@@ -10,6 +10,7 @@
     "test": "node --experimental-strip-types --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./test/register.mjs --test 'src/**/*.test.ts'"
   },
   "dependencies": {
+    "@base-ui/react": "^1.10.0",
     "@bufbuild/protobuf": "^2.17.0",
     "iron-session": "^9.1.1",
     "jennah-sdk-ts": "^0.103.0",

@@ -4,10 +4,13 @@ import type { Identity } from "@/lib/backend";
 import type { Capabilities } from "@/lib/perms";
 import { parseSidebarCollapsed, SIDEBAR_COOKIE_NAME } from "@/lib/sidebar";
 import { parseThemePreference, THEME_COOKIE_NAME } from "@/lib/theme";
+import { membershipRoleLabel } from "@/lib/format";
 import { consoleExtensions, type ExtensionNavIcon, type ExtensionNavItem } from "@/extensions";
+import type { PaletteEnterprise, PaletteNavItem } from "@/components/CommandPalette";
 import ConsoleFrame from "@/components/ConsoleFrame";
 import GatewayStopStrip from "@/components/GatewayStopStrip";
 import ThemeToggle from "@/components/ThemeToggle";
+import { SidebarTooltip } from "@/components/Tooltip";
 
 type CoreNav = "agent-gateway" | "agents" | "subjects" | "datasets" | "approvals" | "team" | "settings";
 type Nav = CoreNav | (string & {});
@@ -64,19 +67,45 @@ export default async function AppShell({
     (item) => item.placement === "before-settings" && item.visible?.(caps) !== false,
   );
 
+  const paletteNavItems: PaletteNavItem[] = [
+    { id: "agent-gateway", label: "Agent gateway", href: "/", keywords: ["proxy", "llm", "models", "policies", "gateway"] },
+    ...navAfterGateway.map((item) => ({ id: item.id, label: item.label, href: item.href })),
+    { id: "agents", label: "Agent memory", href: "/memories", keywords: ["agents", "workspaces", "memories"] },
+    ...(caps?.readAgents === false
+      ? []
+      : [{ id: "subjects", label: "Subjects", href: "/subjects", keywords: ["users", "scopes", "memory"] }]),
+    ...(caps?.readDatasets === false
+      ? []
+      : [{ id: "datasets", label: "Datasets", href: "/datasets", keywords: ["datastore", "tables", "schemas"] }]),
+    { id: "approvals", label: "Approvals", href: "/approvals", keywords: ["inbox", "requests", "questions"] },
+    { id: "team", label: "Team", href: "/team", keywords: ["members", "roles", "invites", "users"] },
+    ...navBeforeSettings.map((item) => ({ id: item.id, label: item.label, href: item.href })),
+    { id: "settings", label: "Settings", href: "/settings", keywords: ["api keys", "enterprise", "account", "vocabulary"] },
+  ];
+
+  const paletteEnterprises: PaletteEnterprise[] = id.memberships.map((m) => ({
+    enterpriseId: m.enterpriseId,
+    enterpriseName: m.enterpriseName || m.enterpriseId,
+    roleLabel: membershipRoleLabel(m),
+  }));
+
   const nav = (
     <nav className="sidebar-nav">
-      <Link className={navClass(active === "agent-gateway")} href="/" title="Agent gateway" aria-label="Agent gateway">
-        <NavIcon of="agent-gateway" />
-        <span className="nav-label">Agent gateway</span>
-      </Link>
+      <SidebarTooltip label="Agent gateway">
+        <Link className={navClass(active === "agent-gateway")} href="/" aria-label="Agent gateway">
+          <NavIcon of="agent-gateway" />
+          <span className="nav-label">Agent gateway</span>
+        </Link>
+      </SidebarTooltip>
       {navAfterGateway.map((item) => (
         <ExtensionNavLink key={item.id} item={item} active={active === item.id} />
       ))}
-      <Link className={navClass(active === "agents")} href="/memories" title="Agent memory" aria-label="Agent memory">
-        <NavIcon of="agents" />
-        <span className="nav-label">Agent memory</span>
-      </Link>
+      <SidebarTooltip label="Agent memory">
+        <Link className={navClass(active === "agents")} href="/memories" aria-label="Agent memory">
+          <NavIcon of="agents" />
+          <span className="nav-label">Agent memory</span>
+        </Link>
+      </SidebarTooltip>
       {/* Subjects is the SUBJECT-kind view of memory scopes, beside Agents
           rather than merged into it: one page whose contents depended on a
           kind toggle would mean two things depending on where the reader left
@@ -89,69 +118,81 @@ export default async function AppShell({
           kinds: what varies by kind is the selector namespace granting reach,
           not the permission gating the verb. */}
       {caps?.readAgents === false ? null : (
-        <Link className={navClass(active === "subjects")} href="/subjects" title="Subjects" aria-label="Subjects">
-          <NavIcon of="subjects" />
-          <span className="nav-label">Subjects</span>
-        </Link>
+        <SidebarTooltip label="Subjects">
+          <Link className={navClass(active === "subjects")} href="/subjects" aria-label="Subjects">
+            <NavIcon of="subjects" />
+            <span className="nav-label">Subjects</span>
+          </Link>
+        </SidebarTooltip>
       )}
       {caps?.readDatasets === false ? null : (
-        <Link className={navClass(active === "datasets")} href="/datasets" title="Datasets" aria-label="Datasets">
-          <NavIcon of="datasets" />
-          <span className="nav-label">Datasets</span>
-        </Link>
+        <SidebarTooltip label="Datasets">
+          <Link className={navClass(active === "datasets")} href="/datasets" aria-label="Datasets">
+            <NavIcon of="datasets" />
+            <span className="nav-label">Datasets</span>
+          </Link>
+        </SidebarTooltip>
       )}
       {/* Approvals is shown to EVERY member, with no capability check, and
           that is deliberate: the personal queue needs no permission because
           it returns only what was addressed to the caller. Hiding it behind
           approval.requests:read would hide it from precisely the people
           being asked to decide something. */}
-      <Link className={navClass(active === "approvals")} href="/approvals" title="Approvals" aria-label="Approvals">
-        <NavIcon of="approvals" />
-        <span className="nav-label">Approvals</span>
-      </Link>
-      <Link className={navClass(active === "team")} href="/team" title="Team" aria-label="Team">
-        <NavIcon of="team" />
-        <span className="nav-label">Team</span>
-      </Link>
+      <SidebarTooltip label="Approvals">
+        <Link className={navClass(active === "approvals")} href="/approvals" aria-label="Approvals">
+          <NavIcon of="approvals" />
+          <span className="nav-label">Approvals</span>
+        </Link>
+      </SidebarTooltip>
+      <SidebarTooltip label="Team">
+        <Link className={navClass(active === "team")} href="/team" aria-label="Team">
+          <NavIcon of="team" />
+          <span className="nav-label">Team</span>
+        </Link>
+      </SidebarTooltip>
       {navBeforeSettings.map((item) => (
         <ExtensionNavLink key={item.id} item={item} active={active === item.id} />
       ))}
-      <Link className={navClass(active === "settings")} href="/settings" title="Settings" aria-label="Settings">
-        <NavIcon of="settings" />
-        <span className="nav-label">Settings</span>
-      </Link>
+      <SidebarTooltip label="Settings">
+        <Link className={navClass(active === "settings")} href="/settings" aria-label="Settings">
+          <NavIcon of="settings" />
+          <span className="nav-label">Settings</span>
+        </Link>
+      </SidebarTooltip>
 
       {/* The docs live in the menu rather than the footer, but they leave the
           console, so they're grouped below the pages and carry the ↗ marker. */}
       <div className="nav-external">
-        <a
-          className="nav-link"
-          href="https://getjennah.alphaus.cloud/docs/"
-          target="_blank"
-          rel="noreferrer"
-          title="Documentation"
-          aria-label="Documentation"
-        >
-          <NavIcon of="docs" />
-          <span className="nav-label">Documentation</span>
-          <span className="nav-ext" aria-hidden="true">
-            ↗
-          </span>
-        </a>
-        <a
-          className="nav-link"
-          href="https://getjennah.alphaus.cloud/api/"
-          target="_blank"
-          rel="noreferrer"
-          title="API Reference"
-          aria-label="API Reference"
-        >
-          <NavIcon of="api" />
-          <span className="nav-label">API Reference</span>
-          <span className="nav-ext" aria-hidden="true">
-            ↗
-          </span>
-        </a>
+        <SidebarTooltip label="Documentation">
+          <a
+            className="nav-link"
+            href="https://getjennah.alphaus.cloud/docs/"
+            target="_blank"
+            rel="noreferrer"
+            aria-label="Documentation"
+          >
+            <NavIcon of="docs" />
+            <span className="nav-label">Documentation</span>
+            <span className="nav-ext" aria-hidden="true">
+              ↗
+            </span>
+          </a>
+        </SidebarTooltip>
+        <SidebarTooltip label="API Reference">
+          <a
+            className="nav-link"
+            href="https://getjennah.alphaus.cloud/api/"
+            target="_blank"
+            rel="noreferrer"
+            aria-label="API Reference"
+          >
+            <NavIcon of="api" />
+            <span className="nav-label">API Reference</span>
+            <span className="nav-ext" aria-hidden="true">
+              ↗
+            </span>
+          </a>
+        </SidebarTooltip>
       </div>
     </nav>
   );
@@ -172,28 +213,29 @@ export default async function AppShell({
       </div>
       <ThemeToggle initialTheme={initialTheme} />
       <form className="signout-form" action="/api/auth/logout" method="post">
-        <button
-          className="btn small signout-btn"
-          type="submit"
-          aria-label="Sign out"
-          title={`Sign out (${id.name || id.email || activeName || "-"})`}
-        >
-          <svg
-            className="nav-icon signout-icon"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.75"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
+        <SidebarTooltip label={`Sign out (${id.name || id.email || activeName || "-"})`}>
+          <button
+            className="btn small signout-btn"
+            type="submit"
+            aria-label="Sign out"
           >
-            <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
-            <path d="M16 17l5-5-5-5" />
-            <path d="M21 12H9" />
-          </svg>
-          <span className="signout-label">Sign out</span>
-        </button>
+            <svg
+              className="nav-icon signout-icon"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.75"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+              <path d="M16 17l5-5-5-5" />
+              <path d="M21 12H9" />
+            </svg>
+            <span className="signout-label">Sign out</span>
+          </button>
+        </SidebarTooltip>
       </form>
     </div>
   );
@@ -205,7 +247,16 @@ export default async function AppShell({
       ))}
       <GatewayStopStrip entitlement={id.entitlement} now={Date.now()} />
 
-      <ConsoleFrame initialCollapsed={initialCollapsed} wide={wide} nav={nav} footer={footer}>
+      <ConsoleFrame
+        initialCollapsed={initialCollapsed}
+        wide={wide}
+        nav={nav}
+        footer={footer}
+        paletteNavItems={paletteNavItems}
+        activeNavId={active}
+        paletteEnterprises={paletteEnterprises}
+        activeEnterpriseId={activeEnterprise}
+      >
         {children}
       </ConsoleFrame>
     </>
@@ -214,10 +265,12 @@ export default async function AppShell({
 
 function ExtensionNavLink({ item, active }: { item: ExtensionNavItem; active: boolean }) {
   return (
-    <Link className={navClass(active)} href={item.href} title={item.label} aria-label={item.label}>
-      <NavIcon of={item.icon} />
-      <span className="nav-label">{item.label}</span>
-    </Link>
+    <SidebarTooltip label={item.label}>
+      <Link className={navClass(active)} href={item.href} aria-label={item.label}>
+        <NavIcon of={item.icon} />
+        <span className="nav-label">{item.label}</span>
+      </Link>
+    </SidebarTooltip>
   );
 }
 

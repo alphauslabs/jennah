@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import Select from "@/components/Select";
 import { splitApprovers, type McpQuorum } from "@/lib/mcpconnect";
 import { consentRefusal } from "@/lib/oauthconsent";
 
@@ -142,18 +143,16 @@ export default function OAuthConsent({
       <label className="mcp-connect-label" htmlFor="oauth-enterprise">
         Enterprise
       </label>
-      <select
+      <Select
         id="oauth-enterprise"
-        className="input"
+        aria-label="Enterprise"
         value={enterpriseId}
-        onChange={(e) => setEnterpriseId(e.target.value)}
-      >
-        {memberships.map((m) => (
-          <option key={m.enterpriseId} value={m.enterpriseId}>
-            {m.enterpriseName || m.enterpriseId}
-          </option>
-        ))}
-      </select>
+        onChange={setEnterpriseId}
+        options={memberships.map((m) => ({
+          value: m.enterpriseId,
+          label: m.enterpriseName || m.enterpriseId,
+        }))}
+      />
 
       <label className="mcp-connect-label" htmlFor="oauth-agents">
         Agents whose memory it reads{" "}
@@ -227,15 +226,16 @@ export default function OAuthConsent({
 
       {namedApprovers.length > 0 && (
         <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
-          <select
-            className="input mcp-connect-quorum"
+          <Select
+            className="mcp-connect-quorum"
             aria-label="Quorum"
             value={quorum}
-            onChange={(e) => setQuorum(e.target.value as McpQuorum)}
-          >
-            <option value="any">Any one approver decides</option>
-            <option value="all">Every approver must approve</option>
-          </select>
+            onChange={(v) => setQuorum(v as McpQuorum)}
+            options={[
+              { value: "any", label: "Any one approver decides" },
+              { value: "all", label: "Every approver must approve" },
+            ]}
+          />
           <input
             className="input"
             type="number"

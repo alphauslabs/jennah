@@ -13,6 +13,8 @@ import type { Capabilities } from "@/lib/perms";
 import { roleLabel } from "@/lib/format";
 import LocalTime from "@/components/LocalTime";
 import ConfirmDialog from "@/components/ConfirmDialog";
+import Select, { type SelectOptionGroup } from "@/components/Select";
+import Tooltip from "@/components/Tooltip";
 import FormDialog from "@/components/FormDialog";
 import Roles from "@/components/Roles";
 import SecretDialog from "@/components/SecretDialog";
@@ -323,14 +325,15 @@ export default function Team({
                   </label>
                   <label className="field" style={{ flex: "0 0 160px" }}>
                     <span className="field-label">Role</span>
-                    <select
-                      className="input"
+                    <Select
+                      aria-label="Invite role"
                       value={inviteRole}
-                      onChange={(e) => setInviteRole(e.target.value as Role)}
-                    >
-                      <option value="ROLE_MEMBER">Member</option>
-                      <option value="ROLE_ADMIN">Admin</option>
-                    </select>
+                      onChange={(v) => setInviteRole(v as Role)}
+                      options={[
+                        { value: "ROLE_MEMBER", label: "Member" },
+                        { value: "ROLE_ADMIN", label: "Admin" },
+                      ]}
+                    />
                   </label>
                 </div>
                 <div className="form-dialog-actions">
@@ -426,35 +429,49 @@ export default function Team({
                   </span>
                   <span>
                     {manageable ? (
-                      <select
-                        className="input"
-                        value={roleValue(m)}
-                        onChange={(e) => changeRole(m.userId, e.target.value)}
-                        disabled={busy}
-                        style={{ maxWidth: 180, padding: "4px 8px" }}
-                      >
-                        <optgroup label="Built-in">
-                          <option value="b:ROLE_MEMBER">Member</option>
-                          <option value="b:ROLE_ADMIN">Admin</option>
-                        </optgroup>
-                        {roles.length > 0 && (
-                          <optgroup label="Custom roles">
-                            {roles.map((r) => (
-                              <option key={r.roleId} value={`c:${r.roleId}`}>
-                                {r.name}
-                              </option>
-                            ))}
-                          </optgroup>
-                        )}
-                        {/* Keep the current custom role selectable even if it's
-                            missing from the list (e.g. it failed to load). */}
-                        {m.customRoleId &&
-                          !roles.some((r) => r.roleId === m.customRoleId) && (
-                            <option value={`c:${m.customRoleId}`}>
-                              {m.customRoleId}
-                            </option>
-                          )}
-                      </select>
+                      (() => {
+                        const roleGroups: SelectOptionGroup[] = [
+                          {
+                            label: "Built-in",
+                            options: [
+                              { value: "b:ROLE_MEMBER", label: "Member" },
+                              { value: "b:ROLE_ADMIN", label: "Admin" },
+                            ],
+                          },
+                        ];
+                        const customOpts = roles.map((r) => ({
+                          value: `c:${r.roleId}`,
+                          label: r.name,
+                        }));
+                        // Keep the current custom role selectable even if it's
+                        // missing from the list (e.g. it failed to load).
+                        if (
+                          m.customRoleId &&
+                          !roles.some((r) => r.roleId === m.customRoleId)
+                        ) {
+                          customOpts.push({
+                            value: `c:${m.customRoleId}`,
+                            label: m.customRoleId,
+                          });
+                        }
+                        if (customOpts.length > 0) {
+                          roleGroups.push({
+                            label: "Custom roles",
+                            options: customOpts,
+                          });
+                        }
+                        return (
+                          <Select
+                            size="small"
+                            aria-label={`Role for ${m.email || m.userId}`}
+                            value={roleValue(m)}
+                            onChange={(v) => changeRole(m.userId, v)}
+                            disabled={busy}
+                            groups={roleGroups}
+                            style={{ maxWidth: 180 }}
+                          />
+                        );
+                      })()
                     ) : (
                       <span className={`status status-raw ${isRoot ? "status-active" : ""}`}>
                         {memberRoleLabel(m, roles)}
@@ -469,15 +486,16 @@ export default function Team({
                       once this cell holds more than one. Matches Roles.tsx. */}
                   <span style={{ textAlign: "right", display: "flex", gap: 8, justifyContent: "flex-end" }}>
                     {selfIsRoot && !isRoot && !isSelf && (
-                      <button
-                        className="btn small"
-                        type="button"
-                        onClick={() => transferOwnership(m.userId, m.email || "this member")}
-                        disabled={busy}
-                        title="Make this member the owner; you become an admin"
-                      >
-                        Make owner
-                      </button>
+                      <Tooltip content="Make this member the owner; you become an admin">
+                        <button
+                          className="btn small"
+                          type="button"
+                          onClick={() => transferOwnership(m.userId, m.email || "this member")}
+                          disabled={busy}
+                        >
+                          Make owner
+                        </button>
+                      </Tooltip>
                     )}
                     {manageable && (
                       <button

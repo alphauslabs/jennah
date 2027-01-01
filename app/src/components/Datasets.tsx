@@ -13,6 +13,7 @@ import DatasetsEmpty from "./DatasetsEmpty";
 import FormDialog from "./FormDialog";
 import LocalTime from "./LocalTime";
 import PageSize from "./PageSize";
+import Select from "./Select";
 import SecretDialog from "./SecretDialog";
 import { showToast } from "@/lib/toast";
 
@@ -575,27 +576,27 @@ export default function Datasets({
             <label className="field">
               <span className="field-label">Location</span>
               {hasLocations ? (
-                <select
-                  className="input"
+                <Select
+                  aria-label="Location"
                   value={location}
-                  onChange={(e) => setLocation(e.target.value)}
-                >
-                  <option value="">
-                    {defaultLocation
-                      ? `Platform default (${defaultLocation})`
-                      : "Platform default"}
-                  </option>
-                  {locations.map((l) => {
-                    const geo = geographyShort(l.geography);
-                    const parts = [l.id, l.description, geo].filter(Boolean);
-                    return (
-                      <option key={l.id} value={l.id}>
-                        {parts.join(" - ")}
-                        {l.datasets?.isDefault ? " (default)" : ""}
-                      </option>
-                    );
-                  })}
-                </select>
+                  onChange={setLocation}
+                  options={[
+                    {
+                      value: "",
+                      label: defaultLocation
+                        ? `Platform default (${defaultLocation})`
+                        : "Platform default",
+                    },
+                    ...locations.map((l) => {
+                      const geo = geographyShort(l.geography);
+                      const parts = [l.id, l.description, geo].filter(Boolean);
+                      return {
+                        value: l.id,
+                        label: `${parts.join(" - ")}${l.datasets?.isDefault ? " (default)" : ""}`,
+                      };
+                    }),
+                  ]}
+                />
               ) : (
                 <input
                   className="input"

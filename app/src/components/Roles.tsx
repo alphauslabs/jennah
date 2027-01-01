@@ -7,6 +7,7 @@ import LocalTime from "@/components/LocalTime";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import FormDialog from "@/components/FormDialog";
 import SelectorReach from "@/components/SelectorReach";
+import Tooltip from "@/components/Tooltip";
 import { showToast } from "@/lib/toast";
 import {
   BLANKET_SELECTOR,
@@ -496,14 +497,16 @@ function PermissionSummary({ ids }: { ids: string[] }) {
   const shown = ids.slice(0, 3);
   const extra = ids.length - shown.length;
   return (
-    <span className="perm-summary" title={ids.join("\n")}>
-      {shown.map((id) => (
-        <span className="tag" key={id}>
-          {id}
-        </span>
-      ))}
-      {extra > 0 && <span className="muted">+{extra} more</span>}
-    </span>
+    <Tooltip content={ids.join("\n")}>
+      <span className="perm-summary">
+        {shown.map((id) => (
+          <span className="tag" key={id}>
+            {id}
+          </span>
+        ))}
+        {extra > 0 && <span className="muted">+{extra} more</span>}
+      </span>
+    </Tooltip>
   );
 }
 

@@ -153,7 +153,8 @@ test("console component bug fixes hold structurally", () => {
   assert.match(decide, /new AbortController\(\)/);
 
   const confirmDlg = stripComments(readFileSync(join(COMP_DIR, "ConfirmDialog.tsx"), "utf8"));
-  assert.match(confirmDlg, /getBoundingClientRect\(\)/);
+  assert.match(confirmDlg, /@base-ui\/react\/alert-dialog/);
+  assert.match(confirmDlg, /<AlertDialog\.Root\b/);
 
   const mem = stripComments(readFileSync(join(COMP_DIR, "MemoryInspector.tsx"), "utf8"));
   assert.match(mem, /pollAbortRef\.current\.abort\(\);\s*pollAbortRef\.current = null;\s*fetching\.current = false;/);
@@ -197,23 +198,20 @@ test("UI polish and interaction consistency guards hold structurally", () => {
   assert.match(CSS, /\.notice-box\s*\{/);
 
   const picker = stripComments(readFileSync(join(COMP_DIR, "GatewayRangePicker.tsx"), "utf8"));
-  assert.match(picker, /triggerRef/);
-  assert.match(picker, /popoverRef/);
-  assert.match(picker, /closeAndFocusTrigger/);
-  assert.match(picker, /clampPopoverLeft/);
-  assert.match(picker, /window\.addEventListener\("resize",\s*syncPosition\)/);
+  assert.match(picker, /@base-ui\/react\/popover/);
+  assert.match(picker, /<Popover\.Root\b/);
+  assert.match(picker, /collisionPadding=\{16\}/);
+  assert.match(picker, /initialFocus=/);
   assert.match(CSS, /\.gw-range-popover\s*\{[^}]*max-width:\s*calc\(100vw - 32px\);/);
 });
 
-test("Agent Gateway create and edit forms render inside native FormDialog modals", () => {
+test("Agent Gateway create and edit forms render inside Base UI FormDialog modals", () => {
   const formDlg = stripComments(readFileSync(join(COMP_DIR, "FormDialog.tsx"), "utf8"));
-  assert.match(formDlg, /<dialog\b/);
-  assert.match(formDlg, /d\.showModal\(\)/);
-  assert.match(formDlg, /onCancel=/);
-  assert.match(formDlg, /onClose=\{\(\) =>/);
-  assert.match(formDlg, /onPointerDown=/);
-  assert.match(formDlg, /pointerDownOnBackdrop/);
-  assert.match(formDlg, /getBoundingClientRect\(\)/);
+  assert.match(formDlg, /@base-ui\/react\/dialog/);
+  assert.match(formDlg, /<Dialog\.Root\b/);
+  assert.match(formDlg, /disablePointerDismissal=\{busy\}/);
+  assert.match(formDlg, /eventDetails\.cancel\(\)/);
+  assert.match(formDlg, /initialFocus=/);
   assert.match(formDlg, /aria-label="Close dialog"/);
   assert.match(formDlg, /disabled=\{busy\}/);
 

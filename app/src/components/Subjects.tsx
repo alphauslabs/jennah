@@ -11,6 +11,7 @@ import { searchEscapeAction } from "@/lib/shortcuts";
 import FormDialog from "@/components/FormDialog";
 import LocalTime from "@/components/LocalTime";
 import PageSize from "@/components/PageSize";
+import Select from "@/components/Select";
 import SubjectsEmpty from "@/components/SubjectsEmpty";
 import { showToast } from "@/lib/toast";
 
@@ -403,23 +404,23 @@ export default function Subjects({
             <label className="field">
               <span className="field-label">Region</span>
               {locations.length > 0 ? (
-                <select
-                  className="input"
+                <Select
+                  aria-label="Region"
                   value={region}
-                  onChange={(e) => setRegion(e.target.value)}
-                >
-                  <option value="">
-                    {defaultRegion
-                      ? `Platform default (${defaultRegion})`
-                      : "Platform default"}
-                  </option>
-                  {locations.map((l) => (
-                    <option key={l.id} value={l.id}>
-                      {[l.id, l.description].filter(Boolean).join(" - ")}
-                      {l.agents?.isDefault ? " (default)" : ""}
-                    </option>
-                  ))}
-                </select>
+                  onChange={setRegion}
+                  options={[
+                    {
+                      value: "",
+                      label: defaultRegion
+                        ? `Platform default (${defaultRegion})`
+                        : "Platform default",
+                    },
+                    ...locations.map((l) => ({
+                      value: l.id,
+                      label: `${[l.id, l.description].filter(Boolean).join(" - ")}${l.agents?.isDefault ? " (default)" : ""}`,
+                    })),
+                  ]}
+                />
               ) : (
                 // The locations read failed. Free text rather than a blocked form: the
                 // platform validates the region anyway, and an empty value takes its
