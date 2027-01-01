@@ -4532,7 +4532,6 @@ a.catalog-card:hover {
   box-shadow: var(--shadow-md);
   font-size: 13.5px;
   line-height: 1.4;
-  user-select: none;
   touch-action: none;
   transform-origin: bottom center;
   transform: translateX(var(--toast-swipe-movement-x))
@@ -4591,6 +4590,7 @@ a.catalog-card:hover {
 }
 
 .toast[data-swiping] {
+  user-select: none;
   transition: none;
 }
 
