@@ -39,7 +39,7 @@ Follow the Terraform README for your cloud:
 - **Google Cloud:** [`deploy/agentgateway/gcp-cloud-run/README.md`](../../deploy/agentgateway/gcp-cloud-run/README.md) creates a Cloud Run service with **internal** ingress, two minimum running instances with CPU allocated between requests for OTLP reporting, and Secret Manager integration.
 - **Azure:** [`deploy/agentgateway/azure-container-apps/README.md`](../../deploy/agentgateway/azure-container-apps/README.md) creates a Container Apps environment with an **internal** load balancer, 2 to 10 replicas scaling on concurrent HTTP requests, and Key Vault secret references via a user-assigned managed identity.
 
-All three modules pin `agentgateway` v1.8.1 and enforce `failureMode: deny`: if the gateway cannot reach Jennah, requests are refused instead of passing unchecked.
+All three modules pin `agentgateway` v1.9.0 and enforce `failureMode: deny`: if the gateway cannot reach Jennah, requests are refused instead of passing unchecked.
 
 ### 3. Point internal agents at the private gateway address
 

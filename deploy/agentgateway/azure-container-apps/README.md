@@ -1,6 +1,6 @@
 # agentgateway on Azure (Container Apps)
 
-Terraform that runs [`agentgateway`](https://agentgateway.dev/) v1.8.1 on Azure
+Terraform that runs [`agentgateway`](https://agentgateway.dev/) v1.9.0 on Azure
 Container Apps inside your VNet, connected to Jennah, so that your agents' model
 and MCP requests are checked by your enterprise's policies, approvals, and
 budgets. Prompts, replies, and your provider keys stay in your subscription. See
@@ -58,7 +58,7 @@ It creates:
 
 ```hcl
 module "agentgateway" {
-  source = "github.com/alphauslabs/jennah//deploy/agentgateway/azure-container-apps?ref=v0.17.0"
+  source = "github.com/alphauslabs/jennah//deploy/agentgateway/azure-container-apps?ref=v0.33.0"
 
   resource_group_name      = "my-gateway-rg"
   location                 = "japaneast"
@@ -188,7 +188,7 @@ pass the server's own session IDs through and need no key.
 | `name` | `agentgateway` | Name prefix for created resources. |
 | `jennah_gateway_address` | `jennah-gw.alphaus.cloud:443` | Jennah's gateway endpoint. Self-hosted Jennah: your own. |
 | `config` | the console's config | agentgateway config (YAML). |
-| `image` | v1.8.1, pinned by digest | agentgateway image. |
+| `image` | v1.9.0, pinned by digest | agentgateway image. |
 | `client_cidrs` | `[]` | Optional IPv4 CIDRs allowed by ingress IP security restrictions. Not `0.0.0.0/0`. |
 | `private_dns_vnet_ids` | `[]` | Optional VNet IDs to link to a Private DNS Zone for the environment. |
 | `min_replicas`, `max_replicas` | `2`, `10` | Replica bounds. |

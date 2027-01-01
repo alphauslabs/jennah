@@ -1,6 +1,6 @@
 # agentgateway on Google Cloud (Cloud Run)
 
-Terraform that runs [`agentgateway`](https://agentgateway.dev/) v1.8.1 in your
+Terraform that runs [`agentgateway`](https://agentgateway.dev/) v1.9.0 in your
 Google Cloud project, connected to Jennah, so that your agents' model and MCP
 requests are checked by your enterprise's policies, approvals, and budgets.
 Prompts, replies, and your provider keys stay in your project. See
@@ -50,7 +50,7 @@ It creates:
 
 ```hcl
 module "agentgateway" {
-  source = "github.com/alphauslabs/jennah//deploy/agentgateway/gcp-cloud-run?ref=v0.17.0"
+  source = "github.com/alphauslabs/jennah//deploy/agentgateway/gcp-cloud-run?ref=v0.33.0"
 
   project = "my-project"
   region  = "asia-northeast1"
@@ -161,7 +161,7 @@ range to reach the MCP servers.
 | `name` | `agentgateway` | Name of the service, service account, and mirror. |
 | `jennah_gateway_address` | `jennah-gw.alphaus.cloud:443` | Jennah's gateway endpoint. Self-hosted Jennah: your own. |
 | `config` | the console's config | agentgateway config (YAML). |
-| `image` | v1.8.1 through the mirror | agentgateway image. Set one to skip the mirror. |
+| `image` | v1.9.0 through the mirror | agentgateway image. Set one to skip the mirror. |
 | `min_instances`, `max_instances` | `2`, `10` | Instances. |
 | `cpu`, `memory` | `1`, `1Gi` | Per instance. |
 | `max_concurrency` | `250` | Requests one instance serves at once. |

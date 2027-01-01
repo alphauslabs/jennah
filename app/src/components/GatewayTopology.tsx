@@ -49,7 +49,7 @@ interface Props {
 }
 
 function gatewaySummaryLine(g: TopologyGatewayNode): string {
-  if (g.state === "preview") return g.kind === "otlp" ? "OTLP telemetry sink" : "agentgateway v1.8.1";
+  if (g.state === "preview") return g.kind === "otlp" ? "OTLP telemetry sink" : "agentgateway v1.9.0";
   if (g.state === "revoked") {
     return g.requestCount > 0
       ? `revoked | ${formatCompactRequests(g.requestCount)}`

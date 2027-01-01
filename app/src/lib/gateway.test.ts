@@ -214,11 +214,11 @@ test("gateway tokens, and the gateway an event came through, are normalized", ()
   assert.deepEqual(t, {
     tokenId: "t1", name: "aws-prod", last4: "wxyz", kind: "gateway", createdBy: "", createdAt: "", lastUsedAt: "", revokedAt: "", lastSeenVersion: "",
   });
-  assert.equal(normalizeToken({ tokenId: "t1", lastSeenVersion: "1.8.1" }).lastSeenVersion, "1.8.1");
+  assert.equal(normalizeToken({ tokenId: "t1", lastSeenVersion: "1.9.0" }).lastSeenVersion, "1.9.0");
   assert.equal(formatGatewayVersion(""), "");
   assert.equal(formatGatewayVersion("  "), "");
-  assert.equal(formatGatewayVersion("1.8.1"), "v1.8.1");
-  assert.equal(formatGatewayVersion("v1.8.1"), "v1.8.1");
+  assert.equal(formatGatewayVersion("1.9.0"), "v1.9.0");
+  assert.equal(formatGatewayVersion("v1.9.0"), "v1.9.0");
   assert.equal(formatGatewayVersion("abc1234"), "abc1234");
   assert.equal(normalizeEvent({ gatewayTokenId: "t1" }).gatewayTokenId, "t1");
   assert.equal(normalizeStatus({ controlPlaneEndpoint: "https://gw.example.com" }).controlPlaneEndpoint, "https://gw.example.com");

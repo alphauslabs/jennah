@@ -11,14 +11,14 @@ locals {
   mirror = var.image == ""
   image = local.mirror ? join("", [
     "${var.region}-docker.pkg.dev/${var.project}/${var.name}/agentgateway",
-    "@sha256:d6298255637ec9712b02287d7eb097dc419dd2093b0946567714b51838b9b695",
+    "@sha256:0901adf21d6f3826ecefb63724e1501704815eb7e60fd09e9382200624f10673",
   ]) : var.image
 
   # Accept a secret's name or its full resource name.
   secret_ids = { for k, v in var.secrets : k => element(split("/", v), length(split("/", v)) - 1) }
 }
 
-# Cloud Run pulls only from Artifact Registry and Docker Hub, so v1.8.1 is pulled
+# Cloud Run pulls only from Artifact Registry and Docker Hub, so v1.9.0 is pulled
 # through a remote repository of cr.agentgateway.dev, pinned by digest.
 resource "google_artifact_registry_repository" "mirror" {
   count         = local.mirror ? 1 : 0

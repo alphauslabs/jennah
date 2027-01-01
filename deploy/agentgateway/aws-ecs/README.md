@@ -1,6 +1,6 @@
 # agentgateway on AWS (ECS on Fargate)
 
-Terraform that runs [`agentgateway`](https://agentgateway.dev/) v1.8.1 in your AWS
+Terraform that runs [`agentgateway`](https://agentgateway.dev/) v1.9.0 in your AWS
 account, connected to Jennah, so that your agents' model and MCP requests are
 checked by your enterprise's policies, approvals, and budgets. Prompts, replies,
 and your provider keys stay in your account. See
@@ -49,7 +49,7 @@ It creates:
 
 ```hcl
 module "agentgateway" {
-  source = "github.com/alphauslabs/jennah//deploy/agentgateway/aws-ecs?ref=v0.17.0"
+  source = "github.com/alphauslabs/jennah//deploy/agentgateway/aws-ecs?ref=v0.33.0"
 
   vpc_id       = "vpc-0123456789abcdef0"
   subnet_ids   = ["subnet-aaa", "subnet-bbb"]
@@ -209,7 +209,7 @@ and requests carry callers' Jennah API keys in the clear inside your network.
 | `name` | `agentgateway` | Name of the resources. |
 | `jennah_gateway_address` | `jennah-gw.alphaus.cloud:443` | Jennah's gateway endpoint. Self-hosted Jennah: your own. |
 | `config` | the console's config | agentgateway config (YAML). |
-| `image` | v1.8.1, pinned by digest | agentgateway image. |
+| `image` | v1.9.0, pinned by digest | agentgateway image. |
 | `desired_count` | `2` | Gateway tasks, and the least when scaling. |
 | `max_count` | `10` | Most tasks when scaling. Equal to `desired_count`: a fixed count. |
 | `scale_on` | `requests` | `requests` or `cpu`. |

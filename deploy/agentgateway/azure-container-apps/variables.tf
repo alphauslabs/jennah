@@ -72,9 +72,9 @@ variable "config" {
 }
 
 variable "image" {
-  description = "agentgateway image. v1.8.1 is the version tested with Jennah."
+  description = "agentgateway image. v1.9.0 is the version tested with Jennah."
   type        = string
-  default     = "cr.agentgateway.dev/agentgateway:v1.8.1@sha256:d6298255637ec9712b02287d7eb097dc419dd2093b0946567714b51838b9b695"
+  default     = "cr.agentgateway.dev/agentgateway:v1.9.0@sha256:0901adf21d6f3826ecefb63724e1501704815eb7e60fd09e9382200624f10673"
 }
 
 variable "client_cidrs" {

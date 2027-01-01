@@ -79,7 +79,7 @@ services:
       - "127.0.0.1:${JENNAH_PROXY_PORT:-8090}:8090"
 
   agentgateway:
-    image: cr.agentgateway.dev/agentgateway:v1.8.1
+    image: cr.agentgateway.dev/agentgateway:v1.9.0
     depends_on:
       - jennah
       - jennah-proxy

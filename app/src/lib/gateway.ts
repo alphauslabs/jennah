@@ -1108,11 +1108,11 @@ export function planIncludesGateway(tier: string): boolean {
 
 // The agentgateway image the config is tested with. The AWS Terraform module
 // pins the same version.
-export const AGENTGATEWAY_IMAGE = "cr.agentgateway.dev/agentgateway:v1.8.1";
+export const AGENTGATEWAY_IMAGE = "cr.agentgateway.dev/agentgateway:v1.9.0";
 
 // The Jennah release whose Terraform modules the console points to. Keep it in
 // step with the ?ref= in the module READMEs.
-export const GATEWAY_MODULES_REF = "v0.17.0";
+export const GATEWAY_MODULES_REF = "v0.33.0";
 
 // The Terraform modules that run agentgateway in a customer's cloud.
 export const GATEWAY_MODULES = [

@@ -54,7 +54,7 @@ jnh gateway prices history
 
 - **Names:** In a pattern, `*` matches any characters. An exact name also covers that model's dated versions, so `gpt-5.5` covers `gpt-5.5-2026-04-23`. An exact name wins over a pattern. If several patterns match, the enterprise's most specific one is used, and in `config.yaml` the first one listed.
 - **Cached input:** Charged at the input rate unless you set its rate.
-- **Cache writes:** Charged at the input rate unless you set `--cache-write-input-usd` (or `cacheWriteInputMicrosPer1M` in `config.yaml`). Built-in Anthropic and Bedrock Claude defaults use the standard 5-minute TTL write rate (1.25x input) because `agentgateway` v1.8.1 OTLP spans report combined cache-write tokens without splitting 5-minute vs. 1-hour TTL counts. If a workload uses 1-hour TTLs exclusively, override the rate with an enterprise price.
+- **Cache writes:** Charged at the input rate unless you set `--cache-write-input-usd` (or `cacheWriteInputMicrosPer1M` in `config.yaml`). Built-in Anthropic and Bedrock Claude defaults use the standard 5-minute TTL write rate (1.25x input) because `agentgateway` v1.9.0 OTLP spans report combined cache-write tokens without splitting 5-minute vs. 1-hour TTL counts. If a workload uses 1-hour TTLs exclusively, override the rate with an enterprise price.
 - **Long prompts:** For a model that costs more above a number of input tokens, add `--long-above`, `--long-input-usd`, and `--long-output-usd` (plus optional `--long-cached-input-usd` and `--long-cache-write-input-usd`), or `longContext` in `config.yaml`.
 - **Timing:** A change reaches every Jennah node within `gateway.policyCacheTTL` (5 seconds by default). It applies to usage recorded from then on, and earlier spend is not recalculated.
 - **Limit:** An enterprise can have up to 500 prices.
@@ -115,11 +115,11 @@ A self-hosted Jennah server has no plans and no token limit, and never refuses a
 
 ### 3. Run agentgateway
 
-Choose a provider config below for `agentgateway` v1.8.1. Every config keeps prompts and replies in your network (sending Jennah only the model, tool, and MCP method names from each body), enforces `failureMode: deny`, and refuses to start if any `$VARIABLE` it references is unset. Replace `jennah-gw.example.com:443` with your control-plane address (shown on the **Remote gateways** tab in the console).
+Choose a provider config below for `agentgateway` v1.9.0. Every config keeps prompts and replies in your network (sending Jennah only the model, tool, and MCP method names from each body), enforces `failureMode: deny`, and refuses to start if any `$VARIABLE` it references is unset. Replace `jennah-gw.example.com:443` with your control-plane address (shown on the **Remote gateways** tab in the console).
 
 === "Amazon Bedrock"
 
-    Set `JENNAH_GATEWAY_TOKEN` and `AWS_REGION`, and give the gateway AWS credentials (an IAM task role on ECS, or `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, and `AWS_SESSION_TOKEN` locally). Mapping `/v1/chat/completions`, `/v1/messages`, and `/v1/messages/count_tokens` lets one route serve OpenAI-compatible SDKs, LibreChat, Anthropic SDKs, and Claude Code on Bedrock.
+    Set `JENNAH_GATEWAY_TOKEN` and `AWS_REGION`, and give the gateway AWS credentials (an IAM task role on ECS, or `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, and `AWS_SESSION_TOKEN` locally). Mapping `/v1/chat/completions`, `/v1/responses`, `/v1/messages`, and `/v1/messages/count_tokens` lets one route serve OpenAI-compatible SDKs, LibreChat, Codex CLI, Anthropic SDKs, and Claude Code on Bedrock.
 
     ```yaml title="agentgateway.yaml"
     frontendPolicies:
@@ -201,6 +201,7 @@ Choose a provider config below for `agentgateway` v1.8.1. Every config keeps pro
             ai:
               routes:
                 "/v1/chat/completions": completions
+                "/v1/responses": responses
                 "/v1/messages": messages
                 "/v1/messages/count_tokens": anthropicTokenCount
             backendAuth:
@@ -221,7 +222,7 @@ Choose a provider config below for `agentgateway` v1.8.1. Every config keeps pro
       -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY \
       -e AWS_SESSION_TOKEN \
       -v "$PWD/agentgateway.yaml:/config.yaml:ro" \
-      cr.agentgateway.dev/agentgateway:v1.8.1 -f /config.yaml
+      cr.agentgateway.dev/agentgateway:v1.9.0 -f /config.yaml
     ```
 
     **Bedrock IAM and first-time model prerequisites:**
@@ -337,6 +338,7 @@ Choose a provider config below for `agentgateway` v1.8.1. Every config keeps pro
             ai:
               routes:
                 "/v1/chat/completions": completions
+                "/v1/responses": responses
                 "/v1/messages": messages
                 "/v1/messages/count_tokens": anthropicTokenCount
                 ":generateContent": generateContent
@@ -364,7 +366,7 @@ Choose a provider config below for `agentgateway` v1.8.1. Every config keeps pro
       -e GOOGLE_APPLICATION_CREDENTIALS=/adc.json \
       -v "$ADC_FILE:/adc.json:ro" \
       -v "$PWD/agentgateway.yaml:/config.yaml:ro" \
-      cr.agentgateway.dev/agentgateway:v1.8.1 -f /config.yaml
+      cr.agentgateway.dev/agentgateway:v1.9.0 -f /config.yaml
     ```
 
 === "Azure OpenAI / AI Foundry"
@@ -451,6 +453,7 @@ Choose a provider config below for `agentgateway` v1.8.1. Every config keeps pro
             ai:
               routes:
                 "/v1/chat/completions": completions
+                "/v1/responses": responses
                 "/v1/messages": messages
                 "/v1/messages/count_tokens": anthropicTokenCount
             backendAuth:
@@ -472,7 +475,7 @@ Choose a provider config below for `agentgateway` v1.8.1. Every config keeps pro
       -e JENNAH_GATEWAY_TOKEN \
       -e AZURE_TENANT_ID -e AZURE_CLIENT_ID -e AZURE_CLIENT_SECRET \
       -v "$PWD/agentgateway.yaml:/config.yaml:ro" \
-      cr.agentgateway.dev/agentgateway:v1.8.1 -f /config.yaml
+      cr.agentgateway.dev/agentgateway:v1.9.0 -f /config.yaml
     ```
 
 === "Gemini API"
@@ -576,7 +579,7 @@ Choose a provider config below for `agentgateway` v1.8.1. Every config keeps pro
     docker run --rm -p 3000:3000 \
       -e JENNAH_GATEWAY_TOKEN -e GEMINI_API_KEY \
       -v "$PWD/agentgateway.yaml:/config.yaml:ro" \
-      cr.agentgateway.dev/agentgateway:v1.8.1 -f /config.yaml
+      cr.agentgateway.dev/agentgateway:v1.9.0 -f /config.yaml
     ```
 
 === "OpenAI"
@@ -675,7 +678,7 @@ Choose a provider config below for `agentgateway` v1.8.1. Every config keeps pro
     docker run --rm -p 3000:3000 \
       -e JENNAH_GATEWAY_TOKEN -e OPENAI_API_KEY \
       -v "$PWD/agentgateway.yaml:/config.yaml:ro" \
-      cr.agentgateway.dev/agentgateway:v1.8.1 -f /config.yaml
+      cr.agentgateway.dev/agentgateway:v1.9.0 -f /config.yaml
     ```
 
 === "Anthropic"
@@ -778,7 +781,7 @@ Choose a provider config below for `agentgateway` v1.8.1. Every config keeps pro
     docker run --rm -p 3000:3000 \
       -e JENNAH_GATEWAY_TOKEN -e ANTHROPIC_API_KEY \
       -v "$PWD/agentgateway.yaml:/config.yaml:ro" \
-      cr.agentgateway.dev/agentgateway:v1.8.1 -f /config.yaml
+      cr.agentgateway.dev/agentgateway:v1.9.0 -f /config.yaml
     ```
 
 A route without the `extAuthz` block is not checked at all, so give every route you add the same block. You can combine multiple providers in one gateway by adding routes under distinct path prefixes and setting all referenced environment variables.
@@ -828,7 +831,7 @@ Even when `gateway.failureMode` is `"allow"`, Jennah keeps the following checks 
 - **Keep `requestTimeout` in every `extAuthz` block.** When a tool call needs approval, Jennah creates the approval request before it answers, which takes a few seconds from another network. Without the setting, the gateway stops waiting sooner and refuses the call, so no approval is ever asked for.
 - **Do not wrap `jennah.request` in `default(...)`.** If the gateway cannot read a body, Jennah must see that and refuse the request. `default(...)` hides the failure, and the request passes without its model being checked.
 - **Large requests are refused.** `maxBufferSize` is the longest body the gateway can check, 4 MiB here. Longer bodies, JSON batches, and invalid JSON get HTTP `400`. For coding agents with large context windows, raise `maxBufferSize` (for example, to `16777216`, 16 MiB) alongside container memory.
-- **Unsampled `traceparent` headers behind load balancers:** `agentgateway` v1.8.1 applies `randomSampling: true` only when no incoming W3C `traceparent` header is present. Upstream load balancers (such as Google Cloud's External Application Load Balancer) often inject `traceparent` with the unsampled `-00` flag, which silently drops OTLP spans and leaves usage uncounted unless `clientSampling: true` and `parentNotSampled: true` are set under `frontendPolicies.tracing`.
+- **Unsampled `traceparent` headers behind load balancers:** `agentgateway` v1.9.0 applies `randomSampling: true` only when no incoming W3C `traceparent` header is present. Upstream load balancers (such as Google Cloud's External Application Load Balancer) often inject `traceparent` with the unsampled `-00` flag, which silently drops OTLP spans and leaves usage uncounted unless `clientSampling: true` and `parentNotSampled: true` are set under `frontendPolicies.tracing`.
 - **Repeated JSON keys:** if a body has two `model` keys, the gateway reports the last one. A model server that uses the first would run a model Jennah did not check. If yours does, forward the body on that route instead, as below.
 - **Models Jennah cannot see:** tuned Gemini models (`/tunedModels/...`) and custom Vertex AI endpoints (`/endpoints/...`) do not name a model in the path. Unless the body names one, model rules do not match, and the default effect applies. Use a `paths` rule for them.
 - **MCP routes whose tools need approval must forward the body.** The approver has to see the tool's arguments, which the config above does not send. Without them, a tool call that needs approval gets HTTP `400`. See [MCP tools that need approval](#mcp-tools-that-need-approval).
@@ -843,6 +846,66 @@ To forward the body on a route, replace the `protocol` section of its `extAuthz`
             allowPartialMessage: false
             packAsBytes: true
 ```
+
+### Runtime tuning (`agentgateway` v1.9.0)
+
+`agentgateway` v1.9.0 adds explicit controls for OTLP export batching, in-flight stream concurrency, and opt-in MCP list caching:
+
+- **OTLP export batching (`frontendPolicies.tracing.export`):** Lower `batch.interval` (default `5s` for traces) and bound `queue` and `concurrency` so completed requests flush promptly to Jennah Cloud and stay within container memory limits. `deploy/agentgateway/agentgateway.yaml` and `deploy/postgres/agentgateway.example.yaml` use:
+
+    ```yaml
+    frontendPolicies:
+      tracing:
+        # ... host, protocol, policies, sampling, attributes ...
+        export:
+          batch:
+            maxRecords: 128
+            maxBytes: 1048576
+            interval: 2s
+          queue:
+            maxRecords: 8192
+            maxBytes: 33554432
+          concurrency: 4
+    ```
+
+- **In-flight concurrency caps (`concurrencyLimit`):** Because `extAuthz` executes before `concurrencyLimit` in `agentgateway` v1.9.0, you can cap concurrent streaming requests globally, per authenticated actor, and per actor and model without risking cross-tenant collisions or spurious HTTP `500` errors on unauthorized calls (requests over the cap return HTTP `429`):
+
+    ```yaml
+    policies:
+      extAuthz:
+        # ...
+      concurrencyLimit:
+      - limit: 128
+      - limit: 16
+        key: 'extauthz.actor_id'
+      - limit: 8
+        key: 'extauthz.actor_id + "/" + llm.requestModel'
+    ```
+
+- **Opt-in MCP `listCache`:** On `mcp:` backend targets (not approval-gated routes), `listCache` can cache `tools/list` and `prompts/list` pages when an MCP server returns `private`, `ttlMs: 0`, or no `ttlMs`. Always scope `key` to a verified identity or role attribute (such as `extauthz.actor_id` or `extauthz.role`), never a client-controlled header:
+
+    ```yaml
+    backends:
+    - mcp:
+        targets:
+        - name: internal-tools
+          mcp:
+            host: tools.internal
+            port: 8000
+            path: /mcp
+          listCache:
+            ttl: 60s
+            key: 'extauthz.actor_id'
+    ```
+
+### Simplified `llm.models` configuration and `/v1/models` discovery
+
+`agentgateway` v1.9.0 supports a model-centric `llm:` section that replaces manual per-provider `binds`, `matches`, and `ai.routes` blocks while serving `/v1/chat/completions`, `/v1/responses`, `/v1/messages`, and native Gemini `:streamGenerateContent?alt=sse` (used by `agy`). See [`deploy/agentgateway/agentgateway.llm-models.example.yaml`](https://github.com/alphauslabs/jennah/blob/main/deploy/agentgateway/agentgateway.llm-models.example.yaml) for a validated multi-provider template covering:
+
+- **`params` fields:** `vertexProject` and `vertexRegion` for `vertex`; `awsRegion` for `bedrock`; and `azureResourceName`, `azureResourceType` (`foundry` or `openAI`), and `azureProjectName` (required for `foundry`) for `azure`.
+- **Per-model credentials:** Configured under `auth:` (for example, `gcp.type: accessToken`, `aws: {}`, or `azure.implicit: {}`) instead of `backendAuth:`.
+- **Fail-closed governance:** Attach `extAuthz` (with `failureMode: deny`) and `concurrencyLimit` under `llm.policies`.
+- **`GET /v1/models` discovery:** `llm.models` exposes `/v1/models` with configured model metadata (pricing, reasoning efforts, and context windows). Under a `default-deny` Jennah policy, `GET /v1/models` returns HTTP `403` until you add an explicit allow-path policy permitting `/v1/models`. Once permitted, clients such as LibreChat can switch from `models.fetch: false` to `models.fetch: true`.
 
 ### MCP tools that need approval
 
@@ -931,6 +994,16 @@ client = OpenAI(
 
 Or set `OPENAI_BASE_URL=https://agw.internal/v1` and `OPENAI_API_KEY` to the Jennah API key.
 
+**OpenAI Codex CLI (`/v1/responses`)** works against the Vertex AI, Amazon Bedrock, Azure OpenAI / AI Foundry, and OpenAI routes when `"/v1/responses": responses` is mapped in `ai.routes`:
+
+```bash
+export OPENAI_BASE_URL=https://agw.internal/v1
+export OPENAI_API_KEY="$JENNAH_API_KEY"
+codex --model gemini-helium
+```
+
+When routing through an edge WAF header gate, configure a custom provider in `~/.codex/config.toml` that attaches `X-Gateway-Edge` via `http_headers`.
+
 **Anthropic SDKs and Claude Code (pay-as-you-go API mode)** work against any `/v1/messages` provider tab in [Run agentgateway](#3-run-agentgateway): **Anthropic** (direct `ANTHROPIC_API_KEY` on the gateway), **Amazon Bedrock**, **GCP Vertex AI**, or **Azure OpenAI / AI Foundry** (the cloud tabs require no `ANTHROPIC_API_KEY` on the gateway). For Claude Code sessions with large context windows, raise `maxBufferSize` to `16777216` (16 MiB) in `agentgateway.yaml`.
 
 ```bash
@@ -975,7 +1048,7 @@ With the Anthropic SDKs, pass `base_url="https://agw.internal"` (no trailing `/v
 
 For isolated CLI sessions, set the equivalent environment variables (`AGY_LLM_GATEWAY_URL`, `AGY_LLM_GATEWAY_API_KEY`, `AGY_LLM_GATEWAY_WIRE_PROTOCOL=genai`, `AGY_LLM_GATEWAY_HEADERS`, and `AGY_LLM_GATEWAY_MODELS`). For fleet MDM enforcement, push the same JSON (omitting `gateway.apiKey`) as root-owned read-only `admin_settings.json` to `/Library/Application Support/Antigravity/admin_settings.json` (macOS), `/etc/antigravity/admin_settings.json` (Linux), or `%ProgramData%\Antigravity\admin_settings.json` (Windows), and have each user supply their personal key via `AGY_LLM_GATEWAY_API_KEY`.
 
-**LibreChat (`librechat.yaml`)** connects as a custom OpenAI-compatible endpoint. Set `models.fetch: false` because `/v1/models` is not routed, and list approved model IDs explicitly. Use `apiKey: "user_provided"` for per-user attribution, or `"${JENNAH_API_KEY}"` for a shared key (omit `headers` if no edge WAF header is configured). Tested with LibreChat `v0.8.9`:
+**LibreChat (`librechat.yaml`)** connects as a custom OpenAI-compatible endpoint. Set `models.fetch: false` on `binds`-based routes because `/v1/models` is not routed, and list approved model IDs explicitly (for `llm.models` gateways where an allow-path policy permits `GET /v1/models`, set `models.fetch: true`). Use `apiKey: "user_provided"` for per-user attribution, or `"${JENNAH_API_KEY}"` for a shared key (omit `headers` if no edge WAF header is configured). Tested with LibreChat `v0.8.9`:
 
 ```yaml title="librechat.yaml"
 version: 1.3.19

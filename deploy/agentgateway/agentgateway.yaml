@@ -14,6 +14,15 @@ frontendPolicies:
     randomSampling: true
     clientSampling: true
     parentNotSampled: true
+    export:
+      batch:
+        maxRecords: 128
+        maxBytes: 1048576
+        interval: 2s
+      queue:
+        maxRecords: 8192
+        maxBytes: 33554432
+      concurrency: 4
     attributes:
       x-jennah-org-id: "extauthz.org_id"
       x-jennah-actor-id: "extauthz.actor_id"

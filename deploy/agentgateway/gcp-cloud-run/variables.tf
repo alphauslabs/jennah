@@ -42,7 +42,7 @@ variable "config" {
 }
 
 variable "image" {
-  description = "agentgateway image. Leave empty to pull v1.8.1, the version tested with Jennah, through an Artifact Registry mirror of cr.agentgateway.dev, since Cloud Run cannot pull from it directly."
+  description = "agentgateway image. Leave empty to pull v1.9.0, the version tested with Jennah, through an Artifact Registry mirror of cr.agentgateway.dev, since Cloud Run cannot pull from it directly."
   type        = string
   default     = ""
 }

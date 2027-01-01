@@ -1,4 +1,4 @@
-# Example agentgateway v1.8.1 configuration fronting AWS Bedrock and Jennah
+# Example agentgateway v1.9.0 configuration fronting AWS Bedrock and Jennah
 # remote MCP while delegating authentication, dynamic policies, budgets, and
 # approval checks to Jennah's Envoy v3 ext_authz gRPC server (jennah:8085), and
 # exporting OTLP/gRPC spans directly back to Jennah's TraceService receiver on
@@ -10,6 +10,15 @@ frontendPolicies:
     randomSampling: true
     clientSampling: true
     parentNotSampled: true
+    export:
+      batch:
+        maxRecords: 128
+        maxBytes: 1048576
+        interval: 2s
+      queue:
+        maxRecords: 8192
+        maxBytes: 33554432
+      concurrency: 4
     attributes:
       x-jennah-org-id: "extauthz.org_id"
       x-jennah-actor-id: "extauthz.actor_id"
@@ -44,6 +53,12 @@ binds:
             maxRequestBytes: 4194304
             allowPartialMessage: false
             packAsBytes: true
+        ai:
+          routes:
+            "/v1/chat/completions": completions
+            "/v1/responses": responses
+            "/v1/messages": messages
+            "/v1/messages/count_tokens": anthropicTokenCount
       backends:
       - ai:
           name: bedrock
@@ -76,5 +91,11 @@ binds:
             maxRequestBytes: 4194304
             allowPartialMessage: false
             packAsBytes: true
+        ai:
+          routes:
+            "/v1/chat/completions": completions
+            "/v1/responses": responses
+            "/v1/messages": messages
+            "/v1/messages/count_tokens": anthropicTokenCount
       backends:
       - host: jennah-proxy:8090
