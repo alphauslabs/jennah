@@ -87,7 +87,7 @@ export default function SubjectsEmpty({
         <p className="muted">
           No subjects have been created in this enterprise yet.{" "}
           {canCreate ? (
-            <>Create one below.</>
+            <>Create one using New subject above.</>
           ) : (
             <>
               Creating one needs <code>agent.agents:create</code>.
@@ -101,7 +101,7 @@ export default function SubjectsEmpty({
           No accessible subjects were found.{" "}
           {canCreate ? (
             <>
-              You can create one below, if a subject selector you hold already covers
+              You can create one using New subject above, if a subject selector you hold already covers
               the ID you choose.
             </>
           ) : (

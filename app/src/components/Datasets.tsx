@@ -9,6 +9,7 @@ import { emptyDatasetKind, type DatasetReach } from "@/lib/datastore";
 import { APP_KEY_SCOPES } from "@/lib/scopes";
 import { validateDatasetId } from "@/lib/selectors";
 import DatasetsEmpty from "./DatasetsEmpty";
+import FormDialog from "./FormDialog";
 import LocalTime from "./LocalTime";
 import PageSize from "./PageSize";
 import SecretDialog from "./SecretDialog";
@@ -83,6 +84,8 @@ export default function Datasets({
   const [withKey, setWithKey] = useState(false);
   const [keyCanDeclare, setKeyCanDeclare] = useState(true);
 
+  const [createOpen, setCreateOpen] = useState(false);
+  const [dialogError, setDialogError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [newKey, setNewKey] = useState<NewKey | null>(null);
@@ -140,15 +143,33 @@ export default function Datasets({
     router.push(`/datasets/${encodeURIComponent(id)}`);
   }
 
+  function openCreate() {
+    setConfirmId(null);
+    setTyped("");
+    setDatasetId("");
+    setDisplayName("");
+    setLocation("");
+    setWithKey(false);
+    setKeyCanDeclare(true);
+    setDialogError(null);
+    setError(null);
+    setCreateOpen(true);
+  }
+
+  function closeCreate() {
+    setDialogError(null);
+    setCreateOpen(false);
+  }
+
   async function create(e: React.FormEvent) {
     e.preventDefault();
     if (busy) return;
     const err = validateDatasetId(datasetId.trim());
     if (err) {
-      setError(err);
+      setDialogError(err);
       return;
     }
-    setError(null);
+    setDialogError(null);
     setBusy(true);
     try {
       const res = await fetch("/api/datasets", {
@@ -175,6 +196,7 @@ export default function Datasets({
         apiKeyId: string;
       };
       setDatasets((prev) => [j.dataset, ...prev]);
+      setCreateOpen(false);
       if (j.apiKeySecret) {
         setNewKey({
           datasetId: j.dataset.datasetId,
@@ -185,8 +207,10 @@ export default function Datasets({
       setDatasetId("");
       setDisplayName("");
       setLocation("");
+      setWithKey(false);
+      setKeyCanDeclare(true);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not create the dataset.");
+      setDialogError(err instanceof Error ? err.message : "Could not create the dataset.");
     } finally {
       setBusy(false);
     }
@@ -285,6 +309,14 @@ export default function Datasets({
       {error && (
         <div className="auth-error" role="alert" style={{ marginBottom: 12 }}>
           {error}
+        </div>
+      )}
+
+      {canCreate && datastoreIncluded && (
+        <div className="list-actions-bar">
+          <button className="btn primary small" type="button" disabled={busy} onClick={openCreate}>
+            New dataset
+          </button>
         </div>
       )}
 
@@ -480,164 +512,171 @@ export default function Datasets({
         </div>
       )}
 
-      {canCreate && datastoreIncluded && (
-        // A subsection of the card, not a continuation of the list: the rule and the
-        // heading above it are what say so. Spacing is entirely in `.ds-form` (see
-        // globals.css) rather than in inline margins, because the rhythm between a
-        // field and its explanation only reads as a rhythm if it is one rule.
-        <form className="ds-form" onSubmit={create}>
-          <h3 className="ds-form-title">Create a dataset</h3>
-
-          <label className="field">
-            <span className="field-label">
-              Dataset ID <span className="muted">(required)</span>
-            </span>
-            <input
-              className="input"
-              value={datasetId}
-              onChange={(e) => setDatasetId(e.target.value)}
-              placeholder="demo.dsnotes"
-              autoComplete="off"
-              required
-            />
-          </label>
-          {idError && <p className="ds-form-error" role="alert">{idError}</p>}
-          <p className="muted ds-form-help">
-            &ldquo;.&rdquo; is the hierarchy separator used when granting access, so{" "}
-            <code>demo.dsnotes</code> can be reached by the selector{" "}
-            <code>demo.*</code>. Matching is segment-anchored: <code>demo.*</code>{" "}
-            does not cover <code>demoX.anything</code>.
-          </p>
-
-          <label className="field">
-            <span className="field-label">Display name (optional)</span>
-            <input
-              className="input"
-              value={displayName}
-              onChange={(e) => setDisplayName(e.target.value)}
-              autoComplete="off"
-            />
-          </label>
-
-          <label className="field">
-            <span className="field-label">Location</span>
-            {hasLocations ? (
-              <select
-                className="input"
-                value={location}
-                onChange={(e) => setLocation(e.target.value)}
-              >
-                <option value="">
-                  {defaultLocation
-                    ? `Platform default (${defaultLocation})`
-                    : "Platform default"}
-                </option>
-                {locations.map((l) => {
-                  const geo = geographyShort(l.geography);
-                  const parts = [l.id, l.description, geo].filter(Boolean);
-                  return (
-                    <option key={l.id} value={l.id}>
-                      {parts.join(" - ")}
-                      {l.datasets?.isDefault ? " (default)" : ""}
-                    </option>
-                  );
-                })}
-              </select>
-            ) : (
+      {canCreate && datastoreIncluded && createOpen && (
+        <FormDialog
+          title="Create a dataset"
+          subtitle="Location is chosen once and permanent after creation."
+          busy={busy}
+          onClose={closeCreate}
+        >
+          {dialogError && (
+            <div className="auth-error" role="alert" style={{ marginBottom: 12 }}>
+              {dialogError}
+            </div>
+          )}
+          <form className="ds-form" onSubmit={create}>
+            <label className="field">
+              <span className="field-label">
+                Dataset ID <span className="muted">(required)</span>
+              </span>
               <input
                 className="input"
-                value={location}
-                onChange={(e) => setLocation(e.target.value)}
-                placeholder="platform default"
+                value={datasetId}
+                onChange={(e) => setDatasetId(e.target.value)}
+                placeholder="demo.dsnotes"
+                autoComplete="off"
+                data-autofocus
+                required
+              />
+            </label>
+            {idError && <p className="ds-form-error" role="alert">{idError}</p>}
+            <p className="muted ds-form-help">
+              &ldquo;.&rdquo; is the hierarchy separator used when granting access, so{" "}
+              <code>demo.dsnotes</code> can be reached by the selector{" "}
+              <code>demo.*</code>. Matching is segment-anchored: <code>demo.*</code>{" "}
+              does not cover <code>demoX.anything</code>.
+            </p>
+
+            <label className="field">
+              <span className="field-label">Display name (optional)</span>
+              <input
+                className="input"
+                value={displayName}
+                onChange={(e) => setDisplayName(e.target.value)}
                 autoComplete="off"
               />
-            )}
-          </label>
-          <p className="muted ds-form-help">
-            <strong>Chosen once and permanent.</strong> A dataset cannot be moved
-            after creation.
-            {chosen && geographyLabel(chosen.geography)
-              ? ` ${chosen.id} is ${geographyLabel(chosen.geography)}.`
-              : " Leave this blank to accept the platform default."}
-          </p>
-          {chosen?.datasets && chosen.datasets.embeddingDimensions === 0 && (
-            <p className="muted ds-form-help">
-              No embedding model is registered here, so a table column cannot have
-              its vector generated server-side at this location. You can still
-              store vectors you generate yourself, at any width.
-            </p>
-          )}
-          {chosen?.datasets && chosen.datasets.embeddingDimensions > 0 && (
-            <p className="muted ds-form-help">
-              A server-generated vector column in this dataset must declare
-              exactly <code>{chosen.datasets.embeddingDimensions}</code>{" "}
-              dimensions, the width of the embedding model registered at this
-              location. Vector columns are optional, and a column you fill
-              yourself may declare any width, which every value written to it
-              must then match exactly.
-            </p>
-          )}
+            </label>
 
-          <label className="perm-item">
-            <input
-              type="checkbox"
-              checked={withKey}
-              onChange={(e) => setWithKey(e.target.checked)}
-              disabled={!canMintKeys}
-            />
-            <span>Also create an API key scoped to this dataset</span>
-          </label>
-          {!canMintKeys ? (
-            <p className="muted ds-form-help">
-              Requires the <code>iam.apikeys:create</code> permission (not included
-              in the default member role). You can still create the dataset without
-              an API key.
-            </p>
-          ) : (
-            <>
-              <p className="muted ds-form-help">
-                Grants access only to this dataset. The secret is shown once after
-                creation.
-              </p>
-              {withKey && (
-                // Indented because it is an option ON the key, not a fourth choice
-                // about the dataset: it appears only while the key box is checked,
-                // and the rule to its left says what it belongs to.
-                <div className="ds-form-sub">
-                  <label className="perm-item">
-                    <input
-                      type="checkbox"
-                      checked={keyCanDeclare}
-                      onChange={(e) => setKeyCanDeclare(e.target.checked)}
-                    />
-                    <span>Let this key declare its own tables</span>
-                  </label>
-                  <p className="muted ds-form-help">
-                    Adds <code>datastore.schema:manage</code> so the application can
-                    create tables automatically. Leave unchecked to restrict the key
-                    to reading and writing rows.
-                  </p>
-                </div>
+            <label className="field">
+              <span className="field-label">Location</span>
+              {hasLocations ? (
+                <select
+                  className="input"
+                  value={location}
+                  onChange={(e) => setLocation(e.target.value)}
+                >
+                  <option value="">
+                    {defaultLocation
+                      ? `Platform default (${defaultLocation})`
+                      : "Platform default"}
+                  </option>
+                  {locations.map((l) => {
+                    const geo = geographyShort(l.geography);
+                    const parts = [l.id, l.description, geo].filter(Boolean);
+                    return (
+                      <option key={l.id} value={l.id}>
+                        {parts.join(" - ")}
+                        {l.datasets?.isDefault ? " (default)" : ""}
+                      </option>
+                    );
+                  })}
+                </select>
+              ) : (
+                <input
+                  className="input"
+                  value={location}
+                  onChange={(e) => setLocation(e.target.value)}
+                  placeholder="platform default"
+                  autoComplete="off"
+                />
               )}
-            </>
-          )}
-
-          {/* Same submit row as the agents create form: this is the primary action of
-              the page it sits on, and the plain `.btn` it used to be read as a
-              secondary one next to every other create in the console. */}
-          <div className="create-actions">
-            <button
-              className="btn primary"
-              type="submit"
-              disabled={busy || !datasetId.trim()}
-            >
-              {busy ? "Creating" : "Create dataset"}
-            </button>
-            {busy && (
-              <span className="spinner" role="status" aria-label="Creating dataset" />
+            </label>
+            <p className="muted ds-form-help">
+              <strong>Chosen once and permanent.</strong> A dataset cannot be moved
+              after creation.
+              {chosen && geographyLabel(chosen.geography)
+                ? ` ${chosen.id} is ${geographyLabel(chosen.geography)}.`
+                : " Leave this blank to accept the platform default."}
+            </p>
+            {chosen?.datasets && chosen.datasets.embeddingDimensions === 0 && (
+              <p className="muted ds-form-help">
+                No embedding model is registered here, so a table column cannot have
+                its vector generated server-side at this location. You can still
+                store vectors you generate yourself, at any width.
+              </p>
             )}
-          </div>
-        </form>
+            {chosen?.datasets && chosen.datasets.embeddingDimensions > 0 && (
+              <p className="muted ds-form-help">
+                A server-generated vector column in this dataset must declare
+                exactly <code>{chosen.datasets.embeddingDimensions}</code>{" "}
+                dimensions, the width of the embedding model registered at this
+                location. Vector columns are optional, and a column you fill
+                yourself may declare any width, which every value written to it
+                must then match exactly.
+              </p>
+            )}
+
+            <label className="perm-item">
+              <input
+                type="checkbox"
+                checked={withKey}
+                onChange={(e) => setWithKey(e.target.checked)}
+                disabled={!canMintKeys}
+              />
+              <span>Also create an API key scoped to this dataset</span>
+            </label>
+            {!canMintKeys ? (
+              <p className="muted ds-form-help">
+                Requires the <code>iam.apikeys:create</code> permission (not included
+                in the default member role). You can still create the dataset without
+                an API key.
+              </p>
+            ) : (
+              <>
+                <p className="muted ds-form-help">
+                  Grants access only to this dataset. The secret is shown once after
+                  creation.
+                </p>
+                {withKey && (
+                  // Indented because it is an option ON the key, not a fourth choice
+                  // about the dataset: it appears only while the key box is checked,
+                  // and the rule to its left says what it belongs to.
+                  <div className="ds-form-sub">
+                    <label className="perm-item">
+                      <input
+                        type="checkbox"
+                        checked={keyCanDeclare}
+                        onChange={(e) => setKeyCanDeclare(e.target.checked)}
+                      />
+                      <span>Let this key declare its own tables</span>
+                    </label>
+                    <p className="muted ds-form-help">
+                      Adds <code>datastore.schema:manage</code> so the application can
+                      create tables automatically. Leave unchecked to restrict the key
+                      to reading and writing rows.
+                    </p>
+                  </div>
+                )}
+              </>
+            )}
+
+            <div className="form-dialog-actions">
+              {busy && (
+                <span className="spinner" role="status" aria-label="Creating dataset" />
+              )}
+              <button className="btn small" type="button" disabled={busy} onClick={closeCreate}>
+                Cancel
+              </button>
+              <button
+                className="btn primary small"
+                type="submit"
+                disabled={busy || !datasetId.trim()}
+              >
+                {busy ? "Creating…" : "Create dataset"}
+              </button>
+            </div>
+          </form>
+        </FormDialog>
       )}
     </div>
   );

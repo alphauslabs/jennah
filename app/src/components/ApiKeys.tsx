@@ -5,6 +5,7 @@ import type { ApiKey, Permission } from "@/lib/backend";
 import type { Capabilities } from "@/lib/perms";
 import LocalTime from "@/components/LocalTime";
 import ConfirmDialog from "@/components/ConfirmDialog";
+import FormDialog from "@/components/FormDialog";
 import SecretDialog from "@/components/SecretDialog";
 import SelectorReach from "@/components/SelectorReach";
 import {
@@ -78,6 +79,8 @@ export default function ApiKeys({
   const [scopes, setScopes] = useState<Set<string>>(new Set());
   // One raw input string per namespace, keyed by the namespace's field name.
   const [reach, setReach] = useState<Partial<Record<SelectorField, string>>>({});
+  const [createOpen, setCreateOpen] = useState(false);
+  const [dialogError, setDialogError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [newSecret, setNewSecret] = useState<string | null>(null);
@@ -87,14 +90,17 @@ export default function ApiKeys({
   // click away rather than gone; the row is the audit record of the revocation.
   const [showRevoked, setShowRevoked] = useState(false);
 
-  // The error banner renders ABOVE the form, but the Create button sits below the
-  // (long) permission picker, so the caller is usually scrolled past the banner when
-  // it appears and reads the failed mint as having done nothing. Bring it into view
-  // and focus it. (The new secret needs none of this: it opens in a modal.)
-  const errorRef = useRef<HTMLDivElement>(null);
+  // Both error banners render above content that can scroll out of view:
+  // - pageErrorRef: a failed revoke when scrolled down a long key list.
+  // - dialogErrorRef: a failed mint when ScopePicker is expanded inside the modal.
+  const pageErrorRef = useRef<HTMLDivElement>(null);
+  const dialogErrorRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (error) revealBanner(errorRef.current);
+    if (error) revealBanner(pageErrorRef.current);
   }, [error]);
+  useEffect(() => {
+    if (dialogError) revealBanner(dialogErrorRef.current);
+  }, [dialogError]);
 
   const revokedCount = keys.filter((k) => k.revokedAt).length;
   // Expired keys are NOT filtered with the revoked ones. An expiry is a key that
@@ -102,10 +108,24 @@ export default function ApiKeys({
   // view asking to be looked at; a revocation is a decision already carried out.
   const visibleKeys = showRevoked ? keys : keys.filter((k) => !k.revokedAt);
 
+  function openCreate() {
+    setLabel("");
+    setScopes(new Set());
+    setReach({});
+    setDialogError(null);
+    setError(null);
+    setCreateOpen(true);
+  }
+
+  function closeCreate() {
+    setDialogError(null);
+    setCreateOpen(false);
+  }
+
   async function create(e: React.FormEvent) {
     e.preventDefault();
     if (busy) return;
-    setError(null);
+    setDialogError(null);
     // A key's reach is fixed at creation (there is no edit), so a typo here means
     // revoking and re-minting. Catch it before the round trip, per namespace, and
     // name the namespace in the message: one field's error must not read as
@@ -114,7 +134,7 @@ export default function ApiKeys({
     for (const ns of namespaces) {
       const parsed = parseSelectorInput(reach[ns.field] ?? "", ns);
       if (parsed.error) {
-        setError(parsed.error);
+        setDialogError(parsed.error);
         return;
       }
       selectors[ns.field] = parsed.selectors;
@@ -131,12 +151,13 @@ export default function ApiKeys({
       if (!res.ok) throw await createError(res);
       const j = (await res.json()) as { secret: string; key: ApiKey };
       setKeys((prev) => [j.key, ...prev]);
+      setCreateOpen(false);
       setNewSecret(j.secret);
       setLabel("");
       setScopes(new Set());
       setReach({});
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not create the key. Please try again.");
+      setDialogError(err instanceof Error ? err.message : "Could not create the key. Please try again.");
     } finally {
       setBusy(false);
     }
@@ -195,7 +216,7 @@ export default function ApiKeys({
         <div
           className="auth-error"
           style={{ marginBottom: 16 }}
-          ref={errorRef}
+          ref={pageErrorRef}
           tabIndex={-1}
           role="alert"
         >
@@ -203,72 +224,115 @@ export default function ApiKeys({
         </div>
       )}
 
-      <form className="key-create" onSubmit={create}>
-        <input
-          className="input"
-          type="text"
-          placeholder="Key label (e.g. ci-pipeline)"
-          value={label}
-          onChange={(e) => setLabel(e.target.value)}
-          maxLength={120}
-        />
-        {/* Extra space, not a rule, sets the reach fields apart from the label: the
-            inputs are already long horizontal lines, and a divider only added to the clutter. */}
-        <div className="key-create-gap" aria-hidden="true" />
-        {namespaces.map((ns) => (
-          <input
-            key={ns.id}
-            className="input selectors-input"
-            type="text"
-            // The blanket selector is only offered where the caller holds this
-            // namespace's manage permission; suggesting it otherwise advertises a
-            // grant the backend will refuse.
-            placeholder={`${ns.label} (e.g. ${ns.example}${caps[ns.manageCap] ? `, or ${BLANKET_SELECTOR}` : ""})`}
-            value={reach[ns.field] ?? ""}
-            onChange={(e) => setReach((prev) => ({ ...prev, [ns.field]: e.target.value }))}
-            aria-label={ns.label}
-          />
-        ))}
-        <ScopePicker
-          groups={scopeGroups}
-          selected={scopes}
-          catalogEmpty={permissions.length === 0}
-          presetAvailable={APP_KEY_SCOPES.every((id) => isKeyGrantable(id, permissions))}
-          busy={busy}
-          onChange={setScopes}
-        />
-        <button className="btn primary" type="submit" disabled={busy}>
-          {busy ? "Working…" : "Create key"}
+      <div className="list-actions-bar">
+        {revokedCount > 0 && (
+          <button
+            className={`btn small ${showRevoked ? "is-on" : ""}`}
+            type="button"
+            aria-pressed={showRevoked}
+            onClick={() => setShowRevoked((s) => !s)}
+          >
+            {showRevoked ? "Hide" : "Show"} revoked ({revokedCount})
+          </button>
+        )}
+        <button className="btn primary small" type="button" disabled={busy} onClick={openCreate}>
+          New API key
         </button>
-      </form>
-      <div className="muted key-create-help">
-        <p className="key-create-note">
-          Permissions control which operations a key can perform, while reach controls
-          which resources it can access. Both are evaluated independently: a key with
-          default permissions still cannot access datasets without matching reach selectors.
-        </p>
-        <p className="key-create-note">
-          Reach is configured independently for each resource family. An exact ID
-          matches only that resource,{" "}
-          <code>prefix.*</code> matches it plus everything under it, and{" "}
-          <code>{BLANKET_SELECTOR}</code> matches all resources in that family
-          (comma-separated). Keys do not inherit your user access, and reach cannot
-          be modified after creation.
-        </p>
-        {namespaces.map((ns) => (
-          <p key={ns.id} className="key-create-reach">
-            <strong>{ns.label}:</strong> leave empty and the key reaches no{" "}
-            {ns.noun}.
-            {caps[ns.manageCap]
-              ? ""
-              : ` You can grant only ${ns.noun} access you already hold; granting every ${ns.noun} needs the ${ns.managePermission} permission.`}
-            {/* What a grant in this namespace CONFERS, where the namespace says so.
-                Read from the table rather than branched on here, so the sentence
-                belongs to the namespace and not to this component. */}
-            {ns.consequence ? ` ${ns.consequence}` : ""}
-          </p>
-        ))}
       </div>
+
+      {createOpen && (
+        <FormDialog
+          title="New API key"
+          subtitle="The secret is shown once at creation and cannot be retrieved again."
+          size="wide"
+          busy={busy}
+          onClose={closeCreate}
+        >
+          {dialogError && (
+            <div
+              className="auth-error"
+              style={{ marginBottom: 12 }}
+              ref={dialogErrorRef}
+              tabIndex={-1}
+              role="alert"
+            >
+              {dialogError}
+            </div>
+          )}
+          <form className="key-create" onSubmit={create}>
+            <input
+              className="input"
+              type="text"
+              placeholder="Key label (e.g. ci-pipeline)"
+              value={label}
+              onChange={(e) => setLabel(e.target.value)}
+              maxLength={120}
+              data-autofocus
+            />
+            {/* Extra space, not a rule, sets the reach fields apart from the label: the
+                inputs are already long horizontal lines, and a divider only added to the clutter. */}
+            <div className="key-create-gap" aria-hidden="true" />
+            {namespaces.map((ns) => (
+              <input
+                key={ns.id}
+                className="input selectors-input"
+                type="text"
+                // The blanket selector is only offered where the caller holds this
+                // namespace's manage permission; suggesting it otherwise advertises a
+                // grant the backend will refuse.
+                placeholder={`${ns.label} (e.g. ${ns.example}${caps[ns.manageCap] ? `, or ${BLANKET_SELECTOR}` : ""})`}
+                value={reach[ns.field] ?? ""}
+                onChange={(e) => setReach((prev) => ({ ...prev, [ns.field]: e.target.value }))}
+                aria-label={ns.label}
+              />
+            ))}
+            <ScopePicker
+              groups={scopeGroups}
+              selected={scopes}
+              catalogEmpty={permissions.length === 0}
+              presetAvailable={APP_KEY_SCOPES.every((id) => isKeyGrantable(id, permissions))}
+              busy={busy}
+              onChange={setScopes}
+            />
+            <div className="muted key-create-help">
+              <p className="key-create-note">
+                Permissions control which operations a key can perform, while reach controls
+                which resources it can access. Both are evaluated independently: a key with
+                default permissions still cannot access datasets without matching reach selectors.
+              </p>
+              <p className="key-create-note">
+                Reach is configured independently for each resource family. An exact ID
+                matches only that resource,{" "}
+                <code>prefix.*</code> matches it plus everything under it, and{" "}
+                <code>{BLANKET_SELECTOR}</code> matches all resources in that family
+                (comma-separated). Keys do not inherit your user access, and reach cannot
+                be modified after creation.
+              </p>
+              {namespaces.map((ns) => (
+                <p key={ns.id} className="key-create-reach">
+                  <strong>{ns.label}:</strong> leave empty and the key reaches no{" "}
+                  {ns.noun}.
+                  {caps[ns.manageCap]
+                    ? ""
+                    : ` You can grant only ${ns.noun} access you already hold; granting every ${ns.noun} needs the ${ns.managePermission} permission.`}
+                  {/* What a grant in this namespace CONFERS, where the namespace says so.
+                      Read from the table rather than branched on here, so the sentence
+                      belongs to the namespace and not to this component. */}
+                  {ns.consequence ? ` ${ns.consequence}` : ""}
+                </p>
+              ))}
+            </div>
+            <div className="form-dialog-actions" style={{ flexBasis: "100%" }}>
+              <button className="btn small" type="button" disabled={busy} onClick={closeCreate}>
+                Cancel
+              </button>
+              <button className="btn primary small" type="submit" disabled={busy}>
+                {busy ? "Creating…" : "Create key"}
+              </button>
+            </div>
+          </form>
+        </FormDialog>
+      )}
 
       {loadError ? (
         <p className="muted" style={{ marginBottom: 0 }}>
@@ -280,18 +344,6 @@ export default function ApiKeys({
         </p>
       ) : (
         <>
-          {revokedCount > 0 && (
-            <div className="key-list-bar">
-              <button
-                className={`btn small ${showRevoked ? "is-on" : ""}`}
-                type="button"
-                aria-pressed={showRevoked}
-                onClick={() => setShowRevoked((s) => !s)}
-              >
-                {showRevoked ? "Hide" : "Show"} revoked ({revokedCount})
-              </button>
-            </div>
-          )}
           {visibleKeys.length === 0 ? (
             <p className="muted" style={{ marginBottom: 0 }}>
               Every key has been revoked. Show them to review what was revoked and

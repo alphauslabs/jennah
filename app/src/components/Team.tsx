@@ -13,6 +13,7 @@ import type { Capabilities } from "@/lib/perms";
 import { roleLabel } from "@/lib/format";
 import LocalTime from "@/components/LocalTime";
 import ConfirmDialog from "@/components/ConfirmDialog";
+import FormDialog from "@/components/FormDialog";
 import Roles from "@/components/Roles";
 import SecretDialog from "@/components/SecretDialog";
 
@@ -48,14 +49,29 @@ export default function Team({
   const [roles, setRoles] = useState<CustomRole[]>(initialRoles);
   const [email, setEmail] = useState("");
   const [inviteRole, setInviteRole] = useState<Role>("ROLE_MEMBER");
+  const [inviteOpen, setInviteOpen] = useState(false);
+  const [inviteError, setInviteError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [newToken, setNewToken] = useState<string | null>(null);
 
+  function openInvite() {
+    setEmail("");
+    setInviteRole("ROLE_MEMBER");
+    setInviteError(null);
+    setError(null);
+    setInviteOpen(true);
+  }
+
+  function closeInvite() {
+    setInviteError(null);
+    setInviteOpen(false);
+  }
+
   async function invite(e: React.FormEvent) {
     e.preventDefault();
     if (busy) return;
-    setError(null);
+    setInviteError(null);
     setBusy(true);
     try {
       const res = await fetch("/api/invitations", {
@@ -67,10 +83,12 @@ export default function Team({
       if (!res.ok) throw new Error(`invite failed (${res.status})`);
       const j = (await res.json()) as { token: string; invitation: Invitation };
       setInvites((prev) => [j.invitation, ...prev]);
+      setInviteOpen(false);
       setNewToken(j.token);
       setEmail("");
+      setInviteRole("ROLE_MEMBER");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not create the invitation.");
+      setInviteError(err instanceof Error ? err.message : "Could not create the invitation.");
     } finally {
       setBusy(false);
     }
@@ -251,10 +269,15 @@ export default function Team({
 
       {caps.inviteMembers && (
         <section className="card">
-          <h2>Invite a teammate</h2>
+          <div className="gw-card-head">
+            <h2>Invitations</h2>
+            <button className="btn primary small" type="button" disabled={busy} onClick={openInvite}>
+              Invite teammate
+            </button>
+          </div>
           <p className="muted" style={{ marginTop: 0 }}>
             An invite is accepted by the recipient while signed in. The link is a
-            one-time token, shown once below. We don&apos;t email it for you; copy
+            one-time token, shown once after creation. We don&apos;t email it for you; copy
             and share it directly.
           </p>
 
@@ -266,29 +289,56 @@ export default function Team({
             />
           )}
 
-          <form className="key-create" onSubmit={invite}>
-            <input
-              className="input"
-              type="email"
-              placeholder="teammate@company.com"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              maxLength={320}
-              required
-            />
-            <select
-              className="input"
-              value={inviteRole}
-              onChange={(e) => setInviteRole(e.target.value as Role)}
-              style={{ maxWidth: 140 }}
+          {inviteOpen && (
+            <FormDialog
+              title="Invite a teammate"
+              subtitle="Creates a one-time invite link shown once after creation. Copy and share it directly."
+              busy={busy}
+              onClose={closeInvite}
             >
-              <option value="ROLE_MEMBER">Member</option>
-              <option value="ROLE_ADMIN">Admin</option>
-            </select>
-            <button className="btn primary" type="submit" disabled={busy}>
-              {busy ? "Working…" : "Create invite link"}
-            </button>
-          </form>
+              {inviteError && (
+                <div className="auth-error" role="alert" style={{ marginBottom: 12 }}>
+                  {inviteError}
+                </div>
+              )}
+              <form onSubmit={invite}>
+                <div className="agent-create-fields">
+                  <label className="field">
+                    <span className="field-label">Email</span>
+                    <input
+                      className="input"
+                      type="email"
+                      placeholder="teammate@company.com"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      maxLength={320}
+                      data-autofocus
+                      required
+                    />
+                  </label>
+                  <label className="field" style={{ flex: "0 0 160px" }}>
+                    <span className="field-label">Role</span>
+                    <select
+                      className="input"
+                      value={inviteRole}
+                      onChange={(e) => setInviteRole(e.target.value as Role)}
+                    >
+                      <option value="ROLE_MEMBER">Member</option>
+                      <option value="ROLE_ADMIN">Admin</option>
+                    </select>
+                  </label>
+                </div>
+                <div className="form-dialog-actions">
+                  <button className="btn small" type="button" disabled={busy} onClick={closeInvite}>
+                    Cancel
+                  </button>
+                  <button className="btn primary small" type="submit" disabled={busy}>
+                    {busy ? "Creating…" : "Create invite link"}
+                  </button>
+                </div>
+              </form>
+            </FormDialog>
+          )}
 
           <h3 style={{ marginBottom: 8 }}>Pending invitations</h3>
           {invitesError ? (

@@ -86,7 +86,7 @@ export default function DatasetsEmpty({
         <p className="muted">
           No datasets have been created in this enterprise yet.{" "}
           {canCreate ? (
-            <>Create one below.</>
+            <>Create one using New dataset above.</>
           ) : (
             <>
               Creating one needs <code>datastore.datasets:create</code>.
@@ -100,7 +100,7 @@ export default function DatasetsEmpty({
           Alternatively, no datasets have been created in this enterprise yet.{" "}
           {canCreate ? (
             <>
-              You can create one below, which also grants you reach to exactly that
+              You can create one using New dataset above, which also grants you reach to exactly that
               dataset.
             </>
           ) : (

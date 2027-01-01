@@ -5,6 +5,7 @@ import type { CustomRole, Permission } from "@/lib/backend";
 import type { Capabilities } from "@/lib/perms";
 import LocalTime from "@/components/LocalTime";
 import ConfirmDialog from "@/components/ConfirmDialog";
+import FormDialog from "@/components/FormDialog";
 import SelectorReach from "@/components/SelectorReach";
 import {
   BLANKET_SELECTOR,
@@ -50,6 +51,7 @@ export default function Roles({
   const [editing, setEditing] = useState<Editing>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [dialogError, setDialogError] = useState<string | null>(null);
 
   // Group the catalog by its top-level group for a tidy checklist, each group's
   // permissions sorted by id. Memoized: the catalog is a fixed prop.
@@ -57,11 +59,13 @@ export default function Roles({
 
   function openCreate() {
     setError(null);
+    setDialogError(null);
     setEditing({ mode: "create", name: "", perms: new Set<string>(), selectors: {}, touched: {} });
   }
 
   function openEdit(role: CustomRole) {
     setError(null);
+    setDialogError(null);
     const selectors: Partial<Record<SelectorField, string>> = {};
     for (const ns of namespaces) {
       selectors[ns.field] = formatSelectors(role[ns.field]);
@@ -69,6 +73,7 @@ export default function Roles({
     setEditing({
       mode: "edit",
       roleId: role.roleId,
+      originalName: role.name,
       name: role.name,
       perms: new Set(role.permissions),
       selectors,
@@ -83,7 +88,7 @@ export default function Roles({
 
   function closeEditor() {
     setEditing(null);
-    setError(null);
+    setDialogError(null);
   }
 
   async function save(e: React.FormEvent) {
@@ -91,7 +96,7 @@ export default function Roles({
     if (busy || !editing) return;
     const name = editing.name.trim();
     if (!name) {
-      setError("Give the role a name.");
+      setDialogError("Give the role a name.");
       return;
     }
     const isEdit = editing.mode === "edit";
@@ -106,13 +111,13 @@ export default function Roles({
       // enforces anti-escalation per namespace; this only catches a typo early.
       const parsed = parseSelectorInput(editing.selectors[ns.field] ?? "", ns);
       if (parsed.error) {
-        setError(parsed.error);
+        setDialogError(parsed.error);
         return;
       }
       selectors[ns.field] = parsed.selectors;
     }
     setBusy(true);
-    setError(null);
+    setDialogError(null);
     const permissions = [...editing.perms];
     try {
       const body: Record<string, unknown> = { name, permissions, ...selectors };
@@ -133,7 +138,7 @@ export default function Roles({
       );
       setEditing(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not save the role.");
+      setDialogError(err instanceof Error ? err.message : "Could not save the role.");
     } finally {
       setBusy(false);
     }
@@ -199,24 +204,37 @@ export default function Roles({
                 : "You can view roles but not change them."}
             </p>
           </div>
-          {canManage && !editing && (
-            <button className="btn primary" type="button" onClick={openCreate}>
+          {canManage && (
+            <button className="btn primary small" type="button" disabled={busy} onClick={openCreate}>
               New role
             </button>
           )}
         </div>
 
         {canManage && editing && (
-          <RoleEditor
-            editing={editing}
-            groups={groups}
-            catalogEmpty={permissions.length === 0}
+          <FormDialog
+            title={editing.mode === "edit" ? `Edit role "${editing.originalName}"` : "New role"}
+            subtitle="You can only grant permissions and resource access you hold yourself."
+            size="wide"
             busy={busy}
-            caps={caps}
-            onChange={setEditing}
-            onSubmit={save}
-            onCancel={closeEditor}
-          />
+            onClose={closeEditor}
+          >
+            {dialogError && (
+              <div className="auth-error" role="alert" style={{ marginBottom: 12 }}>
+                {dialogError}
+              </div>
+            )}
+            <RoleEditor
+              editing={editing}
+              groups={groups}
+              catalogEmpty={permissions.length === 0}
+              busy={busy}
+              caps={caps}
+              onChange={setEditing}
+              onSubmit={save}
+              onCancel={closeEditor}
+            />
+          </FormDialog>
         )}
 
         {rolesError ? (
@@ -323,7 +341,7 @@ function RoleEditor({
         value={editing.name}
         onChange={(e) => onChange({ ...editing, name: e.target.value })}
         maxLength={64}
-        autoFocus
+        data-autofocus
         required
       />
 
@@ -372,11 +390,11 @@ function RoleEditor({
         />
       ))}
 
-      <div className="row" style={{ padding: 0, borderTop: 0, marginTop: 16, gap: 8, justifyContent: "flex-end" }}>
-        <button className="btn" type="button" onClick={onCancel} disabled={busy}>
+      <div className="form-dialog-actions">
+        <button className="btn small" type="button" onClick={onCancel} disabled={busy}>
           Cancel
         </button>
-        <button className="btn primary" type="submit" disabled={busy}>
+        <button className="btn primary small" type="submit" disabled={busy}>
           {busy
             ? "Saving…"
             : editing.mode === "edit"
@@ -557,5 +575,5 @@ interface EditingCommon {
 }
 type EditingState =
   | ({ mode: "create" } & EditingCommon)
-  | ({ mode: "edit"; roleId: string } & EditingCommon);
+  | ({ mode: "edit"; roleId: string; originalName: string } & EditingCommon);
 type Editing = EditingState | null;
