@@ -451,14 +451,19 @@ export default function GraphCanvas({
             </button>
           </Tooltip>
           <Tooltip content="Release every pinned node and lay the graph out again">
-            <button
-              className="btn small"
-              type="button"
-              onClick={resetLayout}
-              disabled={!pinned && layout.alpha <= ALPHA_MIN && !hasMoved}
+            <span
+              className="tooltip-trigger-wrap"
+              tabIndex={!pinned && layout.alpha <= ALPHA_MIN && !hasMoved ? 0 : undefined}
             >
-              Re-layout
-            </button>
+              <button
+                className="btn small"
+                type="button"
+                onClick={resetLayout}
+                disabled={!pinned && layout.alpha <= ALPHA_MIN && !hasMoved}
+              >
+                Re-layout
+              </button>
+            </span>
           </Tooltip>
         </div>
         <span className="muted mem-canvas-hint">

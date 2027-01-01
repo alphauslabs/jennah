@@ -487,14 +487,16 @@ export default function Team({
                   <span style={{ textAlign: "right", display: "flex", gap: 8, justifyContent: "flex-end" }}>
                     {selfIsRoot && !isRoot && !isSelf && (
                       <Tooltip content="Make this member the owner; you become an admin">
-                        <button
-                          className="btn small"
-                          type="button"
-                          onClick={() => transferOwnership(m.userId, m.email || "this member")}
-                          disabled={busy}
-                        >
-                          Make owner
-                        </button>
+                        <span className="tooltip-trigger-wrap" tabIndex={busy ? 0 : undefined}>
+                          <button
+                            className="btn small"
+                            type="button"
+                            onClick={() => transferOwnership(m.userId, m.email || "this member")}
+                            disabled={busy}
+                          >
+                            Make owner
+                          </button>
+                        </span>
                       </Tooltip>
                     )}
                     {manageable && (

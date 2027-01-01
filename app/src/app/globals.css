@@ -4764,6 +4764,21 @@ a.catalog-card:hover {
 }
 
 /* ── Tooltips (Base UI Tooltip) ───────────────────────────────────────── */
+.tooltip-trigger-wrap {
+  display: inline-flex;
+  overflow: visible;
+  border-radius: 7px;
+}
+
+.tooltip-trigger-wrap > :disabled {
+  pointer-events: none;
+}
+
+.tooltip-trigger-wrap:focus-visible {
+  outline: 2px solid var(--accent-strong);
+  outline-offset: 2px;
+}
+
 .tooltip-positioner {
   z-index: 90;
   pointer-events: none;

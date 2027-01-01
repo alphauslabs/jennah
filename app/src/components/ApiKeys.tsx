@@ -478,14 +478,16 @@ function ScopePicker({
           <div className="key-scope-actions">
             {presetAvailable && (
               <Tooltip content={APP_KEY_SCOPES.join("\n")}>
-                <button
-                  className="btn small"
-                  type="button"
-                  disabled={busy}
-                  onClick={() => onChange(new Set(APP_KEY_SCOPES))}
-                >
-                  App key preset (tables + read/write data)
-                </button>
+                <span className="tooltip-trigger-wrap" tabIndex={busy ? 0 : undefined}>
+                  <button
+                    className="btn small"
+                    type="button"
+                    disabled={busy}
+                    onClick={() => onChange(new Set(APP_KEY_SCOPES))}
+                  >
+                    App key preset (tables + read/write data)
+                  </button>
+                </span>
               </Tooltip>
             )}
             {selected.size > 0 && (

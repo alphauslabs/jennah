@@ -475,15 +475,17 @@ export default function MemoryInspector({
                     : "Auto-scroll to newest is off"
               }
             >
-              <button
-                className={`btn small ${autoScroll ? "is-on" : ""}`}
-                type="button"
-                aria-pressed={autoScroll}
-                onClick={() => setAutoScroll((a) => !a)}
-                disabled={Boolean(pinnedAsOf)}
-              >
-                Auto-scroll: {autoScroll ? "On" : "Off"}
-              </button>
+              <span className="tooltip-trigger-wrap" tabIndex={pinnedAsOf ? 0 : undefined}>
+                <button
+                  className={`btn small ${autoScroll ? "is-on" : ""}`}
+                  type="button"
+                  aria-pressed={autoScroll}
+                  onClick={() => setAutoScroll((a) => !a)}
+                  disabled={Boolean(pinnedAsOf)}
+                >
+                  Auto-scroll: {autoScroll ? "On" : "Off"}
+                </button>
+              </span>
             </Tooltip>
             {pinnedAsOf ? (
               <Tooltip content="Discard the loaded pages and resume live updates">
@@ -502,15 +504,17 @@ export default function MemoryInspector({
                   {paused ? "Resume" : "Pause"}
                 </button>
                 <Tooltip content="Refresh now">
-                  <button
-                    className="btn small with-icon"
-                    type="button"
-                    onClick={() => poll()}
-                    disabled={paused}
-                  >
-                    <RefreshIcon />
-                    Refresh
-                  </button>
+                  <span className="tooltip-trigger-wrap" tabIndex={paused ? 0 : undefined}>
+                    <button
+                      className="btn small with-icon"
+                      type="button"
+                      onClick={() => poll()}
+                      disabled={paused}
+                    >
+                      <RefreshIcon />
+                      Refresh
+                    </button>
+                  </span>
                 </Tooltip>
               </>
             )}
