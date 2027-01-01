@@ -16,6 +16,7 @@ import ConfirmDialog from "@/components/ConfirmDialog";
 import FormDialog from "@/components/FormDialog";
 import Roles from "@/components/Roles";
 import SecretDialog from "@/components/SecretDialog";
+import { showToast } from "@/lib/toast";
 
 // Team manages the enterprise's members, invitations, and (for a root/admin
 // caller) custom roles, entirely through the BFF's own /api/members,
@@ -111,6 +112,7 @@ export default function Team({
       });
       if (!res.ok) throw new Error(`revoke failed (${res.status})`);
       setInvites((prev) => prev.filter((i) => i.invitationId !== invitationId));
+      showToast("Invitation revoked");
     } catch {
       setError("Could not revoke the invitation. Please try again.");
     } finally {
@@ -157,6 +159,7 @@ export default function Team({
             : m,
         ),
       );
+      showToast("Member role updated");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not change the role. Please try again.");
     } finally {
@@ -200,6 +203,7 @@ export default function Team({
           return m;
         }),
       );
+      showToast(`Ownership transferred to ${label}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not transfer ownership. Please try again.");
     } finally {
@@ -228,6 +232,7 @@ export default function Team({
       const res = await fetch(`/api/members/${encodeURIComponent(userId)}`, { method: "DELETE" });
       if (!res.ok) throw new Error(`remove failed (${res.status})`);
       setMembers((prev) => prev.filter((m) => m.userId !== userId));
+      showToast("Member removed");
     } catch {
       setError("Could not remove the member. Please try again.");
     } finally {

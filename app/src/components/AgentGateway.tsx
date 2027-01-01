@@ -57,6 +57,7 @@ import {
   showGetStarted,
 } from "@/lib/gateway";
 import { fmtTimeLocal } from "@/lib/format";
+import { showToast } from "@/lib/toast";
 
 interface Props {
   status: GatewayStatus;
@@ -709,8 +710,10 @@ export default function AgentGateway(props: Props) {
         setPolDialogError(err.message || err.error || "Failed to save policy.");
         return;
       }
+      const wasEdit = polDialogMode === "edit";
       resetPolicyForm();
       setPolDialogMode(null);
+      showToast(wasEdit ? `Policy "${trimmedId}" updated` : `Policy "${trimmedId}" created`);
       try {
         const ok = await refreshPolicies();
         if (!ok) setPolError("Policy saved, but the list could not be refreshed. Reload the page.");
@@ -736,6 +739,7 @@ export default function AgentGateway(props: Props) {
       setPolError(err.message || "Failed to toggle policy.");
       return;
     }
+    showToast(p.enabled ? `Policy "${p.policyId}" disabled` : `Policy "${p.policyId}" enabled`);
     await refreshPolicies();
   }
 
@@ -752,6 +756,7 @@ export default function AgentGateway(props: Props) {
         return;
       }
       setPolicies((prev) => prev.filter((p) => p.policyId !== policyId));
+      showToast(`Policy "${policyId}" deleted`);
       try {
         await refreshPolicies();
       } catch {
@@ -834,8 +839,10 @@ export default function AgentGateway(props: Props) {
         setBgtDialogError(err.message || err.error || "Failed to save budget.");
         return;
       }
+      const wasEdit = bgtDialogMode === "edit";
       resetBudgetForm();
       setBgtDialogMode(null);
+      showToast(wasEdit ? `Budget "${trimmedId}" updated` : `Budget "${trimmedId}" created`);
       try {
         const ok = await refreshBudgets();
         if (!ok) setBgtError("Budget saved, but the list could not be refreshed. Reload the page.");
@@ -862,6 +869,7 @@ export default function AgentGateway(props: Props) {
         return;
       }
       setBudgets((prev) => prev.filter((b) => b.budgetId !== budgetId));
+      showToast(`Budget "${budgetId}" deleted`);
       try {
         await refreshBudgets();
       } catch {

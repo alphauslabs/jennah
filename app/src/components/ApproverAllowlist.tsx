@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import ConfirmDialog from "@/components/ConfirmDialog";
+import { showToast } from "@/lib/toast";
 import type { ApproverAllowlistEntry } from "@/lib/backend";
 
 // ApproverAllowlist manages who this enterprise's agents may put approvals to
@@ -54,6 +55,7 @@ export default function ApproverAllowlist({
         prev.some((x) => x.entryId === j.entry.entryId) ? prev : [...prev, j.entry],
       );
       setValue("");
+      showToast(`Allowed "${j.entry.value}"`);
     } finally {
       setBusy(false);
     }
@@ -70,6 +72,7 @@ export default function ApproverAllowlist({
         return;
       }
       setEntries((prev) => prev.filter((x) => x.entryId !== entryId));
+      showToast("Outside approver removed");
     } catch {
       setError("Could not remove that entry.");
     } finally {

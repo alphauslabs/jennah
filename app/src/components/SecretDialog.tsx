@@ -32,15 +32,20 @@ export default function SecretDialog({
   children?: ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const unmounting = useRef(false);
   const titleId = useId();
 
   useEffect(() => {
+    unmounting.current = false;
     const d = ref.current;
     if (!d) return;
     // Guarded: StrictMode runs this effect twice, and showModal() throws on a
     // dialog that is already open.
     if (!d.open) d.showModal();
-    return () => d.close();
+    return () => {
+      unmounting.current = true;
+      d.close();
+    };
   }, []);
 
   return (
@@ -49,6 +54,14 @@ export default function SecretDialog({
       className="secret-dialog"
       aria-labelledby={titleId}
       onCancel={(e) => e.preventDefault()}
+      onClose={() => {
+        // Chrome 120+ CloseWatcher can force-close a modal dialog on rapid
+        // double-Escape despite preventDefault() on cancel. Re-open while
+        // mounted so a one-time secret is never silently discarded.
+        const d = ref.current;
+        if (unmounting.current || !d || !d.isConnected || d.open) return;
+        d.showModal();
+      }}
     >
       <h2 id={titleId}>{title}</h2>
       <p className="secret-dialog-warn">

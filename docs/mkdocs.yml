@@ -1,7 +1,7 @@
 site_name: Jennah Documentation
 site_description: "Jennah is the open-source (Apache 2.0) governance gateway and system of record for AI agents: fail-closed LLM and MCP policies and budgets, unified memory, application records, and human approvals in one control plane."
 site_url: https://getjennah.alphaus.cloud/docs/
-copyright: Copyright &copy; 2026 Jennah. All rights reserved.
+copyright: Copyright &copy; 2026-2027 Jennah. All rights reserved.
 
 theme:
   name: material

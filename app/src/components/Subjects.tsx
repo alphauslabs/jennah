@@ -7,10 +7,12 @@ import type { Location, MemoryScope } from "@/lib/backend";
 import { statusLabel } from "@/lib/format";
 import { createScopeFailure, validateScopeId } from "@/lib/memoryscopes";
 import { emptyListingKind, type Reach } from "@/lib/reach";
+import { searchEscapeAction } from "@/lib/shortcuts";
 import FormDialog from "@/components/FormDialog";
 import LocalTime from "@/components/LocalTime";
 import PageSize from "@/components/PageSize";
 import SubjectsEmpty from "@/components/SubjectsEmpty";
+import { showToast } from "@/lib/toast";
 
 // Subjects is the SUBJECT-kind view of memory scopes: the listing, the paging walk,
 // the search box (a filter over loaded rows that opens an exact identifier on
@@ -205,6 +207,7 @@ export default function Subjects({
       setScopeId("");
       setScopeName("");
       setRegion("");
+      showToast(`Subject "${j.scope.scopeId}" created`);
     } catch {
       setDialogError("Could not create the subject. Try again.");
     } finally {
@@ -241,6 +244,16 @@ export default function Subjects({
             onChange={(e) => {
               setFilter(e.target.value);
               setLookupError(null);
+            }}
+            onKeyDown={(e) => {
+              if (e.key !== "Escape") return;
+              e.preventDefault();
+              if (searchEscapeAction(filter) === "clear") {
+                setFilter("");
+                setLookupError(null);
+              } else {
+                e.currentTarget.blur();
+              }
             }}
             placeholder="ID, name, region, or status (Enter opens an exact ID)"
             autoComplete="off"

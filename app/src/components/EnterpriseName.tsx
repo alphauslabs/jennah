@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { showToast } from "@/lib/toast";
+import InlineCopy from "@/components/InlineCopy";
 
 // EnterpriseName is the admin-only rename control for the active enterprise. It
 // POSTs to /api/enterprise, then router.refresh()es so the new name propagates
@@ -67,6 +69,7 @@ export default function EnterpriseName({
       const body = await res.json().catch(() => null);
       const confirmed = body?.enterprise?.name;
       setSaved(typeof confirmed === "string" && confirmed ? confirmed : trimmed);
+      showToast("Enterprise name updated");
       router.refresh();
     } catch {
       setError("Could not save the name.");
@@ -79,7 +82,7 @@ export default function EnterpriseName({
     <div>
       <p className="muted" style={{ marginTop: 0 }}>
         You&apos;re working in <strong>{current || enterpriseId || "-"}</strong>{" "}
-        (<code>{enterpriseId || "-"}</code>).
+        (<InlineCopy value={enterpriseId} label="enterprise ID" />).
       </p>
       {error && (
         <div className="auth-error" role="alert" style={{ marginBottom: 16 }}>

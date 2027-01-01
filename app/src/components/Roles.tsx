@@ -7,6 +7,7 @@ import LocalTime from "@/components/LocalTime";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import FormDialog from "@/components/FormDialog";
 import SelectorReach from "@/components/SelectorReach";
+import { showToast } from "@/lib/toast";
 import {
   BLANKET_SELECTOR,
   formatSelectors,
@@ -137,6 +138,7 @@ export default function Roles({
           : [role, ...roles].sort((a, b) => a.name.localeCompare(b.name)),
       );
       setEditing(null);
+      showToast(isEdit ? `Role "${role.name}" updated` : `Role "${role.name}" created`);
     } catch (err) {
       setDialogError(err instanceof Error ? err.message : "Could not save the role.");
     } finally {
@@ -164,6 +166,7 @@ export default function Roles({
         throw new Error(`delete failed (${res.status})`);
       }
       onRolesChange(roles.filter((r) => r.roleId !== role.roleId));
+      showToast(`Role "${role.name}" deleted`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not delete the role.");
     } finally {
