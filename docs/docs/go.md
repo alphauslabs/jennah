@@ -8,7 +8,7 @@ go get github.com/alphauslabs/jennah-sdk-go
 
 ## Quickstart
 
-Authenticate using `jnh login` (see [CLI overview](cli.md)) or by setting the `JENNAH_API_KEY` environment variable. The following example initializes a client, creates an agent workspace, stores a vector chunk, and performs semantic search (on self-hosted PostgreSQL deployments, omitting `Embedding` requires `embeddingProvider` in `config.yaml`; see [Self-hosting](self-hosting.md#server-side-embeddings-on-postgresql-yugabytedb)):
+Authenticate using `jnh login` (see [CLI overview](cli.md)) or by setting the `JENNAH_API_KEY` environment variable. The following example initializes a client, creates an agent workspace, stores a vector chunk, and performs semantic search (on self-hosted PostgreSQL deployments, omitting `Embedding` requires `embeddingProvider` in `config.yaml`; see [Self-hosting](self-hosting.md#server-side-embeddings-on-postgresql--yugabytedb)):
 
 ```go
 package main
