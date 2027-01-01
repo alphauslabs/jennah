@@ -16,7 +16,7 @@ BASE = $(CURDIR)
 BINS = $(sort $(patsubst %/,%,$(dir $(shell grep -rl --include='*.go' '^package main' $(BASE) 2> /dev/null | grep -v '/vendor/' | grep -v '/examples/' | grep -v '/\.terraform/' | grep -v '/tools/'))))
 BINS := $(filter-out bin vendor,$(notdir $(BINS)))
 
-.PHONY: all clean test test-emulator emulator-up emulator-down dev-up dev-up-yb dev-seed dev-down dev-clean docs hooks secrets vuln release-tag $(BINS)
+.PHONY: all clean test vet test-emulator emulator-up emulator-down dev-up dev-up-yb dev-seed dev-down dev-clean docs hooks secrets vuln release-tag $(BINS)
 all: $(BINS)
 
 # Build the Zensical docs site (classic Material theme) into docs/site/. Source
@@ -41,6 +41,9 @@ CGO_ENABLED ?= 0
 # Unit tests (no external services; emulator-gated tests skip).
 test:
 	@CGO_ENABLED=$(CGO_ENABLED) GO111MODULE=on go test ./...
+
+vet:
+	@CGO_ENABLED=$(CGO_ENABLED) GO111MODULE=on go vet ./...
 
 # Data-plane integration tests against a local Spanner emulator (docker + gcloud).
 test-emulator:
