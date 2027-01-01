@@ -4,6 +4,7 @@ import { useState } from "react";
 import CopyBlock from "@/components/CopyBlock";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import LocalTime from "@/components/LocalTime";
+import { showToast } from "@/lib/toast";
 import type { EnterpriseDomain } from "@/lib/backend";
 
 interface Props {
@@ -44,6 +45,7 @@ export default function EnterpriseDomains({
       }
       setDomains((prev) => [...prev, j.domain!]);
       setInput("");
+      showToast(`Domain "${j.domain.domain}" added`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not add domain.");
     } finally {
@@ -68,6 +70,7 @@ export default function EnterpriseDomains({
         throw new Error(j.message || "DNS verification failed. Confirm the TXT record is published and retry.");
       }
       setDomains((prev) => prev.map((row) => (row.domainId === d.domainId ? j.domain! : row)));
+      showToast(`Domain "${j.domain.domain}" verified`);
     } catch (err) {
       setVerifyErrors((prev) => ({
         ...prev,
@@ -94,6 +97,7 @@ export default function EnterpriseDomains({
         throw new Error(j.message || `Could not remove domain (${res.status}).`);
       }
       setDomains((prev) => prev.filter((row) => row.domainId !== d.domainId));
+      showToast(`Domain "${d.domain}" removed`);
       setVerifyErrors((prev) => {
         const next = { ...prev };
         delete next[d.domainId];

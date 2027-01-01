@@ -8,11 +8,13 @@ import { datasetStatusLabel, geographyLabel, geographyShort } from "@/lib/format
 import { emptyDatasetKind, type DatasetReach } from "@/lib/datastore";
 import { APP_KEY_SCOPES } from "@/lib/scopes";
 import { validateDatasetId } from "@/lib/selectors";
+import { searchEscapeAction } from "@/lib/shortcuts";
 import DatasetsEmpty from "./DatasetsEmpty";
 import FormDialog from "./FormDialog";
 import LocalTime from "./LocalTime";
 import PageSize from "./PageSize";
 import SecretDialog from "./SecretDialog";
+import { showToast } from "@/lib/toast";
 
 // The scope set for a key that will also declare its own tables lives in
 // @/lib/scopes: the settings page offers the same preset, and one definition is
@@ -203,6 +205,8 @@ export default function Datasets({
           secret: j.apiKeySecret,
           keyId: j.apiKeyId,
         });
+      } else {
+        showToast(`Dataset "${j.dataset.datasetId}" created`);
       }
       setDatasetId("");
       setDisplayName("");
@@ -255,6 +259,7 @@ export default function Datasets({
       if (j.receipt) setReceipt({ id, r: j.receipt });
       setConfirmId(null);
       setTyped("");
+      showToast(`Dataset "${id}" deleted`);
     } catch {
       setError("Could not delete the dataset. Please try again.");
     } finally {
@@ -330,6 +335,16 @@ export default function Datasets({
             onChange={(e) => {
               setFilter(e.target.value);
               setFilterError(null);
+            }}
+            onKeyDown={(e) => {
+              if (e.key !== "Escape") return;
+              e.preventDefault();
+              if (searchEscapeAction(filter) === "clear") {
+                setFilter("");
+                setFilterError(null);
+              } else {
+                e.currentTarget.blur();
+              }
             }}
             placeholder="ID, name, location, or status (Enter opens an exact ID)"
             autoComplete="off"

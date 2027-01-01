@@ -2,6 +2,7 @@
 
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import LocalTime from "@/components/LocalTime";
+import { searchEscapeAction } from "@/lib/shortcuts";
 import {
   callerLabel,
   formatGatewayVersion,
@@ -263,11 +264,21 @@ export default function GatewayTopology(props: Props) {
       {showFilter && (
         <div className="gw-topo-filter-bar">
           <input
+            type="search"
             className="gw-input"
             aria-label="Filter gateways in topology"
             placeholder="Filter gateways by name or suffix..."
             value={filterText}
             onChange={(e) => setFilterText(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key !== "Escape") return;
+              e.preventDefault();
+              if (searchEscapeAction(filterText) === "clear") {
+                setFilterText("");
+              } else {
+                e.currentTarget.blur();
+              }
+            }}
           />
           {layout.hiddenGateways > 0 && (
             <span className="muted" style={{ fontSize: 12.5 }}>

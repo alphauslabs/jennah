@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import type { AgentInstance, Location, MemoryScope } from "@/lib/backend";
 import { statusLabel } from "@/lib/format";
 import { validateScopeId } from "@/lib/memoryscopes";
+import { searchEscapeAction } from "@/lib/shortcuts";
 import LocalTime from "@/components/LocalTime";
 import PageSize from "@/components/PageSize";
 
@@ -137,6 +138,16 @@ export default function Agents({
             onChange={(e) => {
               setFilter(e.target.value);
               setLookupError(null);
+            }}
+            onKeyDown={(e) => {
+              if (e.key !== "Escape") return;
+              e.preventDefault();
+              if (searchEscapeAction(filter) === "clear") {
+                setFilter("");
+                setLookupError(null);
+              } else {
+                e.currentTarget.blur();
+              }
             }}
             placeholder="ID, name, region, or status (Enter opens an exact ID)"
             autoComplete="off"

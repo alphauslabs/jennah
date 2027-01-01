@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import GatewayRangePicker from "@/components/GatewayRangePicker";
 import GatewayUsageChart from "@/components/GatewayUsageChart";
+import { searchEscapeAction } from "@/lib/shortcuts";
 import {
   buildUserUsageCsv,
   fallbackUsersFromCallers,
@@ -441,6 +442,16 @@ export default function GatewayUsers({
               onChange={(e) => {
                 setSearch(e.target.value);
                 setPage(0);
+              }}
+              onKeyDown={(e) => {
+                if (e.key !== "Escape") return;
+                e.preventDefault();
+                if (searchEscapeAction(search) === "clear") {
+                  setSearch("");
+                  setPage(0);
+                } else {
+                  e.currentTarget.blur();
+                }
               }}
             />
             {view === "users" && (

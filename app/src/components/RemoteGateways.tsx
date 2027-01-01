@@ -6,6 +6,7 @@ import FormDialog from "@/components/FormDialog";
 import GatewayTopology from "@/components/GatewayTopology";
 import LocalTime from "@/components/LocalTime";
 import SecretDialog from "@/components/SecretDialog";
+import { showToast } from "@/lib/toast";
 import {
   GATEWAY_GUIDE_URL,
   GATEWAY_MODULES,
@@ -160,6 +161,7 @@ export default function RemoteGateways({
         tokens.map((x) => (x.tokenId === t.tokenId ? { ...x, revokedAt: x.revokedAt || new Date().toISOString() } : x)),
       );
       setConfirming("");
+      showToast(`Revoked gateway token "${t.name}"`);
     } catch {
       setError(`Failed to revoke ${t.name}. It is still active.`);
     } finally {

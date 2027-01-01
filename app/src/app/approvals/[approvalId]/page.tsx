@@ -19,6 +19,7 @@ import AppShell from "@/components/AppShell";
 import LocalTime from "@/components/LocalTime";
 import LongText from "@/components/LongText";
 import ApprovalCancel from "@/components/ApprovalCancel";
+import InlineCopy from "@/components/InlineCopy";
 
 export const dynamic = "force-dynamic";
 
@@ -61,7 +62,7 @@ export default async function ApprovalPage({ params }: { params: Promise<{ appro
         </p>
         <h1>{got ? got.approval.title || "Approval" : "Approval"}</h1>
         <p className="muted">
-          <code>{approvalId}</code>
+          <InlineCopy value={approvalId} label="approval ID" />
         </p>
       </header>
 

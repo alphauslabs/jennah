@@ -1,6 +1,18 @@
 "use client";
 
-import { useEffect, useId, useRef } from "react";
+import { useEffect, useId, useRef, type MouseEvent } from "react";
+
+function isBackdropPoint(e: MouseEvent<HTMLDialogElement>, d: HTMLDialogElement): boolean {
+  if (e.target !== d) return false;
+  if (e.clientX === 0 && e.clientY === 0) return false;
+  const rect = d.getBoundingClientRect();
+  return (
+    e.clientX < rect.left ||
+    e.clientX > rect.right ||
+    e.clientY < rect.top ||
+    e.clientY > rect.bottom
+  );
+}
 
 // ConfirmDialog replaces native window.confirm() for irreversible or high-impact
 // actions across the console. Built on native <dialog> with showModal() — matching
@@ -26,14 +38,20 @@ export default function ConfirmDialog({
   onCancel: () => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const unmounting = useRef(false);
+  const pointerDownOnBackdrop = useRef(false);
   const titleId = useId();
   const bodyId = useId();
 
   useEffect(() => {
+    unmounting.current = false;
     const d = ref.current;
     if (!d) return;
     if (!d.open) d.showModal();
-    return () => d.close();
+    return () => {
+      unmounting.current = true;
+      d.close();
+    };
   }, []);
 
   const paragraphs = message.split(/\n\n+/).filter(Boolean);
@@ -48,16 +66,23 @@ export default function ConfirmDialog({
         e.preventDefault();
         if (!busy) onCancel();
       }}
+      onClose={() => {
+        const d = ref.current;
+        if (unmounting.current || !d || !d.isConnected || d.open) return;
+        if (busy) {
+          d.showModal();
+          return;
+        }
+        onCancel();
+      }}
+      onPointerDown={(e) => {
+        pointerDownOnBackdrop.current = Boolean(ref.current && isBackdropPoint(e, ref.current));
+      }}
       onClick={(e) => {
-        if (busy || e.target !== ref.current) return;
-        if (e.clientX === 0 && e.clientY === 0) return;
-        const rect = ref.current.getBoundingClientRect();
-        const outside =
-          e.clientX < rect.left ||
-          e.clientX > rect.right ||
-          e.clientY < rect.top ||
-          e.clientY > rect.bottom;
-        if (outside) onCancel();
+        const startedOnBackdrop = pointerDownOnBackdrop.current;
+        pointerDownOnBackdrop.current = false;
+        if (busy || !startedOnBackdrop || !ref.current) return;
+        if (isBackdropPoint(e, ref.current)) onCancel();
       }}
     >
       <h2 id={titleId}>{title}</h2>
