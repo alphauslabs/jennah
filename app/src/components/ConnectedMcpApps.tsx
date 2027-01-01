@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import ConfirmDialog from "@/components/ConfirmDialog";
+import { showToast } from "@/lib/toast";
 import {
   applyGrantRevoked,
   grantDisplayName,
@@ -70,6 +71,7 @@ export default function ConnectedMcpApps({
       setGrants((prev) =>
         applyGrantRevoked(prev, grantId, body?.revokedAt || new Date().toISOString()),
       );
+      showToast("Connected app revoked");
     } catch {
       setError("Could not revoke connected app. Please try again.");
     } finally {

@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import FormDialog from "@/components/FormDialog";
 import LocalTime from "@/components/LocalTime";
+import { showToast } from "@/lib/toast";
 import {
   GATEWAY_PRICING_DEFAULTS_URL,
   GATEWAY_PRICING_DOCS_URL,
@@ -147,6 +148,7 @@ export default function ModelPrices({
       setDialogError(parsed.error);
       return;
     }
+    const wasEdit = editing;
     void change(
       () =>
         fetch("/api/gateway/prices", {
@@ -158,6 +160,7 @@ export default function ModelPrices({
       () => {
         edit(null);
         setSaved(`Saved the price of ${name}.`);
+        showToast(wasEdit ? `Updated price for ${name}` : `Added price for ${name}`);
       },
       setDialogError,
     );
@@ -170,6 +173,7 @@ export default function ModelPrices({
       () => {
         setConfirming("");
         if (editing && pattern === p.pattern) edit(null);
+        showToast(`Deleted price for ${p.pattern}`);
       },
     );
   }

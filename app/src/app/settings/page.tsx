@@ -6,6 +6,7 @@ import { capabilitiesFor, type Capabilities } from "@/lib/perms";
 import AppShell from "@/components/AppShell";
 import ApiKeys from "@/components/ApiKeys";
 import EnterpriseName from "@/components/EnterpriseName";
+import InlineCopy from "@/components/InlineCopy";
 import EnterpriseSwitcher from "@/components/EnterpriseSwitcher";
 import JoinableEnterprises from "@/components/JoinableEnterprises";
 import FormationModel from "@/components/FormationModel";
@@ -79,7 +80,7 @@ export default async function SettingsPage({
             <p className="muted" style={{ marginTop: 0 }}>
               You&apos;re working in{" "}
               <strong>{activeName || active || "-"}</strong>{" "}
-              (<code>{active || "-"}</code>).
+              (<InlineCopy value={active} label="enterprise ID" />).
             </p>
             <p className="muted" style={{ marginBottom: 0 }}>
               You don&apos;t have permission to rename this enterprise.
@@ -110,7 +111,7 @@ export default async function SettingsPage({
         <p className="muted" style={{ marginTop: 0 }}>
           API keys authenticate programmatic access, scoped to{" "}
           <strong>{activeName || active || "your enterprise"}</strong>
-          {activeName && active ? <> (<code>{active}</code>)</> : null}. The
+          {activeName && active ? <> (<InlineCopy value={active} label="enterprise ID" />)</> : null}. The
           secret is shown once at creation. Store it securely; it can&apos;t be
           retrieved again.
         </p>

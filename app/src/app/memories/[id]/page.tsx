@@ -8,6 +8,7 @@ import MemoryVocabulary from "@/components/MemoryVocabulary";
 import { statusLabel } from "@/lib/format";
 import AppShell from "@/components/AppShell";
 import DestroyScope from "@/components/DestroyScope";
+import InlineCopy from "@/components/InlineCopy";
 import LocalTime from "@/components/LocalTime";
 import MemoryInspector from "@/components/MemoryInspector";
 import AgentApprovals from "@/components/AgentApprovals";
@@ -76,7 +77,7 @@ export default async function AgentDetailPage({
         </Link>
         <h1>{agent?.agentName || agentId}</h1>
         <p className="muted">
-          <code>{agentId}</code>
+          <InlineCopy value={agentId} label="agent ID" />
         </p>
       </header>
 
@@ -126,7 +127,7 @@ export default async function AgentDetailPage({
 
               <div className="detail-label">Instance ID</div>
               <div>
-                <code>{agent.agentInstanceId}</code>
+                <InlineCopy value={agent.agentInstanceId} label="instance ID" />
               </div>
 
               <div className="detail-label">Name</div>

@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { serializeSidebarCookie } from "@/lib/sidebar";
+import SearchShortcut from "@/components/SearchShortcut";
 
 export default function ConsoleFrame({
   initialCollapsed,
@@ -104,6 +105,7 @@ export default function ConsoleFrame({
       </aside>
 
       <main className={wide ? "content wide" : "content"}>{children}</main>
+      <SearchShortcut />
     </div>
   );
 }

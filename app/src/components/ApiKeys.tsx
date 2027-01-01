@@ -7,7 +7,9 @@ import LocalTime from "@/components/LocalTime";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import FormDialog from "@/components/FormDialog";
 import SecretDialog from "@/components/SecretDialog";
+import InlineCopy from "@/components/InlineCopy";
 import SelectorReach from "@/components/SelectorReach";
+import { showToast } from "@/lib/toast";
 import {
   APP_KEY_SCOPES,
   describeKeyScopes,
@@ -180,6 +182,7 @@ export default function ApiKeys({
           k.keyId === keyId ? { ...k, revokedAt: new Date().toISOString() } : k,
         ),
       );
+      showToast("API key revoked");
     } catch {
       setError("Could not revoke the key. Please try again.");
     } finally {
@@ -367,7 +370,11 @@ export default function ApiKeys({
                   <div className="table-row key-cols" key={k.keyId}>
                     <span>{k.label || "-"}</span>
                     <span>
-                      <code>…{k.last4 || "????"}</code>
+                      <InlineCopy
+                        value={k.keyId}
+                        display={`…${k.last4 || "????"}`}
+                        label="API key ID"
+                      />
                     </span>
                     <span>
                       {/* Both halves of the key's authority in one cell, on the same

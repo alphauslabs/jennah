@@ -19,6 +19,8 @@ import LocalTime from "./LocalTime";
 import PageSize from "./PageSize";
 import QuestionForm, { type QuestionDecision } from "./QuestionForm";
 import LongText from "./LongText";
+import { showToast } from "@/lib/toast";
+import { searchEscapeAction } from "@/lib/shortcuts";
 
 type Choice = "DECISION_VALUE_APPROVE" | "DECISION_VALUE_REJECT";
 
@@ -214,6 +216,16 @@ export default function ApprovalsInbox({
                     setMineFilter(e.target.value);
                     setMineLookupError(null);
                   }}
+                  onKeyDown={(e) => {
+                    if (e.key !== "Escape") return;
+                    e.preventDefault();
+                    if (searchEscapeAction(mineFilter) === "clear") {
+                      setMineFilter("");
+                      setMineLookupError(null);
+                    } else {
+                      e.currentTarget.blur();
+                    }
+                  }}
                   placeholder="Title, summary, ID, agent, kind, or status (Enter opens an exact ID)"
                   autoComplete="off"
                 />
@@ -309,6 +321,16 @@ export default function ApprovalsInbox({
                   onChange={(e) => {
                     setFilter(e.target.value);
                     setLookupError(null);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key !== "Escape") return;
+                    e.preventDefault();
+                    if (searchEscapeAction(filter) === "clear") {
+                      setFilter("");
+                      setLookupError(null);
+                    } else {
+                      e.currentTarget.blur();
+                    }
                   }}
                   placeholder="Title, summary, ID, agent, approver, kind, or status (Enter opens an exact ID)"
                   autoComplete="off"
@@ -499,6 +521,7 @@ function ApprovalRow({
       setStatus(j.status);
       setAnswered(true);
       setAnswering(false);
+      showToast("Decision recorded");
       // Under ALL the request may still be PENDING for others, but it is no longer
       // waiting on THIS person, which is what the queue above is about.
       onResolved(a.approvalId, j.status);
@@ -526,6 +549,7 @@ function ApprovalRow({
       }
       setStatus("APPROVAL_STATUS_CANCELLED");
       onResolved(a.approvalId, "APPROVAL_STATUS_CANCELLED");
+      showToast("Request withdrawn");
     } catch {
       setError("Could not withdraw the request.");
     } finally {

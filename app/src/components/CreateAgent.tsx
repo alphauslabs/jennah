@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import type { Location } from "@/lib/backend";
 import FormDialog from "@/components/FormDialog";
+import { showToast } from "@/lib/toast";
 
 // Maps the BFF's machine-readable `code` (see app/api/agents/route.ts) to a
 // message. Anything unmapped falls back to a generic retry prompt.
@@ -88,6 +89,7 @@ export default function CreateAgent({
       setAgentInstanceId("");
       setAgentName("");
       setRegion("");
+      showToast(`Agent workspace "${id}" created`);
       // Created (ACTIVE immediately). Go to the new workspace's detail page;
       // router.push into a server component re-fetches, so the list is current
       // when the user navigates back.

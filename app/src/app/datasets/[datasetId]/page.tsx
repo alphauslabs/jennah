@@ -8,6 +8,7 @@ import { datasetStatusLabel, geographyLabel } from "@/lib/format";
 import AppShell from "@/components/AppShell";
 import DataBrowser from "@/components/DataBrowser";
 import DatasetSchema from "@/components/DatasetSchema";
+import InlineCopy from "@/components/InlineCopy";
 import LocalTime from "@/components/LocalTime";
 import { LinesSkeleton } from "@/components/Skeletons";
 
@@ -101,7 +102,7 @@ export default async function DatasetDetailPage({
         </Link>
         <h1>{dataset?.displayName || datasetId}</h1>
         <p className="muted">
-          <code>{datasetId}</code>
+          <InlineCopy value={datasetId} label="dataset ID" />
         </p>
       </header>
 

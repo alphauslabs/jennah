@@ -10,6 +10,7 @@
   --fg: #1a1d21;
   --muted: #6b7280;
   --accent: #cba43d;
+  --accent-hover: #be9732;
   --accent-ink: #14161f;
   --accent-soft: #f7f0dc;
   --accent-strong: #7e6410;
@@ -74,6 +75,7 @@
   --fg: #e6edf3;
   --muted: #8b949e;
   --accent: #d4ae47;
+  --accent-hover: #dfc05c;
   --accent-ink: #14161f;
   --accent-soft: rgba(212, 174, 71, 0.14);
   --accent-strong: #e5c465;
@@ -139,6 +141,7 @@
     --fg: #e6edf3;
     --muted: #8b949e;
     --accent: #d4ae47;
+    --accent-hover: #dfc05c;
     --accent-ink: #14161f;
     --accent-soft: rgba(212, 174, 71, 0.14);
     --accent-strong: #e5c465;
@@ -262,11 +265,23 @@ h2 {
      alignment. Without this, a .btn anchor and a .btn button sitting side by side
      in a .stack (a full-width column flex) render their labels differently. */
   text-align: center;
+  transition: background 120ms ease, border-color 120ms ease, color 120ms ease, transform 80ms ease;
+}
+
+.btn:hover:not(:disabled):not([aria-disabled="true"]) {
+  background: var(--surface-hover);
+  border-color: var(--border-strong);
+}
+
+.btn:active:not(:disabled):not([aria-disabled="true"]) {
+  transform: translateY(0.5px);
 }
 
 .btn:focus-visible,
 .nav-link:focus-visible,
 .copy-btn:focus-visible,
+.inline-copy:focus-visible,
+.toast-dismiss:focus-visible,
 .gw-tab:focus-visible,
 .gw-link-btn:focus-visible,
 .gw-sort-btn:focus-visible,
@@ -281,6 +296,11 @@ a:focus-visible {
   background: var(--accent);
   border-color: var(--accent);
   color: var(--accent-ink);
+}
+
+.btn.primary:hover:not(:disabled):not([aria-disabled="true"]) {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
 }
 
 .btn.small {
@@ -310,14 +330,20 @@ a:focus-visible {
   color: var(--accent-strong);
 }
 
+.btn.small.is-on:hover:not(:disabled) {
+  background: var(--accent-soft);
+  border-color: var(--accent-strong);
+}
+
 .btn.danger {
   background: var(--card);
   border-color: var(--danger-border);
   color: var(--danger);
 }
 
-.btn.danger:hover {
+.btn.danger:hover:not(:disabled) {
   background: var(--danger-bg-hover);
+  border-color: var(--danger);
 }
 
 .btn:disabled {
@@ -1139,6 +1165,11 @@ a:focus-visible {
 .table-row {
   border-top: 1px solid var(--border);
   font-size: 14px;
+  transition: background 100ms ease;
+}
+
+.table-row:hover {
+  background: var(--surface-subtle);
 }
 
 .table-row span {
@@ -1251,6 +1282,13 @@ a:focus-visible {
   color: var(--fg);
   font-family: inherit;
   font-size: 14px;
+  transition: border-color 120ms ease, background 120ms ease;
+}
+
+.input:hover:not(:disabled):not(:focus):not(:read-only),
+.gw-input:hover:not(:disabled):not(:focus):not(:read-only),
+.gw-select:hover:not(:disabled):not(:focus) {
+  border-color: var(--border-strong);
 }
 
 .input:focus,
@@ -1702,6 +1740,21 @@ a:focus-visible {
   box-shadow: var(--shadow-dialog);
 }
 
+@keyframes dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.secret-dialog[open] {
+  animation: dialog-in 140ms ease-out;
+}
+
 .secret-dialog::backdrop {
   background: var(--backdrop);
 }
@@ -1722,6 +1775,7 @@ a:focus-visible {
 .secret-dialog-actions {
   display: flex;
   justify-content: flex-end;
+  gap: 8px;
   margin-top: 16px;
 }
 
@@ -2401,6 +2455,10 @@ table.table th {
 .ds-table tr:last-child td,
 table.table tr:last-child td {
   border-bottom: none;
+}
+
+.ds-table tbody tr:hover td {
+  background: var(--surface-subtle);
 }
 
 /* Row values are arbitrary tenant data, so a long one is clipped to keep the grid
@@ -3494,6 +3552,9 @@ a.catalog-card:hover {
   border-bottom: 1px solid var(--border);
   vertical-align: top;
 }
+.gw-table tbody tr:not(.gw-totals-row):hover td {
+  background: var(--surface-subtle);
+}
 .gw-table th {
   font-size: 11.5px;
   text-transform: uppercase;
@@ -4253,6 +4314,17 @@ a.catalog-card:hover {
   display: flex;
   justify-content: flex-end;
 }
+@keyframes drawer-in {
+  from {
+    opacity: 0;
+    transform: translateX(16px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
 .gw-users-drawer {
   width: min(640px, 95vw);
   height: 100%;
@@ -4261,6 +4333,7 @@ a.catalog-card:hover {
   border-left: 1px solid var(--border);
   padding: 20px;
   box-shadow: var(--shadow-drawer);
+  animation: drawer-in 160ms ease-out;
 }
 .gw-users-drawer-head {
   display: flex;
@@ -4286,4 +4359,136 @@ a.catalog-card:hover {
 }
 .gw-drawer-sources li:last-child {
   border-bottom: 0;
+}
+
+/* ── Inline quick-copy button (IDs, prefixes) ─────────────────────────── */
+.inline-copy-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.inline-copy {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+
+.inline-copy:hover {
+  background: var(--surface-muted);
+  border-color: var(--border);
+  color: var(--fg);
+}
+
+.inline-copy.is-copied {
+  color: var(--success-ink);
+  background: var(--success-bg);
+  border-color: var(--success-border);
+}
+
+.inline-copy svg {
+  width: 13px;
+  height: 13px;
+}
+
+/* ── Toast notifications ──────────────────────────────────────────────── */
+.toast-host {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 80;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: min(360px, calc(100vw - 32px));
+  pointer-events: none;
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.toast {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  border-left-width: 3px;
+  background: var(--card);
+  color: var(--fg);
+  box-shadow: var(--shadow-md);
+  font-size: 13.5px;
+  line-height: 1.4;
+  animation: toast-in 140ms ease-out;
+}
+
+.toast--success {
+  border-left-color: var(--success);
+}
+
+.toast--info {
+  border-left-color: var(--accent);
+}
+
+.toast--error {
+  border-left-color: var(--danger);
+}
+
+.toast-dismiss {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.toast-dismiss:hover {
+  background: var(--surface-muted);
+  color: var(--fg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .btn,
+  .input,
+  .table-row,
+  .inline-copy {
+    transition: none;
+  }
+  .secret-dialog[open],
+  .gw-users-drawer,
+  .toast {
+    animation: none;
+  }
 }

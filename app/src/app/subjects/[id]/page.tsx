@@ -9,6 +9,7 @@ import { statusLabel } from "@/lib/format";
 import { scopeKindLabel } from "@/lib/memoryscopes";
 import AppShell from "@/components/AppShell";
 import DestroyScope from "@/components/DestroyScope";
+import InlineCopy from "@/components/InlineCopy";
 import LocalTime from "@/components/LocalTime";
 import MemoryInspector from "@/components/MemoryInspector";
 import { TableSkeleton } from "@/components/Skeletons";
@@ -67,7 +68,7 @@ export default async function SubjectDetailPage({
         </Link>
         <h1>{scope?.scopeName || subjectId}</h1>
         <p className="muted">
-          <code>{subjectId}</code>
+          <InlineCopy value={subjectId} label="subject ID" />
         </p>
       </header>
 
@@ -124,7 +125,7 @@ export default async function SubjectDetailPage({
 
               <div className="detail-label">Subject ID</div>
               <div>
-                <code>{scope.scopeId}</code>
+                <InlineCopy value={scope.scopeId} label="subject ID" />
               </div>
 
               <div className="detail-label">Name</div>
