@@ -1362,6 +1362,9 @@ func printGatewayUsage(out *gatewaypb.GetGatewayUsageResponse, keyLabels map[str
 		}
 		bare.ByModel = nil
 		bare.ByKey = nil
+		bare.ByGateway = nil
+		bare.ByActor = nil
+		bare.ByUser = nil
 		if err := streamTagged("usage", []*gatewaypb.GetGatewayUsageResponse{bare}); err != nil {
 			return err
 		}

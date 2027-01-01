@@ -705,7 +705,10 @@ func TestGatewayUsageBreakdownsLabelsTopAndNDJSON(t *testing.T) {
 		"byModel": [
 			{"model": "gpt-4o", "requestCount": "8", "inputTokens": "1200", "outputTokens": "800", "usdMicros": "200000", "hasUnpriced": false},
 			{"model": "claude-sonnet-4", "requestCount": "4", "inputTokens": "600", "outputTokens": "400", "usdMicros": "50000", "hasUnpriced": true}
-		]
+		],
+		"byGateway": [{"gatewayTokenId": "tok-1", "requestCount": "12"}],
+		"byActor": [{"actorId": "alice@example.com", "requestCount": "2"}],
+		"byUser": [{"userKey": "user:u-1", "displayName": "alice@example.com", "requestCount": "2"}]
 	}`
 	keysBody := `{"keys":[
 		{"keyId":"k-prod","label":"prod-bot"},
@@ -806,11 +809,10 @@ func TestGatewayUsageBreakdownsLabelsTopAndNDJSON(t *testing.T) {
 			t.Errorf("ndjson line %d section = %q, want %q", i, rec.Section, wantSections[i])
 		}
 		if i == 0 {
-			if _, has := rec.Record["byKey"]; has {
-				t.Errorf("ndjson usage record should omit byKey: %s", line)
-			}
-			if _, has := rec.Record["byModel"]; has {
-				t.Errorf("ndjson usage record should omit byModel: %s", line)
+			for _, field := range []string{"byKey", "byModel", "byGateway", "byActor", "byUser"} {
+				if _, has := rec.Record[field]; has {
+					t.Errorf("ndjson usage record should omit %s: %s", field, line)
+				}
 			}
 		}
 	}
