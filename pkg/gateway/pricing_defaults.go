@@ -224,7 +224,8 @@ func buildCuratedDefaultPricing() []ModelPrice {
 	add((rates{in: 3, out: 15, cached: 0.30}).withAnthropicCacheWrite(), "*claude-3-5-sonnet*", "")
 	add((rates{in: 0.80, out: 4, cached: 0.08}).withAnthropicCacheWrite(), "*claude-3-5-haiku*", "")
 
-	// Amazon Nova and Titan.
+	// Amazon Ergo, Nova, and Titan.
+	add(rates{in: 1.10, out: 3.30, cached: 0.033, cacheWrite: 1.375}, "*amazon.ergo-1.0", "", "-v1*")
 	add(rates{in: 0.33, out: 2.75, cached: 0.0825}, "*nova-2-lite", "", "-v1*")
 	add(rates{in: 0.80, out: 3.20, cached: 0.20}, "*nova-pro", "", "-v1*")
 	add(rates{in: 0.06, out: 0.24, cached: 0.015}, "*nova-lite", "", "-v1*")

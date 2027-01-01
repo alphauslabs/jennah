@@ -48,6 +48,8 @@ func TestDefaultPricing(t *testing.T) {
 		"us.anthropic.claude-sonnet-4-20250514-v1:0":     {3 * m, 15 * m, 300_000},
 		"us.amazon.nova-2-lite-v1:0":                     {330_000, 2_750_000, 82_500},
 		"amazon.nova-lite-v1:0":                          {60_000, 240_000, 15_000},
+		"amazon.ergo-1.0":                                {1_100_000, 3_300_000, 33_000},
+		"global.amazon.ergo-1.0":                         {1_100_000, 3_300_000, 33_000},
 		"openai.gpt-6.2-sol":                             {2_200_000, 11 * m, 110_000},
 		"gpt-6.2-sol":                                    {2 * m, 10 * m, 100_000},
 		"gpt-5.4-2026-03-05":                             {2_500_000, 15 * m, 250_000},
@@ -67,7 +69,7 @@ func TestDefaultPricing(t *testing.T) {
 	}
 
 	// A model newer than the table must not take an older model's price.
-	for _, model := range []string{"claude-opus-5-7", "claude-sonnet-6", "gpt-6.2-sol-pro", "gpt-5.5-cyber-preview", "gemini-3.8-flash-cyber", "gemini-5-neon"} {
+	for _, model := range []string{"claude-opus-5-7", "claude-sonnet-6", "gpt-6.2-sol-pro", "gpt-5.5-cyber-preview", "gemini-3.8-flash-cyber", "gemini-5-neon", "amazon.ergo-2.0"} {
 		if p, ok := pt.Lookup(model); ok {
 			t.Errorf("%s took the price of %q", model, p.Pattern)
 		}
@@ -128,6 +130,7 @@ func TestComputeCacheWritePricing(t *testing.T) {
 	}{
 		{"normalized read and write", "custom-cw", 1000, 100, 200, 500, (300*3_000_000 + 100*15_000_000 + 200*300_000 + 500*3_750_000) / 1_000_000},
 		{"curated claude-opus-5-5 1.25x", "claude-opus-5-5", 1000, 0, 200, 500, (300*4_000_000 + 200*200_000 + 500*5_000_000) / 1_000_000},
+		{"curated amazon.ergo-1.0", "amazon.ergo-1.0", 1_000_000, 0, 200_000, 500_000, 1_024_100},
 		{"missing cache-write falls back to input", "no-cw-rate", 1000, 0, 0, 400, 1000},
 		{"separately reported tokens fallback", "custom-cw", 300, 0, 200, 500, (300*3_000_000 + 200*300_000 + 500*3_750_000) / 1_000_000},
 		{"separately reported triggers long threshold", "custom-cw", 50_000, 0, 30_000, 30_000, (50_000*6_000_000 + 30_000*600_000 + 30_000*7_500_000) / 1_000_000},
@@ -164,6 +167,7 @@ func TestUnpricedModelUnderUSDBudget(t *testing.T) {
 		{name: "no budget", key: "key-1", body: `{"model":"new-model"}`},
 		{name: "USD cap", budgets: []gatewaystore.Budget{usdCap}, key: "key-1", body: `{"model":"new-model"}`, refused: true},
 		{name: "priced model", budgets: []gatewaystore.Budget{usdCap}, key: "key-1", body: `{"model":"gemini-3.8-flash"}`},
+		{name: "priced amazon ergo global", budgets: []gatewaystore.Budget{usdCap}, key: "key-1", body: `{"model":"global.amazon.ergo-1.0"}`},
 		{name: "operator priced", budgets: []gatewaystore.Budget{usdCap}, key: "key-1", body: `{"model":"new-model"}`,
 			pricing: NewPricingTable([]ModelPrice{{Pattern: "new-*", InputMicrosPer1M: 1}})},
 		{name: "operator allows", budgets: []gatewaystore.Budget{usdCap}, key: "key-1", body: `{"model":"new-model"}`, allow: true},
