@@ -793,10 +793,10 @@ func TestGatewayUsageBreakdownsLabelsTopAndNDJSON(t *testing.T) {
 		}
 	}
 	lines := strings.Split(strings.TrimSpace(ndjsonOut), "\n")
-	if len(lines) != 6 { // 1 usage + 3 keyUsage + 2 modelUsage
-		t.Fatalf("ndjson got %d lines, want 6:\n%s", len(lines), ndjsonOut)
+	wantSections := []string{"usage", "keyUsage", "keyUsage", "keyUsage", "modelUsage", "modelUsage", "gatewayUsage", "actorUsage", "userUsage"}
+	if len(lines) != len(wantSections) {
+		t.Fatalf("ndjson got %d lines, want %d:\n%s", len(lines), len(wantSections), ndjsonOut)
 	}
-	wantSections := []string{"usage", "keyUsage", "keyUsage", "keyUsage", "modelUsage", "modelUsage"}
 	for i, line := range lines {
 		var rec struct {
 			Section string         `json:"section"`

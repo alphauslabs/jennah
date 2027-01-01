@@ -1371,7 +1371,16 @@ func printGatewayUsage(out *gatewaypb.GetGatewayUsageResponse, keyLabels map[str
 		if err := streamTagged("keyUsage", out.GetByKey()); err != nil {
 			return err
 		}
-		return streamTagged("modelUsage", out.GetByModel())
+		if err := streamTagged("modelUsage", out.GetByModel()); err != nil {
+			return err
+		}
+		if err := streamTagged("gatewayUsage", out.GetByGateway()); err != nil {
+			return err
+		}
+		if err := streamTagged("actorUsage", out.GetByActor()); err != nil {
+			return err
+		}
+		return streamTagged("userUsage", out.GetByUser())
 	}
 
 	if err := printRecord(gatewayUsageView, out, out); err != nil {
