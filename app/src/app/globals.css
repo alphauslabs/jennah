@@ -4489,36 +4489,40 @@ a.catalog-card:hover {
   height: 13px;
 }
 
-/* ── Toast notifications ──────────────────────────────────────────────── */
+/* ── Toast notifications (Base UI Toast) ──────────────────────────────── */
 .toast-host {
   position: fixed;
   right: 20px;
   bottom: 20px;
   z-index: 80;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  max-width: min(360px, calc(100vw - 32px));
-  pointer-events: none;
+  width: min(360px, calc(100vw - 32px));
+  margin: 0;
+  outline: none;
 }
 
-@keyframes toast-in {
-  from {
-    opacity: 0;
-    transform: translateY(8px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
+.toast-host:focus-visible {
+  outline: 2px solid var(--accent-strong);
+  outline-offset: 4px;
+  border-radius: 12px;
 }
 
 .toast {
-  pointer-events: auto;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+  --gap: 10px;
+  --peek: 12px;
+  --scale: calc(max(0, 1 - (var(--toast-index) * 0.06)));
+  --shrink: calc(1 - var(--scale));
+  --height: var(--toast-frontmost-height, var(--toast-height));
+  --offset-y: calc(
+    var(--toast-offset-y) * -1 + (var(--toast-index) * var(--gap) * -1) +
+      var(--toast-swipe-movement-y)
+  );
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: calc(100 - var(--toast-index));
+  width: 100%;
+  height: var(--height);
   padding: 10px 12px;
   border-radius: 10px;
   border: 1px solid var(--border);
@@ -4528,7 +4532,66 @@ a.catalog-card:hover {
   box-shadow: var(--shadow-md);
   font-size: 13.5px;
   line-height: 1.4;
-  animation: toast-in 140ms ease-out;
+  user-select: none;
+  touch-action: none;
+  transform-origin: bottom center;
+  transform: translateX(var(--toast-swipe-movement-x))
+    translateY(
+      calc(
+        var(--toast-swipe-movement-y) -
+          (var(--toast-index) * var(--peek)) -
+          (var(--shrink) * var(--height))
+      )
+    )
+    scale(var(--scale));
+  transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.3s ease,
+    height 0.25s ease;
+}
+
+.toast::after {
+  content: "";
+  position: absolute;
+  top: 100%;
+  left: 0;
+  width: 100%;
+  height: calc(var(--gap) + 2px);
+}
+
+.toast[data-expanded] {
+  height: var(--toast-height);
+  transform: translateX(var(--toast-swipe-movement-x))
+    translateY(var(--offset-y));
+}
+
+.toast[data-starting-style] {
+  opacity: 0;
+  transform: translateY(120%);
+}
+
+.toast[data-limited] {
+  opacity: 0;
+}
+
+.toast[data-ending-style] {
+  opacity: 0;
+}
+
+.toast[data-ending-style]:not([data-limited]):not([data-swipe-direction]) {
+  transform: translateY(120%);
+}
+
+.toast[data-ending-style][data-swipe-direction="right"] {
+  transform: translateX(calc(var(--toast-swipe-movement-x) + 120%))
+    translateY(var(--offset-y));
+}
+
+.toast[data-ending-style][data-swipe-direction="down"] {
+  transform: translateY(calc(var(--toast-swipe-movement-y) + 120%));
+}
+
+.toast[data-swiping] {
+  transition: none;
 }
 
 .toast--success {
@@ -4541,6 +4604,28 @@ a.catalog-card:hover {
 
 .toast--error {
   border-left-color: var(--danger);
+}
+
+.toast-content {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  transition: opacity 0.2s ease;
+}
+
+.toast-content[data-behind] {
+  opacity: 0;
+}
+
+.toast-content[data-expanded] {
+  opacity: 1;
+}
+
+.toast-message {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .toast-dismiss {
@@ -4989,7 +5074,9 @@ a.catalog-card:hover {
   .inline-copy,
   .sidebar-cmd-btn,
   .select-icon,
-  .mem-tab-indicator {
+  .mem-tab-indicator,
+  .toast,
+  .toast-content {
     transition: none;
   }
   .dialog-backdrop,
@@ -4999,8 +5086,7 @@ a.catalog-card:hover {
   .tooltip-popup,
   .gw-range-popover,
   .select-popup,
-  .gw-users-drawer,
-  .toast {
+  .gw-users-drawer {
     animation: none;
   }
 }

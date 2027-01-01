@@ -155,9 +155,11 @@ test("ConfirmDialog and SecretDialog use Base UI AlertDialog with dismissal guar
 
 test("ToastHost, SearchShortcut, and InlineCopy are wired into the console shell and pages", () => {
   assert.match(LAYOUT, /<ToastHost\s*\/>/);
-  assert.match(TOAST_HOST, /toastsRef/);
-  assert.match(TOAST_HOST, /contains\(e\.relatedTarget/);
-  assert.match(TOAST_HOST, /document\.activeElement/);
+  assert.match(TOAST_HOST, /@base-ui\/react\/toast/);
+  assert.match(TOAST_HOST, /<Toast\.Provider\b/);
+  assert.match(TOAST_HOST, /<Toast\.Viewport\b/);
+  assert.match(TOAST_HOST, /<Toast\.Root\b/);
+  assert.match(TOAST_HOST, /swipeDirection=/);
   assert.doesNotMatch(TOAST_HOST, /if\s*\(toasts\.length === 0\)\s*return null/);
   assert.match(FRAME, /<SearchShortcut\s*\/>/);
   assert.match(SETTINGS_PAGE, /<InlineCopy\b/);
@@ -172,6 +174,6 @@ test("globals.css defines micro-interactions, dialog animations, and reduced-mot
   assert.match(CSS, /\.secret-dialog-actions[\s\S]*?gap:\s*8px/);
   assert.match(CSS, /@keyframes dialog-in/);
   assert.match(CSS, /@keyframes drawer-in/);
-  assert.match(CSS, /@keyframes toast-in/);
+  assert.match(CSS, /\.toast\[data-ending-style\]/);
   assert.match(CSS, /@media \(prefers-reduced-motion: reduce\)/);
 });
