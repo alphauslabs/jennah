@@ -7,15 +7,31 @@ const AUTO_DISMISS_MS = 3500;
 
 export default function ToastHost() {
   const [toasts, setToasts] = useState<readonly ToastItem[]>([]);
+  const hostRef = useRef<HTMLDivElement>(null);
   const toastsRef = useRef<readonly ToastItem[]>([]);
   const timers = useRef<Map<number, ReturnType<typeof setTimeout>>>(new Map());
   const hovered = useRef(false);
   const focused = useRef(false);
 
-  const isPaused = () => hovered.current || focused.current;
+  function hostHasFocus(): boolean {
+    const host = hostRef.current;
+    if (!host || typeof document === "undefined") return false;
+    const active = document.activeElement;
+    return Boolean(active && host.contains(active));
+  }
+
+  function hostIsHovered(): boolean {
+    const host = hostRef.current;
+    if (!host) return false;
+    try {
+      return host.matches(":hover");
+    } catch {
+      return hovered.current;
+    }
+  }
 
   function schedulePending(items: readonly ToastItem[]) {
-    if (isPaused()) return;
+    if (hovered.current || focused.current) return;
     const timerMap = timers.current;
     for (const t of items) {
       if (!timerMap.has(t.id)) {
@@ -60,19 +76,48 @@ export default function ToastHost() {
     };
   }, []);
 
-  if (toasts.length === 0) return null;
+  // Reconcile focus/hover pause state after React commits toast removals.
+  // Browsers such as Firefox do not fire `blur` when a focused dismiss button
+  // unmounts, which would otherwise leave `focused.current` stuck at `true` and
+  // stall auto-dismiss for any remaining toasts.
+  useEffect(() => {
+    if (toasts.length === 0) {
+      hovered.current = false;
+      focused.current = false;
+      return;
+    }
+    let unpaused = false;
+    if (focused.current && !hostHasFocus()) {
+      focused.current = false;
+      unpaused = true;
+    }
+    if (hovered.current && !hostIsHovered()) {
+      hovered.current = false;
+      unpaused = true;
+    }
+    if (unpaused) {
+      schedulePending(toastsRef.current);
+    }
+  }, [toasts]);
 
+  // Always mount the aria-live container so screen readers register it before
+  // the first toast arrives and reliably announce every notification.
   return (
     <div
+      ref={hostRef}
       className="toast-host"
       aria-live="polite"
       aria-atomic="false"
       onMouseEnter={() => {
+        if (toastsRef.current.length === 0) return;
         hovered.current = true;
         clearTimers();
       }}
       onMouseLeave={() => {
         hovered.current = false;
+        if (focused.current && !hostHasFocus()) {
+          focused.current = false;
+        }
         schedulePending(toastsRef.current);
       }}
       onFocusCapture={() => {

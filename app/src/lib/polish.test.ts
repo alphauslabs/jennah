@@ -158,6 +158,8 @@ test("ToastHost, SearchShortcut, and InlineCopy are wired into the console shell
   assert.match(LAYOUT, /<ToastHost\s*\/>/);
   assert.match(TOAST_HOST, /toastsRef/);
   assert.match(TOAST_HOST, /contains\(e\.relatedTarget/);
+  assert.match(TOAST_HOST, /document\.activeElement/);
+  assert.doesNotMatch(TOAST_HOST, /if\s*\(toasts\.length === 0\)\s*return null/);
   assert.match(FRAME, /<SearchShortcut\s*\/>/);
   assert.match(SETTINGS_PAGE, /<InlineCopy\b/);
   assert.match(API_KEYS, /<InlineCopy\b/);
