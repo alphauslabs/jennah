@@ -101,14 +101,19 @@ test("identityShellFingerprint is order-insensitive and changes when permissions
   );
 
   // Changing entitlement (e.g. gatewayStopsAt or tier) changes the fingerprint.
+  const withStop: ShellIdentitySnapshot = {
+    ...base,
+    entitlement: { ...base.entitlement, gatewayStopsAt: "2027-02-01T00:00:00Z" },
+  };
   assert.notEqual(
     identityShellFingerprint(base, "ent-a"),
-    identityShellFingerprint(
-      {
-        ...base,
-        entitlement: { ...base.entitlement, gatewayStopsAt: "2027-02-01T00:00:00Z" },
-      },
-      "ent-a",
-    ),
+    identityShellFingerprint(withStop, "ent-a", Date.parse("2027-01-15T00:00:00Z")),
+  );
+
+  // Crossing gatewayStopsAt flips grace -> stopped and changes the fingerprint
+  // even when the entitlement string itself is unchanged.
+  assert.notEqual(
+    identityShellFingerprint(withStop, "ent-a", Date.parse("2027-01-31T23:59:59Z")),
+    identityShellFingerprint(withStop, "ent-a", Date.parse("2027-02-01T00:00:01Z")),
   );
 });

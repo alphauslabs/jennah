@@ -1,3 +1,5 @@
+import { gatewayStop } from "./gateway";
+
 // Pure route-matching helpers shared by NavLink and ConsoleFrame so the
 // persistent `(console)/layout.tsx` shell knows which sidebar entry is active
 // and which routes use the wide content column without remounting on navigation.
@@ -88,6 +90,7 @@ export interface ShellIdentitySnapshot {
 export function identityShellFingerprint(
   id: ShellIdentitySnapshot,
   activeEnterprise: string,
+  now: number = Date.now(),
 ): string {
   const memberships = [...id.memberships]
     .map((m) => [m.enterpriseId, m.enterpriseName, m.role, m.customRoleId] as const)
@@ -104,6 +107,7 @@ export function identityShellFingerprint(
       trialEndsAt: id.entitlement.trialEndsAt,
       trialActive: id.entitlement.trialActive,
       gatewayStopsAt: id.entitlement.gatewayStopsAt,
+      gatewayStopState: gatewayStop(id.entitlement.gatewayStopsAt, now)?.state ?? "",
     },
   });
 }

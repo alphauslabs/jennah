@@ -29,6 +29,7 @@ export default async function AppShell({
   activeEnterprise,
   caps,
   wide,
+  now,
   children,
 }: {
   // Optional when rendered from the persistent `(console)/layout.tsx`, where
@@ -51,6 +52,10 @@ export default async function AppShell({
   // rather than derived from `active`, because the agents *list* wants the cap while
   // the agent detail page does not.
   wide?: boolean;
+  // Optional timestamp shared with `(console)/layout.tsx`'s identity
+  // fingerprint so `GatewayStopStrip` and `identityShellFingerprint` evaluate
+  // grace-vs-stopped against the exact same instant.
+  now?: number;
   children: React.ReactNode;
 }) {
   // Show the active enterprise's name (fallback to its id), truncated to fit the
@@ -319,7 +324,7 @@ export default async function AppShell({
           extensionItems={paletteNavItems}
         />
       ) : null}
-      <GatewayStopStrip entitlement={id.entitlement} now={Date.now()} />
+      <GatewayStopStrip entitlement={id.entitlement} now={now ?? Date.now()} />
 
       <ConsoleFrame
         initialCollapsed={initialCollapsed}

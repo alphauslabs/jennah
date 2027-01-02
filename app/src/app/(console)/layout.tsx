@@ -29,11 +29,12 @@ export default async function ConsoleLayout({
   const active = session.activeEnterpriseId || id.activeEnterpriseId;
   const membership = id.memberships.find((m) => m.enterpriseId === active);
   const caps = capabilitiesFor(id.permissions, membership?.role ?? "ROLE_MEMBER");
-  const fingerprint = identityShellFingerprint(id, active);
+  const now = Date.now();
+  const fingerprint = identityShellFingerprint(id, active, now);
 
   return (
     <IdentitySyncProvider fingerprint={fingerprint}>
-      <AppShell id={id} activeEnterprise={active} caps={caps}>
+      <AppShell id={id} activeEnterprise={active} caps={caps} now={now}>
         {children}
       </AppShell>
     </IdentitySyncProvider>
