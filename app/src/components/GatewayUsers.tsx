@@ -106,11 +106,16 @@ export default function GatewayUsers({
 
   function openDrawer(u: GatewayUserUsage) {
     drawerOpenerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    if (drawerFallback?.userKey !== u.userKey) {
+      setDrawerSeries(null);
+      setDrawerSeriesUnavailable(false);
+    }
     setDrawerFallback(u);
     setDrawerUserKey(u.userKey);
   }
 
   function closeDrawer() {
+    if (drawerUser) setDrawerFallback(drawerUser);
     setDrawerUserKey(null);
   }
 
@@ -235,11 +240,7 @@ export default function GatewayUsers({
   }, [drawerUserKey, range, selectedMonth, usage, allTimeUsage]);
 
   useEffect(() => {
-    if (!drawerUser) {
-      setDrawerSeries(null);
-      setDrawerSeriesUnavailable(false);
-      return;
-    }
+    if (!drawerUser) return;
     const qs = new URLSearchParams();
     qs.set("granularity", drawerGran);
     if ((drawerUser.kind === "member" || drawerUser.kind === "former_member") && drawerUser.userId) {
@@ -712,7 +713,11 @@ export default function GatewayUsers({
           if (!nextOpen) closeDrawer();
         }}
         onOpenChangeComplete={(nextOpen) => {
-          if (!nextOpen) setDrawerFallback(null);
+          if (!nextOpen) {
+            setDrawerFallback(null);
+            setDrawerSeries(null);
+            setDrawerSeriesUnavailable(false);
+          }
         }}
       >
         <Dialog.Portal>
