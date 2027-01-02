@@ -5,6 +5,7 @@ import * as backend from "@/lib/backend";
 import { capabilitiesFor, type Capabilities } from "@/lib/perms";
 import { parsePageSize } from "@/lib/paging";
 import ApprovalsInbox from "@/components/ApprovalsInbox";
+import ConsoleIdentitySync from "@/components/ConsoleIdentitySync";
 import { TableSkeleton } from "@/components/Skeletons";
 
 export const metadata: Metadata = { title: "Approvals" };
@@ -36,6 +37,7 @@ export default async function ApprovalsPage({
 
   return (
     <>
+      <ConsoleIdentitySync id={id} activeEnterprise={active} />
       <header className="page-head">
         <h1>Approvals</h1>
         <p className="muted">

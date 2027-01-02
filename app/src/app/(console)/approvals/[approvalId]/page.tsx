@@ -18,6 +18,7 @@ import {
 import LocalTime from "@/components/LocalTime";
 import LongText from "@/components/LongText";
 import ApprovalCancel from "@/components/ApprovalCancel";
+import ConsoleIdentitySync from "@/components/ConsoleIdentitySync";
 import InlineCopy from "@/components/InlineCopy";
 
 export const dynamic = "force-dynamic";
@@ -55,6 +56,7 @@ export default async function ApprovalPage({ params }: { params: Promise<{ appro
 
   return (
     <>
+      <ConsoleIdentitySync id={id} activeEnterprise={active} />
       <header className="page-head">
         <Link className="back-link" href="/approvals">
           ← Approvals

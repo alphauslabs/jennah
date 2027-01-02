@@ -22,8 +22,8 @@ export function IdentitySyncProvider({
   );
 }
 
-// Mounted inside `(console)/template.tsx` on every client-side navigation.
-// Fires a single `router.refresh()` per navigation only when the fresh page
+// Rendered by each `force-dynamic` page inside `(console)/` via
+// `ConsoleIdentitySync`. Fires a single `router.refresh()` when a page's fresh
 // identity differs from the persistent layout's rendered fingerprint, keeping
 // sidebar links, enterprise names, and plan strips up to date without
 // unmounting the sidebar.

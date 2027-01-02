@@ -13,9 +13,9 @@ export const dynamic = "force-dynamic";
 // same `React.cache()`-memoized whoami call as child pages' `requireIdentity`,
 // and defers redirects to the child page so stale-token refreshes preserve the
 // exact requested path (including dynamic segments like `/approvals/ap-1`).
-// `IdentitySyncProvider` pairs with `(console)/template.tsx` to refresh the
-// mounted shell in place whenever permissions, enterprise names, or entitlement
-// change during a session.
+// `IdentitySyncProvider` pairs with `<ConsoleIdentitySync>` in each child page
+// to refresh the mounted shell in place whenever permissions, enterprise names,
+// or entitlement change during a session.
 export default async function ConsoleLayout({
   children,
 }: {

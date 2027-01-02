@@ -5,6 +5,7 @@ import { requireIdentity } from "@/lib/guard";
 import { capabilitiesFor } from "@/lib/perms";
 import * as backend from "@/lib/backend";
 import ConnectMcp from "@/components/ConnectMcp";
+import ConsoleIdentitySync from "@/components/ConsoleIdentitySync";
 import ConnectedMcpApps from "@/components/ConnectedMcpApps";
 import { LinesSkeleton } from "@/components/Skeletons";
 
@@ -21,6 +22,7 @@ export default async function McpPage() {
   const caps = capabilitiesFor(id.permissions, membership?.role ?? "ROLE_MEMBER");
   return (
     <>
+      <ConsoleIdentitySync id={id} activeEnterprise={active} />
       <header className="page-head">
         <Link className="back-link" href="/settings">
           ← Settings

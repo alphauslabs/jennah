@@ -310,10 +310,10 @@ test("UI structure upgrades: persistent (console) layout, grouped sidebar, enter
     "layout must not hardcode requireIdentity(\"/\") and clobber deep-link refresh redirects",
   );
 
-  const consoleTemplate = stripComments(readFileSync(join(APP_DIR, "(console)/template.tsx"), "utf8"));
-  assert.match(consoleTemplate, /resolveIdentityForLayout\(/);
-  assert.match(consoleTemplate, /<IdentitySyncReporter\b/);
-  assert.match(consoleTemplate, /<Suspense fallback=\{null\}>/);
+  assert.ok(
+    !existsSync(join(APP_DIR, "(console)/template.tsx")),
+    "template.tsx Server Components do not re-run on sibling soft navigations; pages report identity drift directly",
+  );
 
   const consoleLoading = stripComments(readFileSync(join(APP_DIR, "(console)/loading.tsx"), "utf8"));
   assert.match(consoleLoading, /skel-heading/);
@@ -325,6 +325,7 @@ test("UI structure upgrades: persistent (console) layout, grouped sidebar, enter
     const code = stripComments(readFileSync(p, "utf8"));
     assert.doesNotMatch(code, /<AppShell\b/, `${p} should inherit AppShell from (console)/layout.tsx`);
     assert.match(code, /requireIdentity\(/, `${p} must call requireIdentity() with its own returnTo path`);
+    assert.match(code, /<ConsoleIdentitySync\b/, `${p} must report fresh identity to keep the persistent layout synced`);
   }
 
   const appShell = stripComments(readFileSync(join(COMP_DIR, "AppShell.tsx"), "utf8"));

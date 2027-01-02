@@ -4,6 +4,7 @@ import { requireIdentity } from "@/lib/guard";
 import * as backend from "@/lib/backend";
 import { capabilitiesFor, type Capabilities } from "@/lib/perms";
 import Team from "@/components/Team";
+import ConsoleIdentitySync from "@/components/ConsoleIdentitySync";
 import { consoleExtensions } from "@/extensions";
 import { TableSkeleton } from "@/components/Skeletons";
 
@@ -31,6 +32,7 @@ export default async function TeamPage() {
 
   return (
     <>
+      <ConsoleIdentitySync id={id} activeEnterprise={active} />
       <header className="page-head">
         <h1>Team</h1>
         <p className="muted">

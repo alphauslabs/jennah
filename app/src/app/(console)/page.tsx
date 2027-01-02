@@ -23,6 +23,7 @@ import {
   type GatewayWindowRange,
 } from "@/lib/gateway";
 import AgentGateway from "@/components/AgentGateway";
+import ConsoleIdentitySync from "@/components/ConsoleIdentitySync";
 import { LinesSkeleton } from "@/components/Skeletons";
 import { consoleExtensions } from "@/extensions";
 
@@ -56,6 +57,7 @@ export default async function AgentGatewayPage() {
   if (!hasAnyGatewayRead) {
     return (
       <>
+        <ConsoleIdentitySync id={id} activeEnterprise={active} />
         <header className="page-head">
           <h1>Agent gateway</h1>
           <p className="muted">
@@ -76,6 +78,7 @@ export default async function AgentGatewayPage() {
 
   return (
     <>
+      <ConsoleIdentitySync id={id} activeEnterprise={active} />
       <header className="page-head">
         <h1>Agent gateway</h1>
         <p className="muted">

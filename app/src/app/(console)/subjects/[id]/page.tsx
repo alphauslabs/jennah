@@ -8,6 +8,7 @@ import MemoryVocabulary from "@/components/MemoryVocabulary";
 import { statusLabel } from "@/lib/format";
 import { scopeKindLabel } from "@/lib/memoryscopes";
 import DestroyScope from "@/components/DestroyScope";
+import ConsoleIdentitySync from "@/components/ConsoleIdentitySync";
 import InlineCopy from "@/components/InlineCopy";
 import LocalTime from "@/components/LocalTime";
 import MemoryInspector from "@/components/MemoryInspector";
@@ -61,6 +62,7 @@ export default async function SubjectDetailPage({
 
   return (
     <>
+      <ConsoleIdentitySync id={id} activeEnterprise={active} />
       <header className="page-head">
         <Link className="back-link" href="/subjects">
           ← Subjects

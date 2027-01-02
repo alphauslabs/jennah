@@ -6,6 +6,7 @@ import * as backend from "@/lib/backend";
 import { capabilitiesFor } from "@/lib/perms";
 import { datasetStatusLabel, geographyLabel } from "@/lib/format";
 import DataBrowser from "@/components/DataBrowser";
+import ConsoleIdentitySync from "@/components/ConsoleIdentitySync";
 import DatasetSchema from "@/components/DatasetSchema";
 import InlineCopy from "@/components/InlineCopy";
 import LocalTime from "@/components/LocalTime";
@@ -95,6 +96,7 @@ export default async function DatasetDetailPage({
 
   return (
     <>
+      <ConsoleIdentitySync id={id} activeEnterprise={active} />
       <header className="page-head">
         <Link className="back-link" href="/datasets">
           ← Datasets

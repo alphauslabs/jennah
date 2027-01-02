@@ -5,6 +5,7 @@ import { requireIdentity } from "@/lib/guard";
 import * as backend from "@/lib/backend";
 import { capabilitiesFor, type Capabilities } from "@/lib/perms";
 import Agents from "@/components/Agents";
+import ConsoleIdentitySync from "@/components/ConsoleIdentitySync";
 import CopyBlock from "@/components/CopyBlock";
 import CreateAgent from "@/components/CreateAgent";
 import { TableSkeleton } from "@/components/Skeletons";
@@ -61,6 +62,7 @@ export default async function AgentsPage({
   // on that call. The CLI section below is fully static.
   return (
     <>
+      <ConsoleIdentitySync id={id} activeEnterprise={active} />
       <header className="page-head">
         <h1>Agent memory</h1>
         <p className="muted">Agent workspaces in your active enterprise.</p>

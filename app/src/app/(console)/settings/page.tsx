@@ -11,6 +11,7 @@ import JoinableEnterprises from "@/components/JoinableEnterprises";
 import FormationModel from "@/components/FormationModel";
 import MemoryVocabulary from "@/components/MemoryVocabulary";
 import SettingsTabs from "@/components/SettingsTabs";
+import ConsoleIdentitySync from "@/components/ConsoleIdentitySync";
 import { TableSkeleton } from "@/components/Skeletons";
 import { consoleExtensions } from "@/extensions";
 
@@ -141,6 +142,7 @@ export default async function SettingsPage({
 
   return (
     <>
+      <ConsoleIdentitySync id={id} activeEnterprise={active} />
       <header className="page-head">
         <h1>Settings</h1>
         <p className="muted">Your enterprise, account, API keys, and AI configuration.</p>

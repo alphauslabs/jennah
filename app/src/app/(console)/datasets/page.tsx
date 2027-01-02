@@ -5,6 +5,7 @@ import * as backend from "@/lib/backend";
 import { capabilitiesFor, type Capabilities } from "@/lib/perms";
 import { datasetReach, type DatasetReach } from "@/lib/datastore";
 import Datasets from "@/components/Datasets";
+import ConsoleIdentitySync from "@/components/ConsoleIdentitySync";
 import { TableSkeleton } from "@/components/Skeletons";
 import { parsePageSize } from "@/lib/paging";
 import { consoleExtensions } from "@/extensions";
@@ -40,6 +41,7 @@ export default async function DatasetsPage({
 
   return (
     <>
+      <ConsoleIdentitySync id={id} activeEnterprise={active} />
       <header className="page-head">
         <h1>Datasets</h1>
         <p className="muted">
