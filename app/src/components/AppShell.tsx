@@ -312,6 +312,10 @@ export default async function AppShell({
         )
       : null;
 
+  const canReadGateway = caps
+    ? caps.readGatewayPolicies || caps.readGatewayBudgets || caps.readGatewayEvents
+    : true;
+
   return (
     <>
       {active !== undefined ? (
@@ -329,6 +333,7 @@ export default async function AppShell({
       <ConsoleFrame
         initialCollapsed={initialCollapsed}
         wide={wide}
+        canReadGateway={canReadGateway}
         nav={nav}
         footer={footer}
         paletteNavItems={paletteNavItems}

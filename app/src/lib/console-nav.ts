@@ -9,14 +9,19 @@ export interface ConsoleRouteMeta {
   wide: boolean;
 }
 
+export interface ResolveConsoleRouteOptions {
+  canReadGateway?: boolean;
+}
+
 export function resolveConsoleRoute(
   pathname: string,
   extensionItems: readonly { id: string; href: string }[] = [],
+  options: ResolveConsoleRouteOptions = {},
 ): ConsoleRouteMeta {
   const path = pathname.length > 1 && pathname.endsWith("/") ? pathname.slice(0, -1) : pathname;
 
   if (path === "/") {
-    return { activeNav: "agent-gateway", wide: true };
+    return { activeNav: "agent-gateway", wide: options.canReadGateway !== false };
   }
   if (path === "/memories") {
     return { activeNav: "agents", wide: false };

@@ -9,6 +9,14 @@ import {
 
 test("resolveConsoleRoute maps list vs detail routes to activeNav and wide flag", () => {
   assert.deepEqual(resolveConsoleRoute("/"), { activeNav: "agent-gateway", wide: true });
+  assert.deepEqual(resolveConsoleRoute("/", [], { canReadGateway: true }), {
+    activeNav: "agent-gateway",
+    wide: true,
+  });
+  assert.deepEqual(resolveConsoleRoute("/", [], { canReadGateway: false }), {
+    activeNav: "agent-gateway",
+    wide: false,
+  });
 
   assert.deepEqual(resolveConsoleRoute("/memories"), { activeNav: "agents", wide: false });
   assert.deepEqual(resolveConsoleRoute("/memories/"), { activeNav: "agents", wide: false });

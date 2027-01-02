@@ -18,6 +18,7 @@ import Tooltip, { SidebarCollapsedProvider } from "@/components/Tooltip";
 export default function ConsoleFrame({
   initialCollapsed,
   wide,
+  canReadGateway = true,
   nav,
   footer,
   paletteNavItems = [],
@@ -28,6 +29,7 @@ export default function ConsoleFrame({
 }: {
   initialCollapsed: boolean;
   wide?: boolean;
+  canReadGateway?: boolean;
   nav: React.ReactNode;
   footer: React.ReactNode;
   paletteNavItems?: readonly PaletteNavItem[];
@@ -37,7 +39,7 @@ export default function ConsoleFrame({
   children: React.ReactNode;
 }) {
   const pathname = usePathname() ?? "/";
-  const routeMeta = resolveConsoleRoute(pathname, paletteNavItems);
+  const routeMeta = resolveConsoleRoute(pathname, paletteNavItems, { canReadGateway });
   const resolvedWide = wide ?? routeMeta.wide;
   const resolvedActiveNavId = activeNavId ?? routeMeta.activeNav;
   const [collapsed, setCollapsed] = useState(initialCollapsed);

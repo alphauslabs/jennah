@@ -334,6 +334,7 @@ test("UI structure upgrades: persistent (console) layout, grouped sidebar, enter
   assert.match(appShell, /<SidebarEnterpriseSwitcher\b/);
   assert.match(appShell, /<NavLink\b/);
   assert.match(appShell, /<ExtensionBanners\b/);
+  assert.match(appShell, /canReadGateway=\{canReadGateway\}/);
   assert.doesNotMatch(appShell, /activeNav=\{active \?\? ""\}/);
 
   const switcher = stripComments(readFileSync(join(COMP_DIR, "SidebarEnterpriseSwitcher.tsx"), "utf8"));
