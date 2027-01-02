@@ -13,7 +13,9 @@ import LocalTime from "@/components/LocalTime";
 import MemoryInspector from "@/components/MemoryInspector";
 import AgentApprovals from "@/components/AgentApprovals";
 import ConnectMcp from "@/components/ConnectMcp";
+import ScopeDetailTabs from "@/components/ScopeDetailTabs";
 import { TableSkeleton } from "@/components/Skeletons";
+import Tooltip from "@/components/Tooltip";
 
 const VOCAB_COLS = ["Class", "Description"];
 
@@ -69,6 +71,10 @@ export default async function AgentDetailPage({
     }
   }
 
+  const enterpriseName = agent
+    ? id.memberships.find((m) => m.enterpriseId === agent.enterpriseId)?.enterpriseName
+    : undefined;
+
   return (
     <>
       <ConsoleIdentitySync id={id} activeEnterprise={active} />
@@ -79,15 +85,44 @@ export default async function AgentDetailPage({
         <div className="page-head-row">
           <div>
             <h1>{agent?.agentName || agentId}</h1>
-            <p className="muted page-head-meta">
-              <InlineCopy value={agentId} label="agent ID" />
-            </p>
+            <div className="muted page-head-meta ds-meta-strip">
+              <InlineCopy value={agent?.agentInstanceId ?? agentId} label="instance ID" />
+              {agent && (
+                <>
+                  <span className="ds-meta-sep" aria-hidden="true">·</span>
+                  <Tooltip content="Region is fixed at creation and cannot be changed.">
+                    <span className="ds-meta-item">{agent.region || "default region"}</span>
+                  </Tooltip>
+                  {(enterpriseName || agent.enterpriseId) && (
+                    <>
+                      <span className="ds-meta-sep" aria-hidden="true">·</span>
+                      <span className="ds-meta-item">
+                        {enterpriseName || <code>{agent.enterpriseId}</code>}
+                      </span>
+                    </>
+                  )}
+                  {agent.createdAt && (
+                    <>
+                      <span className="ds-meta-sep" aria-hidden="true">·</span>
+                      <span className="ds-meta-item">
+                        Created <LocalTime iso={agent.createdAt} />
+                      </span>
+                    </>
+                  )}
+                </>
+              )}
+            </div>
           </div>
           {agent && (
             <div className="page-head-actions">
               <span className={`status status-${statusLabel(agent.status)}`}>
                 {statusLabel(agent.status)}
               </span>
+              {agent.statusDetail && (
+                <span className="muted" style={{ fontSize: 13 }}>
+                  {agent.statusDetail}
+                </span>
+              )}
             </div>
           )}
         </div>
@@ -122,119 +157,63 @@ export default async function AgentDetailPage({
         </section>
       ) : (
         agent && (
-          <section className="card">
-            <h2>Details</h2>
-            <div className="detail-grid">
-              <div className="detail-label">Status</div>
-              <div>
-                <span className={`status status-${statusLabel(agent.status)}`}>
-                  {statusLabel(agent.status)}
-                </span>
-                {agent.statusDetail && (
-                  <span className="muted" style={{ marginLeft: 8 }}>
-                    {agent.statusDetail}
-                  </span>
-                )}
-              </div>
+          <>
+            {/* Pending approvals for THIS agent. Rendered above the tabs
+                because "who is this agent waiting on" is urgent when one
+                appears stuck; renders nothing when none are pending. */}
+            <Suspense fallback={null}>
+              <AgentApprovals token={session.accessToken!} agentId={agent.agentInstanceId} />
+            </Suspense>
 
-              <div className="detail-label">Instance ID</div>
-              <div>
-                <InlineCopy value={agent.agentInstanceId} label="instance ID" />
-              </div>
-
-              <div className="detail-label">Name</div>
-              <div>{agent.agentName || "-"}</div>
-
-              <div className="detail-label">Region</div>
-              <div>{agent.region || "-"}</div>
-
-              <div className="detail-label">Enterprise</div>
-              <div>
-                {(() => {
-                  const entName = id.memberships.find(
-                    (m) => m.enterpriseId === agent!.enterpriseId,
-                  )?.enterpriseName;
-                  if (entName && agent!.enterpriseId) {
-                    return (
-                      <>
-                        <strong>{entName}</strong>{" "}
-                        <code className="muted">{agent!.enterpriseId}</code>
-                      </>
-                    );
+            <ScopeDetailTabs
+              memorySlot={
+                caps.readMemory ? (
+                  <>
+                    <MemoryInspector scopeId={agent.agentInstanceId} />
+                    <p className="muted" style={{ marginTop: 12, fontSize: 13 }}>
+                      Memory inspection is read-only. Memory entries can be updated or managed
+                      using the <code>jnh</code> CLI and SDK.
+                    </p>
+                  </>
+                ) : undefined
+              }
+              vocabularySlot={
+                <Suspense
+                  fallback={
+                    <section className="card">
+                      <h2>Memory vocabulary</h2>
+                      <TableSkeleton
+                        headers={VOCAB_COLS}
+                        rows={2}
+                        colClass="vocab-class-cols"
+                      />
+                    </section>
                   }
-                  return <code>{agent!.enterpriseId || "-"}</code>;
-                })()}
-              </div>
-
-              <div className="detail-label">Created</div>
-              <div className="muted">
-                <LocalTime iso={agent.createdAt} />
-              </div>
-            </div>
-          </section>
+                >
+                  <VocabularySection
+                    token={session.accessToken!}
+                    scopeId={agent.agentInstanceId}
+                    caps={caps}
+                  />
+                </Suspense>
+              }
+              connectSlot={
+                caps.mintApiKeys ? (
+                  <ConnectMcp agentId={agent.agentInstanceId} />
+                ) : undefined
+              }
+              dangerSlot={
+                caps.deleteAgents ? (
+                  <DestroyScope
+                    scopeId={agent.agentInstanceId}
+                    kind="SCOPE_KIND_AGENT"
+                    returnTo="/memories"
+                  />
+                ) : undefined
+              }
+            />
+          </>
         )
-      )}
-
-      {/* Pending approvals for THIS agent. Rendered above the memory inspector
-          because "who is this agent waiting on" is the more urgent question when
-          one appears stuck. Suspense-wrapped so it never blocks the rest of the
-          page, and it renders nothing at all when there is nothing pending. */}
-      {agent && (
-        <Suspense fallback={null}>
-          <AgentApprovals token={session.accessToken!} agentId={agent.agentInstanceId} />
-        </Suspense>
-      )}
-
-      {agent && caps.readMemory && (
-        <MemoryInspector scopeId={agent.agentInstanceId} />
-      )}
-
-      {agent && caps.readMemory && (
-        <p className="muted" style={{ marginTop: 12, fontSize: 13 }}>
-          Memory inspection is read-only. Memory entries can be updated or managed using the{" "}
-          <code>jnh</code> CLI and SDK.
-        </p>
-      )}
-
-      {/* Connect via MCP (add-remote-mcp): mints a key reaching only this agent
-          and shows the endpoint URL with it. Shown to callers who may mint keys;
-          the platform still decides whether they may confer reach over this agent. */}
-      {agent && caps.mintApiKeys && <ConnectMcp agentId={agent.agentInstanceId} />}
-
-      {/* The scope-level vocabulary, read alongside the enterprise level so
-          "inherits" can name what is inherited. Streamed under <Suspense> so it
-          never blocks the details card or memory inspector from flushing. */}
-      {agent && (
-        <Suspense
-          fallback={
-            <section className="card">
-              <h2>Memory vocabulary</h2>
-              <TableSkeleton headers={VOCAB_COLS} rows={2} colClass="vocab-class-cols" />
-            </section>
-          }
-        >
-          <VocabularySection
-            token={session.accessToken!}
-            scopeId={agent.agentInstanceId}
-            caps={caps}
-          />
-        </Suspense>
-      )}
-
-      {/* The SAME destruction control the subject surface uses. An agent workspace is
-          one kind of memory scope, the cascade and the receipt are identical, and the
-          only difference is what the copy says about consequences. It replaced
-          DeleteAgent, which returned to the listing and discarded the receipt the
-          platform had already sent.
-
-          LAST ON THE PAGE, deliberately: it is the only irreversible control here,
-          so nothing informational sits below it. */}
-      {agent && caps.deleteAgents && (
-        <DestroyScope
-          scopeId={agent.agentInstanceId}
-          kind="SCOPE_KIND_AGENT"
-          returnTo="/memories"
-        />
       )}
     </>
   );

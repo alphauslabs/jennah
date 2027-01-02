@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Collapsible } from "@base-ui/react/collapsible";
 import {
   columnTypeLabel,
   keyFirst,
@@ -9,7 +9,7 @@ import {
   truncationColumnsFor,
 } from "@/lib/datastore";
 import LocalTime from "./LocalTime";
-import RefreshIcon from "./RefreshIcon";
+import type { StudioTab } from "./DatasetWorkbench";
 
 // Shapes mirror lib/backend's schema types. Redeclared here because lib/backend is
 // "server-only" and cannot be imported into a client component; the page and the
@@ -53,339 +53,117 @@ export interface Schema {
   usage: Usage;
 }
 
-// POLL_MS is how often a PENDING table is re-read. A schema change is applied
-// asynchronously and takes seconds per table, so this exists to spare the reader a
-// manual reload while it lands.
-const POLL_MS = 3_000;
-
-// DatasetSchema renders a dataset's catalog: tables, columns, indexes, apply status,
-// and usage against the tier's ceilings. Read-only, and it says so: declaring a
-// table issues DDL, is additive-only, and belongs in version control rather than in
-// a browser form, so there is no edit affordance to hunt for.
-//
-// It polls only while a table is PENDING and stops as soon as none is, so a settled
-// schema costs one read.
+// DatasetSchema renders the selected table's schema inside the Studio workspace:
+// columns (key columns first), types, nullability, vector/managed notes, hotspot
+// warnings, indexes, and collapsible platform rules.
 export default function DatasetSchema({
-  datasetId,
-  initial,
+  table,
+  usage,
+  canReadData,
+  onBrowseData,
 }: {
-  datasetId: string;
-  initial: Schema;
+  table: Table;
+  usage: Usage;
+  canReadData: boolean;
+  onBrowseData?: () => void;
 }) {
-  const [schema, setSchema] = useState<Schema>(initial);
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const fetching = useRef(false);
-  const abortRef = useRef<AbortController | null>(null);
-
-  const pending = schema.tables.some(
-    (t) => t.status === "SCHEMA_STATUS_PENDING",
-  );
-
-  const reload = useCallback(async () => {
-    if (fetching.current) return;
-    fetching.current = true;
-    setBusy(true);
-    const ctrl = new AbortController();
-    abortRef.current = ctrl;
-    try {
-      const res = await fetch(
-        `/api/datasets/${encodeURIComponent(datasetId)}/schema`,
-        { cache: "no-store", signal: ctrl.signal },
-      );
-      if (ctrl.signal.aborted) return;
-      if (!res.ok) {
-        setError(
-          res.status === 403
-            ? "You no longer hold datastore.schema:read, so this schema cannot be refreshed."
-            : res.status === 404
-              ? "This dataset is no longer readable. It may have been deleted, or your access to it may have been withdrawn."
-              : "Couldn't refresh the schema.",
-        );
-        return;
-      }
-      const body = (await res.json()) as { schema: Schema };
-      if (ctrl.signal.aborted) return;
-      setSchema(body.schema);
-      setError(null);
-    } catch {
-      if (!ctrl.signal.aborted) setError("Couldn't refresh the schema.");
-    } finally {
-      if (abortRef.current === ctrl) {
-        abortRef.current = null;
-        fetching.current = false;
-      }
-      if (!ctrl.signal.aborted) setBusy(false);
-    }
-  }, [datasetId]);
-
-  useEffect(() => {
-    return () => {
-      if (abortRef.current) {
-        abortRef.current.abort();
-        abortRef.current = null;
-        fetching.current = false;
-      }
-    };
-  }, []);
-
-  // Poll only while something is applying, and only while the tab is visible.
-  useEffect(() => {
-    if (!pending) return;
-    const timer = setInterval(() => {
-      if (document.visibilityState === "visible") reload();
-    }, POLL_MS);
-    return () => clearInterval(timer);
-  }, [pending, reload]);
-
-  return (
-    <section className="card">
-      <div className="row" style={{ padding: 0, borderTop: 0 }}>
-        <h2 style={{ margin: 0 }}>Schema</h2>
-        <button
-          className="btn small with-icon"
-          type="button"
-          onClick={reload}
-          disabled={busy}
-        >
-          <RefreshIcon />
-          {busy ? "Refreshing" : "Refresh"}
-        </button>
-      </div>
-
-      <p className="muted" style={{ marginTop: 8 }}>
-        Read-only. Declare tables using{" "}
-        <code>jnh datastore declare</code> or the SDK&apos;s{" "}
-        <code>DeclareTables</code>. Schema changes are additive-only: new columns
-        can be added, while dropping or retyping existing columns is not supported.
-      </p>
-
-      {error && (
-        <div className="auth-error" role="alert" style={{ margin: "12px 0" }}>
-          {error}
-        </div>
-      )}
-
-      {pending && (
-        <p className="muted ds-pending-note">
-          <span className="status status-provisioning">pending</span> A schema change
-          is applying. This view refreshes every {POLL_MS / 1000} seconds until
-          provisioning completes. Rows can be committed once the table status is{" "}
-          <code>ready</code>.
-        </p>
-      )}
-
-      <UsagePanel usage={schema.usage} />
-
-      {schema.tables.length === 0 ? (
-        <p className="muted">
-          No tables declared in this dataset yet. Declare a table using{" "}
-          <code>jnh</code> or the SDK to view its schema here.
-        </p>
-      ) : (
-        schema.tables.map((t) => (
-          <TableCard key={t.name} table={t} usage={schema.usage} />
-        ))
-      )}
-    </section>
-  );
-}
-
-// UsagePanel shows usage against the tier's ceilings.
-//
-// It states the enforcement position in the API reference's own words rather than
-// inventing softer ones, because the point is foreseeability: these ceilings do not
-// refuse a declaration today, and a tenant who has been building against an
-// unenforced ceiling for months should not discover it on the day it is enforced.
-function UsagePanel({ usage }: { usage: Usage }) {
-  const known =
-    usage.maxTables !== 0 || usage.maxIndexes !== 0 || usage.maxColumnsPerTable !== 0;
-  return (
-    <div className="ds-usage">
-      <div className="ds-usage-row">
-        <Meter label="Tables" used={usage.tables} max={usage.maxTables} />
-        <Meter label="Indexes" used={usage.indexes} max={usage.maxIndexes} />
-        <Meter label="Columns per table" used={null} max={usage.maxColumnsPerTable} />
-      </div>
-      <p className="muted" style={{ margin: 0 }}>
-        {known ? (
-          <>
-            These are your plan&apos;s published ceilings. Each is{" "}
-            <strong>reported with its real value but does not refuse a declaration
-            yet</strong>. Ensure schemas remain within published limits prior to
-            enforcement.
-          </>
-        ) : (
-          <>
-            Your plan&apos;s ceilings were not reported with this read, so only the
-            counts above are shown.
-          </>
-        )}
-      </p>
-    </div>
-  );
-}
-
-// Meter renders one ceiling. `used` is null for a ceiling with no dataset-wide count
-// to compare against (the column ceiling is per table, so it is compared inside each
-// table card instead).
-function Meter({
-  label,
-  used,
-  max,
-}: {
-  label: string;
-  used: number | null;
-  max: number;
-}) {
-  // -1 is the platform's "unlimited"; 0 means the read carried no ceiling at all,
-  // which is a different fact and must not render as a ceiling of zero.
-  const text =
-    max === -1
-      ? used === null
-        ? "unlimited"
-        : `${used} of unlimited`
-      : max === 0
-        ? used === null
-          ? "not reported"
-          : `${used} (ceiling not reported)`
-        : used === null
-          ? `${max}`
-          : `${used} of ${max}`;
-  return (
-    <div className="ds-meter">
-      <div className="detail-label">{label}</div>
-      <div>{text}</div>
-    </div>
-  );
-}
-
-function TableCard({ table, usage }: { table: Table; usage: Usage }) {
-  const status = schemaStatusLabel(table.status);
-  // Every column counts against the ceiling, managed ones included. That is the
-  // platform's rule, and hiding it would understate how close a wide table is.
   const cols = table.columns.length;
   const nearCeiling =
     usage.maxColumnsPerTable > 0 && cols >= usage.maxColumnsPerTable - 2;
   const managedCount = table.columns.filter((c) => c.managed).length;
+  const vectorCount = table.columns.filter(
+    (c) => c.type === "COLUMN_TYPE_VECTOR",
+  ).length;
   const ordered = keyFirst(table.columns, table.primaryKey);
   const keyRisk = leadingKeyRisk(table.columns, table.primaryKey);
+  const isReady = table.status === "SCHEMA_STATUS_READY";
 
   return (
-    <div className="ds-table-card">
-      <div className="row" style={{ padding: 0, borderTop: 0 }}>
-        <h3 style={{ margin: 0 }}>
-          <code>{table.name}</code>
-        </h3>
-        <span className={`status status-${status}`}>{status}</span>
-      </div>
-
-      {table.statusDetail && (
-        <p className="muted" style={{ marginTop: 4 }}>
-          {table.statusDetail}
-        </p>
-      )}
-
-      <div className="detail-grid" style={{ marginTop: 10 }}>
-        <div className="detail-label">Primary key</div>
-        <div>
-          {table.primaryKey.length === 0 ? (
-            "-"
-          ) : (
-            table.primaryKey.map((k, i) => (
-              <span key={k}>
-                {i > 0 && ", "}
-                <code>{k}</code>
-              </span>
-            ))
-          )}
-        </div>
-
-        <div className="detail-label">Columns</div>
-        <div>
-          {cols}
-          {usage.maxColumnsPerTable > 0 && <> of {usage.maxColumnsPerTable}</>}
-          {managedCount > 0 && (
-            <span className="muted">
-              {" "}
-              ({managedCount} platform-managed, which count too)
+    <div className="ds-schema-pane">
+      <div className="ds-schema-toolbar">
+        <div className="ds-schema-summary muted">
+          <span>
+            <strong>{cols}</strong>
+            {usage.maxColumnsPerTable > 0 ? ` / ${usage.maxColumnsPerTable}` : ""} column
+            {cols === 1 ? "" : "s"}
+          </span>
+          {managedCount > 0 && <span>({managedCount} platform-managed)</span>}
+          {nearCeiling && <span className="ds-near-badge">near ceiling</span>}
+          {vectorCount > 0 && (
+            <span className="tag">
+              {vectorCount} vector{vectorCount === 1 ? "" : "s"}
             </span>
           )}
-          {nearCeiling && (
-            <span className="muted"> (close to your plan&apos;s ceiling)</span>
+          {table.updatedAt && table.updatedAt !== table.createdAt && (
+            <span>
+              · Updated <LocalTime iso={table.updatedAt} />
+            </span>
           )}
         </div>
-
-        <div className="detail-label">Declared</div>
-        <div className="muted">
-          <LocalTime iso={table.createdAt} />
-        </div>
-
-        {table.updatedAt && (
-          <>
-            <div className="detail-label">Last change</div>
-            <div className="muted">
-              <LocalTime iso={table.updatedAt} />
-            </div>
-          </>
+        {isReady && canReadData && onBrowseData && (
+          <button
+            type="button"
+            className="btn small"
+            onClick={onBrowseData}
+          >
+            Query data →
+          </button>
         )}
       </div>
 
-      <p className="muted ds-note">
-        The key above shows only what your declaration named. The platform prepends
-        your enterprise and dataset to it, which is what makes this table&apos;s rows
-        a contiguous range it cannot read outside of; that prefix is not something a
-        declaration can name or reorder.
-      </p>
-
       {keyRisk && <KeyRiskNote risk={keyRisk} />}
 
-      <div className="ds-table-wrap">
+      <div className="ds-table-wrap ds-schema-table-wrap">
         <table className="ds-table">
           <thead>
             <tr>
               <th>Column</th>
               <th>Type</th>
-              <th>Null</th>
+              <th>Nullability</th>
               <th>Notes</th>
             </tr>
           </thead>
           <tbody>
-            {ordered.map((c) => (
-              <tr key={c.name}>
-                <td>
-                  <code>{c.name}</code>
-                </td>
-                <td>{columnTypeLabel(c.type)}</td>
-                <td>{c.nullable ? "yes" : "no"}</td>
-                <td className="muted">
-                  <ColumnNotes column={c} table={table} />
-                </td>
-              </tr>
-            ))}
+            {ordered.map((c) => {
+              const pkIndex = table.primaryKey.indexOf(c.name);
+              return (
+                <tr key={c.name}>
+                  <td>
+                    <span className="ds-col-name">
+                      <code>{c.name}</code>
+                      {pkIndex >= 0 && (
+                        <span className="ds-pk-badge">
+                          PK{table.primaryKey.length > 1 ? ` ${pkIndex + 1}` : ""}
+                        </span>
+                      )}
+                    </span>
+                  </td>
+                  <td>
+                    <span className="ds-type-pill">{columnTypeLabel(c.type)}</span>
+                  </td>
+                  <td className="muted">
+                    {c.nullable ? "nullable" : "not null"}
+                  </td>
+                  <td className="muted">
+                    <ColumnNotes column={c} table={table} />
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>
 
-      {managedCount > 0 && (
-        <p className="muted ds-note">
-          <strong>Platform-managed</strong> columns are maintained by the platform in
-          the same transaction as the row they describe. They are readable and are
-          returned by queries like any other column, but they cannot be declared,
-          altered or written by a caller; a commit that tried would be refused.
-        </p>
-      )}
-
       {table.indexes.length > 0 && (
         <>
-          <h4 className="ds-subhead">Indexes</h4>
-          <div className="ds-table-wrap">
+          <h4 className="ds-subhead">Indexes ({table.indexes.length})</h4>
+          <div className="ds-table-wrap ds-schema-table-wrap">
             <table className="ds-table">
               <thead>
                 <tr>
                   <th>Index</th>
                   <th>Columns</th>
-                  <th>Unique</th>
+                  <th>Uniqueness</th>
                 </tr>
               </thead>
               <tbody>
@@ -402,27 +180,338 @@ function TableCard({ table, usage }: { table: Table; usage: Usage }) {
                         </span>
                       ))}
                     </td>
-                    <td>{i.unique ? "yes" : "no"}</td>
+                    <td>
+                      {i.unique ? (
+                        <span className="tag">unique</span>
+                      ) : (
+                        <span className="muted">non-unique</span>
+                      )}
+                    </td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-          <p className="muted ds-note">
-            A unique index is unique within this dataset, never across the
-            platform: the dataset clamp leads the index key, so another dataset may
-            hold a row with the same value.
-          </p>
         </>
+      )}
+
+      <PlatformSchemaNotes
+        hasManagedCols={managedCount > 0}
+        hasIndexes={table.indexes.length > 0}
+      />
+    </div>
+  );
+}
+
+// DatasetOverview renders when the dataset root node is selected in the Explorer
+// tree (or when the dataset has no tables yet): plan ceilings, all tables summary,
+// and CLI declaration guidance.
+export function DatasetOverview({
+  datasetId,
+  schema,
+  canReadData,
+  onSelectTable,
+}: {
+  datasetId: string;
+  schema: Schema;
+  canReadData: boolean;
+  onSelectTable: (tableName: string, tab: StudioTab) => void;
+}) {
+  return (
+    <section className="card ds-workspace-card">
+      <div className="ds-section-head">
+        <div>
+          <h2>Dataset overview</h2>
+          <p className="muted" style={{ margin: "4px 0 0", fontSize: 13 }}>
+            Read-only catalog for <code>{datasetId}</code>. Declare or extend tables
+            with <code>jnh datastore declare</code> or <code>DeclareTables</code>{" "}
+            (additive-only).
+          </p>
+        </div>
+      </div>
+
+      <UsagePanel usage={schema.usage} />
+
+      {schema.tables.length === 0 ? (
+        <div className="ds-empty-panel">
+          <p style={{ margin: "0 0 6px" }}>
+            <strong>No tables declared yet</strong>
+          </p>
+          <p className="muted" style={{ margin: 0, fontSize: 13 }}>
+            Declare a table using <code>jnh datastore declare</code> or the SDK to
+            inspect columns, indexes, and rows here.
+          </p>
+        </div>
+      ) : (
+        <>
+          <h4 className="ds-subhead">Tables ({schema.tables.length})</h4>
+          <div className="ds-table-wrap ds-schema-table-wrap">
+            <table className="ds-table">
+              <thead>
+                <tr>
+                  <th>Table</th>
+                  <th>Status</th>
+                  <th>Primary key</th>
+                  <th className="ds-num-col">Columns</th>
+                  <th className="ds-num-col">Indexes</th>
+                  <th>Declared</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                {schema.tables.map((t) => {
+                  const status = schemaStatusLabel(t.status);
+                  const isReady = t.status === "SCHEMA_STATUS_READY";
+                  return (
+                    <tr key={t.name}>
+                      <td>
+                        <button
+                          type="button"
+                          className="ds-link-btn"
+                          onClick={() => onSelectTable(t.name, "schema")}
+                        >
+                          <code>{t.name}</code>
+                        </button>
+                      </td>
+                      <td>
+                        <span className={`status status-${status}`}>{status}</span>
+                      </td>
+                      <td>
+                        {t.primaryKey.length === 0 ? (
+                          <span className="muted">-</span>
+                        ) : (
+                          t.primaryKey.map((k, i) => (
+                            <span key={k}>
+                              {i > 0 && ", "}
+                              <code>{k}</code>
+                            </span>
+                          ))
+                        )}
+                      </td>
+                      <td className="ds-num-col">{t.columns.length}</td>
+                      <td className="ds-num-col">{t.indexes.length}</td>
+                      <td className="muted">
+                        <LocalTime iso={t.createdAt} />
+                      </td>
+                      <td>
+                        <div className="ds-overview-actions">
+                          <button
+                            type="button"
+                            className="btn small"
+                            onClick={() => onSelectTable(t.name, "schema")}
+                          >
+                            Schema
+                          </button>
+                          {isReady && canReadData && (
+                            <button
+                              type="button"
+                              className="btn small"
+                              onClick={() => onSelectTable(t.name, "data")}
+                            >
+                              Data
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+
+      <PlatformSchemaNotes
+        hasManagedCols={schema.tables.some((t) => t.columns.some((c) => c.managed))}
+        hasIndexes={schema.tables.some((t) => t.indexes.length > 0)}
+      />
+    </section>
+  );
+}
+
+// UsageCompact sits in the footer of the left Explorer rail so plan ceilings
+// stay quietly visible without eating vertical workspace height.
+export function UsageCompact({ usage }: { usage: Usage }) {
+  return (
+    <div className="ds-explorer-foot">
+      <div className="ds-explorer-foot-title">Plan ceilings</div>
+      <CompactMeter label="Tables" used={usage.tables} max={usage.maxTables} />
+      <CompactMeter label="Indexes" used={usage.indexes} max={usage.maxIndexes} />
+      {usage.maxColumnsPerTable > 0 && (
+        <div className="ds-compact-meter">
+          <div className="ds-compact-meter-row">
+            <span className="muted">Cols / table</span>
+            <span>{usage.maxColumnsPerTable} max</span>
+          </div>
+        </div>
       )}
     </div>
   );
 }
 
-// KeyRiskNote warns that the first key column is likely monotonic. A TIMESTAMP or
-// DATE is stated as a warning; an INT64 may just as well be a random id, so it is
-// conditional. Either way the fix is a new table (schema changes are additive-only),
-// so the advice is framed for the next declaration.
+function CompactMeter({
+  label,
+  used,
+  max,
+}: {
+  label: string;
+  used: number;
+  max: number;
+}) {
+  const val =
+    max === -1 ? `${used} / ∞` : max === 0 ? `${used}` : `${used} / ${max}`;
+  const pct = max > 0 ? Math.min(100, Math.round((used / max) * 100)) : null;
+  const near = pct !== null && pct >= 80;
+  return (
+    <div className="ds-compact-meter">
+      <div className="ds-compact-meter-row">
+        <span className="muted">{label}</span>
+        <span>{val}</span>
+      </div>
+      {pct !== null && (
+        <div className="ds-meter-bar" aria-hidden="true">
+          <div
+            className={near ? "ds-meter-fill is-warn" : "ds-meter-fill"}
+            style={{ width: `${pct}%` }}
+          />
+        </div>
+      )}
+    </div>
+  );
+}
+
+function PlatformSchemaNotes({
+  hasManagedCols,
+  hasIndexes,
+}: {
+  hasManagedCols: boolean;
+  hasIndexes: boolean;
+}) {
+  return (
+    <Collapsible.Root className="ds-rules-collapsible">
+      <Collapsible.Trigger type="button" className="ds-rules-trigger">
+        <span>Platform schema notes &amp; guarantees</span>
+        <svg
+          className="ds-rules-chev"
+          viewBox="0 0 12 12"
+          width="12"
+          height="12"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.6"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M3 4.5L6 7.5L9 4.5" />
+        </svg>
+      </Collapsible.Trigger>
+      <Collapsible.Panel className="ds-rules-panel">
+        <ul className="ds-rules-list muted">
+          <li>
+            <strong>Tenant key prefix:</strong> Primary keys show only what your
+            declaration named. The platform prepends your enterprise and dataset
+            to every key so rows stay isolated in a contiguous range.
+          </li>
+          <li>
+            <strong>Additive-only DDL:</strong> Declare or extend tables with{" "}
+            <code>jnh datastore declare</code> or <code>DeclareTables</code>.
+            Dropping or retyping existing columns is not supported.
+          </li>
+          {hasManagedCols && (
+            <li>
+              <strong>Platform-managed columns:</strong> Maintained in the same
+              transaction as the row they describe. Readable like any other column,
+              never writable by a caller.
+            </li>
+          )}
+          {hasIndexes && (
+            <li>
+              <strong>Dataset-scoped uniqueness:</strong> A unique index is unique
+              within this dataset, never across the platform: the dataset prefix
+              leads every index key.
+            </li>
+          )}
+        </ul>
+      </Collapsible.Panel>
+    </Collapsible.Root>
+  );
+}
+
+// UsagePanel shows full plan ceiling meters inside DatasetOverview.
+function UsagePanel({ usage }: { usage: Usage }) {
+  const known =
+    usage.maxTables !== 0 || usage.maxIndexes !== 0 || usage.maxColumnsPerTable !== 0;
+  return (
+    <div className="ds-usage">
+      <div className="ds-usage-grid">
+        <Meter label="Tables" used={usage.tables} max={usage.maxTables} />
+        <Meter label="Indexes" used={usage.indexes} max={usage.maxIndexes} />
+        <Meter label="Columns / table ceiling" used={null} max={usage.maxColumnsPerTable} />
+      </div>
+      <p className="muted ds-usage-note">
+        {known ? (
+          <>
+            Published plan ceilings are{" "}
+            <strong>reported with their real values but do not refuse declarations yet</strong>.
+            Keep schemas within published limits prior to enforcement.
+          </>
+        ) : (
+          <>
+            Plan ceilings were not reported with this read, so only current counts are shown.
+          </>
+        )}
+      </p>
+    </div>
+  );
+}
+
+function Meter({
+  label,
+  used,
+  max,
+}: {
+  label: string;
+  used: number | null;
+  max: number;
+}) {
+  const text =
+    max === -1
+      ? used === null
+        ? "Unlimited"
+        : `${used} / unlimited`
+      : max === 0
+        ? used === null
+          ? "Not reported"
+          : `${used}`
+        : used === null
+          ? `${max} max`
+          : `${used} / ${max}`;
+
+  const pct =
+    used !== null && max > 0 ? Math.min(100, Math.round((used / max) * 100)) : null;
+  const near = pct !== null && pct >= 80;
+
+  return (
+    <div className="ds-meter-card">
+      <div className="ds-meter-head">
+        <span className="detail-label">{label}</span>
+        <span className="ds-meter-val">{text}</span>
+      </div>
+      {pct !== null && (
+        <div className="ds-meter-bar" aria-hidden="true">
+          <div
+            className={near ? "ds-meter-fill is-warn" : "ds-meter-fill"}
+            style={{ width: `${pct}%` }}
+          />
+        </div>
+      )}
+    </div>
+  );
+}
+
+// KeyRiskNote warns that the first key column is likely monotonic.
 function KeyRiskNote({
   risk,
 }: {
@@ -445,18 +534,12 @@ function KeyRiskNote({
           capped. A random or hashed id does not have this problem.
         </>
       )}{" "}
-      The platform&apos;s enterprise and dataset prefix does not spread these writes:
-      it is the same in every row of this table. Lead the key with a well-spread
-      column (an id, a hash, or a shard column) and put {col} after it. The key
-      cannot change on an existing table, so this applies to the next table you
-      declare.
+      Lead the key with a well-spread column (an id, a hash, or a shard column) and
+      put {col} after it on future table declarations.
     </p>
   );
 }
 
-// ColumnNotes carries what a writer actually needs to know about a column: whether
-// it is the platform's rather than theirs, and for a vector column what must be
-// supplied.
 function ColumnNotes({ column, table }: { column: Column; table: Table }) {
   if (column.managed) {
     const owner = ownerVectorColumn(column.name, table);
@@ -477,45 +560,26 @@ function ColumnNotes({ column, table }: { column: Column; table: Table }) {
     const { dimensions, sourceColumn, embeddingGeneration } = column.vector;
     return (
       <>
-        <strong>{dimensions}</strong> dimensions, exactly: a value of any other
-        width is refused rather than padded or truncated.{" "}
+        <strong>{dimensions}d</strong> exact width.{" "}
         {sourceColumn ? (
           <>
-            Generated server-side from <code>{sourceColumn}</code>: a row committed
-            without this vector has it embedded in the same transaction as the row.
-            Supply one yourself and it is stored exactly as given, and no model runs.
+            Auto-embedded from <code>{sourceColumn}</code> if omitted on commit.
             {embeddingGeneration && (
               <>
                 {" "}
-                Stored vectors were produced under <code>{embeddingGeneration}</code>.
+                Model gen: <code>{embeddingGeneration}</code>.
               </>
             )}
           </>
         ) : (
-          <>
-            Caller-supplied only: this column names no source column, so a row
-            committed without a vector is an error. It is never generated silently and
-            never written as NULL.
-          </>
+          <>Caller-supplied only (required on commit; never auto-generated or NULL).</>
         )}
       </>
     );
   }
-  const pk = table.primaryKey.indexOf(column.name);
-  if (pk < 0) return null;
-  return table.primaryKey.length === 1 ? (
-    <>primary key</>
-  ) : (
-    <>
-      primary key, {pk + 1} of {table.primaryKey.length}
-    </>
-  );
+  return <span className="muted">—</span>;
 }
 
-// ownerVectorColumn finds the vector column a managed truncation column belongs to,
-// so the note can name it. Matched by constructing the managed names from each
-// vector column rather than by parsing the managed one, since a vector column name
-// may itself contain an underscore.
 function ownerVectorColumn(managed: string, table: Table): string | null {
   for (const c of table.columns) {
     if (c.type !== "COLUMN_TYPE_VECTOR") continue;

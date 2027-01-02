@@ -12,7 +12,7 @@ import { parsePageSize } from "@/lib/paging";
 export const metadata: Metadata = { title: "Subjects" };
 export const dynamic = "force-dynamic";
 
-const SUBJECT_COLS = ["Subject", "Name", "Region", "Status", "Created"];
+const SUBJECT_COLS = ["Subject", "Name", "Region", "Status"];
 
 // The first page of the list, read at the `size` query parameter (see
 // @/lib/paging). Deliberately a page rather than everything: a subject stands for a
@@ -50,7 +50,6 @@ export default async function SubjectsPage({
       </header>
 
       <section className="card">
-        <h2>Your subjects</h2>
         {/* Gated on the SAME capability as the agents list, because the platform
             gates the scope lifecycle on the same agent.agents:* permissions for both
             kinds: what varies by kind is the selector namespace that grants reach,
@@ -67,7 +66,7 @@ export default async function SubjectsPage({
             />
           </Suspense>
         ) : (
-          <p className="muted">
+          <p className="muted" style={{ margin: 0 }}>
             You do not have the <code>agent.agents:read</code> permission in this
             enterprise, so subjects are not listed here.
           </p>
@@ -132,7 +131,7 @@ async function SubjectsSection({
 
   if (trialEnded) {
     return (
-      <p className="muted">
+      <p className="muted" style={{ margin: 0 }}>
         Your trial has ended, so subjects cannot be listed. See the banner above for
         what to do next.
       </p>

@@ -5,6 +5,7 @@ import { Tabs } from "@base-ui/react/tabs";
 import Checkbox from "@/components/Checkbox";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import CopyBlock from "@/components/CopyBlock";
+import DeleteIconButton from "@/components/DeleteIconButton";
 import FormDialog from "@/components/FormDialog";
 import GatewayRangePicker from "@/components/GatewayRangePicker";
 import GatewayUsageChart from "@/components/GatewayUsageChart";
@@ -1609,14 +1610,11 @@ const client = new Anthropic({
                                 </button>{" "}
                               </>
                             )}
-                            <button
-                              type="button"
-                              className="btn small danger"
+                            <DeleteIconButton
+                              label={`Delete policy "${p.policyId}"`}
                               disabled={polDeleting}
                               onClick={() => setPendingDeletePolicy(p.policyId)}
-                            >
-                              Delete
-                            </button>
+                            />
                           </td>
                         )}
                       </tr>
@@ -1695,20 +1693,17 @@ const client = new Anthropic({
                     )}
 
                     {props.canManageBudgets && (
-                      <div style={{ marginTop: 10, display: "flex", gap: 6 }}>
+                      <div style={{ marginTop: 10, display: "flex", gap: 6, alignItems: "center" }}>
                         {canWriteBudgets && (
                           <button type="button" className="btn small" onClick={() => editBudget(b)}>
                             Edit
                           </button>
                         )}
-                        <button
-                          type="button"
-                          className="btn small danger"
+                        <DeleteIconButton
+                          label={`Delete budget "${b.budgetId}"`}
                           disabled={bgtDeleting}
                           onClick={() => setPendingDeleteBudget(b.budgetId)}
-                        >
-                          Delete
-                        </button>
+                        />
                       </div>
                     )}
                   </div>

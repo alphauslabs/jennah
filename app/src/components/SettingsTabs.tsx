@@ -5,25 +5,27 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Tabs } from "@base-ui/react/tabs";
 
-export type SettingsTab = "general" | "keys" | "ai";
+export type SettingsTab = "general" | "keys" | "ai" | "cli";
 
 function normalizeSettingsTab(raw?: string | null): SettingsTab {
-  if (raw === "keys" || raw === "ai") return raw;
+  if (raw === "keys" || raw === "ai" || raw === "cli") return raw;
   return "general";
 }
 
 // Organizes the Settings page into focused horizontal tabs so General
-// (enterprise, account, switcher), API keys, and AI & memory (formation model
-// + vocabulary) don't require scrolling a long vertical card stack, while
-// linking directly to the /mcp host setup page.
+// (enterprise, account, switcher), API keys, AI & memory (formation model
+// + vocabulary), and CLI setup don't require scrolling a long vertical card
+// stack, while linking directly to the /mcp host setup page.
 export default function SettingsTabs({
   generalSlot,
   keysSlot,
   aiSlot,
+  cliSlot,
 }: {
   generalSlot: ReactNode;
   keysSlot: ReactNode;
   aiSlot: ReactNode;
+  cliSlot: ReactNode;
 }) {
   const searchParams = useSearchParams();
   const urlTab: SettingsTab =
@@ -62,6 +64,9 @@ export default function SettingsTabs({
           <Tabs.Tab value="ai" className="page-tab">
             AI &amp; memory
           </Tabs.Tab>
+          <Tabs.Tab value="cli" className="page-tab">
+            CLI
+          </Tabs.Tab>
         </Tabs.List>
         <Link className="page-tab-link" href="/mcp">
           Connect via MCP →
@@ -76,6 +81,9 @@ export default function SettingsTabs({
       </Tabs.Panel>
       <Tabs.Panel value="ai" keepMounted>
         {aiSlot}
+      </Tabs.Panel>
+      <Tabs.Panel value="cli" keepMounted>
+        {cliSlot}
       </Tabs.Panel>
     </Tabs.Root>
   );

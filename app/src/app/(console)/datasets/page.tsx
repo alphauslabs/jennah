@@ -13,7 +13,7 @@ import { consoleExtensions } from "@/extensions";
 export const metadata: Metadata = { title: "Datasets" };
 export const dynamic = "force-dynamic";
 
-const DATASET_COLS = ["Dataset", "Name", "Location", "Status", "Created"];
+const DATASET_COLS = ["Dataset", "Name", "Location", "Status"];
 
 // The first page of the list, read at the `size` query parameter (see
 // @/lib/paging). Deliberately a page rather than everything: the listing is
@@ -52,17 +52,12 @@ export default async function DatasetsPage({
       </header>
 
       <section className="card">
-        <h2>Your datasets</h2>
         {caps.readDatasets ? (
           <Suspense
             fallback={
-              // Same column template the resolved list will use, so the swap does
-              // not shift the columns under the reader.
-              <TableSkeleton
-                headers={DATASET_COLS}
-                rows={3}
-                colClass={caps.deleteDatasets ? "dataset-cols" : ""}
-              />
+              /* Same four-column template the resolved list will use, so the swap
+                 does not shift the columns under the reader. */
+              <TableSkeleton headers={DATASET_COLS} rows={3} />
             }
           >
             <DatasetsSection
@@ -76,7 +71,7 @@ export default async function DatasetsPage({
             />
           </Suspense>
         ) : (
-          <p className="muted">
+          <p className="muted" style={{ margin: 0 }}>
             You do not have the <code>datastore.datasets:read</code> permission in
             this enterprise, so datasets are not listed here.
           </p>
@@ -136,7 +131,6 @@ async function DatasetsSection({
       initialPageToken={page.nextPageToken}
       loadError={loadError}
       canCreate={caps.createDatasets}
-      canDelete={caps.deleteDatasets}
       canMintKeys={caps.mintApiKeys}
       canManageAccess={caps.manageDatasetAccess}
       reach={reach}

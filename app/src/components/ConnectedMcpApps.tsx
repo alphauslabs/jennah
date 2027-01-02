@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import ConfirmDialog from "@/components/ConfirmDialog";
+import DeleteIconButton from "@/components/DeleteIconButton";
 import Switch from "@/components/Switch";
 import { showToast } from "@/lib/toast";
 import {
@@ -149,14 +150,12 @@ export default function ConnectedMcpApps({
                   )}
                 </div>
                 {active && (
-                  <button
-                    type="button"
-                    className="btn danger small"
+                  <DeleteIconButton
+                    label={`Revoke ${grantDisplayName(g)}`}
                     disabled={busyId !== null}
+                    busy={busyId === g.grantId}
                     onClick={() => setPendingRevoke(g)}
-                  >
-                    {busyId === g.grantId ? "Revoking…" : "Revoke"}
-                  </button>
+                  />
                 )}
               </div>
             );

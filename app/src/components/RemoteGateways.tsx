@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import CopyBlock from "@/components/CopyBlock";
+import DeleteIconButton from "@/components/DeleteIconButton";
 import FormDialog from "@/components/FormDialog";
 import GatewayTopology from "@/components/GatewayTopology";
 import LocalTime from "@/components/LocalTime";
@@ -334,15 +335,11 @@ export default function RemoteGateways({
                               </button>
                             </>
                           ) : (
-                            <button
-                              type="button"
-                              className="btn small danger"
+                            <DeleteIconButton
+                              label={`Revoke ${t.name}`}
                               disabled={busy}
-                              aria-label={`Revoke ${t.name}`}
                               onClick={() => setConfirming(t.tokenId)}
-                            >
-                              Revoke
-                            </button>
+                            />
                           )}
                         </td>
                       )}

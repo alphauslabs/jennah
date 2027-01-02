@@ -7,7 +7,6 @@ import type { AgentInstance, Location, MemoryScope } from "@/lib/backend";
 import { statusLabel } from "@/lib/format";
 import { validateScopeId } from "@/lib/memoryscopes";
 import { searchEscapeAction } from "@/lib/shortcuts";
-import LocalTime from "@/components/LocalTime";
 import PageSize from "@/components/PageSize";
 
 // Agents is the agent listing: the paging walk, the search box (a filter over loaded
@@ -23,12 +22,14 @@ export default function Agents({
   initialPageToken,
   locations,
   pageSize,
+  createAction,
 }: {
   initialAgents: AgentInstance[];
   initialPageToken: string;
   locations: Location[];
   // The page size the first page was read at; continuations use the same one.
   pageSize: number;
+  createAction?: React.ReactNode;
 }) {
   const router = useRouter();
   const [agents, setAgents] = useState<AgentInstance[]>(initialAgents);
@@ -128,81 +129,156 @@ export default function Agents({
         </div>
       )}
 
-      <form onSubmit={open} style={{ marginBottom: 12 }}>
-        <label className="field">
-          <span className="field-label">Search agents</span>
-          <input
-            className="input"
-            type="search"
-            value={filter}
-            onChange={(e) => {
-              setFilter(e.target.value);
-              setLookupError(null);
-            }}
-            onKeyDown={(e) => {
-              if (e.key !== "Escape") return;
-              e.preventDefault();
-              if (searchEscapeAction(filter) === "clear") {
-                setFilter("");
+      <div className="ds-list-head">
+        <form onSubmit={open} className="ds-search-bar">
+          <div className="ds-search-wrap">
+            <svg
+              className="ds-search-icon"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.75"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <circle cx="11" cy="11" r="7" />
+              <path d="M21 21l-4.35-4.35" />
+            </svg>
+            <input
+              className="input ds-search-input"
+              type="search"
+              aria-label="Search agent workspaces"
+              value={filter}
+              onChange={(e) => {
+                setFilter(e.target.value);
                 setLookupError(null);
-              } else {
-                e.currentTarget.blur();
-              }
-            }}
-            placeholder="ID, name, region, or status (Enter opens an exact ID)"
-            autoComplete="off"
-          />
-        </label>
-      </form>
+              }}
+              onKeyDown={(e) => {
+                if (e.key !== "Escape") return;
+                e.preventDefault();
+                if (searchEscapeAction(filter) === "clear") {
+                  setFilter("");
+                  setLookupError(null);
+                } else {
+                  e.currentTarget.blur();
+                }
+              }}
+              placeholder="Filter by ID, name, region, or status — press Enter to open an exact ID"
+              autoComplete="off"
+            />
+          </div>
+          {filter.trim() && (
+            <button className="btn small" type="submit" disabled={busy}>
+              Open ID →
+            </button>
+          )}
+        </form>
+        {createAction}
+      </div>
       {lookupError && (
-        <p className="muted" style={{ marginTop: 0, marginBottom: 12 }}>
+        <p className="ds-form-error" role="alert" style={{ marginTop: 0, marginBottom: 12 }}>
           {lookupError}
         </p>
       )}
 
-      <div className="table fit-cols">
-        <div className="table-head">
-          <span>Instance</span>
-          <span>Name</span>
-          <span>Region</span>
-          <span>Status</span>
-          <span>Created</span>
+      {shown.length === 0 ? (
+        <div className="ds-no-match">
+          <p style={{ margin: "0 0 6px" }}>
+            No loaded agent workspaces match <strong>&ldquo;{filter.trim()}&rdquo;</strong>.
+          </p>
+          <p className="muted" style={{ margin: "0 0 12px", fontSize: 13 }}>
+            {exhausted
+              ? "Clear the filter to view all accessible agent workspaces."
+              : "Press Enter (or click Open ID) to look up an exact instance ID, or load more rows."}
+          </p>
+          <button
+            className="btn small"
+            type="button"
+            onClick={() => {
+              setFilter("");
+              setLookupError(null);
+            }}
+          >
+            Clear filter
+          </button>
         </div>
-        {shown.map((a) => (
-          <div className="table-row" key={a.agentInstanceId}>
-            {/* Titles on the cells that can ellipsize, so a clipped value is still
-                readable on hover without opening the agent. */}
-            <span title={a.agentInstanceId}>
-              <Link href={`/memories/${encodeURIComponent(a.agentInstanceId)}`}>
-                <code>{a.agentInstanceId}</code>
-              </Link>
-            </span>
-            <span title={a.agentName || undefined}>{a.agentName || "-"}</span>
-            <span
-              title={
-                a.region
-                  ? [a.region, regionLocation.get(a.region)].filter(Boolean).join(" - ")
-                  : undefined
-              }
-            >
-              {a.region || "-"}
-              {a.region && regionLocation.get(a.region) ? (
-                <span className="muted" style={{ display: "block" }}>
-                  {regionLocation.get(a.region)}
-                </span>
-              ) : null}
-            </span>
-            <span>
-              <span className={`status status-${statusLabel(a.status)}`}>
-                {statusLabel(a.status)}
-              </span>
-            </span>
-            <span className="muted">
-              <LocalTime iso={a.createdAt} />
-            </span>
+      ) : (
+        <div className="table fit-cols">
+          <div className="table-head">
+            <span>Instance</span>
+            <span>Name</span>
+            <span>Region</span>
+            <span>Status</span>
           </div>
-        ))}
-      </div>
+          {shown.map((a) => (
+            <div className="table-row" key={a.agentInstanceId}>
+              {/* Titles on the cells that can ellipsize, so a clipped value is still
+                  readable on hover without opening the agent. */}
+              <span title={a.agentInstanceId}>
+                <Link
+                  className="ds-id-link"
+                  href={`/memories/${encodeURIComponent(a.agentInstanceId)}`}
+                >
+                  <svg
+                    className="ds-tree-icon"
+                    viewBox="0 0 24 24"
+                    width="14"
+                    height="14"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.75"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M12 8V4H8" />
+                    <rect x="4" y="8" width="16" height="12" rx="2" />
+                    <path d="M2 14h2" />
+                    <path d="M20 14h2" />
+                    <path d="M9 13v2" />
+                    <path d="M15 13v2" />
+                  </svg>
+                  <code>{a.agentInstanceId}</code>
+                  <span className="ds-id-arrow" aria-hidden="true">
+                    →
+                  </span>
+                </Link>
+              </span>
+              <span
+                className={a.agentName ? undefined : "muted"}
+                title={a.agentName || undefined}
+              >
+                {a.agentName || "-"}
+              </span>
+              <span
+                title={
+                  a.region
+                    ? [a.region, regionLocation.get(a.region)].filter(Boolean).join(" - ")
+                    : undefined
+                }
+              >
+                {a.region || "-"}
+                {a.region && regionLocation.get(a.region) ? (
+                  <span className="muted" style={{ display: "block", fontSize: 12 }}>
+                    {regionLocation.get(a.region)}
+                  </span>
+                ) : null}
+              </span>
+              <span style={{ overflow: "visible", whiteSpace: "normal" }}>
+                <span className={`status status-${statusLabel(a.status)}`}>
+                  {statusLabel(a.status)}
+                </span>
+                {a.statusDetail && (
+                  <span className="muted" style={{ display: "block", fontSize: 12 }}>
+                    {a.statusDetail}
+                  </span>
+                )}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
 
       {/* The page boundary, said out loud, so the end of page one is never read as
           the whole set. */}

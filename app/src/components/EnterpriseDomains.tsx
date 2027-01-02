@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import CopyBlock from "@/components/CopyBlock";
 import ConfirmDialog from "@/components/ConfirmDialog";
+import DeleteIconButton from "@/components/DeleteIconButton";
 import LocalTime from "@/components/LocalTime";
 import { showToast } from "@/lib/toast";
 import type { EnterpriseDomain } from "@/lib/backend";
@@ -123,8 +124,7 @@ export default function EnterpriseDomains({
 
   return (
     <section className="card">
-      <h2>Verified email domains</h2>
-      <p className="muted" style={{ marginTop: 0 }}>
+      <p className="muted team-card-sub" style={{ marginTop: 0 }}>
         Let colleagues with matching Google Workspace accounts discover and explicitly join this enterprise as{" "}
         <code>member</code> after you prove domain ownership via DNS TXT.
       </p>
@@ -145,7 +145,7 @@ export default function EnterpriseDomains({
       )}
 
       {planIncludesIt && (
-        <form className="key-create" onSubmit={addDomain}>
+        <form className="team-inline-form" onSubmit={addDomain}>
           <input
             className="input"
             type="text"
@@ -155,7 +155,7 @@ export default function EnterpriseDomains({
             disabled={adding}
             aria-label="Email domain"
           />
-          <button className="btn primary" type="submit" disabled={adding || !input.trim()}>
+          <button className="btn primary small" type="submit" disabled={adding || !input.trim()}>
             {adding ? "Adding…" : "Add domain"}
           </button>
         </form>
@@ -165,78 +165,83 @@ export default function EnterpriseDomains({
       {loadError && <p className="muted">Could not load verified email domains right now.</p>}
 
       {!loadError && domains.length === 0 && (
-        <p className="muted" style={{ marginBottom: 0 }}>
-          No email domains configured yet.
-        </p>
+        <div className="ds-empty-panel">
+          <p style={{ margin: "0 0 6px" }}>
+            <strong>No email domains configured yet</strong>
+          </p>
+          <p className="muted" style={{ margin: 0, fontSize: 13 }}>
+            Add a domain above and publish its DNS TXT record to enable Workspace self-join.
+          </p>
+        </div>
       )}
 
-      {domains.map((d) => (
-        <div
-          key={d.domainId}
-          style={{
-            borderTop: "1px solid var(--border, #e5e7eb)",
-            paddingTop: 12,
-            marginTop: 12,
-          }}
-        >
-          <div className="row">
-            <div>
-              <div style={{ fontWeight: 600 }}>
-                {d.domain}{" "}
-                <span className={d.status === "verified" ? "tag tag-active" : "tag"}>
-                  {d.status}
-                </span>
+      {domains.length > 0 && (
+        <div className="team-domain-list">
+          {domains.map((d) => (
+            <div key={d.domainId} className="team-domain-card">
+              <div className="team-domain-head">
+                <div>
+                  <div className="team-domain-title">
+                    <strong>{d.domain}</strong>
+                    <span
+                      className={`status ${d.status === "verified" ? "status-active" : "status-provisioning"}`}
+                    >
+                      {d.status}
+                    </span>
+                  </div>
+                  {d.status === "verified" && d.verifiedAt && (
+                    <p className="muted" style={{ margin: "4px 0 0", fontSize: 12.5 }}>
+                      Verified <LocalTime iso={d.verifiedAt} />
+                    </p>
+                  )}
+                </div>
+                <div style={{ display: "flex", gap: 8, flexShrink: 0 }}>
+                  {d.status !== "verified" && planIncludesIt && (
+                    <button
+                      className="btn primary small"
+                      type="button"
+                      onClick={() => verifyDomain(d)}
+                      disabled={busyId !== null}
+                    >
+                      {busyId === d.domainId ? "Verifying…" : "Verify"}
+                    </button>
+                  )}
+                  <DeleteIconButton
+                    label={`Remove domain ${d.domain}`}
+                    onClick={() => removeDomain(d)}
+                    disabled={busyId !== null}
+                    busy={busyId === d.domainId && pendingRemove === null && d.status === "verified"}
+                  />
+                </div>
               </div>
-              {d.status === "verified" && d.verifiedAt && (
-                <p className="muted" style={{ margin: 0 }}>
-                  Verified <LocalTime iso={d.verifiedAt} />
-                </p>
-              )}
-            </div>
-            <div style={{ display: "flex", gap: 8 }}>
-              {d.status !== "verified" && planIncludesIt && (
-                <button
-                  className="btn primary small"
-                  type="button"
-                  onClick={() => verifyDomain(d)}
-                  disabled={busyId !== null}
-                >
-                  {busyId === d.domainId ? "Verifying…" : "Verify"}
-                </button>
-              )}
-              <button
-                className="btn danger small"
-                type="button"
-                onClick={() => removeDomain(d)}
-                disabled={busyId !== null}
-              >
-                Remove
-              </button>
-            </div>
-          </div>
 
-          {d.status !== "verified" && (
-            <div style={{ marginTop: 8 }}>
-              <p className="muted" style={{ marginBottom: 4 }}>
-                Publish this DNS TXT record:
-              </p>
-              <p className="muted" style={{ margin: "0 0 4px" }}>Host</p>
-              <CopyBlock code={d.txtHost} wrap />
-              {d.txtValue && (
-                <>
-                  <p className="muted" style={{ margin: "8px 0 4px" }}>Value</p>
-                  <CopyBlock code={d.txtValue} wrap />
-                </>
-              )}
-              {verifyErrors[d.domainId] && (
-                <p className="auth-error" role="alert" style={{ marginTop: 8, marginBottom: 0 }}>
-                  {verifyErrors[d.domainId]}
-                </p>
+              {d.status !== "verified" && (
+                <div className="team-dns-box">
+                  <p className="muted" style={{ margin: "0 0 8px", fontSize: 13 }}>
+                    Publish this DNS TXT record at your domain host, then click{" "}
+                    <strong>Verify</strong>:
+                  </p>
+                  <div className="team-dns-label">Host</div>
+                  <CopyBlock code={d.txtHost} wrap />
+                  {d.txtValue && (
+                    <>
+                      <div className="team-dns-label" style={{ marginTop: 8 }}>
+                        Value
+                      </div>
+                      <CopyBlock code={d.txtValue} wrap />
+                    </>
+                  )}
+                  {verifyErrors[d.domainId] && (
+                    <p className="auth-error" role="alert" style={{ marginTop: 8, marginBottom: 0 }}>
+                      {verifyErrors[d.domainId]}
+                    </p>
+                  )}
+                </div>
               )}
             </div>
-          )}
+          ))}
         </div>
-      ))}
+      )}
 
       {pendingRemove && (
         <ConfirmDialog

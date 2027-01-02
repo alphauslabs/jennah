@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import DeleteIconButton from "@/components/DeleteIconButton";
 import FormDialog from "@/components/FormDialog";
 import LocalTime from "@/components/LocalTime";
 import { showToast } from "@/lib/toast";
@@ -311,15 +312,11 @@ export default function ModelPrices({
                                 </button>{" "}
                               </>
                             )}
-                            <button
-                              type="button"
-                              className="btn small danger"
+                            <DeleteIconButton
+                              label={`Delete ${p.pattern}`}
                               disabled={busy}
-                              aria-label={`Delete ${p.pattern}`}
                               onClick={() => setConfirming(p.pattern)}
-                            >
-                              Delete
-                            </button>
+                            />
                           </>
                         )}
                       </td>

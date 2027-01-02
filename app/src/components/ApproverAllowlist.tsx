@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import ConfirmDialog from "@/components/ConfirmDialog";
+import DeleteIconButton from "@/components/DeleteIconButton";
 import Select from "@/components/Select";
 import { showToast } from "@/lib/toast";
 import type { ApproverAllowlistEntry } from "@/lib/backend";
@@ -90,48 +91,16 @@ export default function ApproverAllowlist({
 
   return (
     <section className="card">
-      <h2>Approvers outside this enterprise</h2>
-      <p className="muted">
+      <p className="muted team-card-sub" style={{ marginTop: 0 }}>
         Your <strong>members are always addressable</strong> and need no entry here. This list is
-        only for people outside the enterprise. Add an address, or a whole domain, before an agent
+        only for people outside the enterprise — add an address or whole domain before an agent
         can ask them to approve anything.
       </p>
 
-      {entries.length === 0 ? (
-        <p className="muted">
-          No outside approvers. Requests can only be put to members of this enterprise.
-        </p>
-      ) : (
-        <div className="table">
-          <div className="table-head approver-cols">
-            <span>Allowed</span>
-            <span>Kind</span>
-            <span />
-          </div>
-          {entries.map((e) => (
-            <div key={e.entryId} className="table-row approver-cols">
-              <span>{e.value}</span>
-              <span>{e.kind === "ALLOWLIST_KIND_DOMAIN" ? "Whole domain" : "One address"}</span>
-              <div className="ap-actions">
-                {canManage && (
-                  <button
-                    className="btn danger small"
-                    type="button"
-                    disabled={removingId !== null}
-                    onClick={() => setPendingRemove(e)}
-                  >
-                    {removingId === e.entryId ? "Removing…" : "Remove"}
-                  </button>
-                )}
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-
       {canManage && (
-        <form className="create-actions" onSubmit={add}>
+        <form className="team-inline-form" onSubmit={add}>
           <Select
+            size="small"
             value={kind}
             onChange={(v) => setKind(v as typeof kind)}
             aria-label="Entry kind"
@@ -149,7 +118,7 @@ export default function ApproverAllowlist({
             }
             aria-label="Address or domain"
           />
-          <button className="btn primary" type="submit" disabled={busy || !value.trim()}>
+          <button className="btn primary small" type="submit" disabled={busy || !value.trim()}>
             {busy ? "Adding…" : "Allow"}
           </button>
         </form>
@@ -157,11 +126,54 @@ export default function ApproverAllowlist({
       {/* A domain entry admits addresses that do not exist yet, which is a bigger
           grant than it looks. Said here rather than in a tooltip nobody opens. */}
       {canManage && kind === "ALLOWLIST_KIND_DOMAIN" && (
-        <p className="muted">
+        <p className="muted" style={{ margin: "-6px 0 14px", fontSize: 12.5 }}>
           A domain allows every address at that domain, including ones created later.
         </p>
       )}
-      {error && <p className="ds-form-error" role="alert">{error}</p>}
+      {error && (
+        <p className="ds-form-error" role="alert" style={{ marginTop: 0, marginBottom: 12 }}>
+          {error}
+        </p>
+      )}
+
+      {entries.length === 0 ? (
+        <div className="ds-empty-panel">
+          <p style={{ margin: "0 0 6px" }}>
+            <strong>No outside approvers</strong>
+          </p>
+          <p className="muted" style={{ margin: 0, fontSize: 13 }}>
+            Approval requests can only be sent to members of this enterprise.
+          </p>
+        </div>
+      ) : (
+        <div className="table">
+          <div className="table-head approver-cols">
+            <span>Allowed</span>
+            <span>Kind</span>
+            <span />
+          </div>
+          {entries.map((e) => (
+            <div key={e.entryId} className="table-row approver-cols">
+              <span style={{ fontWeight: 500 }}>{e.value}</span>
+              <span>
+                <span className="tag">
+                  {e.kind === "ALLOWLIST_KIND_DOMAIN" ? "Whole domain" : "One address"}
+                </span>
+              </span>
+              <div className="ap-actions">
+                {canManage && (
+                  <DeleteIconButton
+                    label={`Remove ${e.value}`}
+                    disabled={removingId !== null}
+                    busy={removingId === e.entryId}
+                    onClick={() => setPendingRemove(e)}
+                  />
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
 
       {pendingRemove && (
         <ConfirmDialog
