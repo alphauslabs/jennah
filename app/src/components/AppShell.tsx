@@ -104,7 +104,7 @@ export default async function AppShell({
     <nav className="sidebar-nav">
       <div className="nav-group">
         <div className="nav-group-label" aria-hidden="true">
-          Governance
+          Agents &amp; governance
         </div>
         <SidebarTooltip label="Agent gateway">
           <NavLink
