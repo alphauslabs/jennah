@@ -7,8 +7,8 @@ import { capabilitiesFor, type Capabilities } from "@/lib/perms";
 import MemoryVocabulary from "@/components/MemoryVocabulary";
 import { statusLabel } from "@/lib/format";
 import { scopeKindLabel } from "@/lib/memoryscopes";
-import AppShell from "@/components/AppShell";
 import DestroyScope from "@/components/DestroyScope";
+import ConsoleIdentitySync from "@/components/ConsoleIdentitySync";
 import InlineCopy from "@/components/InlineCopy";
 import LocalTime from "@/components/LocalTime";
 import MemoryInspector from "@/components/MemoryInspector";
@@ -61,15 +61,27 @@ export default async function SubjectDetailPage({
   }
 
   return (
-    <AppShell active="subjects" id={id} activeEnterprise={active} caps={caps} wide>
+    <>
+      <ConsoleIdentitySync id={id} activeEnterprise={active} />
       <header className="page-head">
         <Link className="back-link" href="/subjects">
           ← Subjects
         </Link>
-        <h1>{scope?.scopeName || subjectId}</h1>
-        <p className="muted">
-          <InlineCopy value={subjectId} label="subject ID" />
-        </p>
+        <div className="page-head-row">
+          <div>
+            <h1>{scope?.scopeName || subjectId}</h1>
+            <p className="muted page-head-meta">
+              <InlineCopy value={subjectId} label="subject ID" />
+            </p>
+          </div>
+          {scope && (
+            <div className="page-head-actions">
+              <span className={`status status-${statusLabel(scope.status)}`}>
+                {statusLabel(scope.status)}
+              </span>
+            </div>
+          )}
+        </div>
       </header>
 
       {!caps.readAgents ? (
@@ -184,7 +196,7 @@ export default async function SubjectDetailPage({
       {scope && caps.deleteAgents && (
         <DestroyScope scopeId={scope.scopeId} kind={scope.kind} returnTo="/subjects" />
       )}
-    </AppShell>
+    </>
   );
 }
 

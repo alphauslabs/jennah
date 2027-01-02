@@ -4,8 +4,8 @@ import { requireIdentity } from "@/lib/guard";
 import * as backend from "@/lib/backend";
 import { capabilitiesFor, type Capabilities } from "@/lib/perms";
 import { reachFromMembership, type Reach } from "@/lib/reach";
-import AppShell from "@/components/AppShell";
 import Subjects from "@/components/Subjects";
+import ConsoleIdentitySync from "@/components/ConsoleIdentitySync";
 import { TableSkeleton } from "@/components/Skeletons";
 import { parsePageSize } from "@/lib/paging";
 
@@ -39,7 +39,8 @@ export default async function SubjectsPage({
   });
 
   return (
-    <AppShell active="subjects" id={id} activeEnterprise={active} caps={caps}>
+    <>
+      <ConsoleIdentitySync id={id} activeEnterprise={active} />
       <header className="page-head">
         <h1>Subjects</h1>
         <p className="muted">
@@ -72,7 +73,7 @@ export default async function SubjectsPage({
           </p>
         )}
       </section>
-    </AppShell>
+    </>
   );
 }
 

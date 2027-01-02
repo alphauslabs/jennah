@@ -5,8 +5,8 @@ import { requireIdentity } from "@/lib/guard";
 import * as backend from "@/lib/backend";
 import { capabilitiesFor } from "@/lib/perms";
 import { datasetStatusLabel, geographyLabel } from "@/lib/format";
-import AppShell from "@/components/AppShell";
 import DataBrowser from "@/components/DataBrowser";
+import ConsoleIdentitySync from "@/components/ConsoleIdentitySync";
 import DatasetSchema from "@/components/DatasetSchema";
 import InlineCopy from "@/components/InlineCopy";
 import LocalTime from "@/components/LocalTime";
@@ -95,15 +95,27 @@ export default async function DatasetDetailPage({
   const here = dataset ? locations.find((l) => l.id === dataset.location) : undefined;
 
   return (
-    <AppShell active="datasets" id={id} activeEnterprise={active} caps={caps} wide>
+    <>
+      <ConsoleIdentitySync id={id} activeEnterprise={active} />
       <header className="page-head">
         <Link className="back-link" href="/datasets">
           ← Datasets
         </Link>
-        <h1>{dataset?.displayName || datasetId}</h1>
-        <p className="muted">
-          <InlineCopy value={datasetId} label="dataset ID" />
-        </p>
+        <div className="page-head-row">
+          <div>
+            <h1>{dataset?.displayName || datasetId}</h1>
+            <p className="muted page-head-meta">
+              <InlineCopy value={datasetId} label="dataset ID" />
+            </p>
+          </div>
+          {dataset && (
+            <div className="page-head-actions">
+              <span className={`status status-${datasetStatusLabel(dataset.status)}`}>
+                {datasetStatusLabel(dataset.status)}
+              </span>
+            </div>
+          )}
+        </div>
       </header>
 
       {!caps.readDatasets ? (
@@ -218,7 +230,7 @@ export default async function DatasetDetailPage({
           </>
         )
       )}
-    </AppShell>
+    </>
   );
 }
 

@@ -36,3 +36,17 @@ export async function requireIdentity(
   }
   return { session, id: outcome.id };
 }
+
+// resolveIdentityForLayout shares the same per-request memoized identity
+// resolution as requireIdentity, but returns null instead of throwing a
+// redirect when the session is missing or needs refreshing. The persistent
+// `(console)/layout.tsx` uses this so child pages — which know the exact
+// dynamic route path (e.g. `/approvals/ap-1`) — issue the redirect with the
+// real `returnTo` instead of the layout sending users back to `/`.
+export async function resolveIdentityForLayout(): Promise<
+  { session: IronSession<SessionData>; id: backend.Identity } | null
+> {
+  const { session, outcome } = await resolveRequestIdentity();
+  if (outcome.kind !== "ok") return null;
+  return { session, id: outcome.id };
+}

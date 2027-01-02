@@ -3,10 +3,8 @@ import { Suspense } from "react";
 import { requireIdentity } from "@/lib/guard";
 import * as backend from "@/lib/backend";
 import { capabilitiesFor, type Capabilities } from "@/lib/perms";
-import AppShell from "@/components/AppShell";
 import Team from "@/components/Team";
-import ApproverAllowlist from "@/components/ApproverAllowlist";
-import EnterpriseDomains from "@/components/EnterpriseDomains";
+import ConsoleIdentitySync from "@/components/ConsoleIdentitySync";
 import { consoleExtensions } from "@/extensions";
 import { TableSkeleton } from "@/components/Skeletons";
 
@@ -33,11 +31,12 @@ export default async function TeamPage() {
   const paid = ["pro", "scale", "team", "enterprise"].includes(id.entitlement.tier);
 
   return (
-    <AppShell active="team" id={id} activeEnterprise={active} caps={caps}>
+    <>
+      <ConsoleIdentitySync id={id} activeEnterprise={active} />
       <header className="page-head">
         <h1>Team</h1>
         <p className="muted">
-          Members, invitations, and roles for{" "}
+          Members, invitations, roles, and trust settings for{" "}
           <strong>{activeName || active || "your enterprise"}</strong>
           {activeName && active ? <> (<code>{active}</code>)</> : null}.
         </p>
@@ -51,7 +50,7 @@ export default async function TeamPage() {
           planIncludesDomains={paid}
         />
       </Suspense>
-    </AppShell>
+    </>
   );
 }
 
@@ -100,7 +99,6 @@ async function TeamSection({
   const domainsError = domainsRes.status === "rejected";
 
   return (
-    <>
     <Team
       initialMembers={members}
       initialInvitations={invitations}
@@ -111,19 +109,12 @@ async function TeamSection({
       rolesError={rolesError}
       caps={caps}
       selfUserId={selfUserId}
+      initialDomains={domains}
+      domainsError={domainsError}
+      planIncludesDomains={planIncludesDomains}
+      billingHref={consoleExtensions.billingHref}
+      initialApprovers={approvers}
     />
-    {caps.manageMembers && (
-      <EnterpriseDomains
-        initialDomains={domains}
-        loadError={domainsError}
-        planIncludesIt={planIncludesDomains}
-        billingHref={consoleExtensions.billingHref}
-      />
-    )}
-    {caps.readApprovers && (
-      <ApproverAllowlist initial={approvers} canManage={caps.manageApprovers} />
-    )}
-    </>
   );
 }
 

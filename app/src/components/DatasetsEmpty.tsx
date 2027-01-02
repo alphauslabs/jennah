@@ -63,7 +63,7 @@ export default function DatasetsEmpty({
             <p className="muted">
               You hold <code>datastore.access:manage</code>, so you can grant this
               yourself: edit a custom role on{" "}
-              <Link href="/team">Team</Link> and set its dataset access.
+              <Link href="/team?tab=roles">Team</Link> and set its dataset access.
             </p>
           ) : (
             <p className="muted">

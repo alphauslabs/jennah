@@ -1,6 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { Tabs } from "@base-ui/react/tabs";
 import type {
   Member,
   Invitation,
@@ -8,6 +10,8 @@ import type {
   RoleAssignment,
   CustomRole,
   Permission,
+  EnterpriseDomain,
+  ApproverAllowlistEntry,
 } from "@/lib/backend";
 import type { Capabilities } from "@/lib/perms";
 import { roleLabel } from "@/lib/format";
@@ -17,6 +21,8 @@ import Select, { type SelectOptionGroup } from "@/components/Select";
 import Tooltip from "@/components/Tooltip";
 import FormDialog from "@/components/FormDialog";
 import Roles from "@/components/Roles";
+import EnterpriseDomains from "@/components/EnterpriseDomains";
+import ApproverAllowlist from "@/components/ApproverAllowlist";
 import SecretDialog from "@/components/SecretDialog";
 import { showToast } from "@/lib/toast";
 
@@ -26,6 +32,12 @@ import { showToast } from "@/lib/toast";
 // backend directly). It owns the custom-role list so the member role dropdown
 // and the roles editor stay in sync: a role created in the editor below is
 // immediately assignable in the members table above.
+export type TeamTab = "members" | "roles" | "domains" | "approvers";
+
+function normalizeTeamTab(raw: string | null | undefined, available: readonly TeamTab[]): TeamTab {
+  return raw && available.includes(raw as TeamTab) ? (raw as TeamTab) : "members";
+}
+
 export default function Team({
   initialMembers,
   initialInvitations,
@@ -36,6 +48,11 @@ export default function Team({
   rolesError,
   caps,
   selfUserId,
+  initialDomains = [],
+  domainsError = false,
+  planIncludesDomains = false,
+  billingHref,
+  initialApprovers = [],
 }: {
   initialMembers: Member[];
   initialInvitations: Invitation[];
@@ -46,10 +63,33 @@ export default function Team({
   rolesError: boolean;
   caps: Capabilities;
   selfUserId: string;
+  initialDomains?: EnterpriseDomain[];
+  domainsError?: boolean;
+  planIncludesDomains?: boolean;
+  billingHref?: string;
+  initialApprovers?: ApproverAllowlistEntry[];
 }) {
+  const showDomains = caps.manageMembers;
+  const showApprovers = caps.readApprovers;
+  const availableTabs: TeamTab[] = [
+    "members",
+    ...(caps.readRoles ? (["roles"] as const) : []),
+    ...(showDomains ? (["domains"] as const) : []),
+    ...(showApprovers ? (["approvers"] as const) : []),
+  ];
+  const searchParams = useSearchParams();
+  const urlTab = normalizeTeamTab(searchParams.get("tab"), availableTabs);
+  const [tab, setTab] = useState<TeamTab>(urlTab);
+
+  useEffect(() => {
+    setTab(urlTab);
+  }, [urlTab]);
+
   const [members, setMembers] = useState<Member[]>(initialMembers);
   const [invites, setInvites] = useState<Invitation[]>(initialInvitations);
   const [roles, setRoles] = useState<CustomRole[]>(initialRoles);
+  const [domainCount, setDomainCount] = useState<number>(initialDomains.length);
+  const [approverCount, setApproverCount] = useState<number>(initialApprovers.length);
   const [email, setEmail] = useState("");
   const [inviteRole, setInviteRole] = useState<Role>("ROLE_MEMBER");
   const [inviteOpen, setInviteOpen] = useState(false);
@@ -57,6 +97,16 @@ export default function Team({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [newToken, setNewToken] = useState<string | null>(null);
+
+  function selectTab(next: TeamTab) {
+    setTab(next);
+    if (typeof window !== "undefined") {
+      const url = new URL(window.location.href);
+      if (next === "members") url.searchParams.delete("tab");
+      else url.searchParams.set("tab", next);
+      window.history.replaceState(null, "", url.pathname + url.search + url.hash);
+    }
+  }
 
   function openInvite() {
     setEmail("");
@@ -274,6 +324,37 @@ export default function Team({
         </div>
       )}
 
+      <Tabs.Root value={tab} onValueChange={(next) => selectTab(next as TeamTab)}>
+        {availableTabs.length > 1 && (
+          <div className="page-tabs-bar">
+            <Tabs.List className="page-tabs" aria-label="Team sections">
+              <Tabs.Tab value="members" className="page-tab">
+                Members &amp; invites
+                <span className="page-tab-count">{members.length + invites.length}</span>
+              </Tabs.Tab>
+              {caps.readRoles && (
+                <Tabs.Tab value="roles" className="page-tab">
+                  Roles
+                  <span className="page-tab-count">{roles.length}</span>
+                </Tabs.Tab>
+              )}
+              {showDomains && (
+                <Tabs.Tab value="domains" className="page-tab">
+                  Domains
+                  <span className="page-tab-count">{domainCount}</span>
+                </Tabs.Tab>
+              )}
+              {showApprovers && (
+                <Tabs.Tab value="approvers" className="page-tab">
+                  Approvers
+                  <span className="page-tab-count">{approverCount}</span>
+                </Tabs.Tab>
+              )}
+            </Tabs.List>
+          </div>
+        )}
+
+        <Tabs.Panel value="members" keepMounted>
       {caps.inviteMembers && (
         <section className="card">
           <div className="gw-card-head">
@@ -516,17 +597,41 @@ export default function Team({
           </div>
         )}
       </section>
+        </Tabs.Panel>
 
       {caps.readRoles && (
-        <Roles
-          roles={roles}
-          onRolesChange={setRoles}
-          permissions={permissions}
-          rolesError={rolesError}
-          canManage={caps.manageRoles}
-          caps={caps}
-        />
+        <Tabs.Panel value="roles" keepMounted>
+          <Roles
+            roles={roles}
+            onRolesChange={setRoles}
+            permissions={permissions}
+            rolesError={rolesError}
+            canManage={caps.manageRoles}
+            caps={caps}
+          />
+        </Tabs.Panel>
       )}
+      {showDomains && (
+        <Tabs.Panel value="domains" keepMounted>
+          <EnterpriseDomains
+            initialDomains={initialDomains}
+            loadError={domainsError}
+            planIncludesIt={planIncludesDomains}
+            billingHref={billingHref}
+            onCountChange={setDomainCount}
+          />
+        </Tabs.Panel>
+      )}
+      {showApprovers && (
+        <Tabs.Panel value="approvers" keepMounted>
+          <ApproverAllowlist
+            initial={initialApprovers}
+            canManage={caps.manageApprovers}
+            onCountChange={setApproverCount}
+          />
+        </Tabs.Panel>
+      )}
+      </Tabs.Root>
     </div>
   );
 }

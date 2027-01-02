@@ -32,7 +32,7 @@ const TOAST_HOST = readFileSync(
   "utf8",
 );
 const SETTINGS_PAGE = readFileSync(
-  new URL("../app/settings/page.tsx", import.meta.url),
+  new URL("../app/(console)/settings/page.tsx", import.meta.url),
   "utf8",
 );
 const API_KEYS = readFileSync(

@@ -4,8 +4,8 @@ import { getConfig } from "@/lib/config";
 import { requireIdentity } from "@/lib/guard";
 import * as backend from "@/lib/backend";
 import { capabilitiesFor, type Capabilities } from "@/lib/perms";
-import AppShell from "@/components/AppShell";
 import Agents from "@/components/Agents";
+import ConsoleIdentitySync from "@/components/ConsoleIdentitySync";
 import CopyBlock from "@/components/CopyBlock";
 import CreateAgent from "@/components/CreateAgent";
 import { TableSkeleton } from "@/components/Skeletons";
@@ -61,7 +61,8 @@ export default async function AgentsPage({
   // runs) streams in via <Suspense>, so clicking into this page is never gated
   // on that call. The CLI section below is fully static.
   return (
-    <AppShell active="agents" id={id} activeEnterprise={active} caps={caps}>
+    <>
+      <ConsoleIdentitySync id={id} activeEnterprise={active} />
       <header className="page-head">
         <h1>Agent memory</h1>
         <p className="muted">Agent workspaces in your active enterprise.</p>
@@ -96,7 +97,7 @@ export default async function AgentsPage({
         <h3>Then sign in and go</h3>
         <CopyBlock code={quickstartCmd} />
       </section>
-    </AppShell>
+    </>
   );
 }
 

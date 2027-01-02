@@ -665,6 +665,26 @@ a:focus-visible {
   gap: 2px;
 }
 
+.nav-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.nav-group + .nav-group {
+  margin-top: 14px;
+}
+
+.nav-group-label {
+  padding: 0 12px 4px;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+  user-select: none;
+}
+
 .nav-link {
   display: flex;
   align-items: center;
@@ -760,6 +780,151 @@ a:focus-visible {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.foot-ent-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+  margin-top: 4px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--surface-subtle);
+  color: var(--fg);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.3;
+  text-align: left;
+  cursor: pointer;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+
+.foot-ent-trigger:hover,
+.foot-ent-trigger[data-popup-open] {
+  background: var(--surface-hover);
+  border-color: var(--border-strong);
+}
+
+.foot-ent-trigger:focus-visible {
+  outline: 2px solid var(--accent-strong);
+  outline-offset: 2px;
+}
+
+.foot-ent-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.foot-ent-chev {
+  flex: none;
+  color: var(--muted);
+}
+
+.ent-switcher-popup {
+  z-index: 60;
+  width: 236px;
+  max-width: calc(100vw - 32px);
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: var(--shadow-md);
+  padding: 6px;
+  transform-origin: var(--transform-origin);
+  transition: opacity 120ms ease, transform 120ms ease;
+}
+
+.ent-switcher-popup[data-starting-style],
+.ent-switcher-popup[data-ending-style] {
+  opacity: 0;
+  transform: translateY(4px) scale(0.98);
+}
+
+.ent-switcher-head {
+  padding: 4px 8px 6px;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+
+.ent-switcher-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 260px;
+  overflow-y: auto;
+}
+
+.ent-switcher-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--fg);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background 100ms ease;
+}
+
+.ent-switcher-item:hover:not(:disabled):not(.is-current) {
+  background: var(--surface-muted);
+}
+
+.ent-switcher-item:focus-visible {
+  outline: 2px solid var(--accent-strong);
+  outline-offset: -2px;
+}
+
+.ent-switcher-item:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.ent-switcher-item.is-current {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  cursor: default;
+}
+
+.ent-switcher-item-main {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.ent-switcher-item-name {
+  font-size: 13px;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ent-switcher-item-meta {
+  font-size: 11.5px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ent-switcher-item.is-current .ent-switcher-item-meta {
+  color: var(--accent-strong);
+  opacity: 0.85;
 }
 
 .theme-control {
@@ -865,9 +1030,18 @@ a:focus-visible {
     display: none;
   }
   .console.is-collapsed .sidebar-nav,
+  .console.is-collapsed .nav-group,
   .console.is-collapsed .nav-external {
     width: 100%;
     align-items: center;
+  }
+  .console.is-collapsed .nav-group + .nav-group {
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 1px solid var(--border);
+  }
+  .console.is-collapsed .nav-group-label {
+    display: none;
   }
   .console.is-collapsed .nav-link {
     justify-content: center;
@@ -997,6 +1171,122 @@ a:focus-visible {
 
 .page-head p {
   margin: 4px 0 0;
+}
+
+.page-head-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px 16px;
+  flex-wrap: wrap;
+}
+
+.page-head-meta {
+  margin: 6px 0 0;
+  font-size: 13px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+}
+
+.page-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+
+/* Page-level horizontal section tabs (Settings, Team). */
+.page-tabs-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 20px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.page-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.page-tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 9px 14px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  background: transparent;
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 120ms ease, border-color 120ms ease;
+}
+
+.page-tab:hover {
+  color: var(--fg);
+}
+
+.page-tab:focus-visible {
+  outline: 2px solid var(--accent-strong);
+  outline-offset: -2px;
+  border-radius: 6px;
+}
+
+.page-tab[data-active],
+.page-tab[aria-selected="true"] {
+  color: var(--fg);
+  font-weight: 600;
+  border-bottom-color: var(--accent);
+}
+
+.page-tab-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  padding: 0 6px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.page-tab[data-active] .page-tab-count,
+.page-tab[aria-selected="true"] .page-tab-count {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--accent-strong);
+}
+
+.page-tab-link {
+  flex-shrink: 0;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--accent-strong);
+  text-decoration: none;
+  white-space: nowrap;
+  padding: 6px 2px;
+}
+
+.page-tab-link:hover {
+  text-decoration: underline;
 }
 
 .back-link {
@@ -1748,6 +2038,21 @@ a:focus-visible {
   display: block;
   height: 12px;
   margin-bottom: 10px;
+}
+
+.skel-heading {
+  display: block;
+  width: min(240px, 55%);
+  height: 26px;
+  border-radius: 8px;
+  margin-bottom: 10px;
+}
+
+.skel-subtitle {
+  display: block;
+  width: min(380px, 80%);
+  height: 14px;
+  border-radius: 6px;
 }
 
 @keyframes skel-shimmer {
@@ -3459,17 +3764,44 @@ a.catalog-card:hover {
 /* LLM proxy / Gateway governance console (/) */
 .gw-tabs {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   margin-bottom: 16px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+  scrollbar-width: thin;
 }
-/* Splits the setup tabs (a gateway, and agents pointed at it) from the
-   governance tabs that act on its traffic. */
+
+.gw-tabs-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.gw-tabs-group-label {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  white-space: nowrap;
+  margin-right: 2px;
+  user-select: none;
+}
+
+.gw-tabs .btn {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+/* Splits the operational/governance tabs from the setup tabs. */
 .gw-tabs-sep {
   width: 1px;
-  align-self: stretch;
-  margin: 2px 6px;
+  height: 22px;
+  flex-shrink: 0;
+  margin: 0 2px;
   background: var(--border);
 }
 /* The overview's setup steps, shown until the first request arrives. Accented
@@ -5237,7 +5569,11 @@ a.catalog-card:hover {
   .ui-switch,
   .ui-switch-thumb,
   .key-scopes-chevron,
-  .key-scopes-panel {
+  .key-scopes-panel,
+  .foot-ent-trigger,
+  .ent-switcher-popup,
+  .ent-switcher-item,
+  .page-tab {
     transition: none;
   }
   .dialog-backdrop,

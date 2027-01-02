@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { cookies } from "next/headers";
 import type { Identity } from "@/lib/backend";
 import type { Capabilities } from "@/lib/perms";
@@ -8,7 +7,10 @@ import { membershipRoleLabel } from "@/lib/format";
 import { consoleExtensions, type ExtensionNavIcon, type ExtensionNavItem } from "@/extensions";
 import type { PaletteEnterprise, PaletteNavItem } from "@/components/CommandPalette";
 import ConsoleFrame from "@/components/ConsoleFrame";
+import ExtensionBanners from "@/components/ExtensionBanners";
 import GatewayStopStrip from "@/components/GatewayStopStrip";
+import NavLink from "@/components/NavLink";
+import SidebarEnterpriseSwitcher from "@/components/SidebarEnterpriseSwitcher";
 import ThemeToggle from "@/components/ThemeToggle";
 import { SidebarTooltip } from "@/components/Tooltip";
 
@@ -27,9 +29,14 @@ export default async function AppShell({
   activeEnterprise,
   caps,
   wide,
+  now,
   children,
 }: {
-  active: Nav;
+  // Optional when rendered from the persistent `(console)/layout.tsx`, where
+  // NavLink and ConsoleFrame derive active state and wide mode from pathname.
+  // Retained for backward compatibility with extension pages that wrap
+  // themselves in AppShell directly.
+  active?: Nav;
   id: Identity;
   activeEnterprise: string;
   // Optional, and used to hide an entry from a caller who cannot use it: the
@@ -45,6 +52,10 @@ export default async function AppShell({
   // rather than derived from `active`, because the agents *list* wants the cap while
   // the agent detail page does not.
   wide?: boolean;
+  // Optional timestamp shared with `(console)/layout.tsx`'s identity
+  // fingerprint so `GatewayStopStrip` and `identityShellFingerprint` evaluate
+  // grace-vs-stopped against the exact same instant.
+  now?: number;
   children: React.ReactNode;
 }) {
   // Show the active enterprise's name (fallback to its id), truncated to fit the
@@ -91,74 +102,119 @@ export default async function AppShell({
 
   const nav = (
     <nav className="sidebar-nav">
-      <SidebarTooltip label="Agent gateway">
-        <Link className={navClass(active === "agent-gateway")} href="/" aria-label="Agent gateway">
-          <NavIcon of="agent-gateway" />
-          <span className="nav-label">Agent gateway</span>
-        </Link>
-      </SidebarTooltip>
-      {navAfterGateway.map((item) => (
-        <ExtensionNavLink key={item.id} item={item} active={active === item.id} />
-      ))}
-      <SidebarTooltip label="Agent memory">
-        <Link className={navClass(active === "agents")} href="/memories" aria-label="Agent memory">
-          <NavIcon of="agents" />
-          <span className="nav-label">Agent memory</span>
-        </Link>
-      </SidebarTooltip>
-      {/* Subjects is the SUBJECT-kind view of memory scopes, beside Agents
-          rather than merged into it: one page whose contents depended on a
-          kind toggle would mean two things depending on where the reader left
-          it, and every agent workspace would appear on two pages at once. The
-          platform draws the same line, keeping its agent-kind surface
-          unchanged rather than generalizing it.
+      <div className="nav-group">
+        <div className="nav-group-label" aria-hidden="true">
+          Agents &amp; governance
+        </div>
+        <SidebarTooltip label="Agent gateway">
+          <NavLink
+            href="/"
+            active={active !== undefined ? active === "agent-gateway" : undefined}
+            aria-label="Agent gateway"
+          >
+            <NavIcon of="agent-gateway" />
+            <span className="nav-label">Agent gateway</span>
+          </NavLink>
+        </SidebarTooltip>
+        {navAfterGateway.map((item) => (
+          <ExtensionNavLink
+            key={item.id}
+            item={item}
+            active={active !== undefined ? active === item.id : undefined}
+          />
+        ))}
+        {/* Approvals is shown to EVERY member, with no capability check, and
+            that is deliberate: the personal queue needs no permission because
+            it returns only what was addressed to the caller. Hiding it behind
+            approval.requests:read would hide it from precisely the people
+            being asked to decide something. */}
+        <SidebarTooltip label="Approvals">
+          <NavLink
+            href="/approvals"
+            active={active !== undefined ? active === "approvals" : undefined}
+            aria-label="Approvals"
+          >
+            <NavIcon of="approvals" />
+            <span className="nav-label">Approvals</span>
+          </NavLink>
+        </SidebarTooltip>
+      </div>
 
-          Gated on the same capability as Agents, because the platform gates
-          the scope lifecycle on the same agent.agents:* permissions for both
-          kinds: what varies by kind is the selector namespace granting reach,
-          not the permission gating the verb. */}
-      {caps?.readAgents === false ? null : (
-        <SidebarTooltip label="Subjects">
-          <Link className={navClass(active === "subjects")} href="/subjects" aria-label="Subjects">
-            <NavIcon of="subjects" />
-            <span className="nav-label">Subjects</span>
-          </Link>
+      <div className="nav-group">
+        <div className="nav-group-label" aria-hidden="true">
+          Agent state
+        </div>
+        <SidebarTooltip label="Agent memory">
+          <NavLink
+            href="/memories"
+            active={active !== undefined ? active === "agents" : undefined}
+            aria-label="Agent memory"
+          >
+            <NavIcon of="agents" />
+            <span className="nav-label">Agent memory</span>
+          </NavLink>
         </SidebarTooltip>
-      )}
-      {caps?.readDatasets === false ? null : (
-        <SidebarTooltip label="Datasets">
-          <Link className={navClass(active === "datasets")} href="/datasets" aria-label="Datasets">
-            <NavIcon of="datasets" />
-            <span className="nav-label">Datasets</span>
-          </Link>
+        {/* Subjects is the SUBJECT-kind view of memory scopes, beside Agents
+            rather than merged into it. Gated on the same capability as Agents. */}
+        {caps?.readAgents === false ? null : (
+          <SidebarTooltip label="Subjects">
+            <NavLink
+              href="/subjects"
+              active={active !== undefined ? active === "subjects" : undefined}
+              aria-label="Subjects"
+            >
+              <NavIcon of="subjects" />
+              <span className="nav-label">Subjects</span>
+            </NavLink>
+          </SidebarTooltip>
+        )}
+        {caps?.readDatasets === false ? null : (
+          <SidebarTooltip label="Datasets">
+            <NavLink
+              href="/datasets"
+              active={active !== undefined ? active === "datasets" : undefined}
+              aria-label="Datasets"
+            >
+              <NavIcon of="datasets" />
+              <span className="nav-label">Datasets</span>
+            </NavLink>
+          </SidebarTooltip>
+        )}
+      </div>
+
+      <div className="nav-group">
+        <div className="nav-group-label" aria-hidden="true">
+          Organization
+        </div>
+        <SidebarTooltip label="Team">
+          <NavLink
+            href="/team"
+            active={active !== undefined ? active === "team" : undefined}
+            aria-label="Team"
+          >
+            <NavIcon of="team" />
+            <span className="nav-label">Team</span>
+          </NavLink>
         </SidebarTooltip>
-      )}
-      {/* Approvals is shown to EVERY member, with no capability check, and
-          that is deliberate: the personal queue needs no permission because
-          it returns only what was addressed to the caller. Hiding it behind
-          approval.requests:read would hide it from precisely the people
-          being asked to decide something. */}
-      <SidebarTooltip label="Approvals">
-        <Link className={navClass(active === "approvals")} href="/approvals" aria-label="Approvals">
-          <NavIcon of="approvals" />
-          <span className="nav-label">Approvals</span>
-        </Link>
-      </SidebarTooltip>
-      <SidebarTooltip label="Team">
-        <Link className={navClass(active === "team")} href="/team" aria-label="Team">
-          <NavIcon of="team" />
-          <span className="nav-label">Team</span>
-        </Link>
-      </SidebarTooltip>
-      {navBeforeSettings.map((item) => (
-        <ExtensionNavLink key={item.id} item={item} active={active === item.id} />
-      ))}
-      <SidebarTooltip label="Settings">
-        <Link className={navClass(active === "settings")} href="/settings" aria-label="Settings">
-          <NavIcon of="settings" />
-          <span className="nav-label">Settings</span>
-        </Link>
-      </SidebarTooltip>
+        {navBeforeSettings.map((item) => (
+          <ExtensionNavLink
+            key={item.id}
+            item={item}
+            active={active !== undefined ? active === item.id : undefined}
+          />
+        ))}
+        <SidebarTooltip label="Settings">
+          <NavLink
+            href="/settings"
+            extraPrefixes={["/mcp"]}
+            active={active !== undefined ? active === "settings" : undefined}
+            aria-label="Settings"
+          >
+            <NavIcon of="settings" />
+            <span className="nav-label">Settings</span>
+          </NavLink>
+        </SidebarTooltip>
+      </div>
 
       {/* The docs live in the menu rather than the footer, but they leave the
           console, so they're grouped below the pages and carry the ↗ marker. */}
@@ -207,9 +263,11 @@ export default async function AppShell({
         <div className="foot-label" style={{ marginTop: 10 }}>
           Enterprise
         </div>
-        <code className="foot-ent" title={activeEnterprise}>
-          {activeName || "-"}
-        </code>
+        <SidebarEnterpriseSwitcher
+          enterprises={paletteEnterprises}
+          activeEnterpriseId={activeEnterprise}
+          activeName={activeName}
+        />
       </div>
       <ThemeToggle initialTheme={initialTheme} />
       <form className="signout-form" action="/api/auth/logout" method="post">
@@ -240,16 +298,42 @@ export default async function AppShell({
     </div>
   );
 
+  const extensionBannerSlots =
+    active === undefined && consoleExtensions.banners.length > 0
+      ? Object.fromEntries(
+          [...new Set([...paletteNavItems.map((item) => item.id), ""])].map((navId) => [
+            navId,
+            <>
+              {consoleExtensions.banners.map((Banner, i) => (
+                <Banner key={i} entitlement={id.entitlement} activeNav={navId} />
+              ))}
+            </>,
+          ]),
+        )
+      : null;
+
+  const canReadGateway = caps
+    ? caps.readGatewayPolicies || caps.readGatewayBudgets || caps.readGatewayEvents
+    : true;
+
   return (
     <>
-      {consoleExtensions.banners.map((Banner, i) => (
-        <Banner key={i} entitlement={id.entitlement} activeNav={active} />
-      ))}
-      <GatewayStopStrip entitlement={id.entitlement} now={Date.now()} />
+      {active !== undefined ? (
+        consoleExtensions.banners.map((Banner, i) => (
+          <Banner key={i} entitlement={id.entitlement} activeNav={active} />
+        ))
+      ) : extensionBannerSlots ? (
+        <ExtensionBanners
+          slotsByNav={extensionBannerSlots}
+          extensionItems={paletteNavItems}
+        />
+      ) : null}
+      <GatewayStopStrip entitlement={id.entitlement} now={now ?? Date.now()} />
 
       <ConsoleFrame
         initialCollapsed={initialCollapsed}
         wide={wide}
+        canReadGateway={canReadGateway}
         nav={nav}
         footer={footer}
         paletteNavItems={paletteNavItems}
@@ -263,19 +347,15 @@ export default async function AppShell({
   );
 }
 
-function ExtensionNavLink({ item, active }: { item: ExtensionNavItem; active: boolean }) {
+function ExtensionNavLink({ item, active }: { item: ExtensionNavItem; active?: boolean }) {
   return (
     <SidebarTooltip label={item.label}>
-      <Link className={navClass(active)} href={item.href} aria-label={item.label}>
+      <NavLink href={item.href} active={active} aria-label={item.label}>
         <NavIcon of={item.icon} />
         <span className="nav-label">{item.label}</span>
-      </Link>
+      </NavLink>
     </SidebarTooltip>
   );
-}
-
-function navClass(isActive: boolean): string {
-  return isActive ? "nav-link active" : "nav-link";
 }
 
 // Every menu entry that draws an icon. A superset of CoreNav + extension icons:
