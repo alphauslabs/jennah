@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { Tabs } from "@base-ui/react/tabs";
 import type {
   Member,
@@ -9,6 +10,8 @@ import type {
   RoleAssignment,
   CustomRole,
   Permission,
+  EnterpriseDomain,
+  ApproverAllowlistEntry,
 } from "@/lib/backend";
 import type { Capabilities } from "@/lib/perms";
 import { roleLabel } from "@/lib/format";
@@ -18,6 +21,8 @@ import Select, { type SelectOptionGroup } from "@/components/Select";
 import Tooltip from "@/components/Tooltip";
 import FormDialog from "@/components/FormDialog";
 import Roles from "@/components/Roles";
+import EnterpriseDomains from "@/components/EnterpriseDomains";
+import ApproverAllowlist from "@/components/ApproverAllowlist";
 import SecretDialog from "@/components/SecretDialog";
 import { showToast } from "@/lib/toast";
 
@@ -29,6 +34,10 @@ import { showToast } from "@/lib/toast";
 // immediately assignable in the members table above.
 export type TeamTab = "members" | "roles" | "domains" | "approvers";
 
+function normalizeTeamTab(raw: string | null | undefined, available: readonly TeamTab[]): TeamTab {
+  return raw && available.includes(raw as TeamTab) ? (raw as TeamTab) : "members";
+}
+
 export default function Team({
   initialMembers,
   initialInvitations,
@@ -39,11 +48,11 @@ export default function Team({
   rolesError,
   caps,
   selfUserId,
-  initialTab,
-  domainsSlot,
-  domainCount = 0,
-  approversSlot,
-  approverCount = 0,
+  initialDomains = [],
+  domainsError = false,
+  planIncludesDomains = false,
+  billingHref,
+  initialApprovers = [],
 }: {
   initialMembers: Member[];
   initialInvitations: Invitation[];
@@ -54,24 +63,33 @@ export default function Team({
   rolesError: boolean;
   caps: Capabilities;
   selfUserId: string;
-  initialTab?: string;
-  domainsSlot?: ReactNode;
-  domainCount?: number;
-  approversSlot?: ReactNode;
-  approverCount?: number;
+  initialDomains?: EnterpriseDomain[];
+  domainsError?: boolean;
+  planIncludesDomains?: boolean;
+  billingHref?: string;
+  initialApprovers?: ApproverAllowlistEntry[];
 }) {
+  const showDomains = caps.manageMembers;
+  const showApprovers = caps.readApprovers;
   const availableTabs: TeamTab[] = [
     "members",
     ...(caps.readRoles ? (["roles"] as const) : []),
-    ...(domainsSlot ? (["domains"] as const) : []),
-    ...(approversSlot ? (["approvers"] as const) : []),
+    ...(showDomains ? (["domains"] as const) : []),
+    ...(showApprovers ? (["approvers"] as const) : []),
   ];
-  const [tab, setTab] = useState<TeamTab>(() =>
-    availableTabs.includes(initialTab as TeamTab) ? (initialTab as TeamTab) : "members",
-  );
+  const searchParams = useSearchParams();
+  const urlTab = normalizeTeamTab(searchParams.get("tab"), availableTabs);
+  const [tab, setTab] = useState<TeamTab>(urlTab);
+
+  useEffect(() => {
+    setTab(urlTab);
+  }, [urlTab]);
+
   const [members, setMembers] = useState<Member[]>(initialMembers);
   const [invites, setInvites] = useState<Invitation[]>(initialInvitations);
   const [roles, setRoles] = useState<CustomRole[]>(initialRoles);
+  const [domainCount, setDomainCount] = useState<number>(initialDomains.length);
+  const [approverCount, setApproverCount] = useState<number>(initialApprovers.length);
   const [email, setEmail] = useState("");
   const [inviteRole, setInviteRole] = useState<Role>("ROLE_MEMBER");
   const [inviteOpen, setInviteOpen] = useState(false);
@@ -320,13 +338,13 @@ export default function Team({
                   <span className="page-tab-count">{roles.length}</span>
                 </Tabs.Tab>
               )}
-              {domainsSlot && (
+              {showDomains && (
                 <Tabs.Tab value="domains" className="page-tab">
                   Domains
                   <span className="page-tab-count">{domainCount}</span>
                 </Tabs.Tab>
               )}
-              {approversSlot && (
+              {showApprovers && (
                 <Tabs.Tab value="approvers" className="page-tab">
                   Approvers
                   <span className="page-tab-count">{approverCount}</span>
@@ -593,14 +611,24 @@ export default function Team({
           />
         </Tabs.Panel>
       )}
-      {domainsSlot && (
+      {showDomains && (
         <Tabs.Panel value="domains" keepMounted>
-          {domainsSlot}
+          <EnterpriseDomains
+            initialDomains={initialDomains}
+            loadError={domainsError}
+            planIncludesIt={planIncludesDomains}
+            billingHref={billingHref}
+            onCountChange={setDomainCount}
+          />
         </Tabs.Panel>
       )}
-      {approversSlot && (
+      {showApprovers && (
         <Tabs.Panel value="approvers" keepMounted>
-          {approversSlot}
+          <ApproverAllowlist
+            initial={initialApprovers}
+            canManage={caps.manageApprovers}
+            onCountChange={setApproverCount}
+          />
         </Tabs.Panel>
       )}
       </Tabs.Root>

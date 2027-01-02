@@ -4,8 +4,6 @@ import { requireIdentity } from "@/lib/guard";
 import * as backend from "@/lib/backend";
 import { capabilitiesFor, type Capabilities } from "@/lib/perms";
 import Team from "@/components/Team";
-import ApproverAllowlist from "@/components/ApproverAllowlist";
-import EnterpriseDomains from "@/components/EnterpriseDomains";
 import { consoleExtensions } from "@/extensions";
 import { TableSkeleton } from "@/components/Skeletons";
 
@@ -16,15 +14,8 @@ const MEMBER_COLS = ["Email", "Role", "Joined", ""];
 const INVITE_COLS = ["Email", "Role", "Invited", "Expires", ""];
 const ROLE_COLS = ["Name", "Permissions", "Access", "Updated", ""];
 
-export default async function TeamPage({
-  searchParams,
-}: {
-  searchParams: Promise<{ tab?: string }>;
-}) {
-  const [{ session, id }, { tab }] = await Promise.all([
-    requireIdentity("/team"),
-    searchParams,
-  ]);
+export default async function TeamPage() {
+  const { session, id } = await requireIdentity("/team");
   const active = session.activeEnterpriseId || id.activeEnterpriseId;
 
   // Which management controls (invite, role change, remove, custom roles) render
@@ -55,7 +46,6 @@ export default async function TeamPage({
           caps={caps}
           selfUserId={id.userId}
           planIncludesDomains={paid}
-          initialTab={tab}
         />
       </Suspense>
     </>
@@ -73,13 +63,11 @@ async function TeamSection({
   caps,
   selfUserId,
   planIncludesDomains,
-  initialTab,
 }: {
   token: string;
   caps: Capabilities;
   selfUserId: string;
   planIncludesDomains: boolean;
-  initialTab?: string;
 }) {
   const [membersRes, invitesRes, rolesRes, permsRes, approversRes, domainsRes] = await Promise.allSettled([
     caps.readMembers ? backend.listMembers(token) : Promise.resolve([]),
@@ -119,24 +107,11 @@ async function TeamSection({
       rolesError={rolesError}
       caps={caps}
       selfUserId={selfUserId}
-      initialTab={initialTab}
-      domainsSlot={
-        caps.manageMembers ? (
-          <EnterpriseDomains
-            initialDomains={domains}
-            loadError={domainsError}
-            planIncludesIt={planIncludesDomains}
-            billingHref={consoleExtensions.billingHref}
-          />
-        ) : undefined
-      }
-      domainCount={domains.length}
-      approversSlot={
-        caps.readApprovers ? (
-          <ApproverAllowlist initial={approvers} canManage={caps.manageApprovers} />
-        ) : undefined
-      }
-      approverCount={approvers.length}
+      initialDomains={domains}
+      domainsError={domainsError}
+      planIncludesDomains={planIncludesDomains}
+      billingHref={consoleExtensions.billingHref}
+      initialApprovers={approvers}
     />
   );
 }

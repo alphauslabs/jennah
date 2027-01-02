@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import Select from "@/components/Select";
 import { showToast } from "@/lib/toast";
@@ -21,11 +21,17 @@ import type { ApproverAllowlistEntry } from "@/lib/backend";
 export default function ApproverAllowlist({
   initial,
   canManage,
+  onCountChange,
 }: {
   initial: ApproverAllowlistEntry[];
   canManage: boolean;
+  onCountChange?: (count: number) => void;
 }) {
   const [entries, setEntries] = useState(initial);
+
+  useEffect(() => {
+    onCountChange?.(entries.length);
+  }, [entries.length, onCountChange]);
   const [kind, setKind] = useState<"ALLOWLIST_KIND_EMAIL" | "ALLOWLIST_KIND_DOMAIN">(
     "ALLOWLIST_KIND_EMAIL",
   );

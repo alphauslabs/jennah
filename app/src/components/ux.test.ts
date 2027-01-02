@@ -302,6 +302,12 @@ test("detail pages use .back-link pointing to their parent route and standardize
 test("UI structure upgrades: persistent (console) layout, grouped sidebar, enterprise switcher, and page tabs", () => {
   const consoleLayout = stripComments(readFileSync(join(APP_DIR, "(console)/layout.tsx"), "utf8"));
   assert.match(consoleLayout, /<AppShell\b/);
+  assert.match(consoleLayout, /resolveIdentityForLayout\(/);
+  assert.doesNotMatch(
+    consoleLayout,
+    /requireIdentity\(/,
+    "layout must not hardcode requireIdentity(\"/\") and clobber deep-link refresh redirects",
+  );
 
   const consoleLoading = stripComments(readFileSync(join(APP_DIR, "(console)/loading.tsx"), "utf8"));
   assert.match(consoleLoading, /skel-heading/);
@@ -312,6 +318,7 @@ test("UI structure upgrades: persistent (console) layout, grouped sidebar, enter
   for (const p of consolePages) {
     const code = stripComments(readFileSync(p, "utf8"));
     assert.doesNotMatch(code, /<AppShell\b/, `${p} should inherit AppShell from (console)/layout.tsx`);
+    assert.match(code, /requireIdentity\(/, `${p} must call requireIdentity() with its own returnTo path`);
   }
 
   const appShell = stripComments(readFileSync(join(COMP_DIR, "AppShell.tsx"), "utf8"));
@@ -319,6 +326,8 @@ test("UI structure upgrades: persistent (console) layout, grouped sidebar, enter
   assert.match(appShell, /className="nav-group-label"/);
   assert.match(appShell, /<SidebarEnterpriseSwitcher\b/);
   assert.match(appShell, /<NavLink\b/);
+  assert.match(appShell, /<ExtensionBanners\b/);
+  assert.doesNotMatch(appShell, /activeNav=\{active \?\? ""\}/);
 
   const switcher = stripComments(readFileSync(join(COMP_DIR, "SidebarEnterpriseSwitcher.tsx"), "utf8"));
   assert.match(switcher, /@base-ui\/react\/popover/);
@@ -326,11 +335,15 @@ test("UI structure upgrades: persistent (console) layout, grouped sidebar, enter
 
   const settingsTabs = stripComments(readFileSync(join(COMP_DIR, "SettingsTabs.tsx"), "utf8"));
   assert.match(settingsTabs, /@base-ui\/react\/tabs/);
+  assert.match(settingsTabs, /useSearchParams\(/);
   assert.match(settingsTabs, /className="page-tabs"/);
   assert.match(settingsTabs, /url\.searchParams\.set\("tab"/);
 
   const team = stripComments(readFileSync(join(COMP_DIR, "Team.tsx"), "utf8"));
   assert.match(team, /@base-ui\/react\/tabs/);
+  assert.match(team, /useSearchParams\(/);
+  assert.match(team, /onCountChange=\{setDomainCount\}/);
+  assert.match(team, /onCountChange=\{setApproverCount\}/);
   assert.match(team, /className="page-tabs"/);
   assert.match(team, /url\.searchParams\.set\("tab"/);
 

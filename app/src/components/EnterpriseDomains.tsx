@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import CopyBlock from "@/components/CopyBlock";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import LocalTime from "@/components/LocalTime";
@@ -12,6 +12,7 @@ interface Props {
   loadError: boolean;
   planIncludesIt: boolean;
   billingHref?: string;
+  onCountChange?: (count: number) => void;
 }
 
 export default function EnterpriseDomains({
@@ -19,8 +20,13 @@ export default function EnterpriseDomains({
   loadError,
   planIncludesIt,
   billingHref,
+  onCountChange,
 }: Props) {
   const [domains, setDomains] = useState<EnterpriseDomain[]>(initialDomains);
+
+  useEffect(() => {
+    onCountChange?.(domains.length);
+  }, [domains.length, onCountChange]);
   const [input, setInput] = useState("");
   const [busyId, setBusyId] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);

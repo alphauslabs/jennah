@@ -1,12 +1,13 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { Tabs } from "@base-ui/react/tabs";
 
 export type SettingsTab = "general" | "keys" | "ai";
 
-function normalizeSettingsTab(raw?: string): SettingsTab {
+function normalizeSettingsTab(raw?: string | null): SettingsTab {
   if (raw === "keys" || raw === "ai") return raw;
   return "general";
 }
@@ -16,17 +17,24 @@ function normalizeSettingsTab(raw?: string): SettingsTab {
 // + vocabulary) don't require scrolling a long vertical card stack, while
 // linking directly to the /mcp host setup page.
 export default function SettingsTabs({
-  initialTab,
   generalSlot,
   keysSlot,
   aiSlot,
 }: {
-  initialTab?: string;
   generalSlot: ReactNode;
   keysSlot: ReactNode;
   aiSlot: ReactNode;
 }) {
-  const [tab, setTab] = useState<SettingsTab>(() => normalizeSettingsTab(initialTab));
+  const searchParams = useSearchParams();
+  const urlTab: SettingsTab =
+    searchParams.get("error") === "switch_failed"
+      ? "general"
+      : normalizeSettingsTab(searchParams.get("tab"));
+  const [tab, setTab] = useState<SettingsTab>(urlTab);
+
+  useEffect(() => {
+    setTab(urlTab);
+  }, [urlTab]);
 
   function selectTab(next: SettingsTab) {
     setTab(next);

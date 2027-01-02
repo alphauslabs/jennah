@@ -27,10 +27,10 @@ function providerLabel(p: string): string {
 export default async function SettingsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ error?: string; tab?: string }>;
+  searchParams: Promise<{ error?: string }>;
 }) {
   const { session, id } = await requireIdentity("/settings");
-  const { error, tab } = await searchParams;
+  const { error } = await searchParams;
   const active = session.activeEnterpriseId || id.activeEnterpriseId;
 
   // The rename control is gated on the settings.enterprise:update permission
@@ -147,7 +147,6 @@ export default async function SettingsPage({
       </header>
 
       <SettingsTabs
-        initialTab={error === "switch_failed" ? "general" : tab}
         generalSlot={generalSlot}
         keysSlot={keysSlot}
         aiSlot={aiSlot}

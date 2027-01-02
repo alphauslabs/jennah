@@ -7,6 +7,7 @@ import { membershipRoleLabel } from "@/lib/format";
 import { consoleExtensions, type ExtensionNavIcon, type ExtensionNavItem } from "@/extensions";
 import type { PaletteEnterprise, PaletteNavItem } from "@/components/CommandPalette";
 import ConsoleFrame from "@/components/ConsoleFrame";
+import ExtensionBanners from "@/components/ExtensionBanners";
 import GatewayStopStrip from "@/components/GatewayStopStrip";
 import NavLink from "@/components/NavLink";
 import SidebarEnterpriseSwitcher from "@/components/SidebarEnterpriseSwitcher";
@@ -292,11 +293,32 @@ export default async function AppShell({
     </div>
   );
 
+  const extensionBannerSlots =
+    active === undefined && consoleExtensions.banners.length > 0
+      ? Object.fromEntries(
+          [...new Set([...paletteNavItems.map((item) => item.id), ""])].map((navId) => [
+            navId,
+            <>
+              {consoleExtensions.banners.map((Banner, i) => (
+                <Banner key={i} entitlement={id.entitlement} activeNav={navId} />
+              ))}
+            </>,
+          ]),
+        )
+      : null;
+
   return (
     <>
-      {consoleExtensions.banners.map((Banner, i) => (
-        <Banner key={i} entitlement={id.entitlement} activeNav={active ?? ""} />
-      ))}
+      {active !== undefined ? (
+        consoleExtensions.banners.map((Banner, i) => (
+          <Banner key={i} entitlement={id.entitlement} activeNav={active} />
+        ))
+      ) : extensionBannerSlots ? (
+        <ExtensionBanners
+          slotsByNav={extensionBannerSlots}
+          extensionItems={paletteNavItems}
+        />
+      ) : null}
       <GatewayStopStrip entitlement={id.entitlement} now={Date.now()} />
 
       <ConsoleFrame
