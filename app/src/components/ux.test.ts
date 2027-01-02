@@ -144,7 +144,9 @@ test("console component bug fixes hold structurally", () => {
   assert.match(gw, /<CopyBlock code=\{curlSnippet\} \/>/);
 
   const users = stripComments(readFileSync(join(COMP_DIR, "GatewayUsers.tsx"), "utf8"));
-  assert.match(users, /aria-modal="true"/);
+  assert.match(users, /@base-ui\/react\/dialog/);
+  assert.match(users, /<Dialog\.Root\b/);
+  assert.match(users, /<Dialog\.Popup\b/);
   assert.match(users, /persistMetric=\{false\}/);
   assert.match(users, /allTimeFailed/);
 
@@ -289,5 +291,25 @@ test("detail pages use .back-link pointing to their parent route", () => {
       `<Link\\s+className="back-link"\\s+href="${href}">\\s*← ${label}\\s*<\\/Link>`,
     );
     assert.match(code, re, `${rel} must render .back-link to ${href}`);
+  }
+});
+
+test("console components use Base UI Checkbox, Switch, and Collapsible instead of native checkbox or details", () => {
+  const checkboxSrc = stripComments(readFileSync(join(COMP_DIR, "Checkbox.tsx"), "utf8"));
+  assert.match(checkboxSrc, /@base-ui\/react\/checkbox/);
+  const switchSrc = stripComments(readFileSync(join(COMP_DIR, "Switch.tsx"), "utf8"));
+  assert.match(switchSrc, /@base-ui\/react\/switch/);
+  const apiKeysSrc = stripComments(readFileSync(join(COMP_DIR, "ApiKeys.tsx"), "utf8"));
+  assert.match(apiKeysSrc, /@base-ui\/react\/collapsible/);
+  assert.match(apiKeysSrc, /<Collapsible\.Trigger\s+type="button"/);
+
+  const files = [
+    ...walkFiles(COMP_DIR, (n) => n.endsWith(".tsx")),
+    ...walkFiles(APP_DIR, (n) => n.endsWith(".tsx")),
+  ];
+  for (const f of files) {
+    const code = stripComments(readFileSync(f, "utf8"));
+    assert.doesNotMatch(code, /type=["']checkbox["']/, `${f} should use Base UI Checkbox or Switch`);
+    assert.doesNotMatch(code, /<details\b/, `${f} should use Base UI Collapsible`);
   }
 });

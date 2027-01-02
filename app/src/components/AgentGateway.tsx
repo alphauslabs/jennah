@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Tabs } from "@base-ui/react/tabs";
+import Checkbox from "@/components/Checkbox";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import CopyBlock from "@/components/CopyBlock";
 import FormDialog from "@/components/FormDialog";
@@ -13,6 +14,7 @@ import ModelPrices from "@/components/ModelPrices";
 import RefreshIcon from "@/components/RefreshIcon";
 import RemoteGateways from "@/components/RemoteGateways";
 import Select, { type SelectOptionGroup } from "@/components/Select";
+import Switch from "@/components/Switch";
 import {
   GATEWAY_GUIDE_URL,
   budgetPercent,
@@ -1939,30 +1941,24 @@ Header:   Authorization: Bearer $JENNAH_GATEWAY_TOKEN`}
             </div>
 
             <div style={{ display: "flex", flexWrap: "wrap", gap: 16, marginBottom: 12, fontSize: 13.5 }}>
-              <label>
-                <input
-                  type="checkbox"
-                  checked={polEnabled}
-                  onChange={(e) => setPolEnabled(e.target.checked)}
-                />{" "}
-                Enabled
+              <label className="ui-control-label">
+                <Switch checked={polEnabled} onCheckedChange={setPolEnabled} />
+                <span>Enabled</span>
               </label>
-              <label>
-                <input
-                  type="checkbox"
+              <label className="ui-control-label">
+                <Checkbox
                   checked={polRequireApproval}
-                  onChange={(e) => setPolRequireApproval(e.target.checked)}
-                />{" "}
-                Require human approval
+                  onCheckedChange={setPolRequireApproval}
+                />
+                <span>Require human approval</span>
               </label>
-              <label>
-                <input
-                  type="checkbox"
+              <label className="ui-control-label">
+                <Checkbox
                   disabled={!polCaptureDataset.trim()}
                   checked={polCaptureBodies}
-                  onChange={(e) => setPolCaptureBodies(e.target.checked)}
-                />{" "}
-                Capture prompt and response text
+                  onCheckedChange={setPolCaptureBodies}
+                />
+                <span>Capture prompt and response text</span>
               </label>
             </div>
 
@@ -2127,13 +2123,9 @@ Header:   Authorization: Bearer $JENNAH_GATEWAY_TOKEN`}
               </div>
             </div>
             <div style={{ marginBottom: 4, fontSize: 13.5 }}>
-              <label>
-                <input
-                  type="checkbox"
-                  checked={bgtEnabled}
-                  onChange={(e) => setBgtEnabled(e.target.checked)}
-                />{" "}
-                Enabled
+              <label className="ui-control-label">
+                <Switch checked={bgtEnabled} onCheckedChange={setBgtEnabled} />
+                <span>Enabled</span>
               </label>
             </div>
             <div className="form-dialog-actions">

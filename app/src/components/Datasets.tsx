@@ -9,6 +9,7 @@ import { emptyDatasetKind, type DatasetReach } from "@/lib/datastore";
 import { APP_KEY_SCOPES } from "@/lib/scopes";
 import { validateDatasetId } from "@/lib/selectors";
 import { searchEscapeAction } from "@/lib/shortcuts";
+import Checkbox from "./Checkbox";
 import DatasetsEmpty from "./DatasetsEmpty";
 import FormDialog from "./FormDialog";
 import LocalTime from "./LocalTime";
@@ -633,10 +634,9 @@ export default function Datasets({
             )}
 
             <label className="perm-item">
-              <input
-                type="checkbox"
+              <Checkbox
                 checked={withKey}
-                onChange={(e) => setWithKey(e.target.checked)}
+                onCheckedChange={setWithKey}
                 disabled={!canMintKeys}
               />
               <span>Also create an API key scoped to this dataset</span>
@@ -659,10 +659,9 @@ export default function Datasets({
                   // and the rule to its left says what it belongs to.
                   <div className="ds-form-sub">
                     <label className="perm-item">
-                      <input
-                        type="checkbox"
+                      <Checkbox
                         checked={keyCanDeclare}
-                        onChange={(e) => setKeyCanDeclare(e.target.checked)}
+                        onCheckedChange={setKeyCanDeclare}
                       />
                       <span>Let this key declare its own tables</span>
                     </label>

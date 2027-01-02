@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { Dialog } from "@base-ui/react/dialog";
 import GatewayRangePicker from "@/components/GatewayRangePicker";
 import GatewayUsageChart from "@/components/GatewayUsageChart";
 import Select from "@/components/Select";
@@ -81,8 +82,6 @@ export default function GatewayUsers({
   const [drawerGran, setDrawerGran] = useState<GatewayUsageGranularity>("monthly");
   const [drawerSeriesLoading, setDrawerSeriesLoading] = useState(false);
   const [drawerSeriesUnavailable, setDrawerSeriesUnavailable] = useState(false);
-  const drawerRef = useRef<HTMLElement>(null);
-  const drawerCloseRef = useRef<HTMLButtonElement>(null);
   const drawerOpenerRef = useRef<HTMLElement | null>(null);
 
   const curMonth = todayUtcDate().slice(0, 7);
@@ -107,18 +106,17 @@ export default function GatewayUsers({
 
   function openDrawer(u: GatewayUserUsage) {
     drawerOpenerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    if (drawerFallback?.userKey !== u.userKey) {
+      setDrawerSeries(null);
+      setDrawerSeriesUnavailable(false);
+    }
     setDrawerFallback(u);
     setDrawerUserKey(u.userKey);
   }
 
   function closeDrawer() {
+    if (drawerUser) setDrawerFallback(drawerUser);
     setDrawerUserKey(null);
-    setDrawerFallback(null);
-    const opener = drawerOpenerRef.current;
-    drawerOpenerRef.current = null;
-    if (opener && opener.isConnected) {
-      queueMicrotask(() => opener.focus());
-    }
   }
 
   const callerRows = useMemo(() => {
@@ -242,11 +240,7 @@ export default function GatewayUsers({
   }, [drawerUserKey, range, selectedMonth, usage, allTimeUsage]);
 
   useEffect(() => {
-    if (!drawerUser) {
-      setDrawerSeries(null);
-      setDrawerSeriesUnavailable(false);
-      return;
-    }
+    if (!drawerUser) return;
     const qs = new URLSearchParams();
     qs.set("granularity", drawerGran);
     if ((drawerUser.kind === "member" || drawerUser.kind === "former_member") && drawerUser.userId) {
@@ -276,35 +270,6 @@ export default function GatewayUsers({
       });
     return () => ctrl.abort();
   }, [drawerUser, drawerGran]);
-
-  useEffect(() => {
-    if (!drawerUserKey) return;
-    drawerCloseRef.current?.focus();
-    function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        closeDrawer();
-        return;
-      }
-      if (e.key === "Tab" && drawerRef.current) {
-        const focusables = drawerRef.current.querySelectorAll<HTMLElement>(
-          'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
-        );
-        if (focusables.length === 0) return;
-        const first = focusables[0];
-        const last = focusables[focusables.length - 1];
-        if (e.shiftKey && document.activeElement === first) {
-          e.preventDefault();
-          last.focus();
-        } else if (!e.shiftKey && document.activeElement === last) {
-          e.preventDefault();
-          first.focus();
-        }
-      }
-    }
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [drawerUserKey]);
 
   function toggleSort(col: SortCol) {
     if (sortCol === col) {
@@ -360,19 +325,20 @@ export default function GatewayUsers({
     ? `${selectedMonth} UTC${selectedMonth === curMonth ? " (in progress)" : ""}`
     : gatewayWindowHeadingLabel(range, customRange);
 
-  const drawerAllTimeRow = drawerUser && allTimeUsage
+  const displayDrawerUser = drawerUser ?? drawerFallback;
+  const drawerAllTimeRow = displayDrawerUser && allTimeUsage
     ? (allTimeUsage.byUser.length > 0
         ? allTimeUsage.byUser
         : fallbackUsersFromCallers(allTimeUsage.byKey, allTimeUsage.byActor, apiKeys)
-      ).find((u) => u.userKey === drawerUser.userKey) ?? null
+      ).find((u) => u.userKey === displayDrawerUser.userKey) ?? null
     : null;
 
-  const singleCallerFilter = drawerUser && drawerUser.sources.length === 1
-    ? drawerUser.sources[0].kind === "api_key"
-      ? `k:${drawerUser.sources[0].keyId}`
-      : `a:${drawerUser.sources[0].actorId}`
+  const singleCallerFilter = displayDrawerUser && displayDrawerUser.sources.length === 1
+    ? displayDrawerUser.sources[0].kind === "api_key"
+      ? `k:${displayDrawerUser.sources[0].keyId}`
+      : `a:${displayDrawerUser.sources[0].actorId}`
     : "";
-  const drawerKindLabel = drawerUser ? userKindLabel(drawerUser.kind) : null;
+  const drawerKindLabel = displayDrawerUser ? userKindLabel(displayDrawerUser.kind) : null;
 
   return (
     <div>
@@ -741,109 +707,132 @@ export default function GatewayUsers({
         )}
       </section>
 
-      {drawerUser && (
-        <div
-          className="gw-users-drawer-backdrop"
-          role="presentation"
-          onClick={closeDrawer}
-        >
-          <aside
-            ref={drawerRef}
-            className="gw-users-drawer"
-            role="dialog"
-            aria-modal="true"
-            aria-label={`Usage details for ${drawerUser.displayName}`}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="gw-users-drawer-head">
-              <div>
-                <h2 style={{ marginBottom: drawerKindLabel ? 2 : 0 }}>{drawerUser.displayName}</h2>
-                {drawerKindLabel && <span className="gw-pill gw-pill-muted">{drawerKindLabel}</span>}
-              </div>
-              <button ref={drawerCloseRef} type="button" className="btn small" onClick={closeDrawer}>
-                Close
-              </button>
-            </div>
+      <Dialog.Root
+        open={Boolean(drawerUserKey)}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) closeDrawer();
+        }}
+        onOpenChangeComplete={(nextOpen) => {
+          if (!nextOpen) {
+            setDrawerFallback(null);
+            setDrawerSeries(null);
+            setDrawerSeriesUnavailable(false);
+          }
+        }}
+      >
+        <Dialog.Portal>
+          <Dialog.Backdrop className="gw-users-drawer-backdrop" />
+          <Dialog.Viewport className="gw-users-drawer-viewport">
+            <Dialog.Popup
+              render={<aside />}
+              className="gw-users-drawer"
+              aria-label={
+                displayDrawerUser
+                  ? `Usage details for ${displayDrawerUser.displayName}`
+                  : "Usage details"
+              }
+              finalFocus={() => {
+                const opener = drawerOpenerRef.current;
+                drawerOpenerRef.current = null;
+                return opener && opener.isConnected ? opener : true;
+              }}
+            >
+              {displayDrawerUser && (
+                <>
+                  <div className="gw-users-drawer-head">
+                    <div>
+                      <Dialog.Title
+                        render={<h2 style={{ marginBottom: drawerKindLabel ? 2 : 0 }} />}
+                      >
+                        {displayDrawerUser.displayName}
+                      </Dialog.Title>
+                      {drawerKindLabel && <span className="gw-pill gw-pill-muted">{drawerKindLabel}</span>}
+                    </div>
+                    <Dialog.Close className="btn small">Close</Dialog.Close>
+                  </div>
 
-            <div className="gw-kpi-grid" style={{ marginTop: 12 }}>
-              <div className="gw-kpi">
-                <div className="gw-kpi-label">Selected period</div>
-                <div className="gw-kpi-value">{formatUsdMicros(drawerUser.usdMicros)}</div>
-                <div className="gw-kpi-sub">
-                  {drawerUser.requestCount.toLocaleString("en-US")} req &middot; {formatTokenCount(drawerUser.totalTokens)} tok
-                </div>
-              </div>
-              <div className="gw-kpi">
-                <div className="gw-kpi-label">All time</div>
-                <div className="gw-kpi-value">
-                  {drawerAllTimeRow
-                    ? formatUsdMicros(drawerAllTimeRow.usdMicros)
-                    : allTimeFailed
-                      ? "Unavailable"
-                      : allTimeUsage
-                        ? "$0.00"
-                        : "..."}
-                </div>
-                <div className="gw-kpi-sub">
-                  {drawerAllTimeRow
-                    ? `${drawerAllTimeRow.requestCount.toLocaleString("en-US")} req · ${formatTokenCount(drawerAllTimeRow.totalTokens)} tok`
-                    : allTimeFailed
-                      ? "Could not load all-time usage"
-                      : allTimeUsage
-                        ? "0 req · 0 tok"
-                        : "Loading..."}
-                </div>
-              </div>
-            </div>
+                  <div className="gw-kpi-grid" style={{ marginTop: 12 }}>
+                    <div className="gw-kpi">
+                      <div className="gw-kpi-label">Selected period</div>
+                      <div className="gw-kpi-value">{formatUsdMicros(displayDrawerUser.usdMicros)}</div>
+                      <div className="gw-kpi-sub">
+                        {displayDrawerUser.requestCount.toLocaleString("en-US")} req &middot; {formatTokenCount(displayDrawerUser.totalTokens)} tok
+                      </div>
+                    </div>
+                    <div className="gw-kpi">
+                      <div className="gw-kpi-label">All time</div>
+                      <div className="gw-kpi-value">
+                        {drawerAllTimeRow
+                          ? formatUsdMicros(drawerAllTimeRow.usdMicros)
+                          : allTimeFailed
+                            ? "Unavailable"
+                            : allTimeUsage
+                              ? "$0.00"
+                              : "..."}
+                      </div>
+                      <div className="gw-kpi-sub">
+                        {drawerAllTimeRow
+                          ? `${drawerAllTimeRow.requestCount.toLocaleString("en-US")} req · ${formatTokenCount(drawerAllTimeRow.totalTokens)} tok`
+                          : allTimeFailed
+                            ? "Could not load all-time usage"
+                            : allTimeUsage
+                              ? "0 req · 0 tok"
+                              : "Loading..."}
+                      </div>
+                    </div>
+                  </div>
 
-            {!drawerSeriesUnavailable && drawerSeries && (
-              <div style={{ marginTop: 12 }}>
-                <GatewayUsageChart
-                  series={drawerSeries}
-                  granularity={drawerGran}
-                  loading={drawerSeriesLoading}
-                  compact
-                  persistMetric={false}
-                  onGranularityChange={setDrawerGran}
-                />
-              </div>
-            )}
+                  {!drawerSeriesUnavailable && drawerSeries && (
+                    <div style={{ marginTop: 12 }}>
+                      <GatewayUsageChart
+                        series={drawerSeries}
+                        granularity={drawerGran}
+                        loading={drawerSeriesLoading}
+                        compact
+                        persistMetric={false}
+                        onGranularityChange={setDrawerGran}
+                      />
+                    </div>
+                  )}
 
-            <h3 style={{ fontSize: 13.5, marginTop: 16, marginBottom: 6 }}>
-              Contributing sources ({drawerUser.sources.length})
-            </h3>
-            <ul className="gw-drawer-sources">
-              {partitionUserSources(drawerUser.sources).ordered.map((s) => (
-                <li key={s.kind === "api_key" ? `k:${s.keyId}` : `a:${s.actorId}`}>
-                  <span>
-                    {s.kind === "api_key"
-                      ? `${userSourceDisplayLabel(s)}${s.keyRevoked ? " (revoked)" : ""}`
-                      : `${s.actorId} (${s.authType || "actor"})`}
-                  </span>
-                  <span className="muted">
-                    {s.requestCount.toLocaleString("en-US")} req &middot; {formatUsdMicros(s.usdMicros)}
-                  </span>
-                </li>
-              ))}
-            </ul>
+                  <h3 style={{ fontSize: 13.5, marginTop: 16, marginBottom: 6 }}>
+                    Contributing sources ({displayDrawerUser.sources.length})
+                  </h3>
+                  <ul className="gw-drawer-sources">
+                    {partitionUserSources(displayDrawerUser.sources).ordered.map((s) => (
+                      <li key={s.kind === "api_key" ? `k:${s.keyId}` : `a:${s.actorId}`}>
+                        <span>
+                          {s.kind === "api_key"
+                            ? `${userSourceDisplayLabel(s)}${s.keyRevoked ? " (revoked)" : ""}`
+                            : `${s.actorId} (${s.authType || "actor"})`}
+                        </span>
+                        <span className="muted">
+                          {s.requestCount.toLocaleString("en-US")} req &middot; {formatUsdMicros(s.usdMicros)}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
 
-            {singleCallerFilter && onInspectTraffic && (
-              <div style={{ marginTop: 12 }}>
-                <button
-                  type="button"
-                  className="btn small"
-                  onClick={() => {
-                    closeDrawer();
-                    onInspectTraffic(singleCallerFilter);
-                  }}
-                >
-                  View recent traffic
-                </button>
-              </div>
-            )}
-          </aside>
-        </div>
-      )}
+                  {singleCallerFilter && onInspectTraffic && (
+                    <div style={{ marginTop: 12 }}>
+                      <button
+                        type="button"
+                        className="btn small"
+                        onClick={() => {
+                          closeDrawer();
+                          onInspectTraffic(singleCallerFilter);
+                        }}
+                      >
+                        View recent traffic
+                      </button>
+                    </div>
+                  )}
+                </>
+              )}
+            </Dialog.Popup>
+          </Dialog.Viewport>
+        </Dialog.Portal>
+      </Dialog.Root>
     </div>
   );
 }
