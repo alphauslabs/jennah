@@ -142,7 +142,7 @@ test("AgentGateway refreshes API keys live with 403 latch, retains observed call
   assert.match(trafficSection, /ev\.keyId && apiKeys\.find\(\(a\) => a\.keyId === ev\.keyId\)\?\.revokedAt/);
 });
 
-test("Gateway Overview and Users tables right-align numeric columns and format counts consistently", () => {
+test("Gateway Overview, Users, and Model prices tables right-align numeric columns and format counts consistently", () => {
   assert.match(CSS, /\.gw-table th\.gw-num,\s*\.gw-table td\.gw-num\s*\{[^}]*text-align:\s*right;[^}]*font-variant-numeric:\s*tabular-nums;/);
   assert.match(CSS, /\.gw-table-breakdown th:nth-child\(n \+ 2\),\s*\.gw-table-breakdown td:nth-child\(n \+ 2\)\s*\{[^}]*text-align:\s*right;[^}]*font-variant-numeric:\s*tabular-nums;/);
   assert.match(CSS, /\.gw-sort-btn\s*\{[^}]*text-align:\s*inherit;/);
@@ -167,6 +167,16 @@ test("Gateway Overview and Users tables right-align numeric columns and format c
   for (const label of ["Requests", "Input tokens", "Output tokens", "Cache tokens", "% spend", "Estimated USD"]) {
     assert.match(usersSrc, new RegExp(`<th className="gw-num">\\s*<button[^>]*onClick=\\{\\(\\) => toggleSort\\([^)]+\\)\\}>\\s*${label}`));
   }
+
+  const pricesSrc = readFileSync(new URL("./ModelPrices.tsx", import.meta.url), "utf8");
+  assert.match(pricesSrc, /<th className="gw-num">Input<\/th>/);
+  assert.match(pricesSrc, /<th className="gw-num">Cached input<\/th>/);
+  assert.match(pricesSrc, /<th className="gw-num">Cache write<\/th>/);
+  assert.match(pricesSrc, /<th className="gw-num">Output<\/th>/);
+  assert.match(pricesSrc, /<td className="gw-num">\{formatRate\(p\.terms\.rates\.inputMicros\)\}<\/td>/);
+  assert.match(pricesSrc, /<td className="gw-num">\{formatRate\(p\.terms\.rates\.cachedInputMicros \|\| p\.terms\.rates\.inputMicros\)\}<\/td>/);
+  assert.match(pricesSrc, /<td className="gw-num">\{formatRate\(p\.terms\.rates\.cacheWriteInputMicros \|\| p\.terms\.rates\.inputMicros\)\}<\/td>/);
+  assert.match(pricesSrc, /<td className="gw-num">\{formatRate\(p\.terms\.rates\.outputMicros\)\}<\/td>/);
 });
 
 test("GatewayUsers omits member and external pills while keeping former member and api key labels", () => {

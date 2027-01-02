@@ -262,10 +262,10 @@ export default function ModelPrices({
               <thead>
                 <tr>
                   <th>Model</th>
-                  <th>Input</th>
-                  <th>Cached input</th>
-                  <th>Cache write</th>
-                  <th>Output</th>
+                  <th className="gw-num">Input</th>
+                  <th className="gw-num">Cached input</th>
+                  <th className="gw-num">Cache write</th>
+                  <th className="gw-num">Output</th>
                   <th>Long prompts</th>
                   <th>Updated</th>
                   {canDelete && <th>Actions</th>}
@@ -275,10 +275,10 @@ export default function ModelPrices({
                 {prices.map((p) => (
                   <tr key={p.pattern}>
                     <td style={{ whiteSpace: "nowrap" }}><code>{p.pattern}</code></td>
-                    <td>{formatRate(p.terms.rates.inputMicros)}</td>
-                    <td>{formatRate(p.terms.rates.cachedInputMicros || p.terms.rates.inputMicros)}</td>
-                    <td>{formatRate(p.terms.rates.cacheWriteInputMicros || p.terms.rates.inputMicros)}</td>
-                    <td>{formatRate(p.terms.rates.outputMicros)}</td>
+                    <td className="gw-num">{formatRate(p.terms.rates.inputMicros)}</td>
+                    <td className="gw-num">{formatRate(p.terms.rates.cachedInputMicros || p.terms.rates.inputMicros)}</td>
+                    <td className="gw-num">{formatRate(p.terms.rates.cacheWriteInputMicros || p.terms.rates.inputMicros)}</td>
+                    <td className="gw-num">{formatRate(p.terms.rates.outputMicros)}</td>
                     <td>{longPrompts(p.terms) || "-"}</td>
                     <td style={{ whiteSpace: "nowrap" }}><LocalTime iso={p.updatedAt} /></td>
                     {canDelete && (
