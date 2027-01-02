@@ -1,6 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { isNavItemActive, resolveConsoleRoute } from "./console-nav";
+import {
+  identityShellFingerprint,
+  isNavItemActive,
+  resolveConsoleRoute,
+  type ShellIdentitySnapshot,
+} from "./console-nav";
 
 test("resolveConsoleRoute maps list vs detail routes to activeNav and wide flag", () => {
   assert.deepEqual(resolveConsoleRoute("/"), { activeNav: "agent-gateway", wide: true });
@@ -45,4 +50,65 @@ test("isNavItemActive handles exact root, nested prefixes, trailing slashes, and
   assert.equal(isNavItemActive("/mcp", "/settings", ["/mcp"]), true);
   assert.equal(isNavItemActive("/mcp/oauth", "/settings", ["/mcp"]), true);
   assert.equal(isNavItemActive("/mcps", "/settings", ["/mcp"]), false);
+});
+
+test("identityShellFingerprint is order-insensitive and changes when permissions, enterprise names, or entitlement change", () => {
+  const base: ShellIdentitySnapshot = {
+    name: "Alice",
+    email: "alice@example.com",
+    memberships: [
+      { enterpriseId: "ent-b", enterpriseName: "Beta", role: "ROLE_MEMBER", customRoleId: "" },
+      { enterpriseId: "ent-a", enterpriseName: "Alpha", role: "ROLE_ADMIN", customRoleId: "" },
+    ],
+    permissions: ["datastore.datasets:read", "agents:read"],
+    entitlement: {
+      tier: "pro",
+      trialEndsAt: "",
+      trialActive: true,
+      gatewayStopsAt: "",
+    },
+  };
+
+  const reordered: ShellIdentitySnapshot = {
+    ...base,
+    memberships: [base.memberships[1], base.memberships[0]],
+    permissions: ["agents:read", "datastore.datasets:read"],
+  };
+  assert.equal(
+    identityShellFingerprint(base, "ent-a"),
+    identityShellFingerprint(reordered, "ent-a"),
+  );
+
+  // Removing a permission changes the fingerprint.
+  assert.notEqual(
+    identityShellFingerprint(base, "ent-a"),
+    identityShellFingerprint({ ...base, permissions: ["agents:read"] }, "ent-a"),
+  );
+
+  // Renaming an enterprise changes the fingerprint.
+  assert.notEqual(
+    identityShellFingerprint(base, "ent-a"),
+    identityShellFingerprint(
+      {
+        ...base,
+        memberships: [
+          base.memberships[0],
+          { ...base.memberships[1], enterpriseName: "Alpha Renamed" },
+        ],
+      },
+      "ent-a",
+    ),
+  );
+
+  // Changing entitlement (e.g. gatewayStopsAt or tier) changes the fingerprint.
+  assert.notEqual(
+    identityShellFingerprint(base, "ent-a"),
+    identityShellFingerprint(
+      {
+        ...base,
+        entitlement: { ...base.entitlement, gatewayStopsAt: "2027-02-01T00:00:00Z" },
+      },
+      "ent-a",
+    ),
+  );
 });

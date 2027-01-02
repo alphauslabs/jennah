@@ -1,6 +1,8 @@
 import { resolveIdentityForLayout } from "@/lib/guard";
 import { capabilitiesFor } from "@/lib/perms";
+import { identityShellFingerprint } from "@/lib/console-nav";
 import AppShell from "@/components/AppShell";
+import { IdentitySyncProvider } from "@/components/IdentitySync";
 
 export const dynamic = "force-dynamic";
 
@@ -11,6 +13,9 @@ export const dynamic = "force-dynamic";
 // same `React.cache()`-memoized whoami call as child pages' `requireIdentity`,
 // and defers redirects to the child page so stale-token refreshes preserve the
 // exact requested path (including dynamic segments like `/approvals/ap-1`).
+// `IdentitySyncProvider` pairs with `(console)/template.tsx` to refresh the
+// mounted shell in place whenever permissions, enterprise names, or entitlement
+// change during a session.
 export default async function ConsoleLayout({
   children,
 }: {
@@ -24,10 +29,13 @@ export default async function ConsoleLayout({
   const active = session.activeEnterpriseId || id.activeEnterpriseId;
   const membership = id.memberships.find((m) => m.enterpriseId === active);
   const caps = capabilitiesFor(id.permissions, membership?.role ?? "ROLE_MEMBER");
+  const fingerprint = identityShellFingerprint(id, active);
 
   return (
-    <AppShell id={id} activeEnterprise={active} caps={caps}>
-      {children}
-    </AppShell>
+    <IdentitySyncProvider fingerprint={fingerprint}>
+      <AppShell id={id} activeEnterprise={active} caps={caps}>
+        {children}
+      </AppShell>
+    </IdentitySyncProvider>
   );
 }

@@ -303,11 +303,17 @@ test("UI structure upgrades: persistent (console) layout, grouped sidebar, enter
   const consoleLayout = stripComments(readFileSync(join(APP_DIR, "(console)/layout.tsx"), "utf8"));
   assert.match(consoleLayout, /<AppShell\b/);
   assert.match(consoleLayout, /resolveIdentityForLayout\(/);
+  assert.match(consoleLayout, /<IdentitySyncProvider\b/);
   assert.doesNotMatch(
     consoleLayout,
     /requireIdentity\(/,
     "layout must not hardcode requireIdentity(\"/\") and clobber deep-link refresh redirects",
   );
+
+  const consoleTemplate = stripComments(readFileSync(join(APP_DIR, "(console)/template.tsx"), "utf8"));
+  assert.match(consoleTemplate, /resolveIdentityForLayout\(/);
+  assert.match(consoleTemplate, /<IdentitySyncReporter\b/);
+  assert.match(consoleTemplate, /<Suspense fallback=\{null\}>/);
 
   const consoleLoading = stripComments(readFileSync(join(APP_DIR, "(console)/loading.tsx"), "utf8"));
   assert.match(consoleLoading, /skel-heading/);
