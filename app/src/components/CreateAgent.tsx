@@ -35,9 +35,11 @@ function messageFor(code: string | undefined): string {
 export default function CreateAgent({
   regions = [],
   defaultRegion = "",
+  inline = false,
 }: {
   regions?: Location[];
   defaultRegion?: string;
+  inline?: boolean;
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -102,13 +104,15 @@ export default function CreateAgent({
     }
   }
 
+  const trigger = (
+    <button className="btn primary small" type="button" disabled={busy} onClick={openCreate}>
+      New agent workspace
+    </button>
+  );
+
   return (
     <>
-      <div className="list-actions-bar">
-        <button className="btn primary small" type="button" disabled={busy} onClick={openCreate}>
-          New agent workspace
-        </button>
-      </div>
+      {inline ? trigger : <div className="list-actions-bar">{trigger}</div>}
 
       {open && (
         <FormDialog

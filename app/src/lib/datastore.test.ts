@@ -18,6 +18,8 @@ import {
   renderValue,
   truncationColumnsFor,
   truthyValue,
+  valueToCopyText,
+  valueToJson,
 } from "./datastore";
 
 test("a typed column binds its declared type, not the shape of the input", () => {
@@ -178,4 +180,34 @@ test("only the first key column's type flags a likely monotonic key", () => {
   assert.deepEqual(leadingKeyRisk(cols, ["seq"]), { column: "seq", kind: "int" });
   assert.equal(leadingKeyRisk(cols, ["id", "ts"]), null);
   assert.equal(leadingKeyRisk(cols, []), null);
+});
+
+test("valueToJson preserves wire types and raw bytes/vector data", () => {
+  assert.equal(valueToJson({ nullValue: true }), null);
+  assert.equal(valueToJson(undefined), null);
+  assert.equal(valueToJson({ boolValue: true }), true);
+  assert.equal(valueToJson({ boolValue: false }), false);
+  assert.equal(valueToJson({ float64Value: 0.5 }), 0.5);
+  assert.equal(valueToJson({ float64Value: 0 }), 0);
+  assert.equal(valueToJson({ int64Value: "9007199254740993" }), "9007199254740993");
+  assert.equal(valueToJson({ stringValue: "hello" }), "hello");
+  assert.equal(valueToJson({ timestampValue: "2026-08-04T09:30:00Z" }), "2026-08-04T09:30:00Z");
+  assert.equal(valueToJson({ dateValue: "2026-08-04" }), "2026-08-04");
+  assert.equal(valueToJson({ bytesValue: "aGVsbG8=" }), "aGVsbG8=");
+  assert.deepEqual(valueToJson({ jsonValue: '{"a":1,"ok":true}' }), { a: 1, ok: true });
+  assert.equal(valueToJson({ jsonValue: "{not-json" }), "{not-json");
+  assert.deepEqual(valueToJson({ vectorValue: { values: [0.1, -0.2] } }), [0.1, -0.2]);
+  assert.deepEqual(valueToJson({ vectorValue: {} }), []);
+  assert.deepEqual(valueToJson({ futureValue: 1 }), { futureValue: 1 });
+});
+
+test("valueToCopyText copies raw bytes base64 and vector arrays instead of placeholders", () => {
+  assert.equal(valueToCopyText({ nullValue: true }), null);
+  assert.equal(valueToCopyText(undefined), null);
+  assert.equal(valueToCopyText({ boolValue: true }), "true");
+  assert.equal(valueToCopyText({ float64Value: 0.5 }), "0.5");
+  assert.equal(valueToCopyText({ bytesValue: "aGVsbG8=" }), "aGVsbG8=");
+  assert.equal(valueToCopyText({ vectorValue: { values: [0.1, 0.2] } }), "[0.1,0.2]");
+  assert.equal(valueToCopyText({ jsonValue: '{"a":1}' }), '{"a":1}');
+  assert.equal(valueToCopyText({ futureValue: 1 }), '{"futureValue":1}');
 });

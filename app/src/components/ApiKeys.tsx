@@ -7,6 +7,7 @@ import type { Capabilities } from "@/lib/perms";
 import Checkbox from "@/components/Checkbox";
 import LocalTime from "@/components/LocalTime";
 import ConfirmDialog from "@/components/ConfirmDialog";
+import DeleteIconButton from "@/components/DeleteIconButton";
 import FormDialog from "@/components/FormDialog";
 import SecretDialog from "@/components/SecretDialog";
 import InlineCopy from "@/components/InlineCopy";
@@ -397,16 +398,17 @@ export default function ApiKeys({
                     <span>
                       <span className={`status ${st.cls}`}>{st.label}</span>
                     </span>
-                    <span style={{ textAlign: "right" }}>
+                    <span style={{ textAlign: "right", display: "flex", justifyContent: "flex-end" }}>
                       {!revoked && (
-                        <button
-                          className="btn danger small"
-                          type="button"
+                        <DeleteIconButton
+                          label={
+                            k.label
+                              ? `Revoke API key "${k.label}"`
+                              : `Revoke API key …${k.last4 || k.keyId}`
+                          }
                           onClick={() => revoke(k.keyId)}
                           disabled={busy}
-                        >
-                          Revoke
-                        </button>
+                        />
                       )}
                     </span>
                   </div>

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import type { Dataset, DeletionReceipt, Location } from "@/lib/backend";
+import type { Dataset, Location } from "@/lib/backend";
 import { datasetStatusLabel, geographyLabel, geographyShort } from "@/lib/format";
 import { emptyDatasetKind, type DatasetReach } from "@/lib/datastore";
 import { APP_KEY_SCOPES } from "@/lib/scopes";
@@ -12,7 +12,6 @@ import { searchEscapeAction } from "@/lib/shortcuts";
 import Checkbox from "./Checkbox";
 import DatasetsEmpty from "./DatasetsEmpty";
 import FormDialog from "./FormDialog";
-import LocalTime from "./LocalTime";
 import PageSize from "./PageSize";
 import Select from "./Select";
 import SecretDialog from "./SecretDialog";
@@ -28,16 +27,16 @@ interface NewKey {
   keyId: string;
 }
 
-// Datasets is the dataset list plus the create and delete flows, driven entirely
-// through the BFF's /api/datasets routes (the browser never touches the jennah
-// backend directly). A freshly minted key secret is held only in component state
-// and shown once.
+// Datasets is the dataset list plus the create flow, driven entirely through
+// the BFF's /api/datasets routes (the browser never touches the jennah backend
+// directly). Destructive deletion lives on the dataset detail page (Danger zone)
+// to match Agent memory and Subjects. A freshly minted key secret is held only
+// in component state and shown once.
 export default function Datasets({
   initialDatasets,
   initialPageToken,
   loadError,
   canCreate,
-  canDelete,
   canMintKeys,
   canManageAccess,
   reach,
@@ -52,7 +51,6 @@ export default function Datasets({
   pageSize: number;
   loadError: boolean;
   canCreate: boolean;
-  canDelete: boolean;
   // canManageAccess is datastore.access:manage, used only by the empty state: it
   // decides whether "get a selector granted" is something the reader can do or
   // something they must ask for.
@@ -93,17 +91,6 @@ export default function Datasets({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [newKey, setNewKey] = useState<NewKey | null>(null);
-  const [receipt, setReceipt] = useState<{ id: string; r: DeletionReceipt } | null>(null);
-
-  const [confirmId, setConfirmId] = useState<string | null>(null);
-  const [typed, setTyped] = useState("");
-
-  // The delete column exists only for a caller who can delete, so the grid template
-  // is picked per caller rather than reserving a dead column: with no actions the
-  // table is the agents list's own five content-fit columns, unmodified. Sits on the
-  // table, not the rows, because the tracks are content-measured across every row
-  // (see `.fit-cols` in globals.css).
-  const cols = canDelete ? "action-col" : "";
 
   const idError = datasetId ? validateDatasetId(datasetId) : null;
   const hasLocations = locations.length > 0;
@@ -148,8 +135,6 @@ export default function Datasets({
   }
 
   function openCreate() {
-    setConfirmId(null);
-    setTyped("");
     setDatasetId("");
     setDisplayName("");
     setLocation("");
@@ -245,30 +230,6 @@ export default function Datasets({
     }
   }
 
-  async function del(id: string) {
-    if (busy) return;
-    setBusy(true);
-    setError(null);
-    try {
-      const res = await fetch(`/api/datasets/${encodeURIComponent(id)}`, {
-        method: "DELETE",
-      });
-      if (!res.ok && res.status !== 404) {
-        throw new Error(`delete failed (${res.status})`);
-      }
-      const j = (await res.json().catch(() => ({}))) as { receipt?: DeletionReceipt };
-      setDatasets((prev) => prev.filter((d) => d.datasetId !== id));
-      if (j.receipt) setReceipt({ id, r: j.receipt });
-      setConfirmId(null);
-      setTyped("");
-      showToast(`Dataset "${id}" deleted`);
-    } catch {
-      setError("Could not delete the dataset. Please try again.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
   return (
     <div>
       {newKey && (
@@ -292,69 +253,65 @@ export default function Datasets({
         </SecretDialog>
       )}
 
-      {receipt && (
-        <div className="card" style={{ marginBottom: 16 }}>
-          <div className="row" style={{ padding: 0, borderTop: 0 }}>
-            <strong>
-              Deleted <code>{receipt.id}</code>
-            </strong>
-            <button className="btn small" type="button" onClick={() => setReceipt(null)}>
-              Dismiss
-            </button>
-          </div>
-          <p className="muted" style={{ marginTop: 8 }}>
-            {/* The receipt reports when the teardown committed and nothing more.
-                Do NOT reconstruct a table or row count from the catalog here: a
-                figure the console assembled itself would read as platform-attested
-                evidence of an erasure the platform did not attest to. */}
-            Every table it held was dropped
-            {receipt.r.deletedAt ? ` at ${formatDeletedAt(receipt.r.deletedAt)}` : ""}.
-          </p>
-        </div>
-      )}
-
       {error && (
         <div className="auth-error" role="alert" style={{ marginBottom: 12 }}>
           {error}
         </div>
       )}
 
-      {canCreate && datastoreIncluded && (
-        <div className="list-actions-bar">
+      <div className="ds-list-head">
+        <form onSubmit={open} className="ds-search-bar">
+          <div className="ds-search-wrap">
+            <svg
+              className="ds-search-icon"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.75"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <circle cx="11" cy="11" r="7" />
+              <path d="M21 21l-4.35-4.35" />
+            </svg>
+            <input
+              className="input ds-search-input"
+              type="search"
+              aria-label="Search datasets"
+              value={filter}
+              onChange={(e) => {
+                setFilter(e.target.value);
+                setFilterError(null);
+              }}
+              onKeyDown={(e) => {
+                if (e.key !== "Escape") return;
+                e.preventDefault();
+                if (searchEscapeAction(filter) === "clear") {
+                  setFilter("");
+                  setFilterError(null);
+                } else {
+                  e.currentTarget.blur();
+                }
+              }}
+              placeholder="Filter by ID, name, location, or status — press Enter to open an exact ID"
+              autoComplete="off"
+            />
+          </div>
+          {filter.trim() && (
+            <button className="btn small" type="submit">
+              Open ID →
+            </button>
+          )}
+        </form>
+        {canCreate && datastoreIncluded && (
           <button className="btn primary small" type="button" disabled={busy} onClick={openCreate}>
             New dataset
           </button>
-        </div>
-      )}
-
-      <form onSubmit={open} style={{ marginBottom: 12 }}>
-        <label className="field">
-          <span className="field-label">Search datasets</span>
-          <input
-            className="input"
-            type="search"
-            value={filter}
-            onChange={(e) => {
-              setFilter(e.target.value);
-              setFilterError(null);
-            }}
-            onKeyDown={(e) => {
-              if (e.key !== "Escape") return;
-              e.preventDefault();
-              if (searchEscapeAction(filter) === "clear") {
-                setFilter("");
-                setFilterError(null);
-              } else {
-                e.currentTarget.blur();
-              }
-            }}
-            placeholder="ID, name, location, or status (Enter opens an exact ID)"
-            autoComplete="off"
-          />
-        </label>
-      </form>
+        )}
+      </div>
       {filterError && (
-        <p className="muted" style={{ marginTop: 0, marginBottom: 12 }}>
+        <p className="ds-form-error" role="alert" style={{ marginTop: 0, marginBottom: 12 }}>
           {filterError}
         </p>
       )}
@@ -371,33 +328,70 @@ export default function Datasets({
           canCreate={canCreate && datastoreIncluded}
           canManageAccess={canManageAccess}
         />
+      ) : shown.length === 0 ? (
+        <div className="ds-no-match">
+          <p style={{ margin: "0 0 6px" }}>
+            No loaded datasets match <strong>&ldquo;{filter.trim()}&rdquo;</strong>.
+          </p>
+          <p className="muted" style={{ margin: "0 0 12px", fontSize: 13 }}>
+            {exhausted
+              ? "Clear the filter to view all accessible datasets."
+              : "Press Enter (or click Open ID) to navigate directly to an exact dataset ID, or load more rows."}
+          </p>
+          <button
+            className="btn small"
+            type="button"
+            onClick={() => {
+              setFilter("");
+              setFilterError(null);
+            }}
+          >
+            Clear filter
+          </button>
+        </div>
       ) : (
-        // Same grid table as the agents list, so the two top-level resource
-        // listings read as one component. The difference is deliberate and is the
-        // only one: an agent row is a link in its entirety, while here only the id
-        // links, because a dataset row also carries the destructive action and a
-        // row-wide link would swallow it (and make an errant click navigate).
-        // `cols` only adds the sixth track when that action column exists; without
-        // it the table is the agents template exactly.
-        <div className={`table fit-cols ${cols}`.trim()}>
+        // Same four-column content-fit grid table as Agent memory and Subjects.
+        <div className="table fit-cols">
           <div className="table-head">
             <span>Dataset</span>
             <span>Name</span>
             <span>Location</span>
             <span>Status</span>
-            <span>Created</span>
-            {canDelete && <span />}
           </div>
           {shown.map((d) => (
             <div className="table-row" key={d.datasetId}>
               <span>
                 {/* The id is the link to the dataset's schema and rows, which are
                     properties OF the dataset and live under it. */}
-                <Link href={`/datasets/${encodeURIComponent(d.datasetId)}`}>
+                <Link
+                  className="ds-id-link"
+                  href={`/datasets/${encodeURIComponent(d.datasetId)}`}
+                >
+                  <svg
+                    className="ds-tree-icon"
+                    viewBox="0 0 16 16"
+                    width="14"
+                    height="14"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.5"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <ellipse cx="8" cy="3.5" rx="5.5" ry="2" />
+                    <path d="M2.5 3.5v9c0 1.1 2.5 2 5.5 2s5.5-.9 5.5-2v-9" />
+                    <path d="M2.5 8c0 1.1 2.5 2 5.5 2s5.5-.9 5.5-2" />
+                  </svg>
                   <code>{d.datasetId}</code>
+                  <span className="ds-id-arrow" aria-hidden="true">
+                    →
+                  </span>
                 </Link>
               </span>
-              <span>{d.displayName || "-"}</span>
+              <span className={d.displayName ? undefined : "muted"}>
+                {d.displayName || "-"}
+              </span>
               <span
                 title={
                   d.location
@@ -407,7 +401,7 @@ export default function Datasets({
               >
                 {d.location || "-"}
                 {d.location && locationDesc.get(d.location) ? (
-                  <span className="muted" style={{ display: "block" }}>
+                  <span className="muted" style={{ display: "block", fontSize: 12 }}>
                     {locationDesc.get(d.location)}
                   </span>
                 ) : null}
@@ -424,64 +418,6 @@ export default function Datasets({
                   </span>
                 )}
               </span>
-              <span className="muted">
-                <LocalTime iso={d.createdAt} />
-              </span>
-              {canDelete && (
-                <span
-                  style={{
-                    display: "flex",
-                    gap: 6,
-                    alignItems: "center",
-                    justifyContent: "flex-end",
-                  }}
-                >
-                  {confirmId === d.datasetId ? (
-                    <>
-                      <input
-                        className="input"
-                        style={{ minWidth: 0, padding: "4px 8px" }}
-                        placeholder={d.datasetId}
-                        value={typed}
-                        onChange={(e) => setTyped(e.target.value)}
-                        autoComplete="off"
-                        autoFocus
-                      />
-                      <button
-                        className="btn danger small"
-                        type="button"
-                        disabled={busy || typed.trim() !== d.datasetId}
-                        onClick={() => del(d.datasetId)}
-                      >
-                        Erase
-                      </button>
-                      <button
-                        className="btn small"
-                        type="button"
-                        disabled={busy}
-                        onClick={() => {
-                          setConfirmId(null);
-                          setTyped("");
-                        }}
-                      >
-                        Cancel
-                      </button>
-                    </>
-                  ) : (
-                    <button
-                      className="btn danger small"
-                      type="button"
-                      disabled={busy}
-                      onClick={() => {
-                        setConfirmId(d.datasetId);
-                        setTyped("");
-                      }}
-                    >
-                      Delete
-                    </button>
-                  )}
-                </span>
-              )}
             </div>
           ))}
         </div>
@@ -514,15 +450,15 @@ export default function Datasets({
       )}
 
       {canCreate && !datastoreIncluded && (
-        <div className="ds-form">
-          <p className="muted">
+        <div className="notice-box ds-upgrade-box">
+          <p className="muted" style={{ margin: 0 }}>
             <strong>The Free plan doesn&apos;t include the application datastore.</strong>{" "}
             Upgrade to create datasets. Datasets you created during your trial stay
             here: you can still open, query, and delete them, but not add tables or
             rows.
           </p>
           {billingHref ? (
-            <a className="btn primary" href={billingHref}>
+            <a className="btn primary small" href={billingHref} style={{ flexShrink: 0 }}>
               See plans →
             </a>
           ) : null}
@@ -721,14 +657,4 @@ function createMessage(status: number, code?: string, message?: string): string 
     default:
       return `Could not create the dataset (${status}).`;
   }
-}
-
-// formatDeletedAt renders the teardown's commit instant in the reader's own locale
-// and timezone. An unparseable value falls back to the raw string rather than to
-// "Invalid Date", because the instant IS the receipt now and showing it verbatim is
-// more useful than showing nothing.
-function formatDeletedAt(iso: string): string {
-  const at = new Date(iso);
-  if (Number.isNaN(at.getTime())) return iso;
-  return at.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 }

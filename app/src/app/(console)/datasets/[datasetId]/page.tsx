@@ -5,12 +5,14 @@ import { requireIdentity } from "@/lib/guard";
 import * as backend from "@/lib/backend";
 import { capabilitiesFor } from "@/lib/perms";
 import { datasetStatusLabel, geographyLabel } from "@/lib/format";
-import DataBrowser from "@/components/DataBrowser";
 import ConsoleIdentitySync from "@/components/ConsoleIdentitySync";
-import DatasetSchema from "@/components/DatasetSchema";
+import DatasetDetailTabs from "@/components/DatasetDetailTabs";
+import DatasetWorkbench from "@/components/DatasetWorkbench";
+import DestroyDataset from "@/components/DestroyDataset";
 import InlineCopy from "@/components/InlineCopy";
 import LocalTime from "@/components/LocalTime";
 import { LinesSkeleton } from "@/components/Skeletons";
+import Tooltip from "@/components/Tooltip";
 
 export const dynamic = "force-dynamic";
 
@@ -104,15 +106,41 @@ export default async function DatasetDetailPage({
         <div className="page-head-row">
           <div>
             <h1>{dataset?.displayName || datasetId}</h1>
-            <p className="muted page-head-meta">
+            <div className="muted page-head-meta ds-meta-strip">
               <InlineCopy value={datasetId} label="dataset ID" />
-            </p>
+              {dataset && (
+                <>
+                  <span className="ds-meta-sep" aria-hidden="true">·</span>
+                  <Tooltip content="Location is fixed at creation and cannot be changed.">
+                    <span className="ds-meta-item">
+                      <span>{dataset.location || "default location"}</span>
+                      {here && geographyLabel(here.geography) && (
+                        <span className="ds-meta-sub">({geographyLabel(here.geography)})</span>
+                      )}
+                    </span>
+                  </Tooltip>
+                  {dataset.createdAt && (
+                    <>
+                      <span className="ds-meta-sep" aria-hidden="true">·</span>
+                      <span className="ds-meta-item">
+                        Created <LocalTime iso={dataset.createdAt} />
+                      </span>
+                    </>
+                  )}
+                </>
+              )}
+            </div>
           </div>
           {dataset && (
             <div className="page-head-actions">
               <span className={`status status-${datasetStatusLabel(dataset.status)}`}>
                 {datasetStatusLabel(dataset.status)}
               </span>
+              {dataset.statusDetail && (
+                <span className="muted" style={{ fontSize: 13 }}>
+                  {dataset.statusDetail}
+                </span>
+              )}
             </div>
           )}
         </div>
@@ -155,79 +183,45 @@ export default async function DatasetDetailPage({
         </section>
       ) : (
         dataset && (
-          <>
-            <section className="card">
-              <h2>Details</h2>
-              <div className="detail-grid">
-                <div className="detail-label">Status</div>
-                <div>
-                  <span
-                    className={`status status-${datasetStatusLabel(dataset.status)}`}
-                  >
-                    {datasetStatusLabel(dataset.status)}
-                  </span>
-                  {dataset.statusDetail && (
-                    <span className="muted" style={{ marginLeft: 8 }}>
-                      {dataset.statusDetail}
-                    </span>
-                  )}
-                </div>
-
-                <div className="detail-label">Name</div>
-                <div>{dataset.displayName || "-"}</div>
-
-                <div className="detail-label">Location</div>
-                <div>
-                  {dataset.location || "-"}
-                  {here && geographyLabel(here.geography) && (
-                    <div className="muted" style={{ fontSize: 12 }}>
-                      {geographyLabel(here.geography)}
-                    </div>
-                  )}
-                </div>
-
-                <div className="detail-label">Created</div>
-                <div className="muted">
-                  <LocalTime iso={dataset.createdAt} />
-                </div>
-              </div>
-              <p className="muted ds-note">
-                A dataset&apos;s location is fixed at creation and cannot be changed.
-              </p>
-            </section>
-
-            {!caps.readDatasetSchema || !schemaPromise ? (
-              <section className="card">
-                <h2>Schema</h2>
-                <p className="muted" style={{ marginBottom: 0 }}>
-                  Reading a dataset&apos;s tables needs the{" "}
-                  <code>datastore.schema:read</code> permission, which you don&apos;t
-                  hold in this enterprise.
-                  {caps.readDatasetData && (
-                    <>
-                      {" "}
-                      The row browser also requires schema access to determine column types. To query rows without schema permissions, use the <code>jnh</code> CLI or SDK.
-                    </>
-                  )}
-                </p>
-              </section>
-            ) : (
-              <Suspense
-                fallback={
-                  <section className="card">
-                    <h2>Schema</h2>
-                    <LinesSkeleton lines={4} />
-                  </section>
-                }
-              >
-                <DatasetSchemaSection
-                  datasetId={datasetId}
-                  schemaPromise={schemaPromise}
-                  canReadData={caps.readDatasetData}
-                />
-              </Suspense>
-            )}
-          </>
+          <DatasetDetailTabs
+            explorerSlot={
+              !caps.readDatasetSchema || !schemaPromise ? (
+                <section className="card">
+                  <h2>Schema</h2>
+                  <p className="muted" style={{ marginBottom: 0 }}>
+                    Reading a dataset&apos;s tables needs the{" "}
+                    <code>datastore.schema:read</code> permission, which you don&apos;t
+                    hold in this enterprise.
+                    {caps.readDatasetData && (
+                      <>
+                        {" "}
+                        The row browser also requires schema access to determine column types. To query rows without schema permissions, use the <code>jnh</code> CLI or SDK.
+                      </>
+                    )}
+                  </p>
+                </section>
+              ) : (
+                <Suspense
+                  fallback={
+                    <section className="card">
+                      <LinesSkeleton lines={5} />
+                    </section>
+                  }
+                >
+                  <DatasetSchemaSection
+                    datasetId={datasetId}
+                    schemaPromise={schemaPromise}
+                    canReadData={caps.readDatasetData}
+                  />
+                </Suspense>
+              )
+            }
+            dangerSlot={
+              caps.deleteDatasets ? (
+                <DestroyDataset datasetId={dataset.datasetId} />
+              ) : undefined
+            }
+          />
         )
       )}
     </>
@@ -235,7 +229,7 @@ export default async function DatasetDetailPage({
 }
 
 // DatasetSchemaSection awaits the pre-started schema read inside <Suspense> so the
-// schema viewer and row browser share one read without blocking the Details card.
+// schema viewer and row browser share one read and stay synced in DatasetWorkbench.
 async function DatasetSchemaSection({
   datasetId,
   schemaPromise,
@@ -257,20 +251,10 @@ async function DatasetSchemaSection({
     );
   }
   return (
-    <>
-      <DatasetSchema datasetId={datasetId} initial={schema} />
-
-      {canReadData ? (
-        <DataBrowser datasetId={datasetId} schema={schema} />
-      ) : (
-        <section className="card">
-          <h2>Rows</h2>
-          <p className="muted" style={{ marginBottom: 0 }}>
-            Reading rows needs the <code>datastore.data:read</code>{" "}
-            permission, which you don&apos;t hold in this enterprise.
-          </p>
-        </section>
-      )}
-    </>
+    <DatasetWorkbench
+      datasetId={datasetId}
+      initial={schema}
+      canReadData={canReadData}
+    />
   );
 }

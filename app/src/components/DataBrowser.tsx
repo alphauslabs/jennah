@@ -1,6 +1,7 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useRef, useState } from "react";
+import { Dialog } from "@base-ui/react/dialog";
 import {
   OPERATORS,
   bindValue,
@@ -10,12 +11,15 @@ import {
   renderValue,
   truncationColumnsFor,
   truthyValue,
+  valueToCopyText,
+  valueToJson,
   type Value,
 } from "@/lib/datastore";
 import LocalTime from "./LocalTime";
 import Select from "@/components/Select";
 import Tooltip from "@/components/Tooltip";
-import type { Schema, Table } from "./DatasetSchema";
+import { showToast } from "@/lib/toast";
+import type { Table } from "./DatasetSchema";
 
 // Row is one result row: logical column name -> wire Value.
 type Row = Record<string, unknown>;
@@ -27,36 +31,22 @@ interface Filter {
   text: string;
 }
 
+export type QueryMode = "relational" | "semantic";
+
 const LIMITS = [25, 50, 100, 200];
 
-// DataBrowser is the read-only row reader for one dataset.
-//
-// Bounded on purpose, to one table with the platform's published operator set,
-// ordering and paging. No joins, no free text, no assembling an arbitrary query: if
-// that is wanted, it is evidence for the deferred read-only SQL surface rather than
-// a reason to grow a query builder in a console.
-//
-// Read-only for a reason specific to a browser: a row write is transactional across
-// tables, and a form shows a caller FIELDS while the thing that is atomic is the
-// OPERATION. The honest mitigation for not being able to fix a bad row here is that
-// this view makes the bad row visible, which is the harder half.
+// DataBrowser is the read-only spreadsheet query & preview pane for one table
+// inside the Dataset Studio.
 export default function DataBrowser({
   datasetId,
-  schema,
+  table,
+  mode,
 }: {
   datasetId: string;
-  schema: Schema;
+  table: Table;
+  mode: QueryMode;
 }) {
-  // Only READY tables are offered: a table still applying has no rows to read, and
-  // querying one would produce a not-found that looks like a bug.
-  const tables = useMemo(
-    () => schema.tables.filter((t) => t.status === "SCHEMA_STATUS_READY"),
-    [schema.tables],
-  );
-  const pendingCount = schema.tables.length - tables.length;
-
-  const [tableName, setTableName] = useState(tables[0]?.name ?? "");
-  const table = tables.find((t) => t.name === tableName);
+  const isReady = table.status === "SCHEMA_STATUS_READY";
 
   const [filters, setFilters] = useState<Filter[]>([]);
   const [orderColumn, setOrderColumn] = useState("");
@@ -76,56 +66,47 @@ export default function DataBrowser({
   const [matches, setMatches] = useState<{ row: Row; distance: number }[] | null>(
     null,
   );
+  const [inspected, setInspected] = useState<{
+    index: number;
+    row: Row;
+    distance?: number;
+  } | null>(null);
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [filterError, setFilterError] = useState<string | null>(null);
 
   // Vector columns that can be searched from a browser: only one that declares a
-  // source column, because a query is embedded server-side from text and the
-  // platform will not guess which model to embed with for a column whose vectors it
-  // did not produce. A caller-supplied-only column is not offered at all rather than
-  // offered and refused.
-  const searchable = (table?.columns ?? []).filter(
+  // source column, because a query is embedded server-side from text.
+  const searchable = table.columns.filter(
     (c) => c.type === "COLUMN_TYPE_VECTOR" && c.vector && c.vector.sourceColumn,
   );
 
-  // Columns the grid shows. Vector columns are excluded because the platform does
-  // not project them by default (an embedding is large and almost never wanted), and
-  // the managed truncation columns are excluded because they are rendered as one
-  // legible embedding-state cell instead of two raw ones.
+  // Columns the grid shows: exclude vector columns and raw managed truncation cols.
   const managedTruncation = new Set<string>();
-  for (const c of table?.columns ?? []) {
+  for (const c of table.columns) {
     if (c.type === "COLUMN_TYPE_VECTOR") {
       const n = truncationColumnsFor(c.name);
       managedTruncation.add(n.truncated);
       managedTruncation.add(n.tokenCount);
     }
   }
-  // Key columns lead, in key order, matching the schema view.
-  const gridColumns = keyFirst(table?.columns ?? [], table?.primaryKey ?? [])
+  const gridColumns = keyFirst(table.columns, table.primaryKey)
     .filter((c) => c.type !== "COLUMN_TYPE_VECTOR" && !managedTruncation.has(c.name))
     .map((c) => c.name);
-  const showEmbeddingState = (table?.columns ?? []).some(
+  const showEmbeddingState = table.columns.some(
     (c) => c.type === "COLUMN_TYPE_VECTOR" && c.vector?.sourceColumn,
   );
 
-  // buildPredicates binds each filter's text as its column's DECLARED type, read
-  // from the schema. The type never comes from the shape of what was typed: "10" in
-  // an INT64 column must order numerically and in a STRING column
-  // lexicographically, and only the schema can say which.
   function buildPredicates(): { where: unknown[] } | { error: string } {
     const where: unknown[] = [];
     for (const f of filters) {
-      // An untouched filter row is ignored; a half-filled one is an error rather than
-      // a silent skip, because skipping it would return a wider result set than the
-      // form appears to describe.
       if (!f.column) continue;
       if (f.text.trim() === "") {
         return { error: `${f.column}: give it a value to compare against.` };
       }
-      const col = table?.columns.find((c) => c.name === f.column);
-      if (!col) return { error: `No column ${f.column} in ${tableName}.` };
+      const col = table.columns.find((c) => c.name === f.column);
+      if (!col) return { error: `No column ${f.column} in ${table.name}.` };
       const bound = bindValue(col.type, f.text);
       if ("error" in bound) return { error: `${f.column}: ${bound.error}` };
       where.push({
@@ -156,11 +137,9 @@ export default function DataBrowser({
     return (await res.json()) as Record<string, unknown>;
   }
 
-  // run reads the first page. Any change to the filters, ordering or limit starts a
-  // new walk, which is why it clears the token and the pin rather than reusing them.
   async function run(e?: React.FormEvent) {
     e?.preventDefault();
-    if (busy || !table) return;
+    if (busy || !isReady) return;
     const built = buildPredicates();
     if ("error" in built) {
       setFilterError(built.error);
@@ -172,7 +151,7 @@ export default function DataBrowser({
     try {
       const body = await post({
         relational: {
-          table: tableName,
+          table: table.name,
           where: built.where,
           orderBy: orderColumn ? [{ column: orderColumn, descending: orderDesc }] : [],
           limit,
@@ -183,14 +162,14 @@ export default function DataBrowser({
       setPageToken(String(body.nextPageToken ?? ""));
       setReadAt(String(body.readTimestamp ?? ""));
       setPinnedAt(String(body.readTimestamp ?? ""));
-      setMatches(null);
+      setInspected(null);
     } finally {
       setBusy(false);
     }
   }
 
   async function loadMore() {
-    if (busy || !pageToken || !table) return;
+    if (busy || !pageToken || !isReady) return;
     const built = buildPredicates();
     if ("error" in built) {
       setFilterError(built.error);
@@ -201,7 +180,7 @@ export default function DataBrowser({
     try {
       const body = await post({
         relational: {
-          table: tableName,
+          table: table.name,
           where: built.where,
           orderBy: orderColumn ? [{ column: orderColumn, descending: orderDesc }] : [],
           limit,
@@ -211,8 +190,6 @@ export default function DataBrowser({
       });
       if (!body) return;
       setRows((prev) => [...(prev ?? []), ...((body.rows ?? []) as Row[])]);
-      // An EMPTY continuation token means the walk is EXHAUSTED, not that this page
-      // ended, which is what lets the button disappear honestly.
       setPageToken(String(body.nextPageToken ?? ""));
     } finally {
       setBusy(false);
@@ -221,7 +198,7 @@ export default function DataBrowser({
 
   async function search(e: React.FormEvent) {
     e.preventDefault();
-    if (busy || !table) return;
+    if (busy || !isReady) return;
     const column = vectorColumn || searchable[0]?.name;
     if (!column || !query.trim()) return;
     const built = buildPredicates();
@@ -235,7 +212,7 @@ export default function DataBrowser({
     try {
       const body = await post({
         vector: {
-          table: tableName,
+          table: table.name,
           column,
           queryText: query,
           where: built.where,
@@ -245,197 +222,103 @@ export default function DataBrowser({
       if (!body) return;
       setMatches((body.matches ?? []) as { row: Row; distance: number }[]);
       setReadAt(String(body.readTimestamp ?? ""));
+      setInspected(null);
     } finally {
       setBusy(false);
     }
   }
 
-  if (schema.tables.length === 0) {
+  if (!isReady) {
     return (
-      <section className="card">
-        <h2>Rows</h2>
-        <p className="muted" style={{ marginBottom: 0 }}>
-          This dataset has no tables yet. Declare a table with <code>jnh</code> or
-          the SDK to browse rows here.
-        </p>
-      </section>
+      <p className="muted ds-pending-note" style={{ margin: 0 }}>
+        <span className="status status-provisioning">pending</span>
+        <span>
+          <code>{table.name}</code> is still applying. Querying unlocks automatically
+          once its status reaches <code>ready</code>.
+        </span>
+      </p>
     );
   }
 
+  const activeFilterCount = filters.filter((f) => f.column !== "").length;
+
   return (
-    <section className="card">
-      <h2>Rows</h2>
-      <p className="muted">
-        Read-only. Rows are written with <code>jnh datastore commit</code> or the
-        SDK&apos;s <code>CommitData</code>, which supports atomic multi-table commits.
-      </p>
-
-      {pendingCount > 0 && (
-        <p className="muted">
-          {pendingCount} table{pendingCount === 1 ? "" : "s"} still applying and not
-          listed below. They become readable once the schema above says{" "}
-          <code>ready</code>.
-        </p>
-      )}
-
-      <form onSubmit={run} className="ds-query">
-        <label className="field">
-          <span className="field-label">Table</span>
-          <Select
-            aria-label="Table"
-            value={tableName}
-            options={tables.map((t) => ({ value: t.name, label: t.name }))}
-            onChange={(nextTable) => {
-              setTableName(nextTable);
-              // A filter names a column of the table it was written against, so it
-              // cannot survive the switch: keeping it would send a column the new
-              // table's catalog does not hold.
-              setFilters([]);
-              setOrderColumn("");
-              setVectorColumn("");
-              setRows(null);
-              setMatches(null);
-              setPageToken("");
-            }}
-          />
-        </label>
-
-        {table && (
-          <FilterRows
-            table={table}
-            filters={filters}
-            onChange={setFilters}
-          />
-        )}
-
-        <div className="ds-query-row">
-          <label className="field" style={{ flex: 1 }}>
-            <span className="field-label">Order by</span>
-            <Select
-              aria-label="Order by"
-              value={orderColumn}
-              onChange={setOrderColumn}
-              options={[
-                {
-                  value: "",
-                  label:
-                    table && table.primaryKey.length > 0
-                      ? `Primary key: ${table.primaryKey.join(", ")} (default)`
-                      : "Primary key (default)",
-                },
-                ...gridColumns.map((c) => ({ value: c, label: c })),
-              ]}
-            />
-          </label>
-          <label className="field" style={{ width: 140 }}>
-            <span className="field-label">Direction</span>
-            <Select
-              aria-label="Sort direction"
-              value={orderDesc ? "desc" : "asc"}
-              onChange={(v) => setOrderDesc(v === "desc")}
-              disabled={!orderColumn}
-              options={[
-                { value: "asc", label: "Ascending" },
-                { value: "desc", label: "Descending" },
-              ]}
-            />
-          </label>
-          <label className="field" style={{ width: 120 }}>
-            <span className="field-label">Rows</span>
-            <Select
-              aria-label="Max rows"
-              value={String(limit)}
-              onChange={(v) => setLimit(Number(v))}
-              options={LIMITS.map((n) => ({ value: String(n), label: String(n) }))}
-            />
-          </label>
-        </div>
-
-        {filterError && (
-          <div className="auth-error" role="alert" style={{ marginBottom: 12 }}>
-            {filterError}
+    <div className="ds-data-pane">
+      <form
+        onSubmit={mode === "semantic" ? search : run}
+        className="ds-query-panel"
+      >
+        {mode === "relational" ? (
+          <div className="ds-query-bar">
+            <label className="field ds-field-order">
+              <span className="field-label">Order by</span>
+              <Select
+                aria-label="Order by"
+                value={orderColumn}
+                onChange={setOrderColumn}
+                options={[
+                  {
+                    value: "",
+                    label:
+                      table.primaryKey.length > 0
+                        ? `Primary key (${table.primaryKey.join(", ")})`
+                        : "Primary key",
+                  },
+                  ...gridColumns.map((c) => ({ value: c, label: c })),
+                ]}
+              />
+            </label>
+            <label className="field ds-field-dir">
+              <span className="field-label">Direction</span>
+              <Select
+                aria-label="Sort direction"
+                value={orderDesc ? "desc" : "asc"}
+                onChange={(v) => setOrderDesc(v === "desc")}
+                disabled={!orderColumn}
+                options={[
+                  { value: "asc", label: "Ascending ↑" },
+                  { value: "desc", label: "Descending ↓" },
+                ]}
+              />
+            </label>
+            <label className="field ds-field-limit">
+              <span className="field-label">Limit</span>
+              <Select
+                aria-label="Max rows"
+                value={String(limit)}
+                onChange={(v) => setLimit(Number(v))}
+                options={LIMITS.map((n) => ({ value: String(n), label: String(n) }))}
+              />
+            </label>
+            <div className="ds-query-submit">
+              <button className="btn primary ds-run-btn" type="submit" disabled={busy}>
+                <svg
+                  viewBox="0 0 12 12"
+                  width="11"
+                  height="11"
+                  fill="currentColor"
+                  aria-hidden="true"
+                >
+                  <path d="M3 2l7 4-7 4V2z" />
+                </svg>
+                {busy ? "Running…" : "Run"}
+              </button>
+            </div>
           </div>
-        )}
-
-        <button className="btn primary" type="submit" disabled={busy || !table}>
-          {busy ? "Reading" : "Read rows"}
-        </button>
-        <p className="muted" style={{ marginTop: 8 }}>
-          Filters combine with AND. Inequality operators and OR are not supported;
-          use two filters on the same column for a bounded range. Comparisons are{" "}
-          <strong>typed</strong>, and NULL values match no operator.
-        </p>
-      </form>
-
-      {error && (
-        <div className="auth-error" role="alert" style={{ margin: "12px 0" }}>
-          {error}
-        </div>
-      )}
-
-      {rows !== null && table && (
-        <>
-          <div className="row" style={{ borderTop: 0 }}>
-            <span className="muted">
-              {rows.length} row{rows.length === 1 ? "" : "s"}
-              {pageToken ? "+" : ""}{" "}
-              {readAt && (
-                <>
-                  read at <LocalTime iso={readAt} />
-                </>
-              )}
-            </span>
-          </div>
-          <RowTable
-            rows={rows}
-            columns={gridColumns}
-            table={table}
-            showEmbeddingState={showEmbeddingState}
-          />
-          {pageToken ? (
-            <button
-              className="btn small"
-              type="button"
-              onClick={loadMore}
-              disabled={busy}
-              style={{ marginTop: 12 }}
-            >
-              {busy ? "Loading" : "Load more"}
-            </button>
-          ) : (
-            <p className="muted ds-note">
-              All matching rows are displayed.
-            </p>
-          )}
-          {pageToken && pinnedAt && (
-            <p className="muted ds-note">
-              Subsequent pages maintain the snapshot timestamp from the initial read to prevent row shifts during concurrent commits.
-            </p>
-          )}
-        </>
-      )}
-
-      {searchable.length > 0 && table && (
-        <form onSubmit={search} className="ds-query" style={{ marginTop: 24 }}>
-          <h3>Semantic search</h3>
-          <p className="muted">
-            Ranks rows by cosine distance using server-side embeddings from the
-            column&apos;s model. Active filters above are applied before ranking
-            results.
-          </p>
-          <div className="ds-query-row">
-            <label className="field" style={{ flex: 1 }}>
-              <span className="field-label">Text to match</span>
+        ) : (
+          <div className="ds-query-bar">
+            <label className="field ds-field-semantic">
+              <span className="field-label">Query text</span>
               <input
                 className="input"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="what you are looking for"
+                placeholder="Describe what you are looking for…"
                 autoComplete="off"
               />
             </label>
             {searchable.length > 1 && (
-              <label className="field" style={{ width: 200 }}>
+              <label className="field ds-field-vec">
                 <span className="field-label">Vector column</span>
                 <Select
                   aria-label="Vector column"
@@ -445,54 +328,205 @@ export default function DataBrowser({
                 />
               </label>
             )}
-          </div>
-          <button className="btn" type="submit" disabled={busy || !query.trim()}>
-            {busy ? "Searching" : "Search"}
-          </button>
-
-          {matches !== null && (
-            <>
-              <div className="row" style={{ borderTop: 0 }}>
-                <span className="muted">
-                  {matches.length} nearest row{matches.length === 1 ? "" : "s"}
-                </span>
-              </div>
-              <RowTable
-                rows={matches.map((m) => m.row)}
-                distances={matches.map((m) => m.distance)}
-                columns={gridColumns}
-                table={table}
-                showEmbeddingState={showEmbeddingState}
+            <label className="field ds-field-limit">
+              <span className="field-label">Top K</span>
+              <Select
+                aria-label="Max rows"
+                value={String(limit)}
+                onChange={(v) => setLimit(Number(v))}
+                options={LIMITS.map((n) => ({ value: String(n), label: String(n) }))}
               />
-              <p className="muted ds-note">
-                Smaller distance indicates closer relevance. This ranks top results by similarity; adjust the row limit above to return additional results.
-              </p>
+            </label>
+            <div className="ds-query-submit">
+              <button
+                className="btn primary ds-run-btn"
+                type="submit"
+                disabled={busy || !query.trim()}
+              >
+                <svg
+                  viewBox="0 0 12 12"
+                  width="11"
+                  height="11"
+                  fill="currentColor"
+                  aria-hidden="true"
+                >
+                  <path d="M3 2l7 4-7 4V2z" />
+                </svg>
+                {busy ? "Searching…" : "Search"}
+              </button>
+            </div>
+          </div>
+        )}
+
+        <FilterRows
+          table={table}
+          filters={filters}
+          activeCount={activeFilterCount}
+          onChange={setFilters}
+        />
+
+        {filterError && (
+          <div className="auth-error" role="alert" style={{ marginTop: 10 }}>
+            {filterError}
+          </div>
+        )}
+
+        <p className="muted ds-query-hint">
+          {mode === "relational" ? (
+            <>
+              Read-only preview. <code>WHERE</code> filters combine with{" "}
+              <strong>AND</strong> using typed comparisons (NULL matches no operator).
+              Write rows via <code>jnh datastore commit</code>.
+            </>
+          ) : (
+            <>
+              Ranks nearest rows by cosine distance using server-side embeddings. Active{" "}
+              <code>WHERE</code> filters are applied before ranking.
             </>
           )}
-        </form>
+        </p>
+      </form>
+
+      {error && (
+        <div className="auth-error" role="alert" style={{ margin: "12px 0" }}>
+          {error}
+        </div>
       )}
-    </section>
+
+      {mode === "relational" ? (
+        rows === null ? (
+          <div className="ds-empty-panel">
+            <p className="muted" style={{ margin: "0 0 12px", fontSize: 13 }}>
+              Ready to query <code>{table.name}</code>. Run a preview to inspect up to{" "}
+              {limit} rows.
+            </p>
+            <button
+              type="button"
+              className="btn small"
+              disabled={busy}
+              onClick={() => void run()}
+            >
+              Preview {limit} rows
+            </button>
+          </div>
+        ) : (
+          <>
+            <div className="ds-results-bar">
+              <span className="ds-results-count">
+                <strong>
+                  {rows.length} row{rows.length === 1 ? "" : "s"}
+                  {pageToken ? "+" : ""}
+                </strong>
+                {readAt && (
+                  <span className="muted">
+                    {" "}
+                    · snapshot <LocalTime iso={readAt} />
+                  </span>
+                )}
+              </span>
+              {rows.length > 0 && (
+                <span className="muted" style={{ fontSize: 12 }}>
+                  Click any row to inspect full values &amp; JSON
+                </span>
+              )}
+            </div>
+            <RowTable
+              rows={rows}
+              columns={gridColumns}
+              table={table}
+              showEmbeddingState={showEmbeddingState}
+              onInspect={(index, row) => setInspected({ index, row })}
+            />
+            <div className="ds-results-foot">
+              {pageToken ? (
+                <>
+                  <button
+                    className="btn small"
+                    type="button"
+                    onClick={loadMore}
+                    disabled={busy}
+                  >
+                    {busy ? "Loading…" : "Load more"}
+                  </button>
+                  {pinnedAt && (
+                    <span className="muted" style={{ fontSize: 12 }}>
+                      Pinned to initial snapshot so concurrent commits don&apos;t shift rows.
+                    </span>
+                  )}
+                </>
+              ) : (
+                <span className="muted" style={{ fontSize: 12 }}>
+                  All matching rows are displayed.
+                </span>
+              )}
+            </div>
+          </>
+        )
+      ) : matches === null ? (
+        <div className="ds-empty-panel">
+          <p className="muted" style={{ margin: 0, fontSize: 13 }}>
+            Enter natural-language text above and click <strong>Search</strong> to rank
+            the nearest rows in <code>{table.name}</code>.
+          </p>
+        </div>
+      ) : (
+        <>
+          <div className="ds-results-bar">
+            <span className="ds-results-count">
+              <strong>
+                {matches.length} nearest row{matches.length === 1 ? "" : "s"}
+              </strong>
+              {readAt && (
+                <span className="muted">
+                  {" "}
+                  · read at <LocalTime iso={readAt} />
+                </span>
+              )}
+            </span>
+            <span className="muted" style={{ fontSize: 12 }}>
+              Smaller cosine distance = closer match
+            </span>
+          </div>
+          <RowTable
+            rows={matches.map((m) => m.row)}
+            distances={matches.map((m) => m.distance)}
+            columns={gridColumns}
+            table={table}
+            showEmbeddingState={showEmbeddingState}
+            onInspect={(index, row, distance) =>
+              setInspected({ index, row, distance })
+            }
+          />
+        </>
+      )}
+
+      {inspected && (
+        <RowInspectorDialog
+          table={table}
+          row={inspected.row}
+          rowIndex={inspected.index}
+          distance={inspected.distance}
+          onClose={() => setInspected(null)}
+        />
+      )}
+    </div>
   );
 }
 
-// FilterRows is the filter editor: one row per predicate, each a column, an operator
-// from the published set, and a value.
 function FilterRows({
   table,
   filters,
+  activeCount,
   onChange,
 }: {
   table: Table;
   filters: Filter[];
+  activeCount: number;
   onChange: (f: Filter[]) => void;
 }) {
-  // Columns a filter can name. A bytes column has no text form a user could type and
-  // a vector column is ranked rather than compared, so neither is offered. The
-  // alternative is offering a control whose every use is refused.
   const columns = keyFirst(table.columns, table.primaryKey).filter((c) =>
     filterableType(c.type),
   );
-
   const nextFilterId = useRef(1);
 
   function update(id: number, patch: Partial<Filter>) {
@@ -500,91 +534,123 @@ function FilterRows({
   }
 
   return (
-    <div className="ds-filters">
-      <span className="field-label">Filters</span>
-      {filters.map((f) => {
-        const col = table.columns.find((c) => c.name === f.column);
-        return (
-          <div className="ds-query-row" key={f.id}>
-            <Select
-              aria-label="Filter column"
-              value={f.column}
-              onChange={(v) => update(f.id, { column: v, text: "" })}
-              style={{ flex: 1 }}
-              options={[
-                { value: "", label: "Choose a column" },
-                ...columns.map((c) => ({
-                  value: c.name,
-                  label: `${c.name} (${columnTypeLabel(c.type)})`,
-                })),
-              ]}
-            />
-            <Select
-              aria-label="Filter operator"
-              value={f.operator}
-              onChange={(v) => update(f.id, { operator: v })}
-              style={{ width: 90 }}
-              options={OPERATORS}
-            />
-            <input
-              className="input"
-              value={f.text}
-              onChange={(e) => update(f.id, { text: e.target.value })}
-              placeholder={placeholderFor(col?.type)}
-              autoComplete="off"
-              style={{ flex: 1 }}
-            />
+    <div className="ds-filters-panel">
+      <div className="ds-filters-head">
+        <span className="field-label" style={{ margin: 0 }}>
+          WHERE
+          {activeCount > 0 && (
+            <span className="ds-pill-count" style={{ marginLeft: 6 }}>
+              {activeCount}
+            </span>
+          )}
+        </span>
+        <div className="ds-filters-actions">
+          {filters.length > 0 && (
             <button
               className="btn small"
               type="button"
-              onClick={() => onChange(filters.filter((row) => row.id !== f.id))}
+              onClick={() => onChange([])}
             >
-              Remove
+              Clear all
             </button>
-          </div>
-        );
-      })}
-      <button
-        className="btn small"
-        type="button"
-        onClick={() =>
-          onChange([
-            ...filters,
-            { id: nextFilterId.current++, column: "", operator: "OPERATOR_EQUALS", text: "" },
-          ])
-        }
-      >
-        Add a filter
-      </button>
+          )}
+          <button
+            className="btn small"
+            type="button"
+            onClick={() =>
+              onChange([
+                ...filters,
+                {
+                  id: nextFilterId.current++,
+                  column: "",
+                  operator: "OPERATOR_EQUALS",
+                  text: "",
+                },
+              ])
+            }
+          >
+            + Add filter
+          </button>
+        </div>
+      </div>
+
+      {filters.length > 0 && (
+        <div className="ds-filters-list">
+          {filters.map((f) => {
+            const col = table.columns.find((c) => c.name === f.column);
+            return (
+              <div className="ds-filter-row" key={f.id}>
+                <Select
+                  aria-label="Filter column"
+                  value={f.column}
+                  onChange={(v) => update(f.id, { column: v, text: "" })}
+                  style={{ flex: 1, minWidth: 160 }}
+                  options={[
+                    { value: "", label: "Choose a column" },
+                    ...columns.map((c) => ({
+                      value: c.name,
+                      label: `${c.name} (${columnTypeLabel(c.type)})`,
+                    })),
+                  ]}
+                />
+                <Select
+                  aria-label="Filter operator"
+                  value={f.operator}
+                  onChange={(v) => update(f.id, { operator: v })}
+                  style={{ width: 92 }}
+                  options={OPERATORS}
+                />
+                <input
+                  className="input"
+                  value={f.text}
+                  onChange={(e) => update(f.id, { text: e.target.value })}
+                  placeholder={placeholderFor(col?.type)}
+                  autoComplete="off"
+                  style={{ flex: 1.2, minWidth: 160 }}
+                />
+                <button
+                  className="btn small"
+                  type="button"
+                  aria-label={`Remove ${f.column || "filter"}`}
+                  onClick={() => onChange(filters.filter((row) => row.id !== f.id))}
+                >
+                  Remove
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }
 
-// RowTable renders result rows. `distances` is parallel to `rows` for a vector
-// result and absent for a relational one.
+// RowTable renders a BigQuery / Spanner / pgAdmin-style spreadsheet grid with
+// sticky row numbers, column type subtitles in headers, and numeric right-alignment.
 function RowTable({
   rows,
   columns,
   table,
   showEmbeddingState,
   distances,
+  onInspect,
 }: {
   rows: Row[];
   columns: string[];
   table: Table;
   showEmbeddingState: boolean;
   distances?: number[];
+  onInspect: (index: number, row: Row, distance?: number) => void;
 }) {
   if (rows.length === 0) {
     return (
-      <p className="muted">
-        No matching rows found.
-      </p>
+      <div className="ds-empty-panel">
+        <p className="muted" style={{ margin: 0, fontSize: 13 }}>
+          No matching rows found.
+        </p>
+      </div>
     );
   }
-  // Any column the rows carry that the schema did not predict. Shown rather than
-  // dropped: a value the console cannot place is still a value, and silently hiding
-  // it would misreport the row.
   const extras: string[] = [];
   for (const r of rows) {
     for (const k of Object.keys(r)) {
@@ -592,23 +658,80 @@ function RowTable({
     }
   }
   const all = [...columns, ...extras];
+  const pkSet = new Set(table.primaryKey);
+  const typeByCol = new Map(table.columns.map((c) => [c.name, c.type]));
 
   return (
-    <div className="ds-scroll">
-      <table className="ds-table">
+    <div className="ds-scroll ds-scroll-sticky">
+      <table className="ds-table ds-grid-table">
         <thead>
           <tr>
-            {distances && <th>Distance</th>}
-            {showEmbeddingState && <th>Embedding</th>}
-            {all.map((c) => (
-              <th key={c}>{c}</th>
-            ))}
+            <th className="ds-rownum-col" aria-label="Row number">
+              #
+            </th>
+            {distances && (
+              <th className="ds-num-col">
+                <div className="ds-th-stack">
+                  <span>Distance</span>
+                  <span className="ds-th-type">COSINE</span>
+                </div>
+              </th>
+            )}
+            {showEmbeddingState && (
+              <th>
+                <div className="ds-th-stack">
+                  <span>Embedding</span>
+                  <span className="ds-th-type">STATE</span>
+                </div>
+              </th>
+            )}
+            {all.map((c) => {
+              const colType = typeByCol.get(c);
+              const numeric = isNumericColumn(colType);
+              return (
+                <th key={c} className={numeric ? "ds-num-col" : undefined}>
+                  <div className={numeric ? "ds-th-stack is-num" : "ds-th-stack"}>
+                    <span className="ds-col-name">
+                      <span>{c}</span>
+                      {pkSet.has(c) && <span className="ds-pk-badge">PK</span>}
+                    </span>
+                    {colType && (
+                      <span className="ds-th-type">
+                        {columnTypeLabel(colType).toUpperCase()}
+                      </span>
+                    )}
+                  </div>
+                </th>
+              );
+            })}
           </tr>
         </thead>
         <tbody>
           {rows.map((r, i) => (
-            <tr key={i}>
-              {distances && <td>{distances[i]?.toFixed(4)}</td>}
+            <tr
+              key={i}
+              className="ds-data-row"
+              onClick={(e) => {
+                if ((e.target as HTMLElement | null)?.closest("button, a")) return;
+                onInspect(i, r, distances?.[i]);
+              }}
+            >
+              <td className="ds-rownum-col">
+                <button
+                  type="button"
+                  className="ds-rownum-btn"
+                  aria-label={`Inspect row ${i + 1}`}
+                  title="Inspect row"
+                  onClick={() => onInspect(i, r, distances?.[i])}
+                >
+                  {i + 1}
+                </button>
+              </td>
+              {distances && (
+                <td className="ds-num-col ds-mono">
+                  {distances[i]?.toFixed(4)}
+                </td>
+              )}
               {showEmbeddingState && (
                 <td>
                   <EmbeddingState row={r} table={table} />
@@ -616,10 +739,11 @@ function RowTable({
               )}
               {all.map((c) => {
                 const text = renderValue(r[c]);
+                const numeric = isNumericColumn(typeByCol.get(c));
                 return (
-                  <td key={c}>
+                  <td key={c} className={numeric ? "ds-num-col ds-mono" : undefined}>
                     {text === null ? (
-                      <span className="muted">null</span>
+                      <span className="ds-null">null</span>
                     ) : (
                       <span className="ds-cell" title={text}>
                         {text}
@@ -636,17 +760,147 @@ function RowTable({
   );
 }
 
-// EmbeddingState renders a row's server-generated embedding state from the managed
-// truncation columns.
-//
-// It exists because a truncated embedding is invisible otherwise and consequential:
-// the stored CONTENT is complete while the stored VECTOR is not, so the tail of that
-// row is unreachable by semantic search and the row will simply rank oddly for
-// reasons nothing on screen explains.
-//
-// Three states, kept distinct because the platform keeps them distinct: truncated,
-// complete, and NOT MEASURED. The last is a row whose vector the caller supplied,
-// where the platform embedded nothing and can attest to nothing.
+function isNumericColumn(type?: string): boolean {
+  return type === "COLUMN_TYPE_INT64" || type === "COLUMN_TYPE_FLOAT64";
+}
+
+// RowInspectorDialog displays all fields of a single result row without
+// truncation, pretty-printing JSON columns and offering one-click copy.
+function RowInspectorDialog({
+  table,
+  row,
+  rowIndex,
+  distance,
+  onClose,
+}: {
+  table: Table;
+  row: Row;
+  rowIndex: number;
+  distance?: number;
+  onClose: () => void;
+}) {
+  const orderedCols = keyFirst(table.columns, table.primaryKey);
+  const colTypeMap = new Map(orderedCols.map((c) => [c.name, c.type]));
+  const pkSet = new Set(table.primaryKey);
+  const keys = [
+    ...orderedCols.map((c) => c.name).filter((name) => name in row),
+    ...Object.keys(row).filter((k) => !colTypeMap.has(k)),
+  ];
+
+  async function copyText(text: string, label: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      showToast(`Copied ${label}`, "info");
+    } catch {
+      showToast("Could not copy to clipboard", "error");
+    }
+  }
+
+  function copyRowJson() {
+    const plain: Record<string, unknown> = {};
+    for (const k of keys) {
+      plain[k] = valueToJson(row[k]);
+    }
+    void copyText(JSON.stringify(plain, null, 2), "row JSON");
+  }
+
+  return (
+    <Dialog.Root
+      open
+      onOpenChange={(next) => {
+        if (!next) onClose();
+      }}
+    >
+      <Dialog.Portal>
+        <Dialog.Backdrop className="dialog-backdrop" />
+        <Dialog.Viewport className="dialog-viewport">
+          <Dialog.Popup className="secret-dialog form-dialog form-dialog--wide ds-row-dialog">
+            <div className="form-dialog-head">
+              <div>
+                <Dialog.Title>
+                  Row #{rowIndex + 1} · <code>{table.name}</code>
+                </Dialog.Title>
+                <Dialog.Description className="muted">
+                  {keys.length} field{keys.length === 1 ? "" : "s"}
+                  {distance !== undefined ? ` · cosine distance ${distance.toFixed(4)}` : ""}
+                </Dialog.Description>
+              </div>
+              <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                <button
+                  type="button"
+                  className="btn small"
+                  onClick={copyRowJson}
+                >
+                  Copy JSON
+                </button>
+                <button
+                  type="button"
+                  className="form-dialog-close"
+                  aria-label="Close dialog"
+                  onClick={onClose}
+                >
+                  ×
+                </button>
+              </div>
+            </div>
+
+            <div className="ds-inspector-list">
+              {keys.map((k) => {
+                const raw = renderValue(row[k]);
+                const copyable = valueToCopyText(row[k]);
+                const type = colTypeMap.get(k);
+                let display = raw;
+                let isPre = false;
+                if (raw !== null && type === "COLUMN_TYPE_JSON") {
+                  try {
+                    display = JSON.stringify(JSON.parse(raw), null, 2);
+                    isPre = true;
+                  } catch {
+                    display = raw;
+                  }
+                } else if (raw !== null && (raw.includes("\n") || raw.length > 140)) {
+                  isPre = true;
+                }
+                return (
+                  <div className="ds-inspector-field" key={k}>
+                    <div className="ds-inspector-field-head">
+                      <span className="ds-col-name">
+                        <code>{k}</code>
+                        {pkSet.has(k) && <span className="ds-pk-badge">PK</span>}
+                        {type && (
+                          <span className="ds-type-pill">{columnTypeLabel(type)}</span>
+                        )}
+                      </span>
+                      {copyable !== null && (
+                        <button
+                          type="button"
+                          className="btn small"
+                          onClick={() => void copyText(copyable, k)}
+                        >
+                          Copy
+                        </button>
+                      )}
+                    </div>
+                    <div className="ds-inspector-field-val">
+                      {display === null ? (
+                        <span className="ds-null">null</span>
+                      ) : isPre ? (
+                        <pre className="ds-inspector-pre">{display}</pre>
+                      ) : (
+                        <span className="ds-inspector-text">{display}</span>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </Dialog.Popup>
+        </Dialog.Viewport>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}
+
 function EmbeddingState({ row, table }: { row: Row; table: Table }) {
   const parts: React.ReactNode[] = [];
   for (const c of table.columns) {
@@ -708,17 +962,6 @@ function placeholderFor(type?: string): string {
   }
 }
 
-// queryMessage turns a BFF failure into something that names the actual problem.
-//
-// The 403 IS resolved to one cause now, and it used not to be. The platform stopped
-// overloading it (fix-scope-existence-disclosure): a dataset the caller's selectors do
-// not reach is answered as a not-found, so a refusal discloses no dataset's existence,
-// and what remains under 403 is the missing PERMISSION. Naming both causes was right
-// while both arrived here; keeping it would now send a reader to ask for a selector when
-// the answer is datastore.data:read.
-//
-// The 404 is the one that widened, so it carries the pair: this dataset's catalog does
-// not hold what was named, or the caller no longer reaches the dataset at all.
 function queryMessage(status: number, code?: string, message?: string, retryAfter?: number): string {
   switch (code) {
     case "forbidden":
@@ -731,10 +974,6 @@ function queryMessage(status: number, code?: string, message?: string, retryAfte
           "longer one your account reaches."
       );
     case "rejected":
-      // The platform's own words when it wrote any: they cover both a value that does
-      // not match its column and a page token or pinned timestamp it will not accept
-      // (a walk left open past the retention window does the latter), and guessing
-      // between those in the fallback would send the reader the wrong way.
       return (
         message ||
         "The query was rejected. Check the filter values against their column types, and start a fresh read if this one has been open a while."
@@ -742,7 +981,6 @@ function queryMessage(status: number, code?: string, message?: string, retryAfte
     case "no_section":
       return "Nothing to read: choose a table.";
     case "limited":
-      // A plan limit: the platform names it and when it resets.
       return (
         (message || "Your plan's query limit was reached.") +
         (retryAfter && retryAfter > 0 ? ` Try again in ${retryAfter}s.` : "")

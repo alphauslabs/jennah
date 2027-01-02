@@ -191,13 +191,14 @@ test("UI polish and interaction consistency guards hold structurally", () => {
   assert.doesNotMatch(remote, /<pre className="gw-code"/);
 
   const mcp = stripComments(readFileSync(join(COMP_DIR, "ConnectedMcpApps.tsx"), "utf8"));
-  assert.match(mcp, /className="btn danger small"/);
+  assert.match(mcp, /<DeleteIconButton\b/);
 
   const domains = stripComments(readFileSync(join(COMP_DIR, "EnterpriseDomains.tsx"), "utf8"));
   assert.match(domains, /className="notice-box"/);
   assert.doesNotMatch(domains, /className="banner"/);
-  assert.match(domains, /className="btn danger small"[\s\S]*?Remove/);
+  assert.match(domains, /<DeleteIconButton\b[\s\S]*?Remove domain/);
   assert.match(CSS, /\.notice-box\s*\{/);
+  assert.match(CSS, /\.btn-icon-danger\s*\{/);
 
   const picker = stripComments(readFileSync(join(COMP_DIR, "GatewayRangePicker.tsx"), "utf8"));
   assert.match(picker, /@base-ui\/react\/popover/);
@@ -351,10 +352,81 @@ test("UI structure upgrades: persistent (console) layout, grouped sidebar, enter
   assert.match(subjectsEmpty, /href="\/team\?tab=roles"/);
   assert.doesNotMatch(subjectsEmpty, /href="\/team"/);
 
+  // Agent state consistency: Datasets, Subjects, and Agent memory share one
+  // list toolbar/search/empty grammar (with Created moved to detail views) and
+  // one header metadata strip + tabbed detail layout.
+  for (const file of ["Datasets.tsx", "Subjects.tsx", "Agents.tsx"]) {
+    const code = stripComments(readFileSync(join(COMP_DIR, file), "utf8"));
+    assert.match(code, /className="ds-list-head"/, `${file} must use .ds-list-head`);
+    assert.match(code, /className="ds-search-bar"/, `${file} must use .ds-search-bar`);
+    assert.match(code, /className="ds-no-match"/, `${file} must render .ds-no-match on zero matches`);
+    assert.match(code, /className="ds-id-link"/, `${file} must use .ds-id-link`);
+    assert.doesNotMatch(code, /<span>Created<\/span>/, `${file} list table should omit Created`);
+  }
+
+  const datasets = stripComments(readFileSync(join(COMP_DIR, "Datasets.tsx"), "utf8"));
+  assert.doesNotMatch(datasets, /title="Delete dataset"/, "dataset deletion lives on the detail page, not inline on the list");
+  assert.doesNotMatch(datasets, /openDelete/);
+
+  const destroyDataset = stripComments(readFileSync(join(COMP_DIR, "DestroyDataset.tsx"), "utf8"));
+  assert.match(destroyDataset, /className="card danger-zone"/);
+  assert.match(destroyDataset, /\/api\/datasets\//);
+  assert.match(destroyDataset, /router\.push\("\/datasets"\)/);
+
+  const datasetDetail = stripComments(
+    readFileSync(join(APP_DIR, "(console)/datasets/[datasetId]/page.tsx"), "utf8"),
+  );
+  assert.match(datasetDetail, /<DatasetDetailTabs\b/);
+  assert.match(datasetDetail, /<DestroyDataset\b/);
+  assert.match(datasetDetail, /caps\.deleteDatasets/);
+
+  const datasetTabs = stripComments(readFileSync(join(COMP_DIR, "DatasetDetailTabs.tsx"), "utf8"));
+  assert.match(datasetTabs, /@base-ui\/react\/tabs/);
+  assert.match(datasetTabs, /useSearchParams\(/);
+  assert.match(datasetTabs, /className="page-tabs"/);
+  assert.match(datasetTabs, /page-tab--danger/);
+  assert.match(datasetTabs, /url\.searchParams\.set\("tab"/);
+
+  const scopeTabs = stripComments(readFileSync(join(COMP_DIR, "ScopeDetailTabs.tsx"), "utf8"));
+  assert.match(scopeTabs, /@base-ui\/react\/tabs/);
+  assert.match(scopeTabs, /useSearchParams\(/);
+  assert.match(scopeTabs, /className="page-tabs"/);
+  assert.match(scopeTabs, /url\.searchParams\.set\("tab"/);
+
+  for (const rel of [
+    "(console)/datasets/[datasetId]/page.tsx",
+    "(console)/subjects/[id]/page.tsx",
+    "(console)/memories/[id]/page.tsx",
+  ]) {
+    const code = stripComments(readFileSync(join(APP_DIR, rel), "utf8"));
+    assert.match(code, /ds-meta-strip/, `${rel} must render .ds-meta-strip header metadata`);
+    assert.match(code, /Created <LocalTime/, `${rel} must display Created in detail metadata`);
+  }
+
+  const dsWorkbench = stripComments(readFileSync(join(COMP_DIR, "DatasetWorkbench.tsx"), "utf8"));
+  assert.match(dsWorkbench, /@base-ui\/react\/tabs/);
+  assert.match(dsWorkbench, /useSearchParams\(/);
+  assert.match(dsWorkbench, /className="ds-studio"/);
+  assert.match(dsWorkbench, /className="ds-explorer"/);
+  assert.match(dsWorkbench, /aria-label="Dataset tables"/);
+  assert.match(dsWorkbench, /className="page-tabs"/);
+  assert.match(dsWorkbench, /url\.searchParams\.set\("view"/);
+
+  const dsSchema = stripComments(readFileSync(join(COMP_DIR, "DatasetSchema.tsx"), "utf8"));
+  assert.match(dsSchema, /@base-ui\/react\/collapsible/);
+  assert.match(dsSchema, /className="ds-usage-grid"/);
+  assert.match(dsSchema, /Query data →/);
+
+  const dsBrowser = stripComments(readFileSync(join(COMP_DIR, "DataBrowser.tsx"), "utf8"));
+  assert.match(dsBrowser, /@base-ui\/react\/dialog/);
+  assert.match(dsBrowser, /className="ds-th-type"/);
+  assert.match(dsBrowser, /RowInspectorDialog/);
+
   const settingsTabs = stripComments(readFileSync(join(COMP_DIR, "SettingsTabs.tsx"), "utf8"));
   assert.match(settingsTabs, /@base-ui\/react\/tabs/);
   assert.match(settingsTabs, /useSearchParams\(/);
   assert.match(settingsTabs, /className="page-tabs"/);
+  assert.match(settingsTabs, /value="cli"/);
   assert.match(settingsTabs, /url\.searchParams\.set\("tab"/);
 
   const team = stripComments(readFileSync(join(COMP_DIR, "Team.tsx"), "utf8"));

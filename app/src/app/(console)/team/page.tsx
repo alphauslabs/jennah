@@ -5,15 +5,14 @@ import * as backend from "@/lib/backend";
 import { capabilitiesFor, type Capabilities } from "@/lib/perms";
 import Team from "@/components/Team";
 import ConsoleIdentitySync from "@/components/ConsoleIdentitySync";
+import InlineCopy from "@/components/InlineCopy";
 import { consoleExtensions } from "@/extensions";
 import { TableSkeleton } from "@/components/Skeletons";
 
 export const metadata: Metadata = { title: "Team" };
 export const dynamic = "force-dynamic";
 
-const MEMBER_COLS = ["Email", "Role", "Joined", ""];
-const INVITE_COLS = ["Email", "Role", "Invited", "Expires", ""];
-const ROLE_COLS = ["Name", "Permissions", "Access", "Updated", ""];
+const MEMBER_COLS = ["Member", "Role", "Joined", ""];
 
 export default async function TeamPage() {
   const { session, id } = await requireIdentity("/team");
@@ -36,13 +35,13 @@ export default async function TeamPage() {
       <header className="page-head">
         <h1>Team</h1>
         <p className="muted">
-          Members, invitations, roles, and trust settings for{" "}
+          Members, roles, verified domains, and approvers for{" "}
           <strong>{activeName || active || "your enterprise"}</strong>
-          {activeName && active ? <> (<code>{active}</code>)</> : null}.
+          {activeName && active ? <> (<InlineCopy value={active} label="enterprise ID" />)</> : null}.
         </p>
       </header>
 
-      <Suspense fallback={<TeamSkeleton caps={caps} />}>
+      <Suspense fallback={<TeamSkeleton />}>
         <TeamSection
           token={session.accessToken!}
           caps={caps}
@@ -118,29 +117,11 @@ async function TeamSection({
   );
 }
 
-// TeamSkeleton mirrors Team's card layout while its data streams in: the invite
-// and roles cards appear only for callers who can see them.
-function TeamSkeleton({ caps }: { caps: Capabilities }) {
+// TeamSkeleton mirrors the tabbed Team page while its data streams in.
+function TeamSkeleton() {
   return (
-    <div>
-      {caps.inviteMembers && (
-        <section className="card">
-          <h2>Invite a teammate</h2>
-          <TableSkeleton headers={INVITE_COLS} rows={2} colClass="invite-cols" />
-        </section>
-      )}
-      {caps.readMembers && (
-        <section className="card">
-          <h2>Members</h2>
-          <TableSkeleton headers={MEMBER_COLS} rows={3} colClass="member-cols" />
-        </section>
-      )}
-      {caps.readRoles && (
-        <section className="card">
-          <h2>Custom roles</h2>
-          <TableSkeleton headers={ROLE_COLS} rows={2} colClass="role-cols" />
-        </section>
-      )}
-    </div>
+    <section className="card">
+      <TableSkeleton headers={MEMBER_COLS} rows={3} colClass="member-cols" />
+    </section>
   );
 }

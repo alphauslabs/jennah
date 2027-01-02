@@ -12,7 +12,9 @@ import ConsoleIdentitySync from "@/components/ConsoleIdentitySync";
 import InlineCopy from "@/components/InlineCopy";
 import LocalTime from "@/components/LocalTime";
 import MemoryInspector from "@/components/MemoryInspector";
+import ScopeDetailTabs from "@/components/ScopeDetailTabs";
 import { TableSkeleton } from "@/components/Skeletons";
+import Tooltip from "@/components/Tooltip";
 
 const VOCAB_COLS = ["Class", "Description"];
 
@@ -70,15 +72,38 @@ export default async function SubjectDetailPage({
         <div className="page-head-row">
           <div>
             <h1>{scope?.scopeName || subjectId}</h1>
-            <p className="muted page-head-meta">
-              <InlineCopy value={subjectId} label="subject ID" />
-            </p>
+            <div className="muted page-head-meta ds-meta-strip">
+              <InlineCopy value={scope?.scopeId ?? subjectId} label="subject ID" />
+              {scope && (
+                <>
+                  <span className="ds-meta-sep" aria-hidden="true">·</span>
+                  <span className="ds-meta-item">{scopeKindLabel(scope.kind)}</span>
+                  <span className="ds-meta-sep" aria-hidden="true">·</span>
+                  <Tooltip content="Region is configured at creation and cannot be changed.">
+                    <span className="ds-meta-item">{scope.region || "default region"}</span>
+                  </Tooltip>
+                  {scope.createdAt && (
+                    <>
+                      <span className="ds-meta-sep" aria-hidden="true">·</span>
+                      <span className="ds-meta-item">
+                        Created <LocalTime iso={scope.createdAt} />
+                      </span>
+                    </>
+                  )}
+                </>
+              )}
+            </div>
           </div>
           {scope && (
             <div className="page-head-actions">
               <span className={`status status-${statusLabel(scope.status)}`}>
                 {statusLabel(scope.status)}
               </span>
+              {scope.statusDetail && (
+                <span className="muted" style={{ fontSize: 13 }}>
+                  {scope.statusDetail}
+                </span>
+              )}
             </div>
           )}
         </div>
@@ -112,89 +137,49 @@ export default async function SubjectDetailPage({
         </section>
       ) : (
         scope && (
-          <section className="card">
-            <h2>Details</h2>
-            {/* THE READ-BACK, and it is load-bearing rather than decorative: it is
-                what identifies the target of the destruction control at the bottom of
-                this page. Every value here comes from the platform's own response, so
-                a caller who arrived with a wrong-but-existing identifier can see that
-                it is the wrong one. */}
-            <div className="detail-grid">
-              <div className="detail-label">Kind</div>
-              <div>{scopeKindLabel(scope.kind)}</div>
-
-              <div className="detail-label">Status</div>
-              <div>
-                <span className={`status status-${statusLabel(scope.status)}`}>
-                  {statusLabel(scope.status)}
-                </span>
-                {scope.statusDetail && (
-                  <span className="muted" style={{ marginLeft: 8 }}>
-                    {scope.statusDetail}
-                  </span>
-                )}
-              </div>
-
-              <div className="detail-label">Subject ID</div>
-              <div>
-                <InlineCopy value={scope.scopeId} label="subject ID" />
-              </div>
-
-              <div className="detail-label">Name</div>
-              <div>{scope.scopeName || "-"}</div>
-
-              <div className="detail-label">Region</div>
-              <div>
-                {scope.region || "-"}
-                <span className="muted" style={{ marginLeft: 8, fontSize: 13 }}>
-                  (configured at creation)
-                </span>
-              </div>
-
-              <div className="detail-label">Created</div>
-              <div className="muted">
-                <LocalTime iso={scope.createdAt} />
-              </div>
-            </div>
-          </section>
-        )
-      )}
-
-      {scope && caps.readMemory && (
-        <>
-          <MemoryInspector scopeId={scope.scopeId} />
-          <p className="muted" style={{ marginTop: 12, fontSize: 13 }}>
-            Memory inspection is read-only. Memory entries can be updated or managed using the{" "}
-            <code>jnh</code> CLI and SDK.
-          </p>
-        </>
-      )}
-
-      {/* The scope-level vocabulary, read alongside the enterprise level so
-          "inherits" can name what is inherited. Streamed under <Suspense> so it
-          never blocks the details card or memory inspector from flushing. */}
-      {scope && (
-        <Suspense
-          fallback={
-            <section className="card">
-              <h2>Memory vocabulary</h2>
-              <TableSkeleton headers={VOCAB_COLS} rows={2} colClass="vocab-class-cols" />
-            </section>
-          }
-        >
-          <VocabularySection
-            token={session.accessToken!}
-            scopeId={scope.scopeId}
-            caps={caps}
+          <ScopeDetailTabs
+            memorySlot={
+              caps.readMemory ? (
+                <>
+                  <MemoryInspector scopeId={scope.scopeId} />
+                  <p className="muted" style={{ marginTop: 12, fontSize: 13 }}>
+                    Memory inspection is read-only. Memory entries can be updated or managed
+                    using the <code>jnh</code> CLI and SDK.
+                  </p>
+                </>
+              ) : undefined
+            }
+            vocabularySlot={
+              <Suspense
+                fallback={
+                  <section className="card">
+                    <h2>Memory vocabulary</h2>
+                    <TableSkeleton
+                      headers={VOCAB_COLS}
+                      rows={2}
+                      colClass="vocab-class-cols"
+                    />
+                  </section>
+                }
+              >
+                <VocabularySection
+                  token={session.accessToken!}
+                  scopeId={scope.scopeId}
+                  caps={caps}
+                />
+              </Suspense>
+            }
+            dangerSlot={
+              caps.deleteAgents ? (
+                <DestroyScope
+                  scopeId={scope.scopeId}
+                  kind={scope.kind}
+                  returnTo="/subjects"
+                />
+              ) : undefined
+            }
           />
-        </Suspense>
-      )}
-
-      {/* LAST ON THE PAGE, deliberately: erasing a person's memory is the only
-          irreversible control here, so nothing informational sits below it. The
-          agent page orders these the same way. */}
-      {scope && caps.deleteAgents && (
-        <DestroyScope scopeId={scope.scopeId} kind={scope.kind} returnTo="/subjects" />
+        )
       )}
     </>
   );

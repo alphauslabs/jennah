@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
+import { getConfig } from "@/lib/config";
 import { requireIdentity } from "@/lib/guard";
 import * as backend from "@/lib/backend";
 import { capabilitiesFor, type Capabilities } from "@/lib/perms";
 import ApiKeys from "@/components/ApiKeys";
+import CopyBlock from "@/components/CopyBlock";
 import EnterpriseName from "@/components/EnterpriseName";
 import InlineCopy from "@/components/InlineCopy";
 import EnterpriseSwitcher from "@/components/EnterpriseSwitcher";
@@ -20,6 +22,12 @@ export const dynamic = "force-dynamic";
 
 const KEY_COLS = ["Label", "Key", "Access", "Created", "Last used", "Status", ""];
 const VOCAB_COLS = ["Class", "Description"];
+const DEFAULT_SAAS_ENDPOINT = "https://jennah.alphaus.cloud";
+const INSTALL_BREW = "brew install flowerinthenight/tap/jnh";
+const INSTALL_UNIX =
+  "curl -fsSL https://raw.githubusercontent.com/alphauslabs/jennah/main/jnh/install.sh | bash";
+const INSTALL_WIN =
+  "irm https://raw.githubusercontent.com/alphauslabs/jennah/main/jnh/install.ps1 | iex";
 
 function providerLabel(p: string): string {
   return p.replace(/^PROVIDER_/, "").toLowerCase() || "unknown";
@@ -33,6 +41,20 @@ export default async function SettingsPage({
   const { session, id } = await requireIdentity("/settings");
   const { error } = await searchParams;
   const active = session.activeEnterpriseId || id.activeEnterpriseId;
+  const cfg = getConfig();
+  const loginParts = ["jnh login"];
+  if (cfg.backendPublicBaseURL !== DEFAULT_SAAS_ENDPOINT) {
+    loginParts.push(`--endpoint ${cfg.backendPublicBaseURL}`);
+  }
+  if (cfg.oidcEnabled) {
+    loginParts.push("--provider oidc");
+  }
+  const quickstartCmd = [
+    loginParts.join(" "),
+    "jnh whoami",
+    "jnh agents create my-agent",
+    "jnh agents list",
+  ].join("\n");
 
   // The rename control is gated on the settings.enterprise:update permission
   // (the backend enforces it too), resolved from the caller's effective
@@ -140,18 +162,44 @@ export default async function SettingsPage({
     </>
   );
 
+  const cliSlot = (
+    <section className="card">
+      <h2>Install the CLI</h2>
+      <p className="muted" style={{ marginTop: 0 }}>
+        Use the <code>jnh</code> command-line client to manage agent workspaces, commit
+        and query memory, manage datasets and subjects, and request approvals from your
+        terminal. Install it, then run{" "}
+        <code>jnh login [--provider google|github|microsoft|oidc]</code> (defaults to{" "}
+        <code>google</code>).
+      </p>
+
+      <h3>Homebrew (macOS / Linux)</h3>
+      <CopyBlock code={INSTALL_BREW} />
+
+      <h3>macOS / Linux</h3>
+      <CopyBlock code={INSTALL_UNIX} />
+
+      <h3>Windows (PowerShell)</h3>
+      <CopyBlock code={INSTALL_WIN} />
+
+      <h3>Then sign in and go</h3>
+      <CopyBlock code={quickstartCmd} />
+    </section>
+  );
+
   return (
     <>
       <ConsoleIdentitySync id={id} activeEnterprise={active} />
       <header className="page-head">
         <h1>Settings</h1>
-        <p className="muted">Your enterprise, account, API keys, and AI configuration.</p>
+        <p className="muted">Your enterprise, account, API keys, AI configuration, and CLI.</p>
       </header>
 
       <SettingsTabs
         generalSlot={generalSlot}
         keysSlot={keysSlot}
         aiSlot={aiSlot}
+        cliSlot={cliSlot}
       />
     </>
   );

@@ -6,9 +6,11 @@ import type { Capabilities } from "@/lib/perms";
 import Checkbox from "@/components/Checkbox";
 import LocalTime from "@/components/LocalTime";
 import ConfirmDialog from "@/components/ConfirmDialog";
+import DeleteIconButton from "@/components/DeleteIconButton";
 import FormDialog from "@/components/FormDialog";
 import SelectorReach from "@/components/SelectorReach";
 import Tooltip from "@/components/Tooltip";
+import { searchEscapeAction } from "@/lib/shortcuts";
 import { showToast } from "@/lib/toast";
 import {
   BLANKET_SELECTOR,
@@ -55,6 +57,16 @@ export default function Roles({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [dialogError, setDialogError] = useState<string | null>(null);
+  const [filter, setFilter] = useState("");
+
+  const needle = filter.trim().toLowerCase();
+  const shownRoles = needle
+    ? roles.filter(
+        (r) =>
+          r.name.toLowerCase().includes(needle) ||
+          r.permissions.some((p) => p.toLowerCase().includes(needle)),
+      )
+    : roles;
 
   // Group the catalog by its top-level group for a tidy checklist, each group's
   // permissions sorted by id. Memoized: the catalog is a fixed prop.
@@ -200,14 +212,41 @@ export default function Roles({
       )}
 
       <section className="card">
-        <div className="row" style={{ padding: 0, borderTop: 0, marginBottom: 12 }}>
-          <div>
-            <h2 style={{ margin: 0 }}>Custom roles</h2>
-            <p className="muted" style={{ margin: "4px 0 0" }}>
-              {canManage
-                ? "You can only grant permissions and resource access you hold yourself."
-                : "You can view roles but not change them."}
-            </p>
+        <div className="ds-list-head">
+          <div className="ds-search-bar">
+            <div className="ds-search-wrap">
+              <svg
+                className="ds-search-icon"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.75"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <circle cx="11" cy="11" r="7" />
+                <path d="M21 21l-4.35-4.35" />
+              </svg>
+              <input
+                className="input ds-search-input"
+                type="search"
+                aria-label="Filter custom roles"
+                value={filter}
+                onChange={(e) => setFilter(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key !== "Escape") return;
+                  e.preventDefault();
+                  if (searchEscapeAction(filter) === "clear") {
+                    setFilter("");
+                  } else {
+                    e.currentTarget.blur();
+                  }
+                }}
+                placeholder="Filter roles by name or permission…"
+                autoComplete="off"
+              />
+            </div>
           </div>
           {canManage && (
             <button className="btn primary small" type="button" disabled={busy} onClick={openCreate}>
@@ -215,6 +254,11 @@ export default function Roles({
             </button>
           )}
         </div>
+        <p className="muted team-card-sub">
+          {canManage
+            ? "Custom roles let you tailor permissions and resource selectors. You can only grant access you hold yourself."
+            : "You can view custom roles in this enterprise but not change them."}
+        </p>
 
         {canManage && editing && (
           <FormDialog
@@ -247,11 +291,25 @@ export default function Roles({
             Couldn&apos;t load roles. Try reloading the page.
           </p>
         ) : roles.length === 0 ? (
-          <p className="muted" style={{ marginBottom: 0 }}>
-            {canManage
-              ? "No custom roles yet. Create one to grant a tailored set of permissions."
-              : "No custom roles yet."}
-          </p>
+          <div className="ds-empty-panel">
+            <p style={{ margin: "0 0 6px" }}>
+              <strong>No custom roles yet</strong>
+            </p>
+            <p className="muted" style={{ margin: 0, fontSize: 13 }}>
+              {canManage
+                ? "Create a role to grant a tailored set of permissions and resource selectors."
+                : "Ask an admin to create custom roles if tailored permissions are needed."}
+            </p>
+          </div>
+        ) : shownRoles.length === 0 ? (
+          <div className="ds-no-match">
+            <p style={{ margin: "0 0 6px" }}>
+              No custom roles match <strong>&ldquo;{filter.trim()}&rdquo;</strong>.
+            </p>
+            <button className="btn small" type="button" onClick={() => setFilter("")}>
+              Clear filter
+            </button>
+          </div>
         ) : (
           <div className="table">
             <div className="table-head role-cols">
@@ -261,9 +319,11 @@ export default function Roles({
               <span>Updated</span>
               <span />
             </div>
-            {roles.map((r) => (
+            {shownRoles.map((r) => (
               <div className="table-row role-cols" key={r.roleId}>
-                <span title={r.roleId}>{r.name}</span>
+                <span title={r.roleId} style={{ fontWeight: 600 }}>
+                  {r.name}
+                </span>
                 <span>
                   <PermissionSummary ids={r.permissions} />
                 </span>
@@ -284,14 +344,11 @@ export default function Roles({
                       >
                         Edit
                       </button>
-                      <button
-                        className="btn danger small"
-                        type="button"
+                      <DeleteIconButton
+                        label={`Delete role "${r.name}"`}
                         onClick={() => remove(r)}
                         disabled={busy}
-                      >
-                        Delete
-                      </button>
+                      />
                     </>
                   )}
                 </span>

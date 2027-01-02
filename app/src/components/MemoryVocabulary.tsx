@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react";
 import ConfirmDialog from "@/components/ConfirmDialog";
+import DeleteIconButton from "@/components/DeleteIconButton";
 import {
   diffVocabulary,
   signatureLabel,
@@ -411,16 +412,13 @@ function VocabularyEditor({
             placeholder="what this class means"
             onChange={(e) => setClass(i, { description: e.target.value })}
           />
-          <button
-            className="btn danger small"
-            type="button"
+          <DeleteIconButton
+            label={`Remove class ${c.name || i + 1}`}
             onClick={() => {
               setClassKeys((ks) => ks.filter((_, j) => j !== i));
               setDraft({ ...draft, entityClasses: draft.entityClasses.filter((_, j) => j !== i) });
             }}
-          >
-            Remove
-          </button>
+          />
         </div>
       ))}
       <button
@@ -454,16 +452,13 @@ function VocabularyEditor({
             placeholder="what this relation means"
             onChange={(e) => setRelation(i, { description: e.target.value })}
           />
-          <button
-            className="btn danger small"
-            type="button"
+          <DeleteIconButton
+            label={`Remove relation ${r.name || i + 1}`}
             onClick={() => {
               setRelationKeys((ks) => ks.filter((_, j) => j !== i));
               setDraft({ ...draft, relationTypes: draft.relationTypes.filter((_, j) => j !== i) });
             }}
-          >
-            Remove
-          </button>
+          />
         </div>
       ))}
       <button

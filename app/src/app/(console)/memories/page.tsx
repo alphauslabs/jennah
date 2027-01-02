@@ -1,12 +1,11 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { getConfig } from "@/lib/config";
+import Link from "next/link";
 import { requireIdentity } from "@/lib/guard";
 import * as backend from "@/lib/backend";
 import { capabilitiesFor, type Capabilities } from "@/lib/perms";
 import Agents from "@/components/Agents";
 import ConsoleIdentitySync from "@/components/ConsoleIdentitySync";
-import CopyBlock from "@/components/CopyBlock";
 import CreateAgent from "@/components/CreateAgent";
 import { TableSkeleton } from "@/components/Skeletons";
 import { parsePageSize } from "@/lib/paging";
@@ -14,14 +13,7 @@ import { parsePageSize } from "@/lib/paging";
 export const metadata: Metadata = { title: "Agent memory" };
 export const dynamic = "force-dynamic";
 
-const DEFAULT_SAAS_ENDPOINT = "https://jennah.alphaus.cloud";
-const INSTALL_BREW = "brew install flowerinthenight/tap/jnh";
-const INSTALL_UNIX =
-  "curl -fsSL https://raw.githubusercontent.com/alphauslabs/jennah/main/jnh/install.sh | bash";
-const INSTALL_WIN =
-  "irm https://raw.githubusercontent.com/alphauslabs/jennah/main/jnh/install.ps1 | iex";
-
-const AGENT_COLS = ["Instance", "Name", "Region", "Status", "Created"];
+const AGENT_COLS = ["Instance", "Name", "Region", "Status"];
 
 // The first page of the list is read at the `size` query parameter (see
 // @/lib/paging). The platform's agent listing is keyset-paged, and continuations
@@ -34,20 +26,6 @@ export default async function AgentsPage({
   const pageSize = parsePageSize((await searchParams).size);
   const { session, id } = await requireIdentity("/memories");
   const active = session.activeEnterpriseId || id.activeEnterpriseId;
-  const cfg = getConfig();
-  const loginParts = ["jnh login"];
-  if (cfg.backendPublicBaseURL !== DEFAULT_SAAS_ENDPOINT) {
-    loginParts.push(`--endpoint ${cfg.backendPublicBaseURL}`);
-  }
-  if (cfg.oidcEnabled) {
-    loginParts.push("--provider oidc");
-  }
-  const quickstartCmd = [
-    loginParts.join(" "),
-    "jnh whoami",
-    "jnh agents create my-agent",
-    "jnh agents list",
-  ].join("\n");
 
   // Capabilities are resolved from the caller's effective permissions in the
   // active enterprise (delivered on whoami), falling back to the built-in role
@@ -56,10 +34,10 @@ export default async function AgentsPage({
   const membership = id.memberships.find((m) => m.enterpriseId === active);
   const caps = capabilitiesFor(id.permissions, membership?.role ?? "ROLE_MEMBER");
 
-  // The shell and both section frames render immediately from the identity we
-  // already have; the agents list (a NAM-region round trip from wherever this
-  // runs) streams in via <Suspense>, so clicking into this page is never gated
-  // on that call. The CLI section below is fully static.
+  // The shell and section frame render immediately from the identity we already
+  // have; the agents list (a NAM-region round trip from wherever this runs)
+  // streams in via <Suspense>, so clicking into this page is never gated on that
+  // call.
   return (
     <>
       <ConsoleIdentitySync id={id} activeEnterprise={active} />
@@ -69,33 +47,9 @@ export default async function AgentsPage({
       </header>
 
       <section className="card">
-        <h2>Agent workspaces</h2>
         <Suspense fallback={<TableSkeleton headers={AGENT_COLS} rows={3} />}>
           <AgentsSection token={session.accessToken!} caps={caps} pageSize={pageSize} />
         </Suspense>
-      </section>
-
-      <section className="card">
-        <h2>Install the CLI</h2>
-        <p className="muted" style={{ marginTop: 0 }}>
-          Manage agent workspaces right here in the console, or use the <code>jnh</code>{" "}
-          command-line client to create them, commit and query
-          memory, manage datasets, and request approvals from your terminal.
-          Install it, then run <code>jnh login [--provider google|github|microsoft|oidc]</code> (defaults to{" "}
-          <code>google</code>).
-        </p>
-
-        <h3>Homebrew (macOS / Linux)</h3>
-        <CopyBlock code={INSTALL_BREW} />
-
-        <h3>macOS / Linux</h3>
-        <CopyBlock code={INSTALL_UNIX} />
-
-        <h3>Windows (PowerShell)</h3>
-        <CopyBlock code={INSTALL_WIN} />
-
-        <h3>Then sign in and go</h3>
-        <CopyBlock code={quickstartCmd} />
       </section>
     </>
   );
@@ -149,43 +103,69 @@ async function AgentsSection({
     defaultRegion = backend.defaultLocationFor(regions, "agents");
   }
 
+  const createButton =
+    caps.readAgents && caps.createAgents && !agentsError ? (
+      <CreateAgent regions={regions} defaultRegion={defaultRegion} inline />
+    ) : null;
+
+  if (!caps.readAgents) {
+    return (
+      <p className="muted" style={{ margin: 0 }}>
+        You don&apos;t have permission to view agent workspaces.
+      </p>
+    );
+  }
+  if (trialEnded) {
+    return (
+      <p className="muted" style={{ margin: 0 }}>
+        Your free trial has ended, so agent workspaces can&apos;t be listed.
+        Nothing was deleted. See the notice above to continue on a paid plan.
+      </p>
+    );
+  }
+  if (agentsError) {
+    return (
+      <p className="muted" style={{ margin: 0 }}>
+        Agent workspaces are temporarily unavailable. Please try again later.
+      </p>
+    );
+  }
+  if (page.agents.length === 0) {
+    return (
+      <>
+        {createButton && (
+          <div className="ds-list-head" style={{ justifyContent: "flex-end" }}>
+            {createButton}
+          </div>
+        )}
+        <div className="ds-empty-panel">
+          <p style={{ margin: "0 0 6px" }}>
+            <strong>No agent workspaces yet</strong>
+          </p>
+          <p className="muted" style={{ margin: 0, fontSize: 13 }}>
+            Create one using <strong>New agent workspace</strong> above, or use the{" "}
+            <Link href="/settings?tab=cli">
+              <code>jnh</code> CLI
+            </Link>{" "}
+            with <code>jnh agents create &lt;id&gt;</code>. New here? Try the{" "}
+            <a href="https://getjennah.alphaus.cloud/docs/">Getting started</a> guide or{" "}
+            <a href="https://getjennah.alphaus.cloud/docs/demo-agents/">demo agents</a>.
+          </p>
+        </div>
+      </>
+    );
+  }
+
   return (
-    <>
-      {caps.readAgents && caps.createAgents && !agentsError && (
-        <CreateAgent regions={regions} defaultRegion={defaultRegion} />
-      )}
-      {!caps.readAgents ? (
-        <p className="muted" style={{ marginBottom: 0 }}>
-          You don&apos;t have permission to view agent workspaces.
-        </p>
-      ) : trialEnded ? (
-        <p className="muted" style={{ marginBottom: 0 }}>
-          Your free trial has ended, so agent workspaces can&apos;t be listed.
-          Nothing was deleted. See the notice above to continue on a paid plan.
-        </p>
-      ) : agentsError ? (
-        <p className="muted" style={{ marginBottom: 0 }}>
-          Agent workspaces are temporarily unavailable. Please try again later.
-        </p>
-      ) : page.agents.length === 0 ? (
-        <p className="muted" style={{ marginBottom: 0 }}>
-          No agent workspaces yet. Create one above, or use the CLI below with{" "}
-          <code>jnh agents create &lt;id&gt;</code>. New here? Try the{" "}
-          <a href="https://getjennah.alphaus.cloud/docs/">Getting started</a> guide,
-          or explore some of the{" "}
-          <a href="https://getjennah.alphaus.cloud/docs/demo-agents/">demo agents</a>.
-        </p>
-      ) : (
-        // Keyed on the size so a change restarts the walk: the loaded rows and the
-        // continuation token belong to the previous size's keyset.
-        <Agents
-          key={pageSize}
-          pageSize={pageSize}
-          initialAgents={page.agents}
-          initialPageToken={page.nextPageToken}
-          locations={regions}
-        />
-      )}
-    </>
+    // Keyed on the size so a change restarts the walk: the loaded rows and the
+    // continuation token belong to the previous size's keyset.
+    <Agents
+      key={pageSize}
+      pageSize={pageSize}
+      initialAgents={page.agents}
+      initialPageToken={page.nextPageToken}
+      locations={regions}
+      createAction={createButton}
+    />
   );
 }

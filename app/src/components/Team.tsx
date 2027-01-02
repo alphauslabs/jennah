@@ -15,8 +15,10 @@ import type {
 } from "@/lib/backend";
 import type { Capabilities } from "@/lib/perms";
 import { roleLabel } from "@/lib/format";
+import { searchEscapeAction } from "@/lib/shortcuts";
 import LocalTime from "@/components/LocalTime";
 import ConfirmDialog from "@/components/ConfirmDialog";
+import DeleteIconButton from "@/components/DeleteIconButton";
 import Select, { type SelectOptionGroup } from "@/components/Select";
 import Tooltip from "@/components/Tooltip";
 import FormDialog from "@/components/FormDialog";
@@ -97,6 +99,18 @@ export default function Team({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [newToken, setNewToken] = useState<string | null>(null);
+  const [memberFilter, setMemberFilter] = useState("");
+
+  const memberNeedle = memberFilter.trim().toLowerCase();
+  const shownMembers = memberNeedle
+    ? members.filter((m) => {
+        const label = memberRoleLabel(m, roles).toLowerCase();
+        return (
+          (m.email || "").toLowerCase().includes(memberNeedle) ||
+          label.includes(memberNeedle)
+        );
+      })
+    : members;
 
   function selectTab(next: TeamTab) {
     setTab(next);
@@ -329,8 +343,8 @@ export default function Team({
           <div className="page-tabs-bar">
             <Tabs.List className="page-tabs" aria-label="Team sections">
               <Tabs.Tab value="members" className="page-tab">
-                Members &amp; invites
-                <span className="page-tab-count">{members.length + invites.length}</span>
+                Members
+                <span className="page-tab-count">{members.length}</span>
               </Tabs.Tab>
               {caps.readRoles && (
                 <Tabs.Tab value="roles" className="page-tab">
@@ -355,20 +369,6 @@ export default function Team({
         )}
 
         <Tabs.Panel value="members" keepMounted>
-      {caps.inviteMembers && (
-        <section className="card">
-          <div className="gw-card-head">
-            <h2>Invitations</h2>
-            <button className="btn primary small" type="button" disabled={busy} onClick={openInvite}>
-              Invite teammate
-            </button>
-          </div>
-          <p className="muted" style={{ marginTop: 0 }}>
-            An invite is accepted by the recipient while signed in. The link is a
-            one-time token, shown once after creation. We don&apos;t email it for you; copy
-            and share it directly.
-          </p>
-
           {newToken && (
             <SecretDialog
               title="Your invite link"
@@ -377,10 +377,10 @@ export default function Team({
             />
           )}
 
-          {inviteOpen && (
+          {caps.inviteMembers && inviteOpen && (
             <FormDialog
               title="Invite a teammate"
-              subtitle="Creates a one-time invite link shown once after creation. Copy and share it directly."
+              subtitle="Creates a one-time invite link shown once after creation. We don't email it for you — copy and share it directly."
               busy={busy}
               onClose={closeInvite}
             >
@@ -429,174 +429,251 @@ export default function Team({
             </FormDialog>
           )}
 
-          <h3 style={{ marginBottom: 8 }}>Pending invitations</h3>
-          {invitesError ? (
-            <p className="muted" style={{ marginBottom: 0 }}>
-              Couldn&apos;t load invitations. Try reloading the page.
-            </p>
-          ) : invites.length === 0 ? (
-            <p className="muted" style={{ marginBottom: 0 }}>
-              No pending invitations.
-            </p>
-          ) : (
-            <div className="table">
-              <div className="table-head invite-cols">
-                <span>Email</span>
-                <span>Role</span>
-                <span>Invited</span>
-                <span>Expires</span>
-                <span />
-              </div>
-              {invites.map((i) => (
-                <div className="table-row invite-cols" key={i.invitationId}>
-                  <span>{i.email}</span>
-                  <span>{roleLabel(i.role)}</span>
-                  <span className="muted">
-                    <LocalTime iso={i.createdAt} />
-                  </span>
-                  <span className="muted">
-                    <LocalTime iso={i.expiresAt} />
-                  </span>
-                  <span style={{ textAlign: "right" }}>
-                    <button
-                      className="btn danger small"
-                      type="button"
-                      onClick={() => revokeInvite(i.invitationId)}
-                      disabled={busy}
+          <section className="card">
+            <div className="ds-list-head">
+              {caps.readMembers && (
+                <div className="ds-search-bar">
+                  <div className="ds-search-wrap">
+                    <svg
+                      className="ds-search-icon"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.75"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
                     >
-                      Revoke
-                    </button>
-                  </span>
+                      <circle cx="11" cy="11" r="7" />
+                      <path d="M21 21l-4.35-4.35" />
+                    </svg>
+                    <input
+                      className="input ds-search-input"
+                      type="search"
+                      aria-label="Filter members"
+                      value={memberFilter}
+                      onChange={(e) => setMemberFilter(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key !== "Escape") return;
+                        e.preventDefault();
+                        if (searchEscapeAction(memberFilter) === "clear") {
+                          setMemberFilter("");
+                        } else {
+                          e.currentTarget.blur();
+                        }
+                      }}
+                      placeholder="Filter members by email or role…"
+                      autoComplete="off"
+                    />
+                  </div>
                 </div>
-              ))}
+              )}
+              {caps.inviteMembers && (
+                <button
+                  className="btn primary small"
+                  type="button"
+                  disabled={busy}
+                  onClick={openInvite}
+                >
+                  Invite teammate
+                </button>
+              )}
             </div>
-          )}
-        </section>
-      )}
 
-      <section className="card">
-        <h2>Members</h2>
-        {!caps.readMembers ? (
-          <p className="muted" style={{ marginBottom: 0 }}>
-            You don&apos;t have permission to view members.
-          </p>
-        ) : membersError ? (
-          <p className="muted" style={{ marginBottom: 0 }}>
-            Couldn&apos;t load members. Try reloading the page.
-          </p>
-        ) : members.length === 0 ? (
-          <p className="muted" style={{ marginBottom: 0 }}>
-            No members yet.
-          </p>
-        ) : (
-          <div className="table">
-            <div className="table-head member-cols">
-              <span>Email</span>
-              <span>Role</span>
-              <span>Joined</span>
-              <span />
-            </div>
-            {members.map((m) => {
-              const isRoot = m.role === "ROLE_ROOT";
-              const isSelf = m.userId === selfUserId;
-              // Owner and the caller's own row are not manageable here (the
-              // single owner is fixed; self-management avoids foot-guns).
-              const manageable = caps.manageMembers && !isRoot && !isSelf;
-              return (
-                <div className="table-row member-cols" key={m.userId}>
-                  <span title={m.userId}>
-                    {m.email || "-"}
-                    {isSelf && <span className="muted"> (you)</span>}
-                  </span>
-                  <span>
-                    {manageable ? (
-                      (() => {
-                        const roleGroups: SelectOptionGroup[] = [
-                          {
-                            label: "Built-in",
-                            options: [
-                              { value: "b:ROLE_MEMBER", label: "Member" },
-                              { value: "b:ROLE_ADMIN", label: "Admin" },
-                            ],
-                          },
-                        ];
-                        const customOpts = roles.map((r) => ({
-                          value: `c:${r.roleId}`,
-                          label: r.name,
-                        }));
-                        // Keep the current custom role selectable even if it's
-                        // missing from the list (e.g. it failed to load).
-                        if (
-                          m.customRoleId &&
-                          !roles.some((r) => r.roleId === m.customRoleId)
-                        ) {
-                          customOpts.push({
-                            value: `c:${m.customRoleId}`,
-                            label: m.customRoleId,
-                          });
-                        }
-                        if (customOpts.length > 0) {
-                          roleGroups.push({
-                            label: "Custom roles",
-                            options: customOpts,
-                          });
-                        }
-                        return (
-                          <Select
-                            size="small"
-                            aria-label={`Role for ${m.email || m.userId}`}
-                            value={roleValue(m)}
-                            onChange={(v) => changeRole(m.userId, v)}
-                            disabled={busy}
-                            groups={roleGroups}
-                            style={{ maxWidth: 180 }}
-                          />
-                        );
-                      })()
-                    ) : (
-                      <span className={`status status-raw ${isRoot ? "status-active" : ""}`}>
-                        {memberRoleLabel(m, roles)}
-                      </span>
-                    )}
-                  </span>
-                  <span className="muted">
-                    <LocalTime iso={m.joinedAt} />
-                  </span>
-                  {/* Flex, not a plain span: `.table-row span` clips with
-                      text-overflow, which renders a stray "..." over the buttons
-                      once this cell holds more than one. Matches Roles.tsx. */}
-                  <span style={{ textAlign: "right", display: "flex", gap: 8, justifyContent: "flex-end" }}>
-                    {selfIsRoot && !isRoot && !isSelf && (
-                      <Tooltip content="Make this member the owner; you become an admin">
-                        <span className="tooltip-trigger-wrap" tabIndex={busy ? 0 : undefined}>
-                          <button
-                            className="btn small"
-                            type="button"
-                            onClick={() => transferOwnership(m.userId, m.email || "this member")}
-                            disabled={busy}
-                          >
-                            Make owner
-                          </button>
-                        </span>
-                      </Tooltip>
-                    )}
-                    {manageable && (
-                      <button
-                        className="btn danger small"
-                        type="button"
-                        onClick={() => remove(m.userId, m.email || "this member")}
-                        disabled={busy}
-                      >
-                        Remove
-                      </button>
-                    )}
-                  </span>
+            {!caps.readMembers ? (
+              <p className="muted" style={{ margin: 0 }}>
+                You don&apos;t have permission to view members.
+              </p>
+            ) : membersError ? (
+              <p className="muted" style={{ margin: 0 }}>
+                Couldn&apos;t load members. Try reloading the page.
+              </p>
+            ) : members.length === 0 ? (
+              <div className="ds-empty-panel">
+                <p style={{ margin: "0 0 6px" }}>
+                  <strong>No members yet</strong>
+                </p>
+                <p className="muted" style={{ margin: 0, fontSize: 13 }}>
+                  {caps.inviteMembers
+                    ? "Use Invite teammate above to create a one-time invite link."
+                    : "Ask an enterprise admin to invite teammates."}
+                </p>
+              </div>
+            ) : shownMembers.length === 0 ? (
+              <div className="ds-no-match">
+                <p style={{ margin: "0 0 6px" }}>
+                  No members match <strong>&ldquo;{memberFilter.trim()}&rdquo;</strong>.
+                </p>
+                <button
+                  className="btn small"
+                  type="button"
+                  onClick={() => setMemberFilter("")}
+                >
+                  Clear filter
+                </button>
+              </div>
+            ) : (
+              <div className="table">
+                <div className="table-head member-cols">
+                  <span>Member</span>
+                  <span>Role</span>
+                  <span>Joined</span>
+                  <span />
                 </div>
-              );
-            })}
-          </div>
-        )}
-      </section>
+                {shownMembers.map((m) => {
+                  const isRoot = m.role === "ROLE_ROOT";
+                  const isSelf = m.userId === selfUserId;
+                  // Owner and the caller's own row are not manageable here (the
+                  // single owner is fixed; self-management avoids foot-guns).
+                  const manageable = caps.manageMembers && !isRoot && !isSelf;
+                  const initial = (m.email || "?").trim().charAt(0).toUpperCase();
+                  return (
+                    <div className="table-row member-cols" key={m.userId}>
+                      <span className="team-member-cell" title={m.email || m.userId}>
+                        <span className="team-avatar" aria-hidden="true">
+                          {initial}
+                        </span>
+                        <span className="team-member-email">{m.email || "-"}</span>
+                        {isSelf && <span className="tag">You</span>}
+                      </span>
+                      <span style={{ overflow: "visible" }}>
+                        {manageable ? (
+                          (() => {
+                            const roleGroups: SelectOptionGroup[] = [
+                              {
+                                label: "Built-in",
+                                options: [
+                                  { value: "b:ROLE_MEMBER", label: "Member" },
+                                  { value: "b:ROLE_ADMIN", label: "Admin" },
+                                ],
+                              },
+                            ];
+                            const customOpts = roles.map((r) => ({
+                              value: `c:${r.roleId}`,
+                              label: r.name,
+                            }));
+                            // Keep the current custom role selectable even if it's
+                            // missing from the list (e.g. it failed to load).
+                            if (
+                              m.customRoleId &&
+                              !roles.some((r) => r.roleId === m.customRoleId)
+                            ) {
+                              customOpts.push({
+                                value: `c:${m.customRoleId}`,
+                                label: m.customRoleId,
+                              });
+                            }
+                            if (customOpts.length > 0) {
+                              roleGroups.push({
+                                label: "Custom roles",
+                                options: customOpts,
+                              });
+                            }
+                            return (
+                              <Select
+                                size="small"
+                                aria-label={`Role for ${m.email || m.userId}`}
+                                value={roleValue(m)}
+                                onChange={(v) => changeRole(m.userId, v)}
+                                disabled={busy}
+                                groups={roleGroups}
+                                style={{ maxWidth: 180 }}
+                              />
+                            );
+                          })()
+                        ) : (
+                          <span className={`status status-raw ${isRoot ? "status-active" : ""}`}>
+                            {memberRoleLabel(m, roles)}
+                          </span>
+                        )}
+                      </span>
+                      <span className="muted">
+                        <LocalTime iso={m.joinedAt} />
+                      </span>
+                      {/* Flex, not a plain span: `.table-row span` clips with
+                          text-overflow, which renders a stray "..." over the buttons
+                          once this cell holds more than one. Matches Roles.tsx. */}
+                      <span style={{ textAlign: "right", display: "flex", gap: 8, justifyContent: "flex-end" }}>
+                        {selfIsRoot && !isRoot && !isSelf && (
+                          <Tooltip content="Make this member the owner; you become an admin">
+                            <span className="tooltip-trigger-wrap" tabIndex={busy ? 0 : undefined}>
+                              <button
+                                className="btn small"
+                                type="button"
+                                onClick={() => transferOwnership(m.userId, m.email || "this member")}
+                                disabled={busy}
+                              >
+                                Make owner
+                              </button>
+                            </span>
+                          </Tooltip>
+                        )}
+                        {manageable && (
+                          <DeleteIconButton
+                            label={`Remove ${m.email || "member"}`}
+                            onClick={() => remove(m.userId, m.email || "this member")}
+                            disabled={busy}
+                          />
+                        )}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+
+          {caps.inviteMembers && (invites.length > 0 || invitesError) && (
+            <section className="card">
+              <div className="gw-card-head">
+                <div style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+                  <h2 style={{ margin: 0 }}>Pending invitations</h2>
+                  {!invitesError && (
+                    <span className="page-tab-count">{invites.length}</span>
+                  )}
+                </div>
+              </div>
+              <p className="muted team-card-sub">
+                One-time invite links are shown once at creation and accepted while signed in.
+              </p>
+              {invitesError ? (
+                <p className="muted" style={{ marginBottom: 0 }}>
+                  Couldn&apos;t load invitations. Try reloading the page.
+                </p>
+              ) : (
+                <div className="table">
+                  <div className="table-head invite-cols">
+                    <span>Email</span>
+                    <span>Role</span>
+                    <span>Invited</span>
+                    <span>Expires</span>
+                    <span />
+                  </div>
+                  {invites.map((i) => (
+                    <div className="table-row invite-cols" key={i.invitationId}>
+                      <span>{i.email}</span>
+                      <span>
+                        <span className="status status-raw">{roleLabel(i.role)}</span>
+                      </span>
+                      <span className="muted">
+                        <LocalTime iso={i.createdAt} />
+                      </span>
+                      <span className="muted">
+                        <LocalTime iso={i.expiresAt} />
+                      </span>
+                      <span style={{ textAlign: "right", display: "flex", justifyContent: "flex-end" }}>
+                        <DeleteIconButton
+                          label={`Revoke invitation for ${i.email}`}
+                          onClick={() => revokeInvite(i.invitationId)}
+                          disabled={busy}
+                        />
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+          )}
         </Tabs.Panel>
 
       {caps.readRoles && (
