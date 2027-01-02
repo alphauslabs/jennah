@@ -161,7 +161,7 @@ test("Gateway Overview and Users tables right-align numeric columns and format c
   assert.match(usersSrc, /function toggleExpandAll\(\)/);
   assert.match(usersSrc, /allPageExpanded \? "Collapse all" : "Expand all"/);
   assert.match(usersSrc, /partitionUserSources\(u\.sources\)/);
-  assert.match(usersSrc, /partitionUserSources\(drawerUser\.sources\)\.ordered/);
+  assert.match(usersSrc, /partitionUserSources\(displayDrawerUser\.sources\)\.ordered/);
   assert.match(CSS, /\.gw-user-keys\s*\{/);
   assert.match(CSS, /\.gw-key-chip\s*\{/);
   for (const label of ["Requests", "Input tokens", "Output tokens", "Cache tokens", "% spend", "Estimated USD"]) {

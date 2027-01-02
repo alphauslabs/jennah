@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import type { CustomRole, Permission } from "@/lib/backend";
 import type { Capabilities } from "@/lib/perms";
+import Checkbox from "@/components/Checkbox";
 import LocalTime from "@/components/LocalTime";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import FormDialog from "@/components/FormDialog";
@@ -367,10 +368,9 @@ function RoleEditor({
               <legend>{g.group}</legend>
               {g.perms.map((p) => (
                 <label className="perm-item" key={p.id} title={p.id}>
-                  <input
-                    type="checkbox"
+                  <Checkbox
                     checked={editing.perms.has(p.id)}
-                    onChange={(e) => toggle(p.id, e.target.checked)}
+                    onCheckedChange={(next) => toggle(p.id, next)}
                   />
                   <span>
                     {p.resource}:{p.action}

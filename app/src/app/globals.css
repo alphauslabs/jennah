@@ -1383,7 +1383,7 @@ a:focus-visible {
 
 /* The scope picker: a full-row block inside the key form, so the checkbox grid gets
    the width it needs and the submit button falls to its own row beneath it. Collapsed
-   by default (a <details>), because an unscoped key is the common case and the
+   by default (Base UI Collapsible), because an unscoped key is the common case and the
    catalog is a few dozen checkboxes. */
 .key-create .key-scopes {
   flex: 1 0 100%;
@@ -1392,15 +1392,52 @@ a:focus-visible {
   padding: 10px 12px;
 }
 
-.key-scopes > summary {
-  cursor: pointer;
+.key-scopes-trigger {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--fg);
+  text-align: left;
+  font: inherit;
   font-size: 13px;
   font-weight: 600;
+  cursor: pointer;
 }
 
-/* Only while open: the summary line alone needs no gap under it. */
-.key-scopes[open] > summary {
-  margin-bottom: 8px;
+.key-scopes-trigger:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+  border-radius: 4px;
+}
+
+.key-scopes-chevron {
+  flex-shrink: 0;
+  color: var(--muted);
+  transition: transform 160ms ease;
+}
+
+.key-scopes-trigger[data-panel-open] .key-scopes-chevron {
+  transform: rotate(90deg);
+}
+
+.key-scopes-panel {
+  height: var(--collapsible-panel-height);
+  overflow: hidden;
+  transition: height 180ms ease, opacity 160ms ease;
+}
+
+.key-scopes-panel[data-starting-style],
+.key-scopes-panel[data-ending-style] {
+  height: 0;
+  opacity: 0;
+}
+
+.key-scopes-body {
+  padding-top: 8px;
 }
 
 .key-scopes p {
@@ -4397,21 +4434,22 @@ a.catalog-card:hover {
   inset: 0;
   z-index: 60;
   background: var(--drawer-backdrop);
+  transition: opacity 180ms ease;
+}
+.gw-users-drawer-backdrop[data-starting-style],
+.gw-users-drawer-backdrop[data-ending-style] {
+  opacity: 0;
+}
+.gw-users-drawer-viewport {
+  position: fixed;
+  inset: 0;
+  z-index: 61;
   display: flex;
   justify-content: flex-end;
+  pointer-events: none;
 }
-@keyframes drawer-in {
-  from {
-    opacity: 0;
-    transform: translateX(16px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-
 .gw-users-drawer {
+  pointer-events: auto;
   width: min(640px, 95vw);
   height: 100%;
   overflow-y: auto;
@@ -4419,7 +4457,12 @@ a.catalog-card:hover {
   border-left: 1px solid var(--border);
   padding: 20px;
   box-shadow: var(--shadow-drawer);
-  animation: drawer-in 160ms ease-out;
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease;
+}
+.gw-users-drawer[data-starting-style],
+.gw-users-drawer[data-ending-style] {
+  opacity: 0;
+  transform: translateX(24px);
 }
 .gw-users-drawer-head {
   display: flex;
@@ -5067,6 +5110,116 @@ a.catalog-card:hover {
   text-overflow: ellipsis;
 }
 
+/* ── Base UI Checkbox & Switch ─────────────────────────────────────────── */
+.ui-control-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.ui-control-label:has([data-disabled]),
+.perm-item:has([data-disabled]) {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.ui-checkbox {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border-radius: 4px;
+  border: 1.5px solid var(--border-strong);
+  background: var(--input-bg);
+  color: var(--accent-ink);
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.ui-checkbox:hover:not([data-disabled]) {
+  border-color: var(--accent);
+}
+
+.ui-checkbox[data-checked] {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+.ui-checkbox:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.ui-checkbox[data-disabled] {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.ui-checkbox-indicator {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: opacity 120ms ease, transform 140ms ease;
+}
+
+.ui-checkbox-indicator[data-unchecked] {
+  opacity: 0;
+  transform: scale(0.75);
+}
+
+.ui-switch {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  width: 34px;
+  height: 20px;
+  padding: 2px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  cursor: pointer;
+  transition: background-color 160ms ease, border-color 160ms ease;
+}
+
+.ui-switch:hover:not([data-disabled]) {
+  border-color: var(--accent);
+}
+
+.ui-switch[data-checked] {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+.ui-switch:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.ui-switch[data-disabled] {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.ui-switch-thumb {
+  display: block;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--muted);
+  transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1), background-color 160ms ease;
+}
+
+.ui-switch[data-checked] .ui-switch-thumb {
+  transform: translateX(14px);
+  background: var(--accent-ink);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .btn,
   .input,
@@ -5076,7 +5229,15 @@ a.catalog-card:hover {
   .select-icon,
   .mem-tab-indicator,
   .toast,
-  .toast-content {
+  .toast-content,
+  .gw-users-drawer-backdrop,
+  .gw-users-drawer,
+  .ui-checkbox,
+  .ui-checkbox-indicator,
+  .ui-switch,
+  .ui-switch-thumb,
+  .key-scopes-chevron,
+  .key-scopes-panel {
     transition: none;
   }
   .dialog-backdrop,
@@ -5085,8 +5246,7 @@ a.catalog-card:hover {
   .cmd-dialog,
   .tooltip-popup,
   .gw-range-popover,
-  .select-popup,
-  .gw-users-drawer {
+  .select-popup {
     animation: none;
   }
 }

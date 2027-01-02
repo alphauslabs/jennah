@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import Checkbox from "@/components/Checkbox";
 import CopyBlock from "@/components/CopyBlock";
 import SecretDialog from "@/components/SecretDialog";
 import Select from "@/components/Select";
@@ -122,12 +123,11 @@ export default function ConnectMcp({ agentId = "" }: { agentId?: string }) {
             value={datasets}
             onChange={(e) => setDatasets(e.target.value)}
           />
-          <label className="mcp-connect-label" htmlFor="mcp-gateway-read" style={{ display: "flex", gap: 8, alignItems: "center" }}>
-            <input
+          <label className="mcp-connect-label ui-control-label" htmlFor="mcp-gateway-read">
+            <Checkbox
               id="mcp-gateway-read"
-              type="checkbox"
               checked={gatewayRead}
-              onChange={(e) => setGatewayRead(e.target.checked)}
+              onCheckedChange={setGatewayRead}
             />
             <span>
               <strong>Read Agent Gateway</strong>{" "}

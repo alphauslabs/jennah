@@ -1,8 +1,10 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { Collapsible } from "@base-ui/react/collapsible";
 import type { ApiKey, Permission } from "@/lib/backend";
 import type { Capabilities } from "@/lib/perms";
+import Checkbox from "@/components/Checkbox";
 import LocalTime from "@/components/LocalTime";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import FormDialog from "@/components/FormDialog";
@@ -453,77 +455,96 @@ function ScopePicker({
   }
 
   return (
-    <details className="key-scopes">
-      <summary>
-        Permissions{" "}
-        <span className="muted">
-          {selected.size === 0
-            ? "· default (member permissions)"
-            : `· ${selected.size} selected (replaces default)`}
+    <Collapsible.Root className="key-scopes">
+      <Collapsible.Trigger type="button" className="key-scopes-trigger">
+        <svg
+          className="key-scopes-chevron"
+          viewBox="0 0 12 12"
+          width="12"
+          height="12"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.75"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M4.25 2.5L7.75 6L4.25 9.5" />
+        </svg>
+        <span>
+          Permissions{" "}
+          <span className="muted">
+            {selected.size === 0
+              ? "· default (member permissions)"
+              : `· ${selected.size} selected (replaces default)`}
+          </span>
         </span>
-      </summary>
-      {catalogEmpty ? (
-        <p className="muted">
-          Could not load the permission catalog. Newly created keys will receive
-          default member permissions (read/write data and memory without schema changes).
-          Reload to try again.
-        </p>
-      ) : (
-        <>
-          <p className="muted">
-            Leave unselected to use default member permissions. Selecting specific
-            permissions <strong>replaces the default set</strong>. API keys cannot hold
-            management permissions and cannot be modified after creation.
-          </p>
-          <div className="key-scope-actions">
-            {presetAvailable && (
-              <Tooltip content={APP_KEY_SCOPES.join("\n")}>
-                <span className="tooltip-trigger-wrap" tabIndex={busy ? 0 : undefined}>
+      </Collapsible.Trigger>
+      <Collapsible.Panel className="key-scopes-panel" hiddenUntilFound>
+        <div className="key-scopes-body">
+          {catalogEmpty ? (
+            <p className="muted">
+              Could not load the permission catalog. Newly created keys will receive
+              default member permissions (read/write data and memory without schema changes).
+              Reload to try again.
+            </p>
+          ) : (
+            <>
+              <p className="muted">
+                Leave unselected to use default member permissions. Selecting specific
+                permissions <strong>replaces the default set</strong>. API keys cannot hold
+                management permissions and cannot be modified after creation.
+              </p>
+              <div className="key-scope-actions">
+                {presetAvailable && (
+                  <Tooltip content={APP_KEY_SCOPES.join("\n")}>
+                    <span className="tooltip-trigger-wrap" tabIndex={busy ? 0 : undefined}>
+                      <button
+                        className="btn small"
+                        type="button"
+                        disabled={busy}
+                        onClick={() => onChange(new Set(APP_KEY_SCOPES))}
+                      >
+                        App key preset (tables + read/write data)
+                      </button>
+                    </span>
+                  </Tooltip>
+                )}
+                {selected.size > 0 && (
                   <button
                     className="btn small"
                     type="button"
                     disabled={busy}
-                    onClick={() => onChange(new Set(APP_KEY_SCOPES))}
+                    onClick={() => onChange(new Set())}
                   >
-                    App key preset (tables + read/write data)
+                    Reset to default
                   </button>
-                </span>
-              </Tooltip>
-            )}
-            {selected.size > 0 && (
-              <button
-                className="btn small"
-                type="button"
-                disabled={busy}
-                onClick={() => onChange(new Set())}
-              >
-                Reset to default
-              </button>
-            )}
-          </div>
-          <div className="perm-groups">
-            {groups.map((g) => (
-              <fieldset className="perm-group" key={g.group}>
-                <legend>{g.group}</legend>
-                {g.perms.map((p) => (
-                  <label className="perm-item" key={p.id} title={p.id}>
-                    <input
-                      type="checkbox"
-                      checked={selected.has(p.id)}
-                      onChange={(e) => toggle(p.id, e.target.checked)}
-                      disabled={busy}
-                    />
-                    <span>
-                      {p.resource}:{p.action}
-                    </span>
-                  </label>
+                )}
+              </div>
+              <div className="perm-groups">
+                {groups.map((g) => (
+                  <fieldset className="perm-group" key={g.group}>
+                    <legend>{g.group}</legend>
+                    {g.perms.map((p) => (
+                      <label className="perm-item" key={p.id} title={p.id}>
+                        <Checkbox
+                          checked={selected.has(p.id)}
+                          onCheckedChange={(next) => toggle(p.id, next)}
+                          disabled={busy}
+                        />
+                        <span>
+                          {p.resource}:{p.action}
+                        </span>
+                      </label>
+                    ))}
+                  </fieldset>
                 ))}
-              </fieldset>
-            ))}
-          </div>
-        </>
-      )}
-    </details>
+              </div>
+            </>
+          )}
+        </div>
+      </Collapsible.Panel>
+    </Collapsible.Root>
   );
 }
 

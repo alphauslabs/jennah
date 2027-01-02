@@ -173,7 +173,10 @@ test("globals.css defines micro-interactions, dialog animations, and reduced-mot
   assert.match(CSS, /\.table-row:hover/);
   assert.match(CSS, /\.secret-dialog-actions[\s\S]*?gap:\s*8px/);
   assert.match(CSS, /@keyframes dialog-in/);
-  assert.match(CSS, /@keyframes drawer-in/);
+  assert.match(CSS, /\.gw-users-drawer\[data-ending-style\]/);
   assert.match(CSS, /\.toast\[data-ending-style\]/);
+  assert.match(CSS, /\.ui-checkbox\[data-checked\]/);
+  assert.match(CSS, /\.ui-switch\[data-checked\]/);
+  assert.match(CSS, /\.key-scopes-panel\[data-ending-style\]/);
   assert.match(CSS, /@media \(prefers-reduced-motion: reduce\)/);
 });

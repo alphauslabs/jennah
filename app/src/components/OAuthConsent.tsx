@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import Checkbox from "@/components/Checkbox";
 import Select from "@/components/Select";
 import { splitApprovers, type McpQuorum } from "@/lib/mcpconnect";
 import { consentRefusal } from "@/lib/oauthconsent";
@@ -191,12 +192,8 @@ export default function OAuthConsent({
         onChange={(e) => setDatasets(e.target.value)}
       />
 
-      <label className="mcp-connect-label" style={{ display: "flex", gap: 8, alignItems: "center" }}>
-        <input
-          type="checkbox"
-          checked={gatewayRead}
-          onChange={(e) => setGatewayRead(e.target.checked)}
-        />
+      <label className="mcp-connect-label ui-control-label">
+        <Checkbox checked={gatewayRead} onCheckedChange={setGatewayRead} />
         <span>Allow read-only Agent Gateway access (policies, budgets, and events)</span>
       </label>
 

@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import ConfirmDialog from "@/components/ConfirmDialog";
+import Switch from "@/components/Switch";
 import { showToast } from "@/lib/toast";
 import {
   applyGrantRevoked,
@@ -91,12 +92,11 @@ export default function ConnectedMcpApps({
           </p>
         </div>
         {canViewEnterprise && (
-          <label className="muted" style={{ display: "flex", gap: 6, alignItems: "center", whiteSpace: "nowrap" }}>
-            <input
-              type="checkbox"
+          <label className="muted ui-control-label" style={{ whiteSpace: "nowrap" }}>
+            <Switch
               checked={showEnterprise}
               disabled={loadingList}
-              onChange={(e) => toggleEnterprise(e.target.checked)}
+              onCheckedChange={toggleEnterprise}
             />
             <span>All enterprise apps</span>
           </label>

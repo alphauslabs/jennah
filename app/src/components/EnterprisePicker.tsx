@@ -3,6 +3,7 @@
 import { useState } from "react";
 import type { Membership } from "@/lib/backend";
 import { membershipRoleLabel } from "@/lib/format";
+import Checkbox from "@/components/Checkbox";
 
 // EnterprisePicker is the post-login chooser: one radio per membership, a
 // "remember" box, and a single Continue button that POSTs to /api/auth/switch.
@@ -78,7 +79,7 @@ export default function EnterprisePicker({
           busy ? "perm-item picker-remember picker-lock" : "perm-item picker-remember"
         }
       >
-        <input type="checkbox" name="remember" value="1" />
+        <Checkbox name="remember" value="1" />
         <span>Remember this choice and skip this step next time</span>
       </label>
 
