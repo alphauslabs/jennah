@@ -69,6 +69,25 @@ export function isNavItemActive(
   return extraPrefixes.some((p) => path === p || path.startsWith(`${p}/`));
 }
 
+// Safe post-switch landing path for mid-session enterprise switches (e.g. from
+// the sidebar switcher or command palette). Detail routes carry IDs scoped to
+// the previous enterprise, so they map back to their parent list route while
+// section/list routes stay in place.
+export function enterpriseSwitchReturnTo(pathname: string): string {
+  if (!pathname.startsWith("/") || pathname.startsWith("//")) return "/";
+  const path = pathname.length > 1 && pathname.endsWith("/") ? pathname.slice(0, -1) : pathname;
+  if (path === "/") return "/";
+  if (path === "/memories" || path.startsWith("/memories/")) return "/memories";
+  if (path === "/subjects" || path.startsWith("/subjects/")) return "/subjects";
+  if (path === "/datasets" || path.startsWith("/datasets/")) return "/datasets";
+  if (path === "/approvals" || path.startsWith("/approvals/")) return "/approvals";
+  if (path === "/team" || path.startsWith("/team/")) return "/team";
+  if (path === "/settings" || path.startsWith("/settings/")) return "/settings";
+  if (path === "/mcp" || path.startsWith("/mcp/")) return "/mcp";
+  const firstSegment = path.split("/")[1];
+  return firstSegment ? `/${firstSegment}` : "/";
+}
+
 export interface ShellIdentitySnapshot {
   name: string;
   email: string;

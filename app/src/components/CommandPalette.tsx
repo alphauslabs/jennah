@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { Dialog } from "@base-ui/react/dialog";
+import { enterpriseSwitchReturnTo } from "@/lib/console-nav";
 import {
   filterCommands,
   groupCommands,
@@ -60,6 +61,8 @@ export default function CommandPalette({
   shortcutBadge?: string;
 }) {
   const router = useRouter();
+  const pathname = usePathname() ?? "/";
+  const switchReturnTo = enterpriseSwitchReturnTo(pathname);
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -219,6 +222,7 @@ export default function CommandPalette({
         aria-hidden="true"
       >
         <input ref={switchInputRef} type="hidden" name="enterprise_id" defaultValue="" />
+        <input type="hidden" name="return_to" value={switchReturnTo} />
       </form>
 
       <Dialog.Root open={open} onOpenChange={onOpenChange}>

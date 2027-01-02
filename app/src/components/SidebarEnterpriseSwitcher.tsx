@@ -1,7 +1,9 @@
 "use client";
 
 import { useState } from "react";
+import { usePathname } from "next/navigation";
 import { Popover } from "@base-ui/react/popover";
+import { enterpriseSwitchReturnTo } from "@/lib/console-nav";
 import type { PaletteEnterprise } from "@/components/CommandPalette";
 
 // Inline sidebar enterprise switcher built on Base UI Popover. When the caller
@@ -17,6 +19,8 @@ export default function SidebarEnterpriseSwitcher({
   activeEnterpriseId: string;
   activeName: string;
 }) {
+  const pathname = usePathname() ?? "/";
+  const returnTo = enterpriseSwitchReturnTo(pathname);
   const [open, setOpen] = useState(false);
   const [switching, setSwitching] = useState<string | null>(null);
 
@@ -98,6 +102,7 @@ export default function SidebarEnterpriseSwitcher({
                     onSubmit={() => setSwitching(ent.enterpriseId)}
                   >
                     <input type="hidden" name="enterprise_id" value={ent.enterpriseId} />
+                    <input type="hidden" name="return_to" value={returnTo} />
                     <button
                       type="submit"
                       className="ent-switcher-item"

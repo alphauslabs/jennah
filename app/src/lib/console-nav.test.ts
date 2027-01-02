@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  enterpriseSwitchReturnTo,
   identityShellFingerprint,
   isNavItemActive,
   resolveConsoleRoute,
@@ -58,6 +59,25 @@ test("isNavItemActive handles exact root, nested prefixes, trailing slashes, and
   assert.equal(isNavItemActive("/mcp", "/settings", ["/mcp"]), true);
   assert.equal(isNavItemActive("/mcp/oauth", "/settings", ["/mcp"]), true);
   assert.equal(isNavItemActive("/mcps", "/settings", ["/mcp"]), false);
+});
+
+test("enterpriseSwitchReturnTo keeps section routes and maps detail routes to their parent list", () => {
+  assert.equal(enterpriseSwitchReturnTo("/"), "/");
+  assert.equal(enterpriseSwitchReturnTo("/team"), "/team");
+  assert.equal(enterpriseSwitchReturnTo("/team/"), "/team");
+  assert.equal(enterpriseSwitchReturnTo("/approvals"), "/approvals");
+  assert.equal(enterpriseSwitchReturnTo("/approvals/ap-1"), "/approvals");
+  assert.equal(enterpriseSwitchReturnTo("/memories"), "/memories");
+  assert.equal(enterpriseSwitchReturnTo("/memories/ws-123"), "/memories");
+  assert.equal(enterpriseSwitchReturnTo("/subjects"), "/subjects");
+  assert.equal(enterpriseSwitchReturnTo("/subjects/sub-1"), "/subjects");
+  assert.equal(enterpriseSwitchReturnTo("/datasets"), "/datasets");
+  assert.equal(enterpriseSwitchReturnTo("/datasets/ds-1"), "/datasets");
+  assert.equal(enterpriseSwitchReturnTo("/settings"), "/settings");
+  assert.equal(enterpriseSwitchReturnTo("/mcp"), "/mcp");
+  assert.equal(enterpriseSwitchReturnTo("/billing"), "/billing");
+  assert.equal(enterpriseSwitchReturnTo("/guardrails/gr-1"), "/guardrails");
+  assert.equal(enterpriseSwitchReturnTo("//evil.example"), "/");
 });
 
 test("identityShellFingerprint is order-insensitive and changes when permissions, enterprise names, or entitlement change", () => {

@@ -340,6 +340,16 @@ test("UI structure upgrades: persistent (console) layout, grouped sidebar, enter
   const switcher = stripComments(readFileSync(join(COMP_DIR, "SidebarEnterpriseSwitcher.tsx"), "utf8"));
   assert.match(switcher, /@base-ui\/react\/popover/);
   assert.match(switcher, /action="\/api\/auth\/switch"/);
+  assert.match(switcher, /name="return_to"/);
+  assert.match(switcher, /enterpriseSwitchReturnTo\(/);
+
+  const datasetsEmpty = stripComments(readFileSync(join(COMP_DIR, "DatasetsEmpty.tsx"), "utf8"));
+  assert.match(datasetsEmpty, /href="\/team\?tab=roles"/);
+  assert.doesNotMatch(datasetsEmpty, /href="\/team"/);
+
+  const subjectsEmpty = stripComments(readFileSync(join(COMP_DIR, "SubjectsEmpty.tsx"), "utf8"));
+  assert.match(subjectsEmpty, /href="\/team\?tab=roles"/);
+  assert.doesNotMatch(subjectsEmpty, /href="\/team"/);
 
   const settingsTabs = stripComments(readFileSync(join(COMP_DIR, "SettingsTabs.tsx"), "utf8"));
   assert.match(settingsTabs, /@base-ui\/react\/tabs/);

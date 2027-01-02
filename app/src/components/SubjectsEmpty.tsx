@@ -65,13 +65,13 @@ export default function SubjectsEmpty({
           {canManageAccess ? (
             <p className="muted">
               You have <code>agent.subjects:manage</code> permissions. You can configure
-              subject access on the <Link href="/team">Team</Link> page by editing custom
+              subject access on the <Link href="/team?tab=roles">Team</Link> page by editing custom
               roles.
             </p>
           ) : (
             <p className="muted">
               To request access, ask an enterprise administrator to assign a role with
-              subject reach on the <Link href="/team">Team</Link> page.
+              subject reach on the <Link href="/team?tab=roles">Team</Link> page.
             </p>
           )}
         </>
