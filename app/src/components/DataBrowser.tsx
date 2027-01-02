@@ -11,6 +11,8 @@ import {
   renderValue,
   truncationColumnsFor,
   truthyValue,
+  valueToCopyText,
+  valueToJson,
   type Value,
 } from "@/lib/datastore";
 import LocalTime from "./LocalTime";
@@ -797,18 +799,7 @@ function RowInspectorDialog({
   function copyRowJson() {
     const plain: Record<string, unknown> = {};
     for (const k of keys) {
-      const rendered = renderValue(row[k]);
-      if (rendered === null) {
-        plain[k] = null;
-      } else if (colTypeMap.get(k) === "COLUMN_TYPE_JSON") {
-        try {
-          plain[k] = JSON.parse(rendered);
-        } catch {
-          plain[k] = rendered;
-        }
-      } else {
-        plain[k] = rendered;
-      }
+      plain[k] = valueToJson(row[k]);
     }
     void copyText(JSON.stringify(plain, null, 2), "row JSON");
   }
@@ -856,6 +847,7 @@ function RowInspectorDialog({
             <div className="ds-inspector-list">
               {keys.map((k) => {
                 const raw = renderValue(row[k]);
+                const copyable = valueToCopyText(row[k]);
                 const type = colTypeMap.get(k);
                 let display = raw;
                 let isPre = false;
@@ -879,11 +871,11 @@ function RowInspectorDialog({
                           <span className="ds-type-pill">{columnTypeLabel(type)}</span>
                         )}
                       </span>
-                      {raw !== null && (
+                      {copyable !== null && (
                         <button
                           type="button"
                           className="btn small"
-                          onClick={() => void copyText(raw, k)}
+                          onClick={() => void copyText(copyable, k)}
                         >
                           Copy
                         </button>

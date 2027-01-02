@@ -346,6 +346,70 @@ export function renderValue(v: unknown): string | null {
   return "(unreadable value)";
 }
 
+// valueToJson extracts a plain JSON-serializable value from a wire Value,
+// preserving native JSON types (booleans, floats, parsed JSON documents, vector
+// arrays) and raw bytes (base64) instead of display placeholders.
+//
+// int64 values remain decimal strings (proto3 JSON mapping) so values past
+// Number.MAX_SAFE_INTEGER survive without silent rounding.
+export function valueToJson(v: unknown): unknown {
+  if (v === null || v === undefined) return null;
+  if (typeof v !== "object") return v;
+  const o = v as Record<string, unknown>;
+  if (o.nullValue !== undefined) return null;
+  if (o.stringValue !== undefined) return String(o.stringValue);
+  if (o.int64Value !== undefined) return String(o.int64Value);
+  if (o.float64Value !== undefined) return o.float64Value;
+  if (o.boolValue !== undefined) return Boolean(o.boolValue);
+  if (o.timestampValue !== undefined) return String(o.timestampValue);
+  if (o.dateValue !== undefined) return String(o.dateValue);
+  if (o.bytesValue !== undefined) return String(o.bytesValue);
+  if (o.jsonValue !== undefined) {
+    if (typeof o.jsonValue !== "string") return o.jsonValue;
+    try {
+      return JSON.parse(o.jsonValue);
+    } catch {
+      return o.jsonValue;
+    }
+  }
+  if (o.vectorValue !== undefined) {
+    const vals = (o.vectorValue as { values?: unknown })?.values;
+    return Array.isArray(vals) ? vals : [];
+  }
+  return v;
+}
+
+// valueToCopyText turns a wire Value into clipboard-ready text without display
+// placeholders: bytes copy as their raw base64 string and vectors copy as a
+// JSON array. Returns null for SQL NULL / absent values.
+export function valueToCopyText(v: unknown): string | null {
+  if (v === null || v === undefined) return null;
+  if (typeof v !== "object") return String(v);
+  const o = v as Record<string, unknown>;
+  if (o.nullValue !== undefined) return null;
+  if (o.bytesValue !== undefined) return String(o.bytesValue);
+  if (o.vectorValue !== undefined) {
+    const vals = (o.vectorValue as { values?: unknown })?.values;
+    return JSON.stringify(Array.isArray(vals) ? vals : []);
+  }
+  if (o.jsonValue !== undefined) {
+    return typeof o.jsonValue === "string"
+      ? o.jsonValue
+      : JSON.stringify(o.jsonValue);
+  }
+  if (
+    o.stringValue !== undefined ||
+    o.int64Value !== undefined ||
+    o.float64Value !== undefined ||
+    o.boolValue !== undefined ||
+    o.timestampValue !== undefined ||
+    o.dateValue !== undefined
+  ) {
+    return renderValue(v);
+  }
+  return JSON.stringify(v);
+}
+
 // truthyValue reports whether a wire Value is boolean true, for reading a managed
 // truncation flag. Absent and NULL both mean NOT MEASURED, which the platform
 // deliberately distinguishes from "measured, not truncated", so neither is true.
