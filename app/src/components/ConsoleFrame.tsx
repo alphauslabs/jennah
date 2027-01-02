@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { usePathname } from "next/navigation";
+import { resolveConsoleRoute } from "@/lib/console-nav";
 import { serializeSidebarCookie } from "@/lib/sidebar";
 import {
   commandPaletteShortcutLabel,
@@ -19,7 +21,7 @@ export default function ConsoleFrame({
   nav,
   footer,
   paletteNavItems = [],
-  activeNavId = "",
+  activeNavId,
   paletteEnterprises = [],
   activeEnterpriseId = "",
   children,
@@ -34,6 +36,10 @@ export default function ConsoleFrame({
   activeEnterpriseId?: string;
   children: React.ReactNode;
 }) {
+  const pathname = usePathname() ?? "/";
+  const routeMeta = resolveConsoleRoute(pathname, paletteNavItems);
+  const resolvedWide = wide ?? routeMeta.wide;
+  const resolvedActiveNavId = activeNavId ?? routeMeta.activeNav;
   const [collapsed, setCollapsed] = useState(initialCollapsed);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -169,13 +175,13 @@ export default function ConsoleFrame({
         </SidebarCollapsedProvider>
       </aside>
 
-      <main className={wide ? "content wide" : "content"}>{children}</main>
+      <main className={resolvedWide ? "content wide" : "content"}>{children}</main>
       <SearchShortcut />
       <CommandPalette
         open={paletteOpen}
         onOpenChange={setPaletteOpen}
         navItems={paletteNavItems}
-        activeNavId={activeNavId}
+        activeNavId={resolvedActiveNavId}
         enterprises={paletteEnterprises}
         activeEnterpriseId={activeEnterpriseId}
         shortcutBadge={shortcut.badge}

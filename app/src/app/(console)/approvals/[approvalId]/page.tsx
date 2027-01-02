@@ -15,7 +15,6 @@ import {
   statusClass,
   statusLabel,
 } from "@/lib/approvals";
-import AppShell from "@/components/AppShell";
 import LocalTime from "@/components/LocalTime";
 import LongText from "@/components/LongText";
 import ApprovalCancel from "@/components/ApprovalCancel";
@@ -55,15 +54,26 @@ export default async function ApprovalPage({ params }: { params: Promise<{ appro
   }
 
   return (
-    <AppShell active="approvals" id={id} activeEnterprise={active} caps={caps}>
+    <>
       <header className="page-head">
         <Link className="back-link" href="/approvals">
           ← Approvals
         </Link>
-        <h1>{got ? got.approval.title || "Approval" : "Approval"}</h1>
-        <p className="muted">
-          <InlineCopy value={approvalId} label="approval ID" />
-        </p>
+        <div className="page-head-row">
+          <div>
+            <h1>{got ? got.approval.title || "Approval" : "Approval"}</h1>
+            <p className="muted page-head-meta">
+              <InlineCopy value={approvalId} label="approval ID" />
+            </p>
+          </div>
+          {got && (
+            <div className="page-head-actions">
+              <span className={`status ${statusClass(got.approval.status)}`}>
+                {statusLabel(got.approval.status, got.approval.kind)}
+              </span>
+            </div>
+          )}
+        </div>
       </header>
 
       {!got ? (
@@ -83,7 +93,7 @@ export default async function ApprovalPage({ params }: { params: Promise<{ appro
           canCancel={caps.cancelApprovals}
         />
       )}
-    </AppShell>
+    </>
   );
 }
 

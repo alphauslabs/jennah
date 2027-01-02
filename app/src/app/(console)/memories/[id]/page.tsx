@@ -6,7 +6,6 @@ import * as backend from "@/lib/backend";
 import { capabilitiesFor, type Capabilities } from "@/lib/perms";
 import MemoryVocabulary from "@/components/MemoryVocabulary";
 import { statusLabel } from "@/lib/format";
-import AppShell from "@/components/AppShell";
 import DestroyScope from "@/components/DestroyScope";
 import InlineCopy from "@/components/InlineCopy";
 import LocalTime from "@/components/LocalTime";
@@ -70,15 +69,26 @@ export default async function AgentDetailPage({
   }
 
   return (
-    <AppShell active="agents" id={id} activeEnterprise={active} caps={caps} wide>
+    <>
       <header className="page-head">
         <Link className="back-link" href="/memories">
           ← Agent memory
         </Link>
-        <h1>{agent?.agentName || agentId}</h1>
-        <p className="muted">
-          <InlineCopy value={agentId} label="agent ID" />
-        </p>
+        <div className="page-head-row">
+          <div>
+            <h1>{agent?.agentName || agentId}</h1>
+            <p className="muted page-head-meta">
+              <InlineCopy value={agentId} label="agent ID" />
+            </p>
+          </div>
+          {agent && (
+            <div className="page-head-actions">
+              <span className={`status status-${statusLabel(agent.status)}`}>
+                {statusLabel(agent.status)}
+              </span>
+            </div>
+          )}
+        </div>
       </header>
 
       {!caps.readAgents ? (
@@ -224,7 +234,7 @@ export default async function AgentDetailPage({
           returnTo="/memories"
         />
       )}
-    </AppShell>
+    </>
   );
 }
 

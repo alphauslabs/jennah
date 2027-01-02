@@ -45,7 +45,7 @@ test("the backend client carries kind, question, and answer on every approval re
 });
 
 const LIST_ROUTE = strip(readFileSync(new URL("./route.ts", import.meta.url), "utf8"));
-const APPROVALS_PAGE = strip(readFileSync(new URL("../../approvals/page.tsx", import.meta.url), "utf8"));
+const APPROVALS_PAGE = strip(readFileSync(new URL("../../(console)/approvals/page.tsx", import.meta.url), "utf8"));
 const APPROVALS_INBOX = strip(readFileSync(new URL("../../../components/ApprovalsInbox.tsx", import.meta.url), "utf8"));
 
 test("GET /api/approvals matches the console keyset pagination contract", () => {

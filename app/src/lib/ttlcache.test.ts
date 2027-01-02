@@ -107,31 +107,31 @@ test("TtlCache retries waiting followers on caller-specific leader errors and re
 });
 
 test("SSR performance guards: pages parallelize/stream slow RPCs and deduplicate identity", () => {
-  const home = stripComments(readFileSync(new URL("../app/page.tsx", import.meta.url), "utf8"));
+  const home = stripComments(readFileSync(new URL("../app/(console)/page.tsx", import.meta.url), "utf8"));
   assert.match(home, /<Suspense[\s\S]*?<GatewayDashboardSection/);
 
   const datasetDetail = stripComments(
-    readFileSync(new URL("../app/datasets/[datasetId]/page.tsx", import.meta.url), "utf8"),
+    readFileSync(new URL("../app/(console)/datasets/[datasetId]/page.tsx", import.meta.url), "utf8"),
   );
   assert.match(datasetDetail, /Promise\.allSettled\(\[\s*backend\.getDataset\(/);
   assert.match(datasetDetail, /<Suspense[\s\S]*?<DatasetSchemaSection/);
 
   const agentDetail = stripComments(
-    readFileSync(new URL("../app/memories/[id]/page.tsx", import.meta.url), "utf8"),
+    readFileSync(new URL("../app/(console)/memories/[id]/page.tsx", import.meta.url), "utf8"),
   );
   assert.match(agentDetail, /<Suspense[\s\S]*?<VocabularySection/);
 
   const subjectDetail = stripComments(
-    readFileSync(new URL("../app/subjects/[id]/page.tsx", import.meta.url), "utf8"),
+    readFileSync(new URL("../app/(console)/subjects/[id]/page.tsx", import.meta.url), "utf8"),
   );
   assert.match(subjectDetail, /<Suspense[\s\S]*?<VocabularySection/);
 
   const settings = stripComments(
-    readFileSync(new URL("../app/settings/page.tsx", import.meta.url), "utf8"),
+    readFileSync(new URL("../app/(console)/settings/page.tsx", import.meta.url), "utf8"),
   );
   assert.match(settings, /<Suspense fallback=\{null\}>\s*<JoinableEnterprisesSection/);
 
-  const mcp = stripComments(readFileSync(new URL("../app/mcp/page.tsx", import.meta.url), "utf8"));
+  const mcp = stripComments(readFileSync(new URL("../app/(console)/mcp/page.tsx", import.meta.url), "utf8"));
   assert.match(mcp, /<Suspense[\s\S]*?<ConnectedMcpAppsSection/);
 
   const onboarding = stripComments(

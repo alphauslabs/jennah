@@ -82,7 +82,7 @@ test("with no model set, no provider reads as chosen", () => {
 });
 
 test("the settings page remounts the section when the stored model changes", () => {
-  const PAGE = strip(readFileSync(new URL("../../settings/page.tsx", import.meta.url), "utf8"));
+  const PAGE = strip(readFileSync(new URL("../../(console)/settings/page.tsx", import.meta.url), "utf8"));
   assert.match(PAGE, /<FormationModel key=\{modelKey\}/);
   assert.match(PAGE, /view\.model \? `\$\{view\.model\.provider\}:\$\{view\.model\.updateTime\}` : "none"/);
 });

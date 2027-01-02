@@ -4,7 +4,6 @@ import { requireIdentity } from "@/lib/guard";
 import * as backend from "@/lib/backend";
 import { capabilitiesFor, type Capabilities } from "@/lib/perms";
 import { parsePageSize } from "@/lib/paging";
-import AppShell from "@/components/AppShell";
 import ApprovalsInbox from "@/components/ApprovalsInbox";
 import { TableSkeleton } from "@/components/Skeletons";
 
@@ -36,7 +35,7 @@ export default async function ApprovalsPage({
   const caps = capabilitiesFor(id.permissions, membership?.role ?? "ROLE_MEMBER");
 
   return (
-    <AppShell active="approvals" id={id} activeEnterprise={active} caps={caps}>
+    <>
       <header className="page-head">
         <h1>Approvals</h1>
         <p className="muted">
@@ -69,7 +68,7 @@ export default async function ApprovalsPage({
       >
         <ApprovalSections token={session.accessToken!} caps={caps} pageSize={pageSize} />
       </Suspense>
-    </AppShell>
+    </>
   );
 }
 

@@ -72,7 +72,7 @@ test("GatewayUsageChart renders between KPI grid and Top callers, supports user 
 });
 
 test("AgentGateway defaults auto-refresh off, persists in cookie, polls at 30s, and forces fresh reads on Refresh", () => {
-  const pageSrc = readFileSync(new URL("../app/page.tsx", import.meta.url), "utf8");
+  const pageSrc = readFileSync(new URL("../app/(console)/page.tsx", import.meta.url), "utf8");
   assert.match(CODE, /useState\(props\.initialAutoRefresh \?\? false\)/, "autoRefresh must hydrate from cookie and default to false");
   assert.match(CODE, /document\.cookie = serializeGatewayAutoRefreshCookie\(next, window\.location\.protocol === "https:"\)/);
   assert.match(pageSrc, /GATEWAY_AUTO_REFRESH_COOKIE_NAME/);
@@ -86,7 +86,7 @@ test("AgentGateway defaults auto-refresh off, persists in cookie, polls at 30s, 
 });
 
 test("AgentGateway and GatewayUsageChart persist range, granularity, and metric cookies", () => {
-  const pageSrc = readFileSync(new URL("../app/page.tsx", import.meta.url), "utf8");
+  const pageSrc = readFileSync(new URL("../app/(console)/page.tsx", import.meta.url), "utf8");
   const chartSrc = readFileSync(new URL("./GatewayUsageChart.tsx", import.meta.url), "utf8");
 
   assert.match(pageSrc, /GATEWAY_RANGE_COOKIE_NAME/);

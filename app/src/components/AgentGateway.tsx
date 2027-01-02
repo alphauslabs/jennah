@@ -934,63 +934,75 @@ const client = new Anthropic({
         }}
       >
       <Tabs.List className="gw-tabs" aria-label="Agent gateway sections">
-        {props.canReadEvents && (
-          <Tabs.Tab
-            value="overview"
-            className={`btn small${tab === "overview" ? " is-on" : ""}`}
-          >
-            Overview &amp; traffic
-          </Tabs.Tab>
+        {(props.canReadEvents || props.canReadPolicies || props.canReadBudgets) && (
+          <>
+            <div className="gw-tabs-group" role="presentation">
+              <span className="gw-tabs-group-label" aria-hidden="true">
+                Monitor &amp; govern
+              </span>
+              {props.canReadEvents && (
+                <Tabs.Tab
+                  value="overview"
+                  className={`btn small${tab === "overview" ? " is-on" : ""}`}
+                >
+                  Overview &amp; traffic
+                </Tabs.Tab>
+              )}
+              {props.canReadEvents && (
+                <Tabs.Tab
+                  value="users"
+                  className={`btn small${tab === "users" ? " is-on" : ""}`}
+                >
+                  Users
+                </Tabs.Tab>
+              )}
+              {props.canReadPolicies && (
+                <Tabs.Tab
+                  value="policies"
+                  className={`btn small${tab === "policies" ? " is-on" : ""}`}
+                >
+                  Policies ({policies.length + operatorPolicies.length})
+                </Tabs.Tab>
+              )}
+              {props.canReadBudgets && (
+                <Tabs.Tab
+                  value="budgets"
+                  className={`btn small${tab === "budgets" ? " is-on" : ""}`}
+                >
+                  Budgets ({budgets.length})
+                </Tabs.Tab>
+              )}
+            </div>
+            <span className="gw-tabs-sep" aria-hidden="true" />
+          </>
         )}
-        {props.canReadEvents && (
+        <div className="gw-tabs-group" role="presentation">
+          <span className="gw-tabs-group-label" aria-hidden="true">
+            Setup
+          </span>
+          {props.canReadPolicies && (
+            <Tabs.Tab
+              value="gateways"
+              className={`btn small${tab === "gateways" ? " is-on" : ""}`}
+            >
+              Remote gateways ({activeTokens})
+            </Tabs.Tab>
+          )}
           <Tabs.Tab
-            value="users"
-            className={`btn small${tab === "users" ? " is-on" : ""}`}
+            value="connect"
+            className={`btn small${tab === "connect" ? " is-on" : ""}`}
           >
-            Users
+            Connect
           </Tabs.Tab>
-        )}
-        {/* Setting up comes first: a gateway and agents pointed at it. The
-            governance tabs after the divider act on traffic that exists. */}
-        {props.canReadPolicies && (
-          <Tabs.Tab
-            value="gateways"
-            className={`btn small${tab === "gateways" ? " is-on" : ""}`}
-          >
-            Remote gateways ({activeTokens})
-          </Tabs.Tab>
-        )}
-        <Tabs.Tab
-          value="connect"
-          className={`btn small${tab === "connect" ? " is-on" : ""}`}
-        >
-          Connect
-        </Tabs.Tab>
-        <span className="gw-tabs-sep" aria-hidden="true" />
-        {props.canReadPolicies && (
-          <Tabs.Tab
-            value="policies"
-            className={`btn small${tab === "policies" ? " is-on" : ""}`}
-          >
-            Policies ({policies.length + operatorPolicies.length})
-          </Tabs.Tab>
-        )}
-        {props.canReadBudgets && (
-          <Tabs.Tab
-            value="budgets"
-            className={`btn small${tab === "budgets" ? " is-on" : ""}`}
-          >
-            Budgets ({budgets.length})
-          </Tabs.Tab>
-        )}
-        {props.canReadBudgets && (
-          <Tabs.Tab
-            value="prices"
-            className={`btn small${tab === "prices" ? " is-on" : ""}`}
-          >
-            Model prices ({prices?.length ?? 0})
-          </Tabs.Tab>
-        )}
+          {props.canReadBudgets && (
+            <Tabs.Tab
+              value="prices"
+              className={`btn small${tab === "prices" ? " is-on" : ""}`}
+            >
+              Model prices ({prices?.length ?? 0})
+            </Tabs.Tab>
+          )}
+        </div>
       </Tabs.List>
 
       {overviewError && (

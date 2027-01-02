@@ -3,7 +3,6 @@ import { Suspense } from "react";
 import { requireIdentity } from "@/lib/guard";
 import * as backend from "@/lib/backend";
 import { capabilitiesFor, type Capabilities } from "@/lib/perms";
-import AppShell from "@/components/AppShell";
 import Team from "@/components/Team";
 import ApproverAllowlist from "@/components/ApproverAllowlist";
 import EnterpriseDomains from "@/components/EnterpriseDomains";
@@ -17,8 +16,15 @@ const MEMBER_COLS = ["Email", "Role", "Joined", ""];
 const INVITE_COLS = ["Email", "Role", "Invited", "Expires", ""];
 const ROLE_COLS = ["Name", "Permissions", "Access", "Updated", ""];
 
-export default async function TeamPage() {
-  const { session, id } = await requireIdentity("/team");
+export default async function TeamPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ tab?: string }>;
+}) {
+  const [{ session, id }, { tab }] = await Promise.all([
+    requireIdentity("/team"),
+    searchParams,
+  ]);
   const active = session.activeEnterpriseId || id.activeEnterpriseId;
 
   // Which management controls (invite, role change, remove, custom roles) render
@@ -33,11 +39,11 @@ export default async function TeamPage() {
   const paid = ["pro", "scale", "team", "enterprise"].includes(id.entitlement.tier);
 
   return (
-    <AppShell active="team" id={id} activeEnterprise={active} caps={caps}>
+    <>
       <header className="page-head">
         <h1>Team</h1>
         <p className="muted">
-          Members, invitations, and roles for{" "}
+          Members, invitations, roles, and trust settings for{" "}
           <strong>{activeName || active || "your enterprise"}</strong>
           {activeName && active ? <> (<code>{active}</code>)</> : null}.
         </p>
@@ -49,9 +55,10 @@ export default async function TeamPage() {
           caps={caps}
           selfUserId={id.userId}
           planIncludesDomains={paid}
+          initialTab={tab}
         />
       </Suspense>
-    </AppShell>
+    </>
   );
 }
 
@@ -66,11 +73,13 @@ async function TeamSection({
   caps,
   selfUserId,
   planIncludesDomains,
+  initialTab,
 }: {
   token: string;
   caps: Capabilities;
   selfUserId: string;
   planIncludesDomains: boolean;
+  initialTab?: string;
 }) {
   const [membersRes, invitesRes, rolesRes, permsRes, approversRes, domainsRes] = await Promise.allSettled([
     caps.readMembers ? backend.listMembers(token) : Promise.resolve([]),
@@ -100,7 +109,6 @@ async function TeamSection({
   const domainsError = domainsRes.status === "rejected";
 
   return (
-    <>
     <Team
       initialMembers={members}
       initialInvitations={invitations}
@@ -111,19 +119,25 @@ async function TeamSection({
       rolesError={rolesError}
       caps={caps}
       selfUserId={selfUserId}
+      initialTab={initialTab}
+      domainsSlot={
+        caps.manageMembers ? (
+          <EnterpriseDomains
+            initialDomains={domains}
+            loadError={domainsError}
+            planIncludesIt={planIncludesDomains}
+            billingHref={consoleExtensions.billingHref}
+          />
+        ) : undefined
+      }
+      domainCount={domains.length}
+      approversSlot={
+        caps.readApprovers ? (
+          <ApproverAllowlist initial={approvers} canManage={caps.manageApprovers} />
+        ) : undefined
+      }
+      approverCount={approvers.length}
     />
-    {caps.manageMembers && (
-      <EnterpriseDomains
-        initialDomains={domains}
-        loadError={domainsError}
-        planIncludesIt={planIncludesDomains}
-        billingHref={consoleExtensions.billingHref}
-      />
-    )}
-    {caps.readApprovers && (
-      <ApproverAllowlist initial={approvers} canManage={caps.manageApprovers} />
-    )}
-    </>
   );
 }
 

@@ -4,7 +4,6 @@ import { requireIdentity } from "@/lib/guard";
 import * as backend from "@/lib/backend";
 import { capabilitiesFor, type Capabilities } from "@/lib/perms";
 import { datasetReach, type DatasetReach } from "@/lib/datastore";
-import AppShell from "@/components/AppShell";
 import Datasets from "@/components/Datasets";
 import { TableSkeleton } from "@/components/Skeletons";
 import { parsePageSize } from "@/lib/paging";
@@ -40,7 +39,7 @@ export default async function DatasetsPage({
   });
 
   return (
-    <AppShell active="datasets" id={id} activeEnterprise={active} caps={caps}>
+    <>
       <header className="page-head">
         <h1>Datasets</h1>
         <p className="muted">
@@ -81,7 +80,7 @@ export default async function DatasetsPage({
           </p>
         )}
       </section>
-    </AppShell>
+    </>
   );
 }
 

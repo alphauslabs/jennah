@@ -22,7 +22,6 @@ import {
   type GatewayUsageMetric,
   type GatewayWindowRange,
 } from "@/lib/gateway";
-import AppShell from "@/components/AppShell";
 import AgentGateway from "@/components/AgentGateway";
 import { LinesSkeleton } from "@/components/Skeletons";
 import { consoleExtensions } from "@/extensions";
@@ -56,7 +55,7 @@ export default async function AgentGatewayPage() {
 
   if (!hasAnyGatewayRead) {
     return (
-      <AppShell active="agent-gateway" id={id} activeEnterprise={active} caps={caps}>
+      <>
         <header className="page-head">
           <h1>Agent gateway</h1>
           <p className="muted">
@@ -71,12 +70,12 @@ export default async function AgentGatewayPage() {
             administrator to grant gateway read permissions to inspect Agent gateway governance.
           </p>
         </section>
-      </AppShell>
+      </>
     );
   }
 
   return (
-    <AppShell active="agent-gateway" id={id} activeEnterprise={active} caps={caps} wide>
+    <>
       <header className="page-head">
         <h1>Agent gateway</h1>
         <p className="muted">
@@ -103,7 +102,7 @@ export default async function AgentGatewayPage() {
           initialSeriesMetric={initialSeriesMetric}
         />
       </Suspense>
-    </AppShell>
+    </>
   );
 }
 

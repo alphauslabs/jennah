@@ -4,7 +4,6 @@ import Link from "next/link";
 import { requireIdentity } from "@/lib/guard";
 import { capabilitiesFor } from "@/lib/perms";
 import * as backend from "@/lib/backend";
-import AppShell from "@/components/AppShell";
 import ConnectMcp from "@/components/ConnectMcp";
 import ConnectedMcpApps from "@/components/ConnectedMcpApps";
 import { LinesSkeleton } from "@/components/Skeletons";
@@ -21,8 +20,11 @@ export default async function McpPage() {
   const membership = id.memberships.find((m) => m.enterpriseId === active);
   const caps = capabilitiesFor(id.permissions, membership?.role ?? "ROLE_MEMBER");
   return (
-    <AppShell active="settings" id={id} activeEnterprise={active} caps={caps}>
+    <>
       <header className="page-head">
+        <Link className="back-link" href="/settings">
+          ← Settings
+        </Link>
         <h1>Connect via MCP</h1>
         <p className="muted">
           Jennah&apos;s MCP server lets a host read what your agents keep: memory, datasets,
@@ -51,7 +53,7 @@ export default async function McpPage() {
           canViewEnterprise={caps.mintApiKeys}
         />
       </Suspense>
-    </AppShell>
+    </>
   );
 }
 

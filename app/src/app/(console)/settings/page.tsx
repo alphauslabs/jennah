@@ -3,7 +3,6 @@ import { Suspense } from "react";
 import { requireIdentity } from "@/lib/guard";
 import * as backend from "@/lib/backend";
 import { capabilitiesFor, type Capabilities } from "@/lib/perms";
-import AppShell from "@/components/AppShell";
 import ApiKeys from "@/components/ApiKeys";
 import EnterpriseName from "@/components/EnterpriseName";
 import InlineCopy from "@/components/InlineCopy";
@@ -11,6 +10,7 @@ import EnterpriseSwitcher from "@/components/EnterpriseSwitcher";
 import JoinableEnterprises from "@/components/JoinableEnterprises";
 import FormationModel from "@/components/FormationModel";
 import MemoryVocabulary from "@/components/MemoryVocabulary";
+import SettingsTabs from "@/components/SettingsTabs";
 import { TableSkeleton } from "@/components/Skeletons";
 import { consoleExtensions } from "@/extensions";
 
@@ -27,10 +27,10 @@ function providerLabel(p: string): string {
 export default async function SettingsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ error?: string }>;
+  searchParams: Promise<{ error?: string; tab?: string }>;
 }) {
   const { session, id } = await requireIdentity("/settings");
-  const { error } = await searchParams;
+  const { error, tab } = await searchParams;
   const active = session.activeEnterpriseId || id.activeEnterpriseId;
 
   // The rename control is gated on the settings.enterprise:update permission
@@ -46,27 +46,8 @@ export default async function SettingsPage({
   // set the same way; this only decides whether to offer the form or an upgrade.
   const paid = ["pro", "scale", "team", "enterprise"].includes(id.entitlement.tier);
 
-  return (
-    <AppShell active="settings" id={id} activeEnterprise={active} caps={caps}>
-      <header className="page-head">
-        <h1>Settings</h1>
-        <p className="muted">Your account, enterprises, and API keys.</p>
-      </header>
-
-      <section className="card">
-        <h2>Account</h2>
-        <div className="row">
-          <div>
-            <div style={{ fontWeight: 600 }}>
-              {id.name || id.email || "Signed in"}
-            </div>
-            <p className="muted" style={{ margin: 0 }}>
-              {id.email} · via {providerLabel(id.provider)}
-            </p>
-          </div>
-        </div>
-      </section>
-
+  const generalSlot = (
+    <>
       <section className="card">
         <h2>Enterprise</h2>
         {/* The "You're working in X" line lives inside EnterpriseName when the
@@ -107,19 +88,39 @@ export default async function SettingsPage({
       </section>
 
       <section className="card">
-        <h2>API keys</h2>
-        <p className="muted" style={{ marginTop: 0 }}>
-          API keys authenticate programmatic access, scoped to{" "}
-          <strong>{activeName || active || "your enterprise"}</strong>
-          {activeName && active ? <> (<InlineCopy value={active} label="enterprise ID" />)</> : null}. The
-          secret is shown once at creation. Store it securely; it can&apos;t be
-          retrieved again.
-        </p>
-        <Suspense fallback={<TableSkeleton headers={KEY_COLS} rows={3} colClass="key-cols" />}>
-          <ApiKeysSection token={session.accessToken!} caps={caps} />
-        </Suspense>
+        <h2>Account</h2>
+        <div className="row">
+          <div>
+            <div style={{ fontWeight: 600 }}>
+              {id.name || id.email || "Signed in"}
+            </div>
+            <p className="muted" style={{ margin: 0 }}>
+              {id.email} · via {providerLabel(id.provider)}
+            </p>
+          </div>
+        </div>
       </section>
+    </>
+  );
 
+  const keysSlot = (
+    <section className="card">
+      <h2>API keys</h2>
+      <p className="muted" style={{ marginTop: 0 }}>
+        API keys authenticate programmatic access, scoped to{" "}
+        <strong>{activeName || active || "your enterprise"}</strong>
+        {activeName && active ? <> (<InlineCopy value={active} label="enterprise ID" />)</> : null}. The
+        secret is shown once at creation. Store it securely; it can&apos;t be
+        retrieved again.
+      </p>
+      <Suspense fallback={<TableSkeleton headers={KEY_COLS} rows={3} colClass="key-cols" />}>
+        <ApiKeysSection token={session.accessToken!} caps={caps} />
+      </Suspense>
+    </section>
+  );
+
+  const aiSlot = (
+    <>
       {/* Root and administrators only: the backend authorizes these calls by that
           live role, and the setup values grant access to the enterprise's own
           account. Nobody else sees the section at all. */}
@@ -135,7 +136,23 @@ export default async function SettingsPage({
       <Suspense fallback={<TableSkeleton headers={VOCAB_COLS} rows={2} colClass="vocab-class-cols" />}>
         <VocabularySection token={session.accessToken!} caps={caps} />
       </Suspense>
-    </AppShell>
+    </>
+  );
+
+  return (
+    <>
+      <header className="page-head">
+        <h1>Settings</h1>
+        <p className="muted">Your enterprise, account, API keys, and AI configuration.</p>
+      </header>
+
+      <SettingsTabs
+        initialTab={error === "switch_failed" ? "general" : tab}
+        generalSlot={generalSlot}
+        keysSlot={keysSlot}
+        aiSlot={aiSlot}
+      />
+    </>
   );
 }
 

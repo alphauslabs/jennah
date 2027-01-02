@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
+import { Tabs } from "@base-ui/react/tabs";
 import type {
   Member,
   Invitation,
@@ -26,6 +27,8 @@ import { showToast } from "@/lib/toast";
 // backend directly). It owns the custom-role list so the member role dropdown
 // and the roles editor stay in sync: a role created in the editor below is
 // immediately assignable in the members table above.
+export type TeamTab = "members" | "roles" | "domains" | "approvers";
+
 export default function Team({
   initialMembers,
   initialInvitations,
@@ -36,6 +39,11 @@ export default function Team({
   rolesError,
   caps,
   selfUserId,
+  initialTab,
+  domainsSlot,
+  domainCount = 0,
+  approversSlot,
+  approverCount = 0,
 }: {
   initialMembers: Member[];
   initialInvitations: Invitation[];
@@ -46,7 +54,21 @@ export default function Team({
   rolesError: boolean;
   caps: Capabilities;
   selfUserId: string;
+  initialTab?: string;
+  domainsSlot?: ReactNode;
+  domainCount?: number;
+  approversSlot?: ReactNode;
+  approverCount?: number;
 }) {
+  const availableTabs: TeamTab[] = [
+    "members",
+    ...(caps.readRoles ? (["roles"] as const) : []),
+    ...(domainsSlot ? (["domains"] as const) : []),
+    ...(approversSlot ? (["approvers"] as const) : []),
+  ];
+  const [tab, setTab] = useState<TeamTab>(() =>
+    availableTabs.includes(initialTab as TeamTab) ? (initialTab as TeamTab) : "members",
+  );
   const [members, setMembers] = useState<Member[]>(initialMembers);
   const [invites, setInvites] = useState<Invitation[]>(initialInvitations);
   const [roles, setRoles] = useState<CustomRole[]>(initialRoles);
@@ -57,6 +79,16 @@ export default function Team({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [newToken, setNewToken] = useState<string | null>(null);
+
+  function selectTab(next: TeamTab) {
+    setTab(next);
+    if (typeof window !== "undefined") {
+      const url = new URL(window.location.href);
+      if (next === "members") url.searchParams.delete("tab");
+      else url.searchParams.set("tab", next);
+      window.history.replaceState(null, "", url.pathname + url.search + url.hash);
+    }
+  }
 
   function openInvite() {
     setEmail("");
@@ -274,6 +306,37 @@ export default function Team({
         </div>
       )}
 
+      <Tabs.Root value={tab} onValueChange={(next) => selectTab(next as TeamTab)}>
+        {availableTabs.length > 1 && (
+          <div className="page-tabs-bar">
+            <Tabs.List className="page-tabs" aria-label="Team sections">
+              <Tabs.Tab value="members" className="page-tab">
+                Members &amp; invites
+                <span className="page-tab-count">{members.length + invites.length}</span>
+              </Tabs.Tab>
+              {caps.readRoles && (
+                <Tabs.Tab value="roles" className="page-tab">
+                  Roles
+                  <span className="page-tab-count">{roles.length}</span>
+                </Tabs.Tab>
+              )}
+              {domainsSlot && (
+                <Tabs.Tab value="domains" className="page-tab">
+                  Domains
+                  <span className="page-tab-count">{domainCount}</span>
+                </Tabs.Tab>
+              )}
+              {approversSlot && (
+                <Tabs.Tab value="approvers" className="page-tab">
+                  Approvers
+                  <span className="page-tab-count">{approverCount}</span>
+                </Tabs.Tab>
+              )}
+            </Tabs.List>
+          </div>
+        )}
+
+        <Tabs.Panel value="members" keepMounted>
       {caps.inviteMembers && (
         <section className="card">
           <div className="gw-card-head">
@@ -516,17 +579,31 @@ export default function Team({
           </div>
         )}
       </section>
+        </Tabs.Panel>
 
       {caps.readRoles && (
-        <Roles
-          roles={roles}
-          onRolesChange={setRoles}
-          permissions={permissions}
-          rolesError={rolesError}
-          canManage={caps.manageRoles}
-          caps={caps}
-        />
+        <Tabs.Panel value="roles" keepMounted>
+          <Roles
+            roles={roles}
+            onRolesChange={setRoles}
+            permissions={permissions}
+            rolesError={rolesError}
+            canManage={caps.manageRoles}
+            caps={caps}
+          />
+        </Tabs.Panel>
       )}
+      {domainsSlot && (
+        <Tabs.Panel value="domains" keepMounted>
+          {domainsSlot}
+        </Tabs.Panel>
+      )}
+      {approversSlot && (
+        <Tabs.Panel value="approvers" keepMounted>
+          {approversSlot}
+        </Tabs.Panel>
+      )}
+      </Tabs.Root>
     </div>
   );
 }

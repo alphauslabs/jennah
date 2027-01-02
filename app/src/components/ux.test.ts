@@ -279,19 +279,72 @@ test("console create and edit forms for Roles, ApiKeys, Datasets, Subjects, Crea
   assert.match(CSS, /\.list-actions-bar\s*\{/);
 });
 
-test("detail pages use .back-link pointing to their parent route", () => {
+test("detail pages use .back-link pointing to their parent route and standardized .page-head-row", () => {
   for (const [rel, href, label] of [
-    ["memories/[id]/page.tsx", "/memories", "Agent memory"],
-    ["subjects/[id]/page.tsx", "/subjects", "Subjects"],
-    ["datasets/[datasetId]/page.tsx", "/datasets", "Datasets"],
-    ["approvals/[approvalId]/page.tsx", "/approvals", "Approvals"],
+    ["(console)/memories/[id]/page.tsx", "/memories", "Agent memory"],
+    ["(console)/subjects/[id]/page.tsx", "/subjects", "Subjects"],
+    ["(console)/datasets/[datasetId]/page.tsx", "/datasets", "Datasets"],
+    ["(console)/approvals/[approvalId]/page.tsx", "/approvals", "Approvals"],
   ] as const) {
     const code = stripComments(readFileSync(join(APP_DIR, rel), "utf8"));
     const re = new RegExp(
       `<Link\\s+className="back-link"\\s+href="${href}">\\s*← ${label}\\s*<\\/Link>`,
     );
     assert.match(code, re, `${rel} must render .back-link to ${href}`);
+    assert.match(code, /className="page-head-row"/, `${rel} must use .page-head-row`);
+    assert.match(code, /className="page-head-actions"/, `${rel} must place status/actions in .page-head-actions`);
   }
+
+  const mcp = stripComments(readFileSync(join(APP_DIR, "(console)/mcp/page.tsx"), "utf8"));
+  assert.match(mcp, /<Link\s+className="back-link"\s+href="\/settings">\s*← Settings\s*<\/Link>/);
+});
+
+test("UI structure upgrades: persistent (console) layout, grouped sidebar, enterprise switcher, and page tabs", () => {
+  const consoleLayout = stripComments(readFileSync(join(APP_DIR, "(console)/layout.tsx"), "utf8"));
+  assert.match(consoleLayout, /<AppShell\b/);
+
+  const consoleLoading = stripComments(readFileSync(join(APP_DIR, "(console)/loading.tsx"), "utf8"));
+  assert.match(consoleLoading, /skel-heading/);
+  assert.doesNotMatch(consoleLoading, /<AppShell\b/, "content-only loading skeleton must not remount AppShell");
+
+  const consolePages = walkFiles(join(APP_DIR, "(console)"), (n) => n === "page.tsx");
+  assert.equal(consolePages.length, 12, "all 12 authenticated console pages must live under (console)/");
+  for (const p of consolePages) {
+    const code = stripComments(readFileSync(p, "utf8"));
+    assert.doesNotMatch(code, /<AppShell\b/, `${p} should inherit AppShell from (console)/layout.tsx`);
+  }
+
+  const appShell = stripComments(readFileSync(join(COMP_DIR, "AppShell.tsx"), "utf8"));
+  assert.match(appShell, /className="nav-group"/);
+  assert.match(appShell, /className="nav-group-label"/);
+  assert.match(appShell, /<SidebarEnterpriseSwitcher\b/);
+  assert.match(appShell, /<NavLink\b/);
+
+  const switcher = stripComments(readFileSync(join(COMP_DIR, "SidebarEnterpriseSwitcher.tsx"), "utf8"));
+  assert.match(switcher, /@base-ui\/react\/popover/);
+  assert.match(switcher, /action="\/api\/auth\/switch"/);
+
+  const settingsTabs = stripComments(readFileSync(join(COMP_DIR, "SettingsTabs.tsx"), "utf8"));
+  assert.match(settingsTabs, /@base-ui\/react\/tabs/);
+  assert.match(settingsTabs, /className="page-tabs"/);
+  assert.match(settingsTabs, /url\.searchParams\.set\("tab"/);
+
+  const team = stripComments(readFileSync(join(COMP_DIR, "Team.tsx"), "utf8"));
+  assert.match(team, /@base-ui\/react\/tabs/);
+  assert.match(team, /className="page-tabs"/);
+  assert.match(team, /url\.searchParams\.set\("tab"/);
+
+  const gw = stripComments(readFileSync(join(COMP_DIR, "AgentGateway.tsx"), "utf8"));
+  assert.match(gw, /className="gw-tabs-group"/);
+  assert.match(gw, /className="gw-tabs-group-label"/);
+  assert.match(gw, /className="gw-tabs-sep"/);
+
+  assert.match(CSS, /\.nav-group-label\s*\{/);
+  assert.match(CSS, /\.ent-switcher-popup\s*\{/);
+  assert.match(CSS, /\.page-tabs-bar\s*\{/);
+  assert.match(CSS, /\.page-head-row\s*\{/);
+  assert.match(CSS, /\.skel-heading\s*\{/);
+  assert.match(CSS, /\.gw-tabs-group\s*\{/);
 });
 
 test("console components use Base UI Checkbox, Switch, and Collapsible instead of native checkbox or details", () => {
